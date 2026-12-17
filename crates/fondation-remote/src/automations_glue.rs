@@ -391,8 +391,9 @@ impl AgentRunner for RuntimeAgent {
             return TurnUsage::default();
         };
         let mut chars = 0usize;
-        if let Ok(page) = rt.store.get_thread_page(&h.thread_id, None, 2000) {
-            for i in &page.items {
+        // Every item (C13: a page is capped at 200 and undercounted long threads).
+        if let Ok(items) = rt.store.load_items(&h.thread_id, None) {
+            for i in &items {
                 chars += match &i.kind {
                     TurnItemKind::AssistantMessage { text, .. } => text.len(),
                     TurnItemKind::UserMessage { text, .. } => text.len(),

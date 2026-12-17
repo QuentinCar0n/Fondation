@@ -43,12 +43,15 @@ pub fn turn_queue_router() -> Router<Arc<FondationRuntime>> {
 }
 
 /// The queue only drains when a turn completes: after a stop, a failure or a usage limit the waiting
-/// messages stay put until the user resumes them (T3 `queueHeld`).
+/// messages stay put until the user resumes them (T3 `queueHeld`). A completed or idle thread
+/// that still has messages lost its drain (a restart between the turn end and the drain): it is
+/// held too, so "Resume queue" sends it (B4).
 pub fn queue_held(state: &RunState, queued: usize) -> bool {
     queued > 0
         && matches!(
             state,
             RunState::Idle
+                | RunState::Completed { .. }
                 | RunState::Cancelled { .. }
                 | RunState::Failed { .. }
                 | RunState::PausedUsageLimit { .. }
@@ -87,29 +90,40 @@ pub fn send_now_mode(state: &RunState) -> SendNowMode {
     }
 }
 
+/// The turn that sends queued message `q` (drain, "Send now" on an idle thread, resume): it
+/// keeps the thread provider unless the message switched it.
+pub fn queued_turn_command(thread_id: &str, q: &QueuedTurn) -> OrchestrationCommand {
+    OrchestrationCommand::SendTurn {
+        sender: q.sender.clone(),
+        model_options: None,
+        thread_id: thread_id.into(),
+        run_id: q.run_id.clone(),
+        text: q.text.clone(),
+        attachments: q.attachments.clone(),
+        // A provider switch sent while the last turn ran starts here.
+        model_id: q.model_id.clone(),
+        provider_instance_id: q.provider_instance_id.clone(),
+        runtime_mode: None,
+        interaction_mode: None,
+    }
+}
+
 /// Command that sends one queued message now, or None when the thread cannot take it.
+/// `can_steer`: the thread's provider can take a message mid-turn
+/// (`ProviderCapabilities::can_steer_mid_turn`); when it cannot, the message stays queued.
 pub fn send_now_command(
     thread_id: &str,
     q: &QueuedTurn,
     state: &RunState,
+    can_steer: bool,
 ) -> Option<OrchestrationCommand> {
     match send_now_mode(state) {
-        SendNowMode::Turn => Some(OrchestrationCommand::SendTurn {
-            sender: q.sender.clone(),
-            model_options: None,
-            thread_id: thread_id.into(),
-            run_id: q.run_id.clone(),
-            text: q.text.clone(),
-            attachments: q.attachments.clone(),
-            model_id: q.model_id.clone(),
-            provider_instance_id: q.provider_instance_id.clone(),
-            runtime_mode: None,
-            interaction_mode: None,
-        }),
+        SendNowMode::Turn => Some(queued_turn_command(thread_id, q)),
         // A steer carries text only: a message with attachments waits for its own turn, and so
         // does one sent to another provider (the running session cannot take it).
         SendNowMode::Steer
-            if q.attachments.is_empty()
+            if can_steer
+                && q.attachments.is_empty()
                 && !q.text.trim().is_empty()
                 && q.provider_instance_id.is_none() =>
         {
@@ -154,12 +168,31 @@ fn run_state(rt: &FondationRuntime, thread_id: &str) -> Result<RunState, ApiErro
         ))
 }
 
+/// The thread's provider can take a message mid-turn.
+fn thread_can_steer(rt: &FondationRuntime, thread_id: &str) -> bool {
+    rt.thread_provider(thread_id)
+        .and_then(|pid| rt.providers.get(&pid))
+        .is_some_and(|a| a.capabilities().can_steer_mid_turn)
+}
+
+/// Idempotency key of a "Send now" / "Resume" dispatch: a new turn shares the drain's key, so
+/// the drain and a click never start the same queued message twice (B12).
+fn send_key(command: &OrchestrationCommand, run_id: &str) -> String {
+    match command {
+        OrchestrationCommand::SendTurn { .. } => crate::turn_effects::queued_send_key(run_id),
+        _ => format!("queue_send_now_{run_id}"),
+    }
+}
+
 async fn api_list(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<QueueView>, ApiError> {
     let state = run_state(&rt, &thread_id)?;
-    let mode = send_now_mode(&state);
+    let mut mode = send_now_mode(&state);
+    if mode == SendNowMode::Steer && !thread_can_steer(&rt, &thread_id) {
+        mode = SendNowMode::Blocked;
+    }
     let queued = rt.store.list_queued_turns(&thread_id).map_err(internal)?;
     Ok(Json(QueueView {
         is_held: queue_held(&state, queued.len()),
@@ -179,7 +212,10 @@ async fn api_remove(
         .take_queued_turn(&thread_id, &run_id)
         .map_err(internal)?
     {
-        Some(_) => Ok(StatusCode::NO_CONTENT),
+        Some(_) => {
+            rt.publish_queue_change(&thread_id);
+            Ok(StatusCode::NO_CONTENT)
+        }
         None => Err((StatusCode::NOT_FOUND, "queued message not found".into())),
     }
 }
@@ -253,17 +289,18 @@ async fn api_send_now(
         .into_iter()
         .find(|q| q.run_id == run_id)
         .ok_or((StatusCode::NOT_FOUND, "queued message not found".into()))?;
-    let command = send_now_command(&thread_id, &q, &state)
+    let command = send_now_command(&thread_id, &q, &state, thread_can_steer(&rt, &thread_id))
         .ok_or((StatusCode::CONFLICT, "Could not send queued message".into()))?;
     // Send first, then take it out: a failed send leaves the message in the queue.
     rt.dispatch(CommandEnvelope {
-        idempotency_key: format!("queue_send_now_{run_id}"),
+        idempotency_key: send_key(&command, &run_id),
         command,
     })
     .map_err(|e| (StatusCode::CONFLICT, e))?;
     rt.store
         .take_queued_turn(&thread_id, &run_id)
         .map_err(internal)?;
+    rt.publish_queue_change(&thread_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -283,16 +320,17 @@ async fn api_resume(
         StatusCode::CONFLICT,
         "No messages waiting in this queue.".into(),
     ))?;
-    let command = send_now_command(&thread_id, &q, &state)
+    let command = send_now_command(&thread_id, &q, &state, thread_can_steer(&rt, &thread_id))
         .ok_or((StatusCode::CONFLICT, "Could not resume queue".into()))?;
     rt.dispatch(CommandEnvelope {
-        idempotency_key: format!("queue_resume_{}", q.run_id),
+        idempotency_key: send_key(&command, &q.run_id),
         command,
     })
     .map_err(|e| (StatusCode::CONFLICT, e))?;
     rt.store
         .take_queued_turn(&thread_id, &q.run_id)
         .map_err(internal)?;
+    rt.publish_queue_change(&thread_id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -312,7 +350,10 @@ mod tests {
         let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
         let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
-        FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
+        // `replay` can steer mid-turn: "Send now" on a working thread promotes to a steer.
+        let reg = ProviderRegistry::default();
+        reg.register(Arc::new(fondation_providers::ReplayAdapter::new("replay")));
+        FondationRuntime::new(id, store, assets, Arc::new(reg), 0)
     }
 
     fn commit(rt: &FondationRuntime, key: &str, cmd: OrchestrationCommand) {
@@ -561,6 +602,58 @@ mod tests {
         }
     }
 
+    /// B4, B12: a completed thread whose drain was lost shows its queue as held, "Resume
+    /// queue" sends the next message, and a late drain never starts it a second time.
+    #[tokio::test]
+    async fn a_completed_thread_with_a_queue_resumes_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        seed(&rt);
+        for (key, cmd) in [
+            (
+                "done_r1",
+                OrchestrationCommand::ProviderTurnCompleted {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                },
+            ),
+            (
+                "cp_r1",
+                OrchestrationCommand::CheckpointCaptured {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                    checkpoint_id: "cp1".into(),
+                    git_ref: "none".into(),
+                    added: 0,
+                    removed: 0,
+                },
+            ),
+        ] {
+            commit(&rt, key, cmd);
+        }
+        let (_, body) = call(&rt, "GET", "/api/threads/t1/queue", None).await;
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["is_held"], true);
+        let (s, _) = call(&rt, "POST", "/api/threads/t1/queue/resume", None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        assert_eq!(queued_ids(&rt), ["q2", "q3"]);
+        let state = rt.store.load_orchestrator_state().unwrap();
+        assert_eq!(
+            fondation_orchestrator::current_run_id(&state.threads["t1"].run_state),
+            Some("q1")
+        );
+        // The drain the restart lost, arriving late: the thread works, nothing else starts.
+        assert!(!rt.drain_turn_queue("t1"));
+        assert_eq!(queued_ids(&rt), ["q2", "q3"]);
+        // The same queued message sent again by a second click is answered by its receipt.
+        assert!(
+            rt.store
+                .get_receipt(&crate::turn_effects::queued_send_key("q1"))
+                .unwrap()
+                .is_some()
+        );
+    }
+
     #[test]
     fn send_now_starts_a_turn_on_the_thread_provider_when_idle() {
         let q = QueuedTurn {
@@ -572,7 +665,7 @@ mod tests {
             provider_instance_id: None,
             model_id: None,
         };
-        match send_now_command("t1", &q, &RunState::Idle) {
+        match send_now_command("t1", &q, &RunState::Idle, false) {
             Some(OrchestrationCommand::SendTurn {
                 run_id,
                 provider_instance_id,
@@ -588,8 +681,20 @@ mod tests {
             run_id: "r".into(),
             fork_session_id: "f".into(),
             started_at_ms: 0,
+            resume_state: None,
         };
-        assert!(send_now_command("t1", &q, &waiting).is_none());
+        assert!(send_now_command("t1", &q, &waiting, true).is_none());
+        // A provider that cannot take a message mid-turn: the message stays queued.
+        let running = RunState::Running {
+            run_id: "r".into(),
+            started_at_ms: 0,
+            pending_steers: vec![],
+        };
+        assert!(send_now_command("t1", &q, &running, false).is_none());
+        assert!(matches!(
+            send_now_command("t1", &q, &running, true),
+            Some(OrchestrationCommand::SteerRun { .. })
+        ));
     }
 
     #[tokio::test]

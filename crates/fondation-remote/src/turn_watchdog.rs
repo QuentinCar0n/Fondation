@@ -216,16 +216,21 @@ pub fn spawn(
             "provider_turn_no_output"
         );
         // Failed first: the exit that follows the stop is then a stale report, not a 2nd row.
-        let _ = rt.dispatch(CommandEnvelope {
-            idempotency_key: format!("noout_{run_id}"),
-            command: OrchestrationCommand::ProviderTurnFailed {
-                thread_id: thread_id.clone(),
-                run_id,
-                code: NO_OUTPUT_CODE.into(),
-                message: no_output_message(&label, limit),
-                detail: None,
-            },
-        });
+        let _ = rt
+            .report(
+                CommandEnvelope {
+                    idempotency_key: format!("noout_{run_id}"),
+                    command: OrchestrationCommand::ProviderTurnFailed {
+                        thread_id: thread_id.clone(),
+                        run_id,
+                        code: NO_OUTPUT_CODE.into(),
+                        message: no_output_message(&label, limit),
+                        detail: None,
+                    },
+                },
+                true,
+            )
+            .await;
         if let Some(a) = rt.providers.get(&provider) {
             let _ = a.cancel_turn(&thread_id).await;
         }

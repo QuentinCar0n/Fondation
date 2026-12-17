@@ -64,6 +64,17 @@ pub struct PendingCodexApproval {
     pub stdin: SharedStdin,
     /// The question form's card (`item/tool/requestUserInput`), closed when it ends unanswered.
     pub question_item: Option<TurnItem>,
+    /// The approval card, shown as closed when it ends unanswered.
+    pub approval_item: Option<TurnItem>,
+}
+
+impl PendingCodexApproval {
+    /// The card of this request (question form or approval).
+    pub fn card(&self) -> Option<TurnItem> {
+        self.question_item
+            .clone()
+            .or_else(|| self.approval_item.clone())
+    }
 }
 
 /// Open Codex approvals of one adapter, by card `request_id`.
@@ -103,11 +114,11 @@ impl CodexApprovalRegistry {
         ids.into_iter().filter_map(|k| map.remove(&k)).collect()
     }
 
-    /// Keeps the question cards of `gone` until the turn's events can close them.
+    /// Keeps the cards of `gone` until the turn's events can close them.
     pub fn park_closed(&self, gone: &[PendingCodexApproval]) {
         self.closed_questions
             .lock()
-            .extend(gone.iter().filter_map(|p| p.question_item.clone()));
+            .extend(gone.iter().filter_map(PendingCodexApproval::card));
     }
 
     /// Question cards of the thread parked by [`Self::park_closed`].
@@ -513,7 +524,10 @@ mod tests {
         assert_eq!(qs[1].allow_custom_answer, Some(true));
         let mut a = BTreeMap::new();
         a.insert("env".to_string(), UserInputAnswer::Text("Staging".into()));
-        a.insert("note".to_string(), UserInputAnswer::Text(" Ship it ".into()));
+        a.insert(
+            "note".to_string(),
+            UserInputAnswer::Text(" Ship it ".into()),
+        );
         assert_eq!(
             user_input_result(&a),
             json!({ "answers": { "env": { "answers": ["Staging"] }, "note": { "answers": ["Ship it"] } } })

@@ -47,6 +47,7 @@ pub enum StoreError {
 }
 
 const SCHEMA_SQL: &str = r#"
+PRAGMA auto_vacuum = INCREMENTAL;
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
@@ -229,15 +230,23 @@ impl SearchEngine {
 
         let mut rebuilt = false;
         let index = if dir.join("meta.json").exists() {
-            let old = Index::open_in_dir(dir)?;
-            if old.schema().get_field("source").is_ok() {
-                old
-            } else {
-                drop(old);
-                fs::remove_dir_all(dir)?;
-                fs::create_dir_all(dir)?;
-                rebuilt = true;
-                Index::create_in_dir(dir, schema)?
+            // An index of an older schema, or one that no longer opens (damaged files): it is
+            // only a copy of SQLite, so it is rebuilt instead of keeping the store from opening.
+            let old = match Index::open_in_dir(dir) {
+                Ok(old) => Some(old).filter(|o| o.schema().get_field("source").is_ok()),
+                Err(e) => {
+                    tracing::warn!(error = %e, "search_index_unreadable_rebuilt");
+                    None
+                }
+            };
+            match old {
+                Some(old) => old,
+                None => {
+                    fs::remove_dir_all(dir)?;
+                    fs::create_dir_all(dir)?;
+                    rebuilt = true;
+                    Index::create_in_dir(dir, schema)?
+                }
             }
         } else {
             Index::create_in_dir(dir, schema)?
@@ -369,6 +378,66 @@ fn extract_searchable_text(kind: &TurnItemKind) -> String {
     }
 }
 
+/// History a fork receives from its source thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForkCopy {
+    pub source_thread_id: String,
+    pub target_thread_id: String,
+    pub up_to_ordinal: Option<u64>,
+}
+
+/// Copies the source items into the fork, inside `tx`. Unreadable rows are skipped (logged),
+/// and so are the source's `ThreadCreated` row and its "Conversation fork" card pointing at this
+/// very fork (it used to be copied into the fork itself).
+fn copy_fork_items_tx(
+    tx: &rusqlite::Transaction<'_>,
+    f: &ForkCopy,
+) -> Result<Vec<TurnItem>, StoreError> {
+    let mut copied = Vec::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal ASC",
+        )?;
+        for row in stmt.query_map(params![f.source_thread_id], |r| r.get::<_, Vec<u8>>(0))? {
+            let Some(mut item) = decode_row::<TurnItem>("proj_turn_items", &row?) else {
+                continue;
+            };
+            if let Some(limit) = f.up_to_ordinal
+                && item.ordinal > limit
+            {
+                continue;
+            }
+            match &item.kind {
+                TurnItemKind::ThreadCreated { .. } => continue,
+                TurnItemKind::Fork {
+                    target_thread_id: Some(t),
+                    ..
+                } if *t == f.target_thread_id => continue,
+                _ => {}
+            }
+            item.id = format!("itm_{}", uuid::Uuid::now_v7().simple());
+            item.thread_id = f.target_thread_id.clone();
+            item.ordinal += 1; // ordinal 1 is the Fork item
+            copied.push(item);
+        }
+    }
+    for item in &copied {
+        tx.execute(
+            "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at)
+             VALUES(?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(thread_id, ordinal) DO NOTHING",
+            params![
+                item.id,
+                item.thread_id,
+                item.ordinal as i64,
+                rmp_serde::to_vec_named(item)?,
+                item.updated_at_ms
+            ],
+        )?;
+    }
+    Ok(copied)
+}
+
 /// Cœur de la troncature, dans une transaction déjà ouverte.
 fn truncate_items_tx(
     tx: &rusqlite::Transaction<'_>,
@@ -409,6 +478,7 @@ impl FondationStore {
         let db_path = data_dir.join("state.sqlite");
         let mut conn = Connection::open(&db_path)?;
         conn.execute_batch(SCHEMA_SQL)?;
+        migrate_events_item_id(&conn)?;
         thread_archive::migrate(&conn)?;
         automations::migrate(&conn)?;
         usage_ledger::migrate(&conn)?;
@@ -507,15 +577,17 @@ impl FondationStore {
         {
             let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;
             for row in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                let p: Project = rmp_serde::from_slice(&row?)?;
-                state.projects.insert(p.id.clone(), p);
+                if let Some(p) = decode_row::<Project>("proj_projects", &row?) {
+                    state.projects.insert(p.id.clone(), p);
+                }
             }
         }
         {
             let mut stmt = conn.prepare("SELECT payload FROM proj_threads")?;
             for row in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                let t: ThreadSummary = rmp_serde::from_slice(&row?)?;
-                state.threads.insert(t.id.clone(), t);
+                if let Some(t) = decode_row::<ThreadSummary>("proj_threads", &row?) {
+                    state.threads.insert(t.id.clone(), t);
+                }
             }
         }
         {
@@ -602,15 +674,25 @@ impl FondationStore {
         decision: &Decision,
         now_ms: i64,
     ) -> Result<(CommandReceipt, Vec<(u64, DomainEvent)>), StoreError> {
+        self.commit_decision_with_fork(idempotency_key, decision, now_ms, None)
+    }
+
+    /// [`Self::commit_decision`] for a `ForkThread` decision: the source history is copied into
+    /// the fork in the same transaction (C6). Before, it was copied after the fork committed and
+    /// its errors ignored, so one unreadable item left an empty fork.
+    pub fn commit_decision_with_fork(
+        &self,
+        idempotency_key: &str,
+        decision: &Decision,
+        now_ms: i64,
+        fork: Option<&ForkCopy>,
+    ) -> Result<(CommandReceipt, Vec<(u64, DomainEvent)>), StoreError> {
         let mut cache = self.state_cache.lock();
         let mut delta = StateDelta::default();
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
 
-        let mut last_seq: u64 =
-            tx.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| {
-                Ok(r.get::<_, i64>(0)? as u64)
-            })?;
+        let mut last_seq: u64 = current_seq(&tx)?;
 
         let mut committed = Vec::with_capacity(decision.events.len());
         let mut items_to_index: Vec<(String, TurnItem)> = Vec::new();
@@ -618,9 +700,10 @@ impl FondationStore {
         let mut retitled_threads: Vec<String> = Vec::new();
         let mut title_cache: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
+        // Threads whose items were logged, with the sequence of their last item (C11).
+        let mut item_seq: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
 
         for ev in &decision.events {
-            let bytes = rmp_serde::to_vec_named(ev)?;
             let ev_type = match ev {
                 DomainEvent::ProjectUpserted(_) => "project.upserted",
                 DomainEvent::ProjectDeleted { .. } => "project.deleted",
@@ -640,11 +723,46 @@ impl FondationStore {
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. } => continue,
             };
-            tx.execute(
-                "INSERT INTO events(thread_id, event_type, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
-                params![decision.affected_thread_id, ev_type, bytes, now_ms],
-            )?;
-            last_seq = tx.last_insert_rowid() as u64;
+            // C4: a streaming snapshot (the whole reply so far, every 50 ms) is never written to
+            // the log: it gets a sequence of its own (still strictly rising for subscribers)
+            // and the projection keeps the text. Any other item replaces the log row its
+            // earlier versions left, so the log holds one row per item instead of one per
+            // update.
+            let streaming_snapshot = matches!(
+                ev,
+                DomainEvent::TurnItemUpserted(TurnItem {
+                    kind: TurnItemKind::AssistantMessage {
+                        streaming: true,
+                        ..
+                    },
+                    ..
+                })
+            );
+            if !streaming_snapshot {
+                let item_id = match ev {
+                    DomainEvent::TurnItemUpserted(item) => {
+                        tx.execute("DELETE FROM events WHERE item_id = ?1", params![item.id])?;
+                        Some(item.id.as_str())
+                    }
+                    _ => None,
+                };
+                tx.execute(
+                    "INSERT INTO events(thread_id, event_type, payload, created_at, item_id) VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        decision.affected_thread_id,
+                        ev_type,
+                        rmp_serde::to_vec_named(ev)?,
+                        now_ms,
+                        item_id
+                    ],
+                )?;
+                last_seq = tx.last_insert_rowid() as u64;
+                if let DomainEvent::TurnItemUpserted(item) = ev {
+                    item_seq.insert(item.thread_id.clone(), last_seq);
+                }
+            } else {
+                last_seq = reserve_seq(&tx, last_seq)?;
+            }
 
             match ev {
                 DomainEvent::ProjectUpserted(p) => {
@@ -720,12 +838,13 @@ impl FondationStore {
                     delta.item_threads.insert(item.thread_id.clone());
                     match &item.kind {
                         TurnItemKind::ProposedPlan { .. } => delta.plans.push(item.clone()),
-                        // Kinds `load_orchestrator_state` tracks beyond plans: rebuild.
-                        TurnItemKind::Checkpoint { .. }
-                        | TurnItemKind::ApprovalRequest { .. }
-                        | TurnItemKind::UserInputRequest { .. }
-                        | TurnItemKind::SecretRequest { .. }
-                        | TurnItemKind::FeedbackRequest { .. } => delta.invalidate = true,
+                        // C5: checkpoints and request cards are kept in the cache in place, as
+                        // `load_orchestrator_state` would read them. They used to drop it, so
+                        // every turn's checkpoint rebuilt the whole history under the lock.
+                        TurnItemKind::Checkpoint { checkpoint_id, .. } => delta
+                            .checkpoints
+                            .push((item.thread_id.clone(), checkpoint_id.clone())),
+                        kind if request_state(kind).is_some() => delta.requests.push(item.clone()),
                         _ => {}
                     }
                     tx.execute(
@@ -798,10 +917,23 @@ impl FondationStore {
                     truncated_threads.push(thread_id.clone());
                     delta.invalidate = true;
                 }
-                DomainEvent::TurnQueued { thread_id, queued } => {
-                    delta.invalidate = true;
+                DomainEvent::TurnQueued {
+                    thread_id,
+                    queued,
+                    front,
+                } => {
+                    delta
+                        .queued
+                        .push((thread_id.clone(), queued.clone(), *front));
+                    // `front` (an undelivered steer): an id below every row, so it drains first.
+                    let sql = if *front {
+                        "INSERT INTO turn_queue(id, thread_id, run_id, payload, created_at) \
+                         VALUES((SELECT MIN(COALESCE(MIN(id), 0), 0) - 1 FROM turn_queue), ?1, ?2, ?3, ?4)"
+                    } else {
+                        "INSERT INTO turn_queue(thread_id, run_id, payload, created_at) VALUES(?1, ?2, ?3, ?4)"
+                    };
                     tx.execute(
-                        "INSERT INTO turn_queue(thread_id, run_id, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
+                        sql,
                         params![
                             thread_id,
                             queued.run_id,
@@ -811,7 +943,7 @@ impl FondationStore {
                     )?;
                 }
                 DomainEvent::TurnQueuePopped { thread_id, run_id } => {
-                    delta.invalidate = true;
+                    delta.popped.push((thread_id.clone(), run_id.clone()));
                     tx.execute(
                         "DELETE FROM turn_queue WHERE thread_id = ?1 AND run_id = ?2",
                         params![thread_id, run_id],
@@ -833,6 +965,86 @@ impl FondationStore {
                 | DomainEvent::BotDeleted { .. } => {}
             }
             committed.push((last_seq, ev.clone()));
+        }
+
+        // C11: an item-only write advances its thread's `last_seq` too, so a client that compares
+        // it with its cached page (iOS preload, unread dot) sees the new message.
+        for (tid, seq) in item_seq {
+            let upserted = delta.threads_upserted.iter().rposition(|t| t.id == tid);
+            let current = match upserted {
+                Some(i) => Some(delta.threads_upserted.remove(i)),
+                None => match cache.as_ref().and_then(|st| st.threads.get(&tid)) {
+                    Some(t) => Some(t.clone()),
+                    None => tx
+                        .query_row(
+                            "SELECT payload FROM proj_threads WHERE id = ?1",
+                            params![tid],
+                            |r| r.get::<_, Vec<u8>>(0),
+                        )
+                        .optional()?
+                        .and_then(|b| decode_row::<ThreadSummary>("proj_threads", &b)),
+                },
+            };
+            let Some(mut t) = current else { continue };
+            if t.last_seq >= seq {
+                if upserted.is_some() {
+                    delta.threads_upserted.push(t);
+                }
+                continue;
+            }
+            t.last_seq = seq;
+            tx.execute(
+                "UPDATE proj_threads SET payload = ?1 WHERE id = ?2",
+                params![rmp_serde::to_vec_named(&t)?, tid],
+            )?;
+            delta.threads_upserted.push(t);
+        }
+
+        if let Some(f) = fork {
+            let copied = copy_fork_items_tx(&tx, f)?;
+            let title = title_cache
+                .get(&f.target_thread_id)
+                .cloned()
+                .unwrap_or_else(|| f.target_thread_id.clone());
+            for item in copied {
+                if !matches!(
+                    item.kind,
+                    TurnItemKind::AssistantMessage {
+                        streaming: true,
+                        ..
+                    }
+                ) {
+                    items_to_index.push((title.clone(), item));
+                }
+            }
+            // Copied plans, requests and checkpoints: rebuild the cache once (forks are rare).
+            delta.invalidate = true;
+        }
+
+        // B14: `queued_turns` is the number of rows in the thread's queue, whatever count the
+        // decision carried (queue edits outside the orchestrator used to make it drift, which kept
+        // threads from auto-settling).
+        for t in delta.threads_upserted.iter_mut() {
+            let n: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM turn_queue WHERE thread_id = ?1",
+                params![t.id],
+                |r| r.get(0),
+            )?;
+            if t.queued_turns != n as u32 {
+                t.queued_turns = n as u32;
+                tx.execute(
+                    "UPDATE proj_threads SET payload = ?1 WHERE id = ?2",
+                    params![rmp_serde::to_vec_named(&*t)?, t.id],
+                )?;
+            }
+        }
+        // Subscribers get the thread as stored (sequence and queue count included).
+        for (_, ev) in committed.iter_mut() {
+            if let DomainEvent::ThreadUpserted(t) = ev
+                && let Some(stored) = delta.threads_upserted.iter().rev().find(|s| s.id == t.id)
+            {
+                *t = stored.clone();
+            }
         }
 
         for eff in &decision.effects {
@@ -949,7 +1161,7 @@ impl FondationStore {
             )?;
             let mut items = Vec::new();
             for r in stmt.query_map(params![thread_id], |r| r.get::<_, Vec<u8>>(0))? {
-                items.push(rmp_serde::from_slice::<TurnItem>(&r?)?);
+                items.extend(decode_row::<TurnItem>("proj_turn_items", &r?));
             }
             (title, items)
         };
@@ -964,7 +1176,8 @@ impl FondationStore {
         Ok(())
     }
 
-    /// Copies timeline items from source thread up to `up_to_ordinal` into `target_thread_id` (used on ForkThread).
+    /// Copies timeline items from source thread up to `up_to_ordinal` into `target_thread_id`.
+    /// Prefer [`Self::commit_decision_with_fork`], which copies in the fork's own transaction.
     pub fn copy_items_for_fork(
         &self,
         source_thread_id: &str,
@@ -975,41 +1188,15 @@ impl FondationStore {
         *cache = None;
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let mut copied = Vec::new();
-        {
-            let mut stmt = tx.prepare(
-                "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal ASC",
-            )?;
-            for row in stmt.query_map(params![source_thread_id], |r| r.get::<_, Vec<u8>>(0))? {
-                let mut item: TurnItem = rmp_serde::from_slice(&row?)?;
-                if let Some(limit) = up_to_ordinal
-                    && item.ordinal > limit
-                {
-                    continue;
-                }
-                if matches!(item.kind, TurnItemKind::ThreadCreated { .. }) {
-                    continue;
-                }
-                item.id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-                item.thread_id = target_thread_id.to_string();
-                item.ordinal += 1; // ordinal 1 is the Fork item
-                copied.push(item);
-            }
-        }
-        let n = copied.len();
-        for item in copied {
-            tx.execute(
-                "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5)",
-                params![
-                    item.id,
-                    item.thread_id,
-                    item.ordinal as i64,
-                    rmp_serde::to_vec_named(&item)?,
-                    item.updated_at_ms
-                ],
-            )?;
-        }
+        let n = copy_fork_items_tx(
+            &tx,
+            &ForkCopy {
+                source_thread_id: source_thread_id.into(),
+                target_thread_id: target_thread_id.into(),
+                up_to_ordinal,
+            },
+        )?
+        .len();
         tx.commit()?;
         Ok(n)
     }
@@ -1018,7 +1205,6 @@ impl FondationStore {
     /// The row gets an id below every existing one, so it drains first next time.
     pub fn requeue_turn_front(&self, thread_id: &str, q: &QueuedTurn) -> Result<(), StoreError> {
         let mut cache = self.state_cache.lock();
-        *cache = None;
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         tx.execute(
@@ -1031,75 +1217,19 @@ impl FondationStore {
                 q.queued_at_ms
             ],
         )?;
-        if let Some(tblob) = tx
-            .query_row(
-                "SELECT payload FROM proj_threads WHERE id = ?1",
-                params![thread_id],
-                |r| r.get::<_, Vec<u8>>(0),
-            )
-            .optional()?
-            && let Ok(mut t) = rmp_serde::from_slice::<ThreadSummary>(&tblob)
-        {
-            t.queued_turns += 1;
-            tx.execute(
-                "UPDATE proj_threads SET payload = ?1 WHERE id = ?2",
-                params![rmp_serde::to_vec_named(&t)?, thread_id],
-            )?;
-        }
+        queue_ops::sync_queued_count(&tx, thread_id)?;
         tx.commit()?;
+        queue_ops::refresh_queue_cache(&mut cache, &conn, thread_id);
         Ok(())
     }
 
+    /// Takes the head of the thread's queue out. Prefer [`Self::peek_queued_turn`] then
+    /// [`Self::take_queued_turn`] once the send committed: a crash between this pop and the send
+    /// loses the message (C8).
     pub fn pop_queued_turn(&self, thread_id: &str) -> Result<Option<QueuedTurn>, StoreError> {
-        let mut cache = self.state_cache.lock();
-        *cache = None;
-        let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
-        let row: Option<(i64, Vec<u8>)> = tx
-            .query_row(
-                "SELECT id, payload FROM turn_queue WHERE thread_id = ?1 ORDER BY id ASC LIMIT 1",
-                params![thread_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        if let Some((id, blob)) = row {
-            tx.execute("DELETE FROM turn_queue WHERE id = ?1", params![id])?;
-            // An unreadable head row is dropped (and logged) instead of failing every drain:
-            // before, it rolled back and stayed at the head, so the queue never drained again.
-            let q = match rmp_serde::from_slice::<QueuedTurn>(&blob) {
-                Ok(q) => Some(q),
-                Err(e) => {
-                    tracing::warn!(thread_id, row_id = id, error = %e, "queued_turn_undecodable_dropped");
-                    None
-                }
-            };
-            // Decrement queued_turns on thread summary
-            if let Some(tblob) = tx
-                .query_row(
-                    "SELECT payload FROM proj_threads WHERE id = ?1",
-                    params![thread_id],
-                    |r| r.get::<_, Vec<u8>>(0),
-                )
-                .optional()?
-                && let Ok(mut t) = rmp_serde::from_slice::<ThreadSummary>(&tblob)
-            {
-                t.queued_turns = t.queued_turns.saturating_sub(1);
-                tx.execute(
-                    "UPDATE proj_threads SET payload = ?1 WHERE id = ?2",
-                    params![rmp_serde::to_vec_named(&t)?, thread_id],
-                )?;
-            }
-            tx.commit()?;
-            match q {
-                Some(q) => Ok(Some(q)),
-                None => {
-                    drop(conn);
-                    drop(cache);
-                    self.pop_queued_turn(thread_id)
-                }
-            }
-        } else {
-            Ok(None)
+        match self.peek_queued_turn(thread_id)? {
+            Some(q) => self.take_queued_turn(thread_id, &q.run_id),
+            None => Ok(None),
         }
     }
 
@@ -1180,16 +1310,20 @@ impl FondationStore {
             let mut stmt =
                 conn.prepare("SELECT payload FROM proj_projects ORDER BY updated_at DESC")?;
             for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                projects.push(rmp_serde::from_slice(&r?)?);
+                projects.extend(decode_row::<Project>("proj_projects", &r?));
             }
         }
         let mut active_threads = Vec::new();
         {
+            // C10: was 200, and older active threads vanished from the list. Beyond this many,
+            // `get_active_threads_page` pages the rest.
             let mut stmt = conn.prepare(
-                "SELECT payload FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC LIMIT 200",
+                "SELECT payload FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC LIMIT ?1",
             )?;
-            for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                active_threads.push(rmp_serde::from_slice(&r?)?);
+            for r in stmt.query_map(params![SHELL_ACTIVE_LIMIT as i64], |r| {
+                r.get::<_, Vec<u8>>(0)
+            })? {
+                active_threads.extend(decode_row::<ThreadSummary>("proj_threads", &r?));
             }
         }
         let settled_count: u64 = conn.query_row(
@@ -1197,10 +1331,7 @@ impl FondationStore {
             [],
             |r| Ok(r.get::<_, i64>(0)? as u64),
         )?;
-        let cursor_seq: u64 =
-            conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| {
-                Ok(r.get::<_, i64>(0)? as u64)
-            })?;
+        let cursor_seq: u64 = current_seq(&conn)?;
 
         Ok(ShellSnapshot {
             environment,
@@ -1211,6 +1342,37 @@ impl FondationStore {
         })
     }
 
+    /// Active (not settled, not archived) threads, most recently updated first, in pages: the
+    /// shell carries the first [`SHELL_ACTIVE_LIMIT`] (C10).
+    pub fn get_active_threads_page(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<ThreadSummary>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL \
+             ORDER BY updated_at DESC LIMIT ?1 OFFSET ?2",
+        )?;
+        let mut out = Vec::new();
+        for r in stmt.query_map(params![limit as i64, offset as i64], |r| {
+            r.get::<_, Vec<u8>>(0)
+        })? {
+            out.extend(decode_row::<ThreadSummary>("proj_threads", &r?));
+        }
+        Ok(out)
+    }
+
+    /// Number of active (not settled, not archived) threads.
+    pub fn active_thread_count(&self) -> Result<u64, StoreError> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL",
+            [],
+            |r| Ok(r.get::<_, i64>(0)? as u64),
+        )?)
+    }
+
     pub fn get_settled_threads(&self, limit: usize) -> Result<Vec<ThreadSummary>, StoreError> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -1218,7 +1380,7 @@ impl FondationStore {
         )?;
         let mut out = Vec::new();
         for r in stmt.query_map(params![limit as i64], |r| r.get::<_, Vec<u8>>(0))? {
-            out.push(rmp_serde::from_slice(&r?)?);
+            out.extend(decode_row::<ThreadSummary>("proj_threads", &r?));
         }
         Ok(out)
     }
@@ -1308,6 +1470,40 @@ impl FondationStore {
         })
     }
 
+    /// Every item of the thread up to `up_to_ordinal` (inclusive, `None` for all), oldest
+    /// first, in one query (C12, C13: callers used to page by 200 and prepend each page, or ask
+    /// for a page larger than the 200 cap and silently got the last 200). Unreadable rows are
+    /// skipped.
+    pub fn load_items(
+        &self,
+        thread_id: &str,
+        up_to_ordinal: Option<u64>,
+    ) -> Result<Vec<TurnItem>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 AND ordinal <= ?2 ORDER BY ordinal ASC",
+        )?;
+        let max = up_to_ordinal.map_or(i64::MAX, |o| o.min(i64::MAX as u64) as i64);
+        let mut out = Vec::new();
+        for r in stmt.query_map(params![thread_id, max], |r| r.get::<_, Vec<u8>>(0))? {
+            out.extend(decode_page_item(thread_id, &r?));
+        }
+        Ok(out)
+    }
+
+    /// One stored item by id, if it is stored and readable.
+    pub fn get_item(&self, item_id: &str) -> Result<Option<TurnItem>, StoreError> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT payload FROM proj_turn_items WHERE id = ?1",
+                params![item_id],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()?
+            .and_then(|b| decode_row::<TurnItem>("proj_turn_items", &b)))
+    }
+
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
         let mut hits = self.search.lock().query(query, limit)?;
         // Documents indexed before a rename keep the old title: show the thread's current one.
@@ -1370,7 +1566,7 @@ impl FondationStore {
             conn.prepare("SELECT payload FROM proj_projects ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-            out.push(rmp_serde::from_slice(&r?)?);
+            out.extend(decode_row::<Project>("proj_projects", &r?));
         }
         Ok(out)
     }
@@ -1529,7 +1725,7 @@ impl FondationStore {
             conn.prepare("SELECT json FROM provider_configs ORDER BY instance_id ASC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("provider_configs", &r?));
         }
         Ok(out)
     }
@@ -1562,7 +1758,7 @@ impl FondationStore {
         let mut stmt = conn.prepare("SELECT json FROM mcp_servers ORDER BY name ASC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("mcp_servers", &r?));
         }
         Ok(out)
     }
@@ -1588,7 +1784,7 @@ impl FondationStore {
         let mut stmt = conn.prepare("SELECT json FROM scheduled_tasks ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("scheduled_tasks", &r?));
         }
         Ok(out)
     }
@@ -1618,7 +1814,7 @@ impl FondationStore {
         let mut stmt = conn.prepare("SELECT json FROM workflows ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("workflows", &r?));
         }
         Ok(out)
     }
@@ -1644,7 +1840,7 @@ impl FondationStore {
         let mut stmt = conn.prepare("SELECT json FROM peer_links ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("peer_links", &r?));
         }
         Ok(out)
     }
@@ -1675,7 +1871,7 @@ impl FondationStore {
         )?;
         let mut out = Vec::new();
         for r in stmt.query_map(params![thread_id], |r| r.get::<_, String>(0))? {
-            out.push(serde_json::from_str(&r?)?);
+            out.extend(decode_json_row("review_comments", &r?));
         }
         Ok(out)
     }
@@ -1832,14 +2028,27 @@ impl FondationStore {
     /// event and its latest user message (steers excluded). `None` for an unknown thread.
     pub fn thread_resumed_at_ms(&self, thread_id: &str) -> Result<Option<i64>, StoreError> {
         let conn = self.conn.lock();
-        let created: Option<i64> = conn
+        // The thread's first item (`ThreadCreated`) dates it: the event log is pruned (C4).
+        let first_item: Option<i64> = conn
             .query_row(
-                "SELECT MIN(created_at) FROM events WHERE thread_id = ?1",
+                "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal ASC LIMIT 1",
                 params![thread_id],
-                |r| r.get(0),
+                |r| r.get::<_, Vec<u8>>(0),
             )
             .optional()?
-            .flatten();
+            .and_then(|b| decode_row::<TurnItem>("proj_turn_items", &b))
+            .map(|i| i.created_at_ms);
+        let created: Option<i64> = match first_item {
+            Some(at) => Some(at),
+            None => conn
+                .query_row(
+                    "SELECT MIN(created_at) FROM events WHERE thread_id = ?1",
+                    params![thread_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten(),
+        };
         let mut latest_user: Option<i64> = None;
         let mut stmt = conn.prepare(
             "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal DESC",
@@ -1908,11 +2117,189 @@ impl FondationStore {
         ))
     }
 
+    /// Returns free pages to the file system. With incremental auto-vacuum (every database
+    /// created since C4, and older ones after their first reclaim) the pages go back in small
+    /// steps, the connection released between them, so chats keep committing meanwhile. An
+    /// older database gets one full `VACUUM` that switches it to incremental mode.
     pub fn reclaim_space(&self) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        let incremental = {
+            let conn = self.conn.lock();
+            let mode: i64 = conn.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+            if mode != 2 {
+                tracing::info!("store_vacuum_switching_to_incremental");
+                conn.execute_batch(
+                    "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA wal_checkpoint(TRUNCATE); VACUUM;",
+                )?;
+                false
+            } else {
+                true
+            }
+        };
+        if incremental {
+            self.incremental_vacuum(usize::MAX)?;
+            let conn = self.conn.lock();
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        }
         Ok(())
     }
+
+    /// Frees up to `max_steps` chunks of [`VACUUM_STEP_PAGES`] free pages, the connection lock
+    /// released between chunks. A no-op unless auto-vacuum is incremental.
+    fn incremental_vacuum(&self, max_steps: usize) -> Result<(), StoreError> {
+        for _ in 0..max_steps {
+            let conn = self.conn.lock();
+            let free: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+            if free <= 0 {
+                break;
+            }
+            conn.execute_batch(&format!("PRAGMA incremental_vacuum({VACUUM_STEP_PAGES});"))?;
+            drop(conn);
+            std::thread::yield_now();
+        }
+        Ok(())
+    }
+
+    /// C4 retention: drops event log rows older than [`EVENTS_RETENTION_MS`], idempotency
+    /// receipts of per-event commands older than their window (see [`receipt_retention_ms`]) and
+    /// outbox rows older than [`OUTBOX_RETENTION_MS`]. Deletes in batches of
+    /// [`PRUNE_BATCH`] rows, the connection released between batches, then frees a bounded
+    /// number of pages. Nothing in these tables is read back past those windows: the log only
+    /// gives the cursor sequence (kept by `sqlite_sequence`), receipts only answer a retried
+    /// command, and the outbox is retired at every boot.
+    pub fn prune_history(&self, now_ms: i64) -> Result<PruneReport, StoreError> {
+        let mut report = PruneReport::default();
+        let events_cutoff = now_ms - EVENTS_RETENTION_MS;
+        report.events = self.delete_in_batches(
+            "DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE created_at < ?1 \
+             AND seq < (SELECT MAX(seq) FROM events) ORDER BY seq LIMIT ?2)",
+            events_cutoff,
+        )?;
+        for (prefix, retention) in RECEIPT_RETENTION {
+            let cutoff = now_ms - retention;
+            let conn_sql = format!(
+                "DELETE FROM command_receipts WHERE rowid IN (SELECT rowid FROM command_receipts \
+                 WHERE created_at < ?1 AND substr(idempotency_key, 1, {len}) = '{prefix}' LIMIT ?2)",
+                len = prefix.len()
+            );
+            report.receipts += self.delete_in_batches(&conn_sql, cutoff)?;
+        }
+        report.outbox = self.delete_in_batches(
+            "DELETE FROM outbox_effects WHERE id IN (SELECT id FROM outbox_effects \
+             WHERE created_at < ?1 ORDER BY id LIMIT ?2)",
+            now_ms - OUTBOX_RETENTION_MS,
+        )?;
+        if report.events + report.receipts + report.outbox > 0 {
+            self.incremental_vacuum(PRUNE_VACUUM_STEPS)?;
+        }
+        Ok(report)
+    }
+
+    fn delete_in_batches(&self, sql: &str, cutoff: i64) -> Result<usize, StoreError> {
+        let mut total = 0;
+        loop {
+            let n = {
+                let conn = self.conn.lock();
+                conn.execute(sql, params![cutoff, PRUNE_BATCH as i64])?
+            };
+            total += n;
+            if n < PRUNE_BATCH {
+                return Ok(total);
+            }
+            std::thread::yield_now();
+        }
+    }
+}
+
+/// Active threads the shell snapshot carries (C10).
+pub const SHELL_ACTIVE_LIMIT: usize = 1_000;
+
+/// Event log rows kept this long (C4). The log is never replayed to clients; it dates threads
+/// for older rows and gives diagnostics.
+pub const EVENTS_RETENTION_MS: i64 = 14 * 24 * 3_600_000;
+/// Outbox rows kept this long: effects run in memory and every boot retires what is left.
+pub const OUTBOX_RETENTION_MS: i64 = 24 * 3_600_000;
+/// Receipts pruned, by key prefix, and how long each is kept. These keys are unique per event
+/// (`item_<id>_<ts>_<uuid>`) or per run, and a command retried after that long is refused as
+/// stale by the orchestrator anyway. Other keys (thread creations guarded by a fixed key, the
+/// queued-message send `qsend_`) are kept: callers rely on them to stay idempotent.
+pub const RECEIPT_RETENTION: &[(&str, i64)] = &[
+    ("item_", 24 * 3_600_000),
+    ("queue_sync_", 24 * 3_600_000),
+    ("boot_cut_", 24 * 3_600_000),
+    ("started_", 7 * 24 * 3_600_000),
+    ("done_", 7 * 24 * 3_600_000),
+    ("err_", 7 * 24 * 3_600_000),
+    ("runerr_", 7 * 24 * 3_600_000),
+    ("exited_", 7 * 24 * 3_600_000),
+    ("fail_", 7 * 24 * 3_600_000),
+    ("cp_", 7 * 24 * 3_600_000),
+    ("req_", 7 * 24 * 3_600_000),
+    ("limit_", 7 * 24 * 3_600_000),
+    ("sess_", 7 * 24 * 3_600_000),
+    ("sdel_", 7 * 24 * 3_600_000),
+    ("sund_", 7 * 24 * 3_600_000),
+    ("noout_", 7 * 24 * 3_600_000),
+    ("cmp_", 7 * 24 * 3_600_000),
+    ("boot_recover_", 7 * 24 * 3_600_000),
+];
+const PRUNE_BATCH: usize = 2_000;
+/// Free pages returned per incremental vacuum step.
+const VACUUM_STEP_PAGES: u32 = 512;
+/// Steps of incremental vacuum after a prune (about 40 MB with 4 KB pages).
+const PRUNE_VACUUM_STEPS: usize = 20;
+
+/// Rows removed by [`FondationStore::prune_history`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PruneReport {
+    pub events: usize,
+    pub receipts: usize,
+    pub outbox: usize,
+}
+
+/// Highest event sequence ever handed out. `sqlite_sequence` keeps it even when retention has
+/// deleted the newest rows' predecessors, so sequences never go back (C4).
+fn current_seq(conn: &Connection) -> Result<u64, StoreError> {
+    let from_sequence: Option<i64> = conn
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'events'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let from_rows: i64 =
+        conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |r| r.get(0))?;
+    Ok(from_sequence.unwrap_or(0).max(from_rows).max(0) as u64)
+}
+
+/// Hands out the next event sequence without writing a log row: `sqlite_sequence` moves on,
+/// so the next logged event still gets a higher one (AUTOINCREMENT never reuses it).
+fn reserve_seq(conn: &Connection, last_seq: u64) -> Result<u64, StoreError> {
+    let next = last_seq + 1;
+    let updated = conn.execute(
+        "UPDATE sqlite_sequence SET seq = MAX(seq, ?1) WHERE name = 'events'",
+        params![next as i64],
+    )?;
+    if updated == 0 {
+        conn.execute(
+            "INSERT INTO sqlite_sequence(name, seq) VALUES('events', ?1)",
+            params![next as i64],
+        )?;
+    }
+    Ok(next)
+}
+
+/// `events.item_id`: the item an item event carries, so a newer version replaces its row (C4).
+fn migrate_events_item_id(conn: &Connection) -> Result<(), StoreError> {
+    let has_column: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'item_id'")?
+        .exists([])?;
+    if !has_column {
+        conn.execute_batch("ALTER TABLE events ADD COLUMN item_id TEXT;")?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_events_item ON events(item_id) WHERE item_id IS NOT NULL;",
+    )?;
+    Ok(())
 }
 
 /// What one `commit_decision` changed in the orchestrator state, applied to the cache
@@ -1924,6 +2311,12 @@ struct StateDelta {
     threads_upserted: Vec<ThreadSummary>,
     plans: Vec<TurnItem>,
     item_threads: HashSet<String>,
+    /// Last checkpoint per thread and request cards (C5: applied in place).
+    checkpoints: Vec<(String, String)>,
+    requests: Vec<TurnItem>,
+    /// Queue rows added and removed (B17: kept in the cache instead of a full rebuild).
+    queued: Vec<(String, QueuedTurn, bool)>,
+    popped: Vec<(String, String)>,
     invalidate: bool,
 }
 
@@ -1940,6 +2333,35 @@ impl StateDelta {
         }
         for item in self.plans {
             st.plan_items.insert(item.id.clone(), item);
+        }
+        for (tid, cp) in self.checkpoints {
+            st.last_checkpoint_id.insert(tid, cp);
+        }
+        for item in self.requests {
+            if let Some((request_id, open)) = request_state(&item.kind) {
+                let request_id = request_id.to_string();
+                if open {
+                    st.open_requests.insert(request_id, item);
+                } else {
+                    st.open_requests.remove(&request_id);
+                }
+            }
+        }
+        for (tid, q, front) in self.queued {
+            let list = st.queued_turns.entry(tid).or_default();
+            if front {
+                list.insert(0, q);
+            } else {
+                list.push(q);
+            }
+        }
+        for (tid, run_id) in self.popped {
+            if let Some(list) = st.queued_turns.get_mut(&tid) {
+                list.retain(|q| q.run_id != run_id);
+                if list.is_empty() {
+                    st.queued_turns.remove(&tid);
+                }
+            }
         }
         // Exact `MAX(ordinal) + 1` (an upsert of an existing id keeps its first ordinal).
         for tid in self.item_threads {
@@ -1960,6 +2382,62 @@ impl StateDelta {
 impl Drop for FondationStore {
     fn drop(&mut self) {
         let _ = self.search.lock().flush();
+    }
+}
+
+/// One stored MessagePack row this binary cannot read (written by a newer build, then a
+/// rollback, or damaged) is logged and skipped instead of failing the whole read: a single bad
+/// project or thread row used to fail every dispatch, the shell and page loads (C1).
+pub(crate) fn decode_row<T: serde::de::DeserializeOwned>(
+    table: &'static str,
+    blob: &[u8],
+) -> Option<T> {
+    match rmp_serde::from_slice(blob) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            tracing::warn!(table, error = %e, "store_row_undecodable_skipped");
+            None
+        }
+    }
+}
+
+/// [`decode_row`] for the JSON tables (settings lists).
+pub(crate) fn decode_json_row<T: serde::de::DeserializeOwned>(
+    table: &'static str,
+    json: &str,
+) -> Option<T> {
+    match serde_json::from_str(json) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            tracing::warn!(table, error = %e, "store_row_undecodable_skipped");
+            None
+        }
+    }
+}
+
+/// Request id of a request card and whether it is still open, exactly as
+/// `load_orchestrator_state_uncached` counts open requests. `None` for any other item.
+fn request_state(kind: &TurnItemKind) -> Option<(&str, bool)> {
+    match kind {
+        TurnItemKind::ApprovalRequest {
+            request_id,
+            decision,
+            ..
+        } => Some((request_id, decision.is_none())),
+        TurnItemKind::UserInputRequest {
+            request_id, answer, ..
+        } => Some((request_id, answer.is_none())),
+        TurnItemKind::SecretRequest {
+            request_id,
+            answered,
+            ..
+        } => Some((request_id, !*answered)),
+        TurnItemKind::FeedbackRequest {
+            request_id,
+            response,
+            ..
+        } => Some((request_id, response.is_none())),
+        _ => None,
     }
 }
 
@@ -2287,6 +2765,16 @@ mod tests {
         assert_eq!(ordinals(&store), vec![1, 2, 3, 4, 5]);
     }
 
+    /// Audit C1: a damaged search index never keeps the store (and the daemon) from opening.
+    #[test]
+    fn damaged_search_index_is_rebuilt_at_open() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(seeded_store(dir.path()));
+        fs::write(dir.path().join("search_index/meta.json"), b"{ not json").unwrap();
+        let store = FondationStore::open(dir.path()).expect("the store opens");
+        assert_eq!(store.search("alpha", 5).unwrap().len(), 2);
+    }
+
     #[test]
     fn search_index_without_source_is_rebuilt_from_history() {
         let dir = tempfile::tempdir().unwrap();
@@ -2488,6 +2976,483 @@ mod tests {
         // The title field itself is reindexed: the new name finds the thread, the old one not.
         assert_eq!(store.search("calculator", 5).unwrap().len(), 1);
         assert!(store.search("old", 5).unwrap().is_empty());
+    }
+
+    fn test_env() -> EnvironmentDescriptor {
+        EnvironmentDescriptor {
+            environment_id: "env".into(),
+            name: "Mac".into(),
+            hostname: "Mac".into(),
+            os: "macos".into(),
+            arch: "aarch64".into(),
+            always_on: false,
+            protocol_version: 1,
+            daemon_version: "0".into(),
+            idle_rss_kb: 0,
+            routes: vec![],
+            tailscale_ip: None,
+            quic_port: None,
+            capabilities: vec![],
+        }
+    }
+
+    fn count(store: &FondationStore, sql: &str) -> i64 {
+        store.conn.lock().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    fn streaming(thread: &str, ordinal: u64, text: &str, done: bool) -> TurnItem {
+        TurnItem {
+            id: format!("itm_{thread}_reply"),
+            run_id: "run_s".into(),
+            ..item(
+                thread,
+                ordinal,
+                TurnItemKind::AssistantMessage {
+                    text: text.into(),
+                    streaming: !done,
+                },
+            )
+        }
+    }
+
+    fn upsert(store: &FondationStore, key: &str, it: TurnItem) -> Vec<(u64, DomainEvent)> {
+        let d = Decision {
+            events: vec![DomainEvent::TurnItemUpserted(it)],
+            effects: vec![],
+            affected_thread_id: Some("t1".into()),
+        };
+        store.commit_decision(key, &d, 1_000).unwrap().1
+    }
+
+    /// Audit C1: one row this build cannot read (a newer build's enum value, damage) never
+    /// fails the state, the shell, the lists or the archive migration at open.
+    #[test]
+    fn unreadable_project_and_thread_rows_are_skipped_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let store = seeded_store(dir.path());
+            let conn = store.conn.lock();
+            conn.execute(
+                "INSERT INTO proj_projects (id, payload, updated_at) VALUES ('p_bad', x'c1', 5)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO proj_threads (id, project_id, payload, updated_at) VALUES ('t_bad', 'p1', x'c1', 5)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO proj_threads (id, project_id, settled_at, payload, updated_at) VALUES ('t_bad2', 'p1', 9, x'c1', 5)",
+                [],
+            )
+            .unwrap();
+            // A legacy archive mark on the unreadable thread: the migration at open used it.
+            conn.execute(
+                "INSERT INTO kv_settings (key, json, updated_at) VALUES ('kv:thread_archived:t_bad', '{\"archived_at_ms\":3}', 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = FondationStore::open(dir.path()).expect("the store opens");
+        let st = store.load_orchestrator_state_fresh().unwrap();
+        assert!(st.threads.contains_key("t1") && !st.threads.contains_key("t_bad"));
+        assert!(st.projects.contains_key("p1"));
+        let shell = store.get_shell_snapshot(test_env()).unwrap();
+        assert_eq!(shell.active_threads.len(), 1);
+        assert_eq!(store.list_projects().unwrap().len(), 1);
+        assert!(store.get_settled_threads(10).unwrap().is_empty());
+        assert!(store.get_settled_threads_page(10, 0).unwrap().is_empty());
+        assert!(store.get_archived_threads(None, None).unwrap().is_empty());
+        assert_eq!(store.get_active_threads_page(10, 0).unwrap().len(), 1);
+        // The next command still commits.
+        let d = decide(
+            &st,
+            OrchestrationCommand::UpdateThread {
+                thread_id: "t1".into(),
+                title: Some("Renamed".into()),
+                provider_instance_id: None,
+                model_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+                pinned: None,
+                group_name: None,
+                project_id: None,
+            },
+            300,
+        )
+        .unwrap();
+        store.commit_decision("rename", &d, 300).unwrap();
+    }
+
+    /// Audit C4 and C11: streaming snapshots are never logged, an item keeps one log row,
+    /// sequences only rise, and an item write moves its thread's `last_seq`.
+    #[test]
+    fn streaming_snapshots_stay_out_of_the_event_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        let rows_before = count(&store, "SELECT COUNT(*) FROM events");
+        let mut seqs = vec![];
+        for (i, text) in ["He", "Hello", "Hello wor"].iter().enumerate() {
+            let c = upsert(&store, &format!("s{i}"), streaming("t1", 8, text, false));
+            seqs.push(c[0].0);
+        }
+        assert_eq!(
+            count(&store, "SELECT COUNT(*) FROM events"),
+            rows_before,
+            "no snapshot row"
+        );
+        let c = upsert(&store, "final", streaming("t1", 8, "Hello world", true));
+        seqs.push(c[0].0);
+        // A later version of the same item replaces its row.
+        let c = upsert(&store, "final2", streaming("t1", 8, "Hello world!", true));
+        seqs.push(c[0].0);
+        assert_eq!(
+            count(&store, "SELECT COUNT(*) FROM events"),
+            rows_before + 1
+        );
+        assert!(seqs.windows(2).all(|w| w[1] > w[0]), "{seqs:?}");
+        // The text is kept by the projection.
+        let page = store.get_thread_page("t1", None, 50).unwrap();
+        assert!(matches!(
+            &page.items.last().unwrap().kind,
+            TurnItemKind::AssistantMessage { text, streaming: false } if text == "Hello world!"
+        ));
+        // C11: the item-only write moved the thread's sequence, stored and cached.
+        assert_eq!(page.thread.last_seq, *seqs.last().unwrap());
+        assert_eq!(
+            store.load_orchestrator_state().unwrap().threads["t1"].last_seq,
+            *seqs.last().unwrap()
+        );
+        assert_eq!(
+            store.load_orchestrator_state_fresh().unwrap().threads["t1"].last_seq,
+            *seqs.last().unwrap()
+        );
+        let shell = store.get_shell_snapshot(test_env()).unwrap();
+        assert_eq!(shell.cursor_seq, *seqs.last().unwrap());
+    }
+
+    /// Audit C4: old log rows, per-event receipts and outbox rows go; receipts that keep a
+    /// command idempotent stay, and the sequence never goes back.
+    #[test]
+    fn prune_history_drops_old_rows_and_keeps_the_sequence() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        let day = 24 * 3_600_000;
+        let now = 100 * day;
+        {
+            let conn = store.conn.lock();
+            for (key, at) in [
+                ("item_x_1_u", now - 2 * day),
+                ("done_r_old", now - 8 * day),
+                ("done_r_new", now - day),
+                ("qsend_r_old", now - 90 * day),
+                ("create_t_old", now - 90 * day),
+            ] {
+                conn.execute(
+                    "INSERT INTO command_receipts (idempotency_key, committed_seq, created_at) VALUES (?1, 1, ?2)",
+                    params![key, at],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO outbox_effects (thread_id, payload, status, created_at) VALUES ('t1', x'00', 'pending', ?1)",
+                params![now - 2 * day],
+            )
+            .unwrap();
+        }
+        let seq_before = current_seq(&store.conn.lock()).unwrap();
+        // Every seeded event dates from `created_at` 100-101 ms: far older than the window.
+        let report = store.prune_history(now).unwrap();
+        assert!(report.events > 0);
+        assert!(report.outbox >= 1);
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM outbox_effects"), 0);
+        assert_eq!(
+            count(&store, "SELECT COUNT(*) FROM events"),
+            1,
+            "the newest row stays"
+        );
+        let kept: Vec<String> = {
+            let conn = store.conn.lock();
+            let mut stmt = conn
+                .prepare("SELECT idempotency_key FROM command_receipts ORDER BY idempotency_key")
+                .unwrap();
+            stmt.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert!(!kept.contains(&"item_x_1_u".to_string()));
+        assert!(!kept.contains(&"done_r_old".to_string()));
+        for k in [
+            "done_r_new",
+            "qsend_r_old",
+            "create_t_old",
+            "k1",
+            "k2",
+            "k3",
+        ] {
+            assert!(kept.contains(&k.to_string()), "{k} kept: {kept:?}");
+        }
+        assert_eq!(current_seq(&store.conn.lock()).unwrap(), seq_before);
+        // The next event continues above every sequence handed out before.
+        let c = upsert(&store, "after", streaming("t1", 8, "x", true));
+        assert!(c[0].0 > seq_before);
+        // Only the row the newer event made old; then nothing. Reclaim works twice (the first
+        // switches the file to incremental auto-vacuum).
+        assert_eq!(store.prune_history(now).unwrap().events, 1);
+        assert_eq!(store.prune_history(now).unwrap(), PruneReport::default());
+        store.reclaim_space().unwrap();
+        store.reclaim_space().unwrap();
+        assert!(
+            store.database_storage().unwrap().2,
+            "incremental auto-vacuum is on"
+        );
+        // The thread still dates from its first item, not from the pruned log.
+        assert_eq!(store.thread_resumed_at_ms("t1").unwrap(), Some(100));
+    }
+
+    /// Audit B14 and B17: queue edits keep the cached state (no full rebuild) and the count
+    /// always equals the queue rows.
+    #[test]
+    fn queue_edits_update_the_cache_and_the_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        let q = |id: &str| QueuedTurn {
+            run_id: id.into(),
+            text: format!("msg {id}"),
+            attachments: vec![],
+            queued_at_ms: 1,
+            sender: None,
+            provider_instance_id: None,
+            model_id: None,
+        };
+        let queue = |list: Vec<QueuedTurn>, front: bool| Decision {
+            events: list
+                .into_iter()
+                .map(|queued| DomainEvent::TurnQueued {
+                    thread_id: "t1".into(),
+                    queued,
+                    front,
+                })
+                .collect(),
+            effects: vec![],
+            affected_thread_id: Some("t1".into()),
+        };
+        store.load_orchestrator_state().unwrap();
+        store
+            .commit_decision("q", &queue(vec![q("a"), q("b"), q("c")], false), 1)
+            .unwrap();
+        store
+            .commit_decision("qf", &queue(vec![q("z")], true), 1)
+            .unwrap();
+        let ids = |st: &OrchestratorState| -> Vec<String> {
+            st.queued_turns["t1"]
+                .iter()
+                .map(|q| q.run_id.clone())
+                .collect()
+        };
+        assert!(store.state_cache.lock().is_some(), "queued: cache kept");
+        assert_eq!(
+            ids(&store.load_orchestrator_state().unwrap()),
+            ["z", "a", "b", "c"]
+        );
+        assert_eq!(
+            ids(&store.load_orchestrator_state_fresh().unwrap()),
+            ["z", "a", "b", "c"]
+        );
+
+        assert_eq!(store.peek_queued_turn("t1").unwrap().unwrap().run_id, "z");
+        assert_eq!(
+            store.take_queued_turn("t1", "a").unwrap().unwrap().run_id,
+            "a"
+        );
+        assert!(store.move_queued_turn("t1", "c", Some("z")).unwrap());
+        assert!(store.update_queued_turn_text("t1", "b", "edited").unwrap());
+        assert!(
+            store.state_cache.lock().is_some(),
+            "queue edits keep the cache"
+        );
+        let cached = store.load_orchestrator_state().unwrap();
+        let fresh = store.load_orchestrator_state_fresh().unwrap();
+        assert_eq!(ids(&cached), ["c", "z", "b"]);
+        assert_eq!(cached.queued_turns, fresh.queued_turns);
+        assert_eq!(cached.threads["t1"].queued_turns, 3);
+        assert_eq!(fresh.threads["t1"].queued_turns, 3);
+
+        // A thread summary carrying a drifted count is corrected from the queue rows.
+        let mut t = cached.threads["t1"].clone();
+        t.queued_turns = 9;
+        let d = Decision {
+            events: vec![DomainEvent::ThreadUpserted(t)],
+            effects: vec![],
+            affected_thread_id: Some("t1".into()),
+        };
+        let (_, published) = store.commit_decision("drift", &d, 2).unwrap();
+        assert!(matches!(&published[0].1, DomainEvent::ThreadUpserted(t) if t.queued_turns == 3));
+        assert_eq!(
+            store.load_orchestrator_state_fresh().unwrap().threads["t1"].queued_turns,
+            3
+        );
+        assert_eq!(store.pop_queued_turn("t1").unwrap().unwrap().run_id, "c");
+        assert_eq!(
+            store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
+            2
+        );
+    }
+
+    /// Audit C5: a checkpoint or a request card updates the cached state in place, the same
+    /// way a full rebuild reads it, instead of dropping the cache.
+    #[test]
+    fn checkpoints_and_requests_keep_the_cache_exact() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        store.load_orchestrator_state().unwrap();
+        let approval = |decision: Option<fondation_protocol::ApprovalDecision>| TurnItem {
+            id: "itm_apr".into(),
+            ..item(
+                "t1",
+                8,
+                TurnItemKind::ApprovalRequest {
+                    request_id: "apr_1".into(),
+                    title: "Run".into(),
+                    command: None,
+                    hook_digest: None,
+                    subagent_name: None,
+                    decision,
+                    preview_path: None,
+                    preview_target: None,
+                },
+            )
+        };
+        let checkpoint = item(
+            "t1",
+            9,
+            TurnItemKind::Checkpoint {
+                checkpoint_id: "cp_c".into(),
+                git_ref: "none".into(),
+                added: 0,
+                removed: 0,
+            },
+        );
+        for (key, it) in [("a1", approval(None)), ("c1", checkpoint)] {
+            upsert(&store, key, it);
+            assert!(store.state_cache.lock().is_some(), "{key}: cache kept");
+            let cached = store.load_orchestrator_state().unwrap();
+            let fresh = store.load_orchestrator_state_fresh().unwrap();
+            assert_eq!(cached.open_requests, fresh.open_requests);
+            assert_eq!(cached.last_checkpoint_id, fresh.last_checkpoint_id);
+        }
+        assert!(
+            store
+                .load_orchestrator_state()
+                .unwrap()
+                .open_requests
+                .contains_key("apr_1")
+        );
+        assert_eq!(
+            store.load_orchestrator_state().unwrap().last_checkpoint_id["t1"],
+            "cp_c"
+        );
+        upsert(
+            &store,
+            "a2",
+            approval(Some(fondation_protocol::ApprovalDecision::ApproveOnce)),
+        );
+        let cached = store.load_orchestrator_state().unwrap();
+        assert!(!cached.open_requests.contains_key("apr_1"));
+        assert_eq!(
+            cached.open_requests,
+            store.load_orchestrator_state_fresh().unwrap().open_requests
+        );
+    }
+
+    /// Audit C6: the fork's history is copied in the fork's own transaction, an unreadable
+    /// item is skipped and the source's "Conversation fork" card is not copied into the fork.
+    #[test]
+    fn fork_copies_history_in_its_transaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO proj_turn_items (id, thread_id, ordinal, payload, updated_at) VALUES ('itm_bad', 't1', 50, x'c1', 0)",
+                [],
+            )
+            .unwrap();
+        let st = store.load_orchestrator_state().unwrap();
+        let d = decide(
+            &st,
+            OrchestrationCommand::ForkThread {
+                new_thread_id: "t2".into(),
+                source_thread_id: "t1".into(),
+                up_to_ordinal: None,
+                title: None,
+            },
+            400,
+        )
+        .unwrap();
+        let fork = ForkCopy {
+            source_thread_id: "t1".into(),
+            target_thread_id: "t2".into(),
+            up_to_ordinal: None,
+        };
+        store
+            .commit_decision_with_fork("fork", &d, 400, Some(&fork))
+            .unwrap();
+        let items = store.load_items("t2", None).unwrap();
+        // Fork item + the six seeded items (ThreadCreated left out, the bad row skipped).
+        assert_eq!(items.len(), 7, "{items:?}");
+        assert!(matches!(items[0].kind, TurnItemKind::Fork { .. }));
+        assert!(
+            !items[1..]
+                .iter()
+                .any(|i| matches!(i.kind, TurnItemKind::Fork { .. }))
+        );
+        // Copied ordinals shift by one behind the fork item: the source's 7 becomes 8.
+        assert_eq!(
+            store.load_orchestrator_state().unwrap().next_ordinal["t2"],
+            9
+        );
+        assert_eq!(
+            store.search("zulu", 5).unwrap().len(),
+            2,
+            "the copy is searchable"
+        );
+    }
+
+    /// Audit C12, C13: whole threads load in one query, past the 200 items of a page.
+    #[test]
+    fn load_items_reads_past_a_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded_store(dir.path());
+        let d = Decision {
+            events: (8..=307)
+                .map(|o| {
+                    DomainEvent::TurnItemUpserted(item(
+                        "t1",
+                        o,
+                        TurnItemKind::AssistantMessage {
+                            text: format!("m{o}"),
+                            streaming: false,
+                        },
+                    ))
+                })
+                .collect(),
+            effects: vec![],
+            affected_thread_id: Some("t1".into()),
+        };
+        store.commit_decision("many", &d, 1).unwrap();
+        let all = store.load_items("t1", None).unwrap();
+        assert_eq!(all.len(), 307);
+        assert!(all.windows(2).all(|w| w[0].ordinal < w[1].ordinal));
+        assert_eq!(store.load_items("t1", Some(4)).unwrap().len(), 4);
+        assert_eq!(
+            store.get_item("itm_t1_250").unwrap().map(|i| i.ordinal),
+            Some(250)
+        );
+        assert!(store.get_item("nope").unwrap().is_none());
     }
 
     #[test]

@@ -722,8 +722,9 @@ impl FondationStore {
             {
                 let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;
                 for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                    let p: Project = rmp_serde::from_slice(&r?)?;
-                    projects.insert(p.id, p.name);
+                    if let Some(p) = crate::decode_row::<Project>("proj_projects", &r?) {
+                        projects.insert(p.id, p.name);
+                    }
                 }
             }
             let mut titles: HashMap<String, String> = HashMap::new();

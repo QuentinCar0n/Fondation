@@ -14,6 +14,9 @@
 //!   interrupted turns after restart" is on and the provider can resume its native session, a
 //!   new turn resumes it at once (restart_resume.rs); otherwise the row offers "Retry".
 //!
+//! Then every idle or completed thread that still has queued messages sends the next one: a
+//! restart between a turn's end and its queue drain left them waiting forever (audit B4).
+//!
 //! CLI subcommands (`fondationd thread list` while the daemon runs) must never call this.
 
 use std::sync::Arc;
@@ -35,7 +38,10 @@ pub const INTERRUPTED_EXIT_CODE: i32 = 130;
 
 /// Rows of run `run_id` that a restart cut mid-call, closed: a command gets
 /// [`INTERRUPTED_EXIT_CODE`], a tool still `running` becomes `stopped`, a reply cut mid-text
-/// stops streaming (it kept its typing cursor forever).
+/// stops streaming (it kept its typing cursor forever), and every request card the dead process
+/// was waiting on closes (B9: answering one showed success and did nothing). Cards close as the
+/// orchestrator closes them on a stop: an approval is denied `stopped`, a question gets
+/// [`fondation_protocol::USER_INPUT_CLOSED`], a secret `cancelled`, a feedback `decline`.
 pub fn cut_rows(items: &[TurnItem], run_id: &str, now_ms: i64) -> Vec<TurnItem> {
     items
         .iter()
@@ -56,6 +62,20 @@ pub fn cut_rows(items: &[TurnItem], run_id: &str, now_ms: i64) -> Vec<TurnItem> 
                 TurnItemKind::UserInputRequest { answer, .. } if answer.is_none() => {
                     *answer = Some(fondation_protocol::USER_INPUT_CLOSED.to_string());
                 }
+                TurnItemKind::ApprovalRequest { decision, .. } if decision.is_none() => {
+                    *decision = Some(fondation_protocol::ApprovalDecision::Deny {
+                        feedback: Some("stopped".into()),
+                    });
+                }
+                TurnItemKind::SecretRequest {
+                    answered, status, ..
+                } if !*answered => {
+                    *answered = true;
+                    *status = "cancelled".into();
+                }
+                TurnItemKind::FeedbackRequest { response, .. } if response.is_none() => {
+                    *response = Some("decline".into());
+                }
                 _ => return None,
             }
             item.updated_at_ms = now_ms;
@@ -66,14 +86,15 @@ pub fn cut_rows(items: &[TurnItem], run_id: &str, now_ms: i64) -> Vec<TurnItem> 
 
 /// Closes the rows of an interrupted run (see [`cut_rows`]).
 fn close_cut_rows(rt: &Arc<FondationRuntime>, thread_id: &str, run_id: &str) {
-    let Ok(page) = rt.store.get_thread_page(thread_id, None, 200) else {
+    // The whole thread: a long turn can hold its open card more than a page back.
+    let Ok(items) = rt.store.load_items(thread_id, None) else {
         return;
     };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default();
-    for item in cut_rows(&page.items, run_id, now) {
+    for item in cut_rows(&items, run_id, now) {
         let _ = rt.dispatch(CommandEnvelope {
             idempotency_key: format!("boot_cut_{}_{}", item.id, uuid::Uuid::now_v7().simple()),
             command: OrchestrationCommand::ProviderItemUpserted { item },
@@ -159,7 +180,36 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             tracing::warn!(thread_id = %thread_id, run_id, error = %e, "restart_resume_failed");
         }
     }
+    drain_stranded_queues(rt);
     ended
+}
+
+/// Threads whose queue a restart stranded: idle or completed (nothing will end a turn to
+/// drain them) with messages still queued.
+pub fn stranded_queue_threads(state: &fondation_orchestrator::OrchestratorState) -> Vec<String> {
+    let mut ids: Vec<String> = state
+        .threads
+        .iter()
+        .filter(|(id, t)| {
+            matches!(t.run_state, RunState::Idle | RunState::Completed { .. })
+                && state.queued_turns.get(*id).is_some_and(|q| !q.is_empty())
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Sends the next queued message of every stranded thread (B4). A failed, cancelled or
+/// usage-limited thread keeps its queue held until the user resumes it, as before the restart.
+fn drain_stranded_queues(rt: &Arc<FondationRuntime>) {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return;
+    };
+    for thread_id in stranded_queue_threads(&state) {
+        let sent = rt.drain_turn_queue(&thread_id);
+        tracing::info!(thread_id = %thread_id, sent, "boot_recovery_queue_drained");
+    }
 }
 
 #[cfg(test)]
@@ -285,6 +335,47 @@ mod tests {
         ];
         let cut = cut_rows(&items, "r1", 9);
         assert_eq!(cut.len(), 4);
+        // B9: approval, secret and feedback cards of the dead run close too.
+        let cards = vec![
+            row(
+                "h",
+                "r1",
+                TurnItemKind::ApprovalRequest {
+                    request_id: "apr".into(),
+                    title: "Run".into(),
+                    command: None,
+                    hook_digest: None,
+                    subagent_name: None,
+                    decision: None,
+                    preview_path: None,
+                    preview_target: None,
+                },
+            ),
+            row(
+                "i",
+                "r1",
+                TurnItemKind::FeedbackRequest {
+                    request_id: "fb".into(),
+                    prompt: "Send?".into(),
+                    response: None,
+                    preview: None,
+                    trace: None,
+                },
+            ),
+        ];
+        let closed = cut_rows(&cards, "r1", 9);
+        assert_eq!(closed.len(), 2);
+        assert!(matches!(
+            &closed[0].kind,
+            TurnItemKind::ApprovalRequest {
+                decision: Some(fondation_protocol::ApprovalDecision::Deny { .. }),
+                ..
+            }
+        ));
+        assert!(matches!(
+            &closed[1].kind,
+            TurnItemKind::FeedbackRequest { response: Some(r), .. } if r == "decline"
+        ));
         assert!(matches!(
             &cut[3].kind,
             TurnItemKind::UserInputRequest { answer: Some(a), .. }
@@ -397,5 +488,91 @@ mod tests {
             200,
         )
         .expect("a recovered thread accepts the next turn");
+    }
+
+    /// B4: a restart between a turn's end and its queue drain left the messages waiting
+    /// forever. Boot sends the next one; a failed thread keeps its queue held.
+    #[tokio::test]
+    async fn boot_drains_queues_a_restart_stranded() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        commit(
+            &rt,
+            "project",
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Fondation".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        );
+        create_thread(&rt, "t1");
+        create_thread(&rt, "t2");
+        for (t, run) in [("t1", "r1"), ("t2", "r2")] {
+            send(&rt, t, run);
+            commit(
+                &rt,
+                &format!("started_{run}"),
+                OrchestrationCommand::ProviderTurnStarted {
+                    thread_id: t.into(),
+                    run_id: run.into(),
+                },
+            );
+            // Queued behind the running turn.
+            commit(
+                &rt,
+                &format!("queue_{run}"),
+                OrchestrationCommand::QueueTurn {
+                    thread_id: t.into(),
+                    run_id: format!("{run}_next"),
+                    text: "Next".into(),
+                    attachments: vec![],
+                    sender: None,
+                },
+            );
+        }
+        // t1 completed (checkpoint captured) and the daemon died before the drain.
+        for (key, cmd) in [
+            (
+                "done_r1",
+                OrchestrationCommand::ProviderTurnCompleted {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                },
+            ),
+            (
+                "cp_r1",
+                OrchestrationCommand::CheckpointCaptured {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                    checkpoint_id: "cp1".into(),
+                    git_ref: "none".into(),
+                    added: 0,
+                    removed: 0,
+                },
+            ),
+            (
+                "err_r2",
+                OrchestrationCommand::ProviderTurnFailed {
+                    thread_id: "t2".into(),
+                    run_id: "r2".into(),
+                    code: "x".into(),
+                    message: "x".into(),
+                    detail: None,
+                },
+            ),
+        ] {
+            commit(&rt, key, cmd);
+        }
+        assert!(matches!(run_state(&rt, "t1"), RunState::Completed { .. }));
+        let st = rt.store.load_orchestrator_state().unwrap();
+        assert_eq!(stranded_queue_threads(&st), vec!["t1".to_string()]);
+        assert!(crate::turn_queue::queue_held(&run_state(&rt, "t1"), 1));
+
+        reconcile_interrupted_runs(&rt);
+        assert_eq!(current_run_id(&run_state(&rt, "t1")), Some("r1_next"));
+        assert!(rt.store.list_queued_turns("t1").unwrap().is_empty());
+        // The failed thread waits for "Resume queue", as before the restart.
+        assert_eq!(rt.store.list_queued_turns("t2").unwrap().len(), 1);
+        assert!(matches!(run_state(&rt, "t2"), RunState::Failed { .. }));
     }
 }

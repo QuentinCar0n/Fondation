@@ -25,7 +25,6 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_orchestrator::Decision;
 use fondation_protocol::{
     CommandEnvelope, DomainEvent, OrchestrationCommand, RunState, TurnItem, TurnItemKind,
 };
@@ -693,58 +692,57 @@ pub fn receive(rt: &Arc<FondationRuntime>, body: ReceiveBody) -> Result<String, 
         },
     })?;
     let now = now_ms();
-    // The thread's own first items (if any) keep their ordinals; imported messages follow them.
-    let base = rt
-        .store
-        .load_orchestrator_state()
-        .ok()
-        .and_then(|s| s.next_ordinal.get(&thread_id).copied())
-        .unwrap_or(1)
-        .max(last_ordinal(rt, &thread_id) + 1);
-    let items: Vec<TurnItem> = body
-        .messages
-        .iter()
-        .enumerate()
-        .map(|(i, m)| TurnItem {
-            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-            thread_id: thread_id.clone(),
-            run_id: "run_handoff".into(),
-            ordinal: base + i as u64,
-            created_at_ms: now,
-            updated_at_ms: now,
-            kind: if m.role == "user" {
-                TurnItemKind::UserMessage {
-                    text: m.text.clone(),
-                    attachments: vec![],
-                    is_steer: false,
-                    sender: None,
-                }
-            } else {
-                TurnItemKind::AssistantMessage {
-                    text: m.text.clone(),
-                    streaming: false,
-                }
-            },
-        })
-        .collect();
-    let n = items.last().map(|i| i.ordinal).unwrap_or(0);
-    if !items.is_empty() {
-        let d = Decision {
-            events: items
-                .into_iter()
-                .map(DomainEvent::TurnItemUpserted)
-                .collect(),
-            effects: vec![],
-            affected_thread_id: Some(thread_id.clone()),
-        };
-        let (_, committed) = rt
-            .store
-            .commit_decision(&format!("handoff_import_{thread_id}"), &d, now)
-            .map_err(|e| e.to_string())?;
-        for (seq, ev) in committed {
-            let _ = rt.events_tx.send((seq, ev));
-        }
-    }
+    // C14: ordinals are chosen under the dispatch lock, from the state read there, so an item
+    // another writer adds meanwhile cannot take the same ones.
+    let mut n = 0;
+    rt.commit_projection(
+        &format!("handoff_import_{thread_id}"),
+        &thread_id,
+        |state| {
+            // The thread's own first items (if any) keep their ordinals; imported messages
+            // follow them.
+            let base = state
+                .next_ordinal
+                .get(&thread_id)
+                .copied()
+                .unwrap_or(1)
+                .max(last_ordinal(rt, &thread_id) + 1);
+            let items: Vec<TurnItem> = body
+                .messages
+                .iter()
+                .enumerate()
+                .map(|(i, m)| TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: thread_id.clone(),
+                    run_id: "run_handoff".into(),
+                    ordinal: base + i as u64,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                    kind: if m.role == "user" {
+                        TurnItemKind::UserMessage {
+                            text: m.text.clone(),
+                            attachments: vec![],
+                            is_steer: false,
+                            sender: None,
+                        }
+                    } else {
+                        TurnItemKind::AssistantMessage {
+                            text: m.text.clone(),
+                            streaming: false,
+                        }
+                    },
+                })
+                .collect();
+            n = items.last().map(|i| i.ordinal).unwrap_or(0);
+            Ok::<_, String>(
+                items
+                    .into_iter()
+                    .map(DomainEvent::TurnItemUpserted)
+                    .collect(),
+            )
+        },
+        |e| e,
+    )?;
     let arrival = Arrival {
         from_environment_id: body.source_environment_id.clone(),
         from_label: body.source_label.clone(),

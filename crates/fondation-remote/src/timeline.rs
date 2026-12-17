@@ -253,23 +253,8 @@ pub(crate) fn load_all_items(
     store: &FondationStore,
     thread_id: &str,
 ) -> Result<Vec<TurnItem>, String> {
-    let mut out: Vec<TurnItem> = Vec::new();
-    let mut before: Option<u64> = None;
-    loop {
-        let page = store
-            .get_thread_page(thread_id, before, 200)
-            .map_err(|e| e.to_string())?;
-        let earliest = page.items.first().map(|i| i.ordinal);
-        let has_earlier = page.has_earlier;
-        let mut chunk = page.items;
-        chunk.extend(out);
-        out = chunk;
-        match (has_earlier, earliest) {
-            (true, Some(e)) if e > 1 => before = Some(e),
-            _ => break,
-        }
-    }
-    Ok(out)
+    // One query, oldest first (C12: pages of 200 prepended one by one were quadratic).
+    store.load_items(thread_id, None).map_err(|e| e.to_string())
 }
 
 /// Charge toute la timeline jusqu'à `ordinal` inclus (pages de 200, du plus récent au plus ancien).
@@ -278,24 +263,12 @@ fn load_items_up_to(
     thread_id: &str,
     ordinal: u64,
 ) -> Result<Vec<TurnItem>, ApiError> {
-    let mut out: Vec<TurnItem> = Vec::new();
-    let mut before = Some(ordinal.saturating_add(1));
-    loop {
-        let page = rt
-            .store
-            .get_thread_page(thread_id, before, 200)
-            .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-        let earliest = page.items.first().map(|i| i.ordinal);
-        let has_earlier = page.has_earlier;
-        let mut chunk = page.items;
-        chunk.extend(out);
-        out = chunk;
-        match (has_earlier, earliest) {
-            (true, Some(e)) if e > 1 => before = Some(e),
-            _ => break,
-        }
-    }
-    Ok(out)
+    rt.store
+        .get_thread_page(thread_id, None, 1)
+        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
+    rt.store
+        .load_items(thread_id, Some(ordinal))
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 /// Traduit une erreur de l'orchestrateur en statut HTTP.

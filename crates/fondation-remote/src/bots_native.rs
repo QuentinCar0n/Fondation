@@ -1139,7 +1139,7 @@ mod tests {
     }
 
     /// Review T13 m2: a late drop of an older turn's guard leaves the thread's next run alone;
-    /// the guard of the current run still cancels it.
+    /// the guard of the current run still cancels it (from `Starting`, straight to `Cancelled`).
     #[tokio::test]
     async fn late_drop_never_cancels_the_next_run() {
         let dir = tempfile::tempdir().unwrap();
@@ -1190,7 +1190,11 @@ mod tests {
             run_id: "run_next",
             armed: true,
         });
-        assert!(cancel_requested(&rt));
+        // The current run's guard ends it: a run still `Starting` is cancelled at once.
+        assert!(matches!(
+            run_state(&rt, "thr_n"),
+            fondation_protocol::RunState::Cancelled { ref run_id } if run_id == "run_next"
+        ));
     }
 
     /// What a provider adapter was handed: MCP servers, notes, primary MCP URL.

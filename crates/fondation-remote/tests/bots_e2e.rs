@@ -3,7 +3,7 @@
 //! A fake `claude` (Python) reads the `--mcp-config` the daemon gave the bot's home thread, then,
 //! like Claude Code would, calls `initialize`, `tools/list` and each call of `calls.json` on the
 //! `fondation-computer` server; every result goes to its `log`, then it prints the final
-//! `report: done` (or, once, a usage limit when a `limit` file exists). The Fondation Computer Helper is the fake one of `fondation-bots`
+//! `report: done` (or, once, a usage limit that resets in 5 minutes when a `limit` file exists). The Fondation Computer Helper is the fake one of `fondation-bots`
 //! (`tests/support/fake_computer_helper.py`), injected with `bots_glue::install_with`: the
 //! repository's cargo config turns the default helper off (`FONDATION_COMPUTER_HELPER=none`).
 //! No real provider, helper or `~/.fondation/bots` folder is touched.
@@ -50,6 +50,12 @@ if "--input-format" in sys.argv:
         pass
 log("PROMPT", prompt)
 log("ARGV", sys.argv[1:])
+# Like Claude Code, the session transcript lives in the account folder the daemon names, so a
+# later `--resume s1` finds it (the daemon replays the conversation when it is missing).
+cfg_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+if cfg_dir:
+    os.makedirs(os.path.join(cfg_dir, "projects", "fake"), exist_ok=True)
+    open(os.path.join(cfg_dir, "projects", "fake", "s1.jsonl"), "a").close()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
 srv = json.loads(cfg)["mcpServers"].get("fondation-computer") if cfg else None
 if srv:
@@ -77,7 +83,8 @@ limit = os.path.join(here, "limit")
 if os.path.exists(limit):
     os.remove(limit)
     log("LIMIT", None)
-    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "Claude AI usage limit reached", "session_id": "s1"}))
+    # The CLI names the reset (`...|<epoch seconds>`): here 5 minutes from now.
+    print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "Claude AI usage limit reached|%d" % (int(time.time()) + 300), "session_id": "s1"}))
     sys.exit(0)
 print(json.dumps({"type": "result", "subtype": "success", "result": "report: done", "session_id": "s1"}))
 "#;
@@ -139,7 +146,11 @@ async fn spawn_daemon_at(
     let store = Arc::new(FondationStore::open(&state_dir.join("data")).unwrap());
     let assets = Arc::new(AssetStore::new(state_dir.join("assets")).unwrap());
     let reg = Arc::new(ProviderRegistry::default());
-    reg.register(Arc::new(ClaudeCliAdapter::new(PROVIDER, Some(bin))));
+    // Its own account folder: the real `~/.claude` is never read.
+    let account = format!("CLAUDE_CONFIG_DIR={}", agent_dir.join("claude").display());
+    reg.register(Arc::new(
+        ClaudeCliAdapter::new(PROVIDER, Some(bin)).with_config_dir_from_args(&[account]),
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let rt = FondationRuntime::new(id, store, assets, reg, port);

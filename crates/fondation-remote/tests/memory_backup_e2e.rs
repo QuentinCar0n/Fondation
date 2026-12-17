@@ -165,7 +165,24 @@ async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
     (rt, format!("http://127.0.0.1:{port}"))
 }
 
-fn send(rt: &Arc<FondationRuntime>, run: &str, text: &str) {
+/// Sends a turn once the previous one ended: the fake agent logs before it finishes, and a
+/// thread with a turn still running refuses a new `SendTurn`.
+async fn send(rt: &Arc<FondationRuntime>, run: &str, text: &str) {
+    for _ in 0..300 {
+        let state = rt.store.load_orchestrator_state().unwrap();
+        let busy = state.threads.get("t_mem").is_some_and(|t| {
+            matches!(
+                t.run_state,
+                fondation_protocol::RunState::Starting { .. }
+                    | fondation_protocol::RunState::Running { .. }
+                    | fondation_protocol::RunState::AwaitingInput { .. }
+            )
+        });
+        if !busy {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     rt.dispatch(CommandEnvelope {
         idempotency_key: format!("send_{run}"),
         command: OrchestrationCommand::SendTurn {
@@ -222,7 +239,7 @@ async fn backup_repository_memory_server_and_injection() {
     let http = reqwest::Client::new();
 
     // Not set up yet: no memory server in agent sessions.
-    send(&rt, "r0", "hello");
+    send(&rt, "r0", "hello").await;
     let lines = wait_log(&dir, "ARGV ").await;
     assert!(!lines[0].contains("fondation-memory"), "{}", lines[0]);
 
@@ -301,7 +318,8 @@ async fn backup_repository_memory_server_and_injection() {
         &rt,
         "r1",
         "Remember: we picked zstd level 3 for the event log",
-    );
+    )
+    .await;
     wait_log(&dir, "ARGV ").await;
     let mut pushed = String::new();
     for _ in 0..100 {
@@ -325,7 +343,7 @@ async fn backup_repository_memory_server_and_injection() {
     assert!(!pushed.contains("fake-token"));
 
     // Next turn: `fondation-memory` is in --mcp-config and --allowedTools, and answers.
-    send(&rt, "r2", "SEARCH what did we pick?");
+    send(&rt, "r2", "SEARCH what did we pick?").await;
     let lines = wait_log(&dir, "CALL ").await;
     let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
     let cfg: Value = serde_json::from_str(
@@ -378,7 +396,7 @@ async fn backup_repository_memory_server_and_injection() {
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["path"], "projects/memory-demo/MEMORY.md");
     assert!(!v["text"].as_str().unwrap().contains("abcdef123456"));
-    send(&rt, "r3", "plain turn");
+    send(&rt, "r3", "plain turn").await;
     let lines = wait_log(&dir, "ARGV ").await;
     assert!(
         !lines[0].contains("Durable facts"),
@@ -389,7 +407,7 @@ async fn backup_repository_memory_server_and_injection() {
         .send()
         .await
         .unwrap();
-    send(&rt, "r4", "plain turn again");
+    send(&rt, "r4", "plain turn again").await;
     let lines = wait_log(&dir, "ARGV ").await;
     let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
     let note = argv
@@ -452,7 +470,7 @@ async fn backup_repository_memory_server_and_injection() {
         .send()
         .await
         .unwrap();
-    send(&rt, "r5", "last");
+    send(&rt, "r5", "last").await;
     let lines = wait_log(&dir, "ARGV ").await;
     assert!(!lines[0].contains("fondation-memory"));
 }

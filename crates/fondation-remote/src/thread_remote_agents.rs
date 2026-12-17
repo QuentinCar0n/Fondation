@@ -15,7 +15,6 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_orchestrator::Decision;
 use fondation_protocol::{
     CommandEnvelope, DomainEvent, OrchestrationCommand, TurnItem, TurnItemKind,
 };
@@ -93,23 +92,24 @@ fn client(ms: u64) -> Option<reqwest::Client> {
 
 fn upsert_item(rt: &FondationRuntime, item: TurnItem) -> Result<(), String> {
     let thread_id = item.thread_id.clone();
-    let d = Decision {
-        events: vec![DomainEvent::TurnItemUpserted(item)],
-        effects: vec![],
-        affected_thread_id: Some(thread_id.clone()),
-    };
-    let (_, committed) = rt
-        .store
-        .commit_decision(
-            &format!("remote_agent_{}", uuid::Uuid::now_v7().simple()),
-            &d,
-            now_ms(),
-        )
-        .map_err(|e| e.to_string())?;
-    for (seq, ev) in committed {
-        let _ = rt.events_tx.send((seq, ev));
-    }
-    Ok(())
+    // C14: the ordinal is checked under the dispatch lock (a known item keeps its own, a new one
+    // whose ordinal another item took gets the next free one).
+    rt.commit_projection(
+        &format!("remote_agent_{}", uuid::Uuid::now_v7().simple()),
+        &thread_id,
+        |state| {
+            let mut command =
+                fondation_protocol::OrchestrationCommand::ProviderItemUpserted { item };
+            crate::item_ordinal::normalize(&rt.store, state, &mut command);
+            let fondation_protocol::OrchestrationCommand::ProviderItemUpserted { item } = command
+            else {
+                return Ok(vec![]);
+            };
+            Ok(vec![DomainEvent::TurnItemUpserted(item)])
+        },
+        |e| e,
+    )
+    .map(|_| ())
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,11 +256,13 @@ async fn api_list(
         if s != a.status {
             a.status = s.clone();
             changed = true;
+            // By id (C13: the page cap of 200 missed older cards).
             let item = rt
                 .store
-                .get_thread_page(&thread_id, None, 100_000)
+                .get_item(&a.item_id)
                 .ok()
-                .and_then(|p| p.items.into_iter().find(|i| i.id == a.item_id));
+                .flatten()
+                .filter(|i| i.thread_id == thread_id);
             if let Some(mut item) = item {
                 if let TurnItemKind::Subagent { status, .. } = &mut item.kind {
                     *status = s;

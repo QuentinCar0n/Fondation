@@ -21,6 +21,21 @@ pub async fn next_line_lossy<R>(
 where
     R: AsyncBufRead + Unpin,
 {
+    let mut skipped = 0;
+    next_line_counted(reader, buf, max, &mut skipped).await
+}
+
+/// [`next_line_lossy`] that adds one to `skipped` for each oversized line it drops, so the caller
+/// can tell the user a message was lost.
+pub async fn next_line_counted<R>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max: usize,
+    skipped: &mut usize,
+) -> std::io::Result<Option<String>>
+where
+    R: AsyncBufRead + Unpin,
+{
     loop {
         buf.clear();
         let n = (&mut *reader)
@@ -42,6 +57,7 @@ where
         }
         // Oversized: drop the rest of this line, then go on with the next one.
         tracing::warn!(max_bytes = max, "provider_stdout_line_too_long_skipped");
+        *skipped += 1;
         loop {
             buf.clear();
             let n = (&mut *reader)
@@ -88,6 +104,20 @@ mod tests {
         let mut input = vec![b'x'; 100];
         input.extend_from_slice(b"\nok\nend");
         assert_eq!(all(&input, 10).await, vec!["ok", "end"]);
+    }
+
+    #[tokio::test]
+    async fn oversized_lines_are_counted() {
+        let mut input = vec![b'x'; 100];
+        input.extend_from_slice(b"\nok\n");
+        let mut r = BufReader::new(&input[..]);
+        let mut buf = Vec::new();
+        let mut skipped = 0;
+        let first = next_line_counted(&mut r, &mut buf, 10, &mut skipped)
+            .await
+            .unwrap();
+        assert_eq!(first.as_deref(), Some("ok"));
+        assert_eq!(skipped, 1);
     }
 
     #[tokio::test]

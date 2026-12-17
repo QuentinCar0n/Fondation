@@ -19,7 +19,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use chrono::{Datelike, Local, TimeZone, Timelike};
-use fondation_orchestrator::Decision;
 use fondation_protocol::{DomainEvent, RunState};
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
@@ -855,42 +854,30 @@ pub fn schedule_options_router(rt: Arc<FondationRuntime>) -> Router {
 /// the next turn opens a new one; the timeline stays. Returns true when a session was dropped.
 /// A busy thread keeps its session (the queued turn continues it), like T3's fresh-session route.
 pub fn start_fresh_session(rt: &FondationRuntime, thread_id: &str) -> Result<bool, String> {
-    let state = rt
-        .store
-        .load_orchestrator_state()
-        .map_err(|e| e.to_string())?;
-    let Some(mut thread) = state.threads.get(thread_id).cloned() else {
-        return Err(format!("thread not found: {thread_id}"));
-    };
-    if matches!(
-        thread.run_state,
-        RunState::Starting { .. }
-            | RunState::Running { .. }
-            | RunState::AwaitingInput { .. }
-            | RunState::Compacting { .. }
-    ) || thread.provider_session_id.is_none()
-    {
-        return Ok(false);
-    }
-    thread.provider_session_id = None;
-    thread.updated_at_ms = now_ms();
-    let d = Decision {
-        events: vec![DomainEvent::ThreadUpserted(thread)],
-        effects: vec![],
-        affected_thread_id: Some(thread_id.to_string()),
-    };
-    let (_, committed) = rt
-        .store
-        .commit_decision(
-            &format!("sch_fresh_{thread_id}_{}", uuid::Uuid::now_v7().simple()),
-            &d,
-            now_ms(),
-        )
-        .map_err(|e| e.to_string())?;
-    for (seq, ev) in committed {
-        let _ = rt.events_tx.send((seq, ev));
-    }
-    Ok(true)
+    // C7: decided and written under the dispatch lock, from the state read there.
+    rt.commit_projection(
+        &format!("sch_fresh_{thread_id}_{}", uuid::Uuid::now_v7().simple()),
+        thread_id,
+        |state| {
+            let Some(mut thread) = state.threads.get(thread_id).cloned() else {
+                return Err(format!("thread not found: {thread_id}"));
+            };
+            if matches!(
+                thread.run_state,
+                RunState::Starting { .. }
+                    | RunState::Running { .. }
+                    | RunState::AwaitingInput { .. }
+                    | RunState::Compacting { .. }
+            ) || thread.provider_session_id.is_none()
+            {
+                return Ok(vec![]);
+            }
+            thread.provider_session_id = None;
+            thread.updated_at_ms = now_ms();
+            Ok(vec![DomainEvent::ThreadUpserted(thread)])
+        },
+        |e| e,
+    )
 }
 
 /// T3 `MIN_SCHEDULED_TASK_INTERVAL_MS` (contracts/scheduledTask.ts), in seconds.

@@ -1748,6 +1748,9 @@ mod tests {
         cwds: Mutex<Vec<std::path::PathBuf>>,
         /// Primary Fondation MCP server of every provider turn, in order.
         endpoints: Mutex<Vec<Option<String>>>,
+        /// When set, a turn stays open (as a real agent waiting on a card) instead of
+        /// returning at once, which the runtime would end as `provider_exited`.
+        hold: std::sync::atomic::AtomicBool,
     }
 
     #[async_trait::async_trait]
@@ -1787,6 +1790,9 @@ mod tests {
                 fondation_providers::session_mcp::claude_args(&req.session_mcp),
                 req.session_mcp.notes.clone(),
             ));
+            if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
             Ok(())
         }
         async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {
@@ -1895,6 +1901,47 @@ mod tests {
                 sender: None,
             },
         }
+    }
+
+    /// Starts a home turn and opens bot card `request_id` in it, as the bot engine does: the
+    /// pending answer is registered first, then the card is shown through `open_card`.
+    async fn open_bot_card(
+        r: &Rig,
+        run_id: &str,
+        request_id: &str,
+    ) -> fondation_bots::approvals::PendingCard {
+        r.adapter
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let bots = r.rt.bots.get().unwrap();
+        bots.host
+            .start_home_turn(HomeTurn {
+                thread_id: r.home.clone(),
+                run_id: run_id.into(),
+                text: "go".into(),
+                sender: None,
+                system_notes: vec![],
+                mode: BotMode::Supervised,
+            })
+            .unwrap();
+        wait_for("running turn", || {
+            bots.host.current_run_id(&r.home).as_deref() == Some(run_id)
+        })
+        .await;
+        let pending = bots.approvals.register(BOT, &r.home, request_id);
+        bots.host
+            .open_card(&fondation_bots::CardRequest {
+                bot_id: BOT.into(),
+                bot_name: "Scout".into(),
+                thread_id: r.home.clone(),
+                request_id: request_id.into(),
+                title: "Click Save".into(),
+                detail: "click in TextEdit".into(),
+                preview_path: None,
+                preview_target: None,
+            })
+            .unwrap();
+        pending
     }
 
     fn plain_thread(rt: &Arc<FondationRuntime>, dir: &std::path::Path) -> String {
@@ -2997,7 +3044,7 @@ mod tests {
         assert_eq!(s.status(), StatusCode::OK, "reads stay open");
 
         // A card answer and a message into the home thread through `/api/dispatch`.
-        let pending = bots.approvals.register(BOT, &r.home, "botreq_i11");
+        let pending = open_bot_card(&r, "run_i11", "botreq_i11").await;
         let answer = |key: &str| {
             serde_json::to_value(CommandEnvelope {
                 idempotency_key: key.into(),
@@ -3573,20 +3620,22 @@ mod tests {
     /// card; the card keeps waiting for its home thread.
     #[tokio::test]
     async fn bot_card_answered_on_another_thread_is_ignored() {
-        let r = rig(false).await;
+        let r = rig(true).await;
         let other_dir = tempfile::tempdir().unwrap();
         let plain = plain_thread(&r.rt, other_dir.path());
-        let bots = r.rt.bots.get().unwrap();
-        let pending = bots.approvals.register(BOT, &r.home, "botreq_t2");
-        r.rt.dispatch(CommandEnvelope {
-            idempotency_key: "answer_elsewhere".into(),
-            command: OrchestrationCommand::RespondApproval {
-                thread_id: plain,
-                request_id: "botreq_t2".into(),
-                decision: ApprovalDecision::ApproveSession,
-            },
-        })
-        .unwrap();
+        let pending = open_bot_card(&r, "run_t2", "botreq_t2").await;
+        // The card is open on the home thread only: the answer is refused.
+        let err =
+            r.rt.dispatch(CommandEnvelope {
+                idempotency_key: "answer_elsewhere".into(),
+                command: OrchestrationCommand::RespondApproval {
+                    thread_id: plain,
+                    request_id: "botreq_t2".into(),
+                    decision: ApprovalDecision::ApproveSession,
+                },
+            })
+            .unwrap_err();
+        assert!(err.contains("botreq_t2"), "{err}");
         let cancel = tokio_util::sync::CancellationToken::new();
         assert_eq!(
             pending.wait(Duration::from_millis(300), &cancel).await,
@@ -3598,8 +3647,35 @@ mod tests {
     #[tokio::test]
     async fn bot_card_resolution_never_reaches_adapter() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
-        let pending = bots.approvals.register(BOT, &r.home, "botreq_t1");
+        let pending = open_bot_card(&r, "run_t1", "botreq_t1").await;
+        // A regular request opens in the same run next to the bot card.
+        let now = now_ms();
+        r.rt.dispatch(CommandEnvelope {
+            idempotency_key: "open_plain".into(),
+            command: OrchestrationCommand::ProviderRequestOpened {
+                thread_id: r.home.clone(),
+                run_id: "run_t1".into(),
+                item: TurnItem {
+                    id: "itm_req_plain".into(),
+                    thread_id: r.home.clone(),
+                    run_id: "run_t1".into(),
+                    ordinal: r.rt.next_ordinal(&r.home),
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                    kind: TurnItemKind::ApprovalRequest {
+                        request_id: "req_plain".into(),
+                        title: "Run tests".into(),
+                        command: Some("cargo test".into()),
+                        hook_digest: None,
+                        subagent_name: None,
+                        decision: None,
+                        preview_path: None,
+                        preview_target: None,
+                    },
+                },
+            },
+        })
+        .unwrap();
         r.rt.dispatch(CommandEnvelope {
             idempotency_key: "answer_bot".into(),
             command: OrchestrationCommand::RespondApproval {
@@ -3612,7 +3688,8 @@ mod tests {
         let cancel = tokio_util::sync::CancellationToken::new();
         let answer = pending.wait(Duration::from_secs(5), &cancel).await;
         assert_eq!(answer, CardAnswer::Session);
-        // A regular request on the same thread still reaches the adapter.
+        assert!(r.adapter.resolved.lock().is_empty());
+        // The regular request still reaches the adapter.
         r.rt.dispatch(CommandEnvelope {
             idempotency_key: "answer_plain".into(),
             command: OrchestrationCommand::RespondApproval {
@@ -3629,6 +3706,9 @@ mod tests {
     #[tokio::test]
     async fn open_and_close_card_use_the_thread_approval_flow() {
         let r = rig(true).await;
+        r.adapter
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let bots = r.rt.bots.get().unwrap();
         bots.host
             .start_home_turn(HomeTurn {

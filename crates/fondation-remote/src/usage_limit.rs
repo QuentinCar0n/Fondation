@@ -198,6 +198,29 @@ mod tests {
             },
         })
         .unwrap();
+        // The limit hits a live run: the turn is committed without running its effects (no
+        // provider is registered here), so the run stays `Starting` until the limit arrives.
+        let state = rt.store.load_orchestrator_state().unwrap();
+        let start = fondation_orchestrator::decide(
+            &state,
+            OrchestrationCommand::SendTurn {
+                sender: None,
+                model_options: None,
+                thread_id: tid.into(),
+                run_id: format!("run_{tid}"),
+                text: "go".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+            crate::now_ms(),
+        )
+        .unwrap();
+        rt.store
+            .commit_decision(&format!("st_{tid}"), &start, crate::now_ms())
+            .unwrap();
         rt.dispatch(CommandEnvelope {
             idempotency_key: format!("ul_{tid}"),
             command: OrchestrationCommand::ProviderUsageLimited {

@@ -21,6 +21,7 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+#[cfg(test)]
 use fondation_orchestrator::Decision;
 use fondation_protocol::{DomainEvent, RunState, TurnItem, TurnItemKind};
 use serde::{Deserialize, Serialize};
@@ -183,25 +184,30 @@ fn find_request(
     }
 }
 
+/// Commits `events` under the dispatch lock (C7).
 fn commit(
     rt: &FondationRuntime,
     key: String,
     thread_id: &str,
     events: Vec<DomainEvent>,
 ) -> Result<(), ApiError> {
-    let d = Decision {
-        events,
-        effects: vec![],
-        affected_thread_id: Some(thread_id.to_string()),
-    };
-    let (_, committed) = rt
-        .store
-        .commit_decision(&key, &d, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    for (seq, ev) in committed {
-        let _ = rt.events_tx.send((seq, ev));
-    }
-    Ok(())
+    rt.commit_projection(&key, thread_id, |_| Ok(events), internal_error)
+        .map(|_| ())
+}
+
+fn internal_error(e: String) -> ApiError {
+    (StatusCode::INTERNAL_SERVER_ERROR, e)
+}
+
+/// The thread can drop its session or its worktree: no turn is live.
+fn thread_busy(state: &RunState) -> bool {
+    matches!(
+        state,
+        RunState::Starting { .. }
+            | RunState::Running { .. }
+            | RunState::AwaitingInput { .. }
+            | RunState::Compacting { .. }
+    )
 }
 
 async fn api_respond_handoff(
@@ -377,55 +383,48 @@ async fn api_fresh_session(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<FreshSessionResult>, ApiError> {
-    let state = rt
-        .store
-        .load_orchestrator_state()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
-        (
-            StatusCode::NOT_FOUND,
-            format!("thread not found: {thread_id}"),
-        )
-    })?;
-    if matches!(
-        thread.run_state,
-        RunState::Starting { .. }
-            | RunState::Running { .. }
-            | RunState::AwaitingInput { .. }
-            | RunState::Compacting { .. }
-    ) {
-        return Err((StatusCode::CONFLICT, format!("thread is busy: {thread_id}")));
-    }
-    if thread.provider_session_id.is_none() {
-        return Ok(Json(FreshSessionResult { reset: false }));
-    }
-    thread.provider_session_id = None;
-    thread.updated_at_ms = now_ms();
-    commit(
-        &rt,
-        format!("fresh_session_{thread_id}_{}", now_ms()),
+    let now = now_ms();
+    // C7: the thread is read and written under the dispatch lock, never from a stale copy.
+    let reset = rt.commit_projection(
+        &format!("fresh_session_{thread_id}_{now}"),
         &thread_id,
-        vec![DomainEvent::ThreadUpserted(thread)],
-    )?;
-    // T3 ThreadFeed "New session" divider: marks where the fresh context starts in the transcript.
-    let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
-    let item = fondation_protocol::TurnItem {
-        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-        thread_id: thread_id.clone(),
-        run_id: "fresh_session".into(),
-        ordinal,
-        created_at_ms: now_ms(),
-        updated_at_ms: now_ms(),
-        kind: fondation_protocol::TurnItemKind::SystemNotice {
-            level: "fresh_session".into(),
-            message: "New session".into(),
+        |state| {
+            let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
+                (
+                    StatusCode::NOT_FOUND,
+                    format!("thread not found: {thread_id}"),
+                )
+            })?;
+            if thread_busy(&thread.run_state) {
+                return Err((StatusCode::CONFLICT, format!("thread is busy: {thread_id}")));
+            }
+            if thread.provider_session_id.is_none() {
+                return Ok(vec![]);
+            }
+            thread.provider_session_id = None;
+            thread.updated_at_ms = now;
+            // T3 ThreadFeed "New session" divider: marks where the fresh context starts.
+            let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
+            let item = fondation_protocol::TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: thread_id.clone(),
+                run_id: "fresh_session".into(),
+                ordinal,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: fondation_protocol::TurnItemKind::SystemNotice {
+                    level: "fresh_session".into(),
+                    message: "New session".into(),
+                },
+            };
+            Ok(vec![
+                DomainEvent::ThreadUpserted(thread),
+                DomainEvent::TurnItemUpserted(item),
+            ])
         },
-    };
-    let _ = rt.dispatch(fondation_protocol::CommandEnvelope {
-        idempotency_key: format!("fresh_notice_{}", item.id),
-        command: fondation_protocol::OrchestrationCommand::ProviderItemUpserted { item },
-    });
-    Ok(Json(FreshSessionResult { reset: true }))
+        internal_error,
+    )?;
+    Ok(Json(FreshSessionResult { reset }))
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -438,34 +437,34 @@ async fn api_work_locally(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<WorkLocallyResult>, ApiError> {
-    let state = rt
-        .store
-        .load_orchestrator_state()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
-        (
-            StatusCode::NOT_FOUND,
-            format!("thread not found: {thread_id}"),
-        )
-    })?;
-    if thread.worktree_path.is_none()
-        && thread
-            .branch
-            .as_deref()
-            .is_none_or(|b| !b.starts_with("fondation/"))
-    {
-        return Ok(Json(WorkLocallyResult { changed: false }));
-    }
-    thread.worktree_path = None;
-    thread.branch = None;
-    thread.updated_at_ms = now_ms();
-    commit(
-        &rt,
-        format!("work_locally_{thread_id}_{}", now_ms()),
+    let now = now_ms();
+    // C7: read and written under the dispatch lock.
+    let changed = rt.commit_projection(
+        &format!("work_locally_{thread_id}_{now}"),
         &thread_id,
-        vec![DomainEvent::ThreadUpserted(thread)],
+        |state| {
+            let mut thread = state.threads.get(&thread_id).cloned().ok_or_else(|| {
+                (
+                    StatusCode::NOT_FOUND,
+                    format!("thread not found: {thread_id}"),
+                )
+            })?;
+            if thread.worktree_path.is_none()
+                && thread
+                    .branch
+                    .as_deref()
+                    .is_none_or(|b| !b.starts_with("fondation/"))
+            {
+                return Ok(vec![]);
+            }
+            thread.worktree_path = None;
+            thread.branch = None;
+            thread.updated_at_ms = now;
+            Ok(vec![DomainEvent::ThreadUpserted(thread)])
+        },
+        internal_error,
     )?;
-    Ok(Json(WorkLocallyResult { changed: true }))
+    Ok(Json(WorkLocallyResult { changed }))
 }
 
 #[cfg(test)]

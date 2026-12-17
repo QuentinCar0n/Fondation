@@ -332,13 +332,14 @@ pub async fn request_secret(rt: &Arc<FondationRuntime>, args: &Value) -> Result<
     }
     let st = rt.store.load_orchestrator_state().unwrap_or_default();
     let ord = *st.next_ordinal.get(&tid).unwrap_or(&2);
-    // Inside a running turn the card belongs to that run; outside any turn it uses "secret" and the
-    // thread returns to idle once answered.
+    // Inside a live turn (also one already waiting on another card) the card belongs to that run.
+    // Outside any turn it is a standalone card (B11): shown and counted, the run state untouched,
+    // so the thread can still take messages and a checkpoint never wipes it.
     let run_id = match st.threads.get(&tid).map(|t| &t.run_state) {
-        Some(RunState::Running { run_id, .. }) | Some(RunState::Starting { run_id, .. }) => {
-            run_id.clone()
-        }
-        _ => "secret".to_string(),
+        Some(RunState::Running { run_id, .. })
+        | Some(RunState::Starting { run_id, .. })
+        | Some(RunState::AwaitingInput { run_id, .. }) => run_id.clone(),
+        _ => fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.to_string(),
     };
     let item = TurnItem {
         id: format!("itm_{}", uuid::Uuid::now_v7().simple()),

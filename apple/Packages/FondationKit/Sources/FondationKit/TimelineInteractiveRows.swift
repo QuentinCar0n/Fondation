@@ -50,10 +50,24 @@ public extension EnvironmentValues {
     }
 }
 
+/// [bots] Design v4 on the Mac: draws each approval card of a bot's thread (open card or answered
+/// trace), in the thread. Set by the Mac bot page; nil everywhere else.
+public struct TimelineBotApprovalItem: Sendable {
+    public let make: @MainActor @Sendable (_ item: TurnItem, _ callbacks: TurnItemCallbacks) -> AnyView
+    public init(_ make: @escaping @MainActor @Sendable (_ item: TurnItem, _ callbacks: TurnItemCallbacks) -> AnyView) {
+        self.make = make
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var timelineBotApprovalItem: TimelineBotApprovalItem? = nil
+}
+
 /// Une fois tranchée, la demande reste dans la timeline comme trace T3 "Approval requested · <commande>".
 public struct TimelineApprovalRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
+    @Environment(\.timelineBotApprovalItem) private var botItem
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var responding = false
@@ -80,7 +94,9 @@ public struct TimelineApprovalRow: View {
     @Environment(\.timelineBotPanelRequestIds) private var panelIds
 
     public var body: some View {
-        if isBot {
+        if isBot, let botItem {
+            botItem.make(item, callbacks)
+        } else if isBot {
             if pending, let reqId = item.kind.requestId, panelIds?.contains(reqId) == true {
                 // [bots] The Mac bot page's bottom panel asks for it: nothing here until it is answered.
                 Color.clear.frame(height: 0).accessibilityHidden(true)

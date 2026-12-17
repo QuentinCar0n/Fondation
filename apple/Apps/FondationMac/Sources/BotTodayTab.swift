@@ -78,7 +78,7 @@ struct BotTodayTab: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .todayCard(scheme, tint: BotProactiveStyle.pink)
+        .todayCard(scheme)
     }
 
     private func enable() {
@@ -394,9 +394,10 @@ struct TodayTile: View {
         Image(systemName: symbol)
             .font(.system(size: size * 0.45, weight: .semibold))
             .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(tint)
+            // [bots] Design v4: monochrome. The tint is kept by callers but no longer drawn.
+            .foregroundStyle(Color.primary.opacity(0.8))
             .frame(width: size, height: size)
-            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(tint.opacity(0.14)))
+            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(Color.primary.opacity(0.08)))
             .accessibilityHidden(true)
     }
 }
@@ -458,7 +459,7 @@ private struct TodayEmpty: View {
     }
 }
 
-/// Small button of a card: quiet by default, filled pink for the main action.
+/// Small button of a card: quiet by default, a label-colored capsule for the main action.
 struct TodayButton: View {
     let title: String
     var primary = false
@@ -492,12 +493,12 @@ struct TodayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? Color.white : T3.fg(scheme))
-            .padding(.horizontal, 10)
+            .foregroundStyle(primary ? (scheme == .dark ? Color.black : Color.white) : T3.fg(scheme))
+            .padding(.horizontal, 12)
             .frame(height: 26)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(primary ? BotProactiveStyle.pink : T3.fg(scheme).opacity(scheme == .dark ? 0.09 : 0.06))
+                Capsule()
+                    .fill(primary ? (scheme == .dark ? Color.white : Color.black) : T3.fg(scheme).opacity(scheme == .dark ? 0.09 : 0.06))
             )
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

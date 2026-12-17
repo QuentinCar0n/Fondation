@@ -65,10 +65,17 @@ enum PadEntry: Equatable {
             tab = .chats
             if root || chatsPath.isEmpty { chatsPath = [.screen(r)] } else { chatsPath[chatsPath.count - 1] = .screen(r) }
         case .replaceTop(let threadId, let instant):
-            guard instant, case .draft(let pid) = chatsSelection else { return }
-            if let state = inspectors.removeValue(forKey: Self.draftKey(pid)) { inspectors[threadId] = state }
-            chatsSelection = .thread(threadId)
-            chatsPath = []
+            if instant {
+                // Premier envoi depuis l'accueil ou un brouillon ; ignoré sur un autre fil.
+                switch chatsSelection {
+                case nil: guard tab == .chats else { return }
+                case .draft: break
+                default: return
+                }
+            }
+            if let key = Self.inspectorKey(chatsSelection), key != threadId,
+               let state = inspectors.removeValue(forKey: key) { inspectors[threadId] = state }
+            select(.thread(threadId))
         case .threadNotFound(let id):
             unavailableThreads.insert(id)
             if chatsSelection == .thread(id) { chatsSelection = nil; chatsPath = [] }
@@ -115,7 +122,16 @@ enum PadEntry: Equatable {
     /// Clé d'inspecteur d'un brouillon.
     static func draftKey(_ projectId: String?) -> String { "draft:\(projectId ?? "")" }
 
+    private static func inspectorKey(_ route: MobileRoute?) -> String? {
+        switch route {
+        case .thread(let id): id
+        case .draft(let pid): draftKey(pid)
+        default: nil
+        }
+    }
+
     private func select(_ route: MobileRoute) {
+        if case .thread(let id) = route { unavailableThreads.remove(id) }
         tab = .chats
         chatsSelection = route
         chatsPath = []

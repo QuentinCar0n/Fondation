@@ -470,7 +470,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         // suspended, a daemon restart) is replaced at once: the session resumes. Only a link
         // that dies right after coming up waits out the backoff, so it cannot spin.
         let stable = onlineAt.map { Date().timeIntervalSince($0) >= RelayLinkPolicy.stableLinkSeconds } ?? false
-        if stable { stableLinkLostAt = Date() }
+        if stable { stableLinkLostAt = Date(); backoff.reset() }
         onlineAt = nil
         generation += 1
         closeLink()
@@ -575,7 +575,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
             }
             self.deferred = []
             for p in retransmit { self.seal(p) }
-            self.backoff.reset()
+            // No backoff reset here: a link that dies right after coming up kept retrying every
+            // 0.3 s. `drop` resets it once the link has been stable (`stableLinkSeconds`).
             self.linkKind = { if case .direct = newLink { return .direct } else { return .relay } }()
             self.lastConnectMs = Int(Date().timeIntervalSince(self.connectStarted) * 1000)
             self.phase = .online
@@ -761,9 +762,11 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         c.stateUpdateHandler = nil
         do {
             let hello = try JSONSerialization.data(withJSONObject: ["v": 1, "device": keys.deviceID])
-            try await Self.directSend(c, hello)
-            let hs = try await withTimeout(Self.directTimeout * 2) {
-                try await self.handshake(
+            // Cancelling the connection is what ends a stuck send or receive: the timeout alone
+            // waited for them, so a silent LAN peer held the handshake gate and the relay forever.
+            let hs = try await withTimeout(Self.directTimeout * 2, onTimeout: { c.cancel() }) {
+                try await Self.directSend(c, hello)
+                return try await self.handshake(
                     sendRaw: { try await Self.directSend(c, $0) },
                     recvRaw: { try await Self.directRecv(c) })
             }
@@ -783,11 +786,15 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         }
     }
 
-    private func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
+    /// Runs `op` for at most `seconds`. A task group waits for every child, so `onTimeout` must
+    /// make `op` return (cancel its connection): task cancellation does not reach NWConnection.
+    private func withTimeout<T: Sendable>(_ seconds: TimeInterval, onTimeout: @escaping @Sendable () -> Void,
+                                          _ op: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { g in
             g.addTask { try await op() }
             g.addTask {
                 try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
+                onTimeout()
                 throw URLError(.timedOut)
             }
             let r = try await g.next()!

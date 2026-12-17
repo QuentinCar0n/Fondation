@@ -1241,6 +1241,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "fondation-auth",
+ "fondation-automations",
  "fondation-bots",
  "fondation-browser",
  "fondation-git",

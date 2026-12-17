@@ -19,6 +19,9 @@ struct MobileShellView: View {
     var embeddedThreadId: String? = nil
     var embeddedProjectId: String? = nil
     var embedded = false
+    /// Accueil (racine de la pile Chats, MobileHome.swift) : reste l'écran « New chat » même quand un fil
+    /// poussé par-dessus devient le fil sélectionné du store (retour par balayage sans flash du fil).
+    var homeDraft = false
 
     @State private var showSidebar = false
     @State private var showRightPanel = false
@@ -86,6 +89,8 @@ struct MobileShellView: View {
     /// T3 ThreadSettingsSheet : interrupteur "Thinking" (descripteur booléen) des modèles Claude et Cursor.
     @AppStorage("fondation.mobile.thinking") private var thinking = true
     @AppStorage("fondation.mobile.fastMode") private var fastModeOn = false
+    /// Settings › Chat › Model label in composer ("full" | "compact" | "icon", vide = défaut de l'appareil).
+    @AppStorage(MobileModelPickerPrefs.chipLabel) private var chipLabelRaw = ""
     @AppStorage("fondation.mobile.agent") private var agentPick = ""
     @AppStorage("fondation.mobile.followUp") private var followUpSetting = "queue"
 
@@ -144,7 +149,7 @@ struct MobileShellView: View {
                     MobileSidebar(store: store, searchQuery: $searchQuery, showSettled: $showSettled,
                                   isDrawer: true, onToggle: { withAnimation(.easeOut(duration: 0.2)) { showSidebar = false } },
                                   onOpen: open(thread:), onNewThread: startDraft, onPage: openPage)
-                        .frame(width: w - 12)
+                        .frame(width: max(0, w - 12))
                         .frame(maxHeight: .infinity)
                         .background(T3.sidebarOpaque(scheme).ignoresSafeArea())
                         .overlay(alignment: .trailing) { Rectangle().fill(T3.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
@@ -258,6 +263,8 @@ struct MobileShellView: View {
         }
         .onAppear {
             if embedded {
+                // Offline-first: the cached transcript is on screen from the first frame.
+                if let id = embeddedThreadId { store.showCachedPage(threadId: id) }
                 store.selectedThreadId = embeddedThreadId
                 if embeddedThreadId == nil {
                     store.currentPage = nil; draftProjectId = embeddedProjectId
@@ -265,6 +272,10 @@ struct MobileShellView: View {
                     if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
                     // [threads-A] T3 DraftThreadHeader reads the project folder's git status.
                     if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
+                    // Bouton "New chat" (+) : clavier ouvert sur le composer, après l'animation de la poussée.
+                    if MobileNewChat.takeFocusRequest() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { composerFocused = true }
+                    }
                 }
             }
             applyDebugEnvironment()
@@ -294,9 +305,11 @@ struct MobileShellView: View {
                                        branch: store.selectedThread?.branch ?? "",
                                        gitItems: AnyView(MobileThreadGitMenuItems(store: store, onReview: openReview, isDraft: embeddedThreadId == nil,
                                                                                   draftProjectId: embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil)),
-                                       projectName: currentProject?.name, machine: store.shell?.environment.name,
+                                       projectName: currentProject?.name,
+                                       machine: store.shell?.environment.name ?? (embeddedThreadId != nil ? store.environmentLabel : nil),
                                        working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
-                                       minimal: !isPad && embeddedThreadId == nil && store.selectedThreadId == nil))
+                                       minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil),
+                                       titleLoading: embeddedThreadId != nil))
         .modifier(MobileThreadGitSheets(store: store, onReview: openReview))
         // [ios-screens] Lien localhost d'un message : aperçu WKWebView (useOpenLocalPreview.ts).
         .environment(\.openURL, OpenURLAction { url in
@@ -489,7 +502,7 @@ struct MobileShellView: View {
         VStack(spacing: 0) {
             if !embedded { header(width: width) }
             ZStack(alignment: .bottom) {
-                if let tid = store.selectedThreadId, store.currentPage?.thread.id == tid || store.selectedThread != nil {
+                if !homeDraft, let tid = store.selectedThreadId, store.currentPage?.thread.id == tid || store.selectedThread != nil || tid == embeddedThreadId {
                     threadView(threadId: tid, width: width)
                 } else {
                     newThreadView(width: width)
@@ -536,7 +549,12 @@ struct MobileShellView: View {
         // [threads-B1] T3 ThreadScreenFallback « New thread » (Switching branch..., brouillon sans modèle).
         if embeddedThreadId == nil, b1DraftFallback != nil { return "New thread" }
         if embeddedThreadId == nil { return "New chat" }
-        return (store.selectedThread ?? store.currentPage?.thread)?.title ?? ""
+        // Offline-first: the cached page or the Settled list name the thread before the daemon answers.
+        if let t = (store.selectedThread ?? store.currentPage?.thread)?.title { return t }
+        if let tid = embeddedThreadId {
+            return (store.settledThreads.first { $0.id == tid } ?? store.archivedThreads.first { $0.id == tid })?.title ?? ""
+        }
+        return ""
     }
 
     /// Sous-titre T3 : "<projet> · <machine>".
@@ -546,7 +564,8 @@ struct MobileShellView: View {
     }
 
     private var currentProject: Project? {
-        if let t = store.selectedThread { return store.shell?.projects.first { $0.id == t.projectId } }
+        // Offline-first: the cached page knows the thread's project before the daemon answers.
+        if let t = store.selectedThread ?? store.currentPage?.thread { return store.shell?.projects.first { $0.id == t.projectId } }
         if let id = draftProjectId { return store.shell?.projects.first { $0.id == id } }
         return nil
     }
@@ -657,11 +676,12 @@ struct MobileShellView: View {
         if isPad { padNewThreadContent(width: width) } else { phoneNewThreadContent(width: width) }
     }
 
-    /// Écran « New chat » du téléphone (style app Claude) : logo Fondation flottant qui respire, salutation
-    /// serif, puis en bas la pastille du projet (et de la machine s'il y en a plusieurs), la ligne
+    /// Écran « New chat » du téléphone (style app Claude) : wordmark « Fondation Ultra » sur une lueur d'accent floue, salutation
+    /// discrète, puis en bas la pastille du projet (et de la machine s'il y en a plusieurs), la ligne
     /// checkout / branche / accès pour un projet git seulement, et le composer collé au clavier.
     private func phoneNewThreadContent(width: CGFloat) -> some View {
-        let colWidth = width - 24
+        // max(0, …): the first layout pass can measure 0 pt, and a negative frame warns at runtime.
+        let colWidth = max(0, width - 24)
         let pid = draftProjectId ?? embeddedProjectId
         let multipleEnvironments = MobileEnvironmentStore.shared.saved.count > 1 || !store.peers.isEmpty
         let showsGitRow = currentProject != nil && store.gitStatus?.isRepo != false
@@ -684,7 +704,9 @@ struct MobileShellView: View {
                     .frame(width: colWidth).padding(.top, 8)
             }
             Spacer(minLength: 16)
-            systemBanners.frame(width: colWidth).padding(.bottom, 6)
+            // Connection capsules rise in and fade out with the phase (StatusCapsule transition).
+            systemBanners.frame(width: colWidth).padding(.bottom, 8)
+                .animation(.spring(duration: 0.35, bounce: 0.12), value: MobileConnectionPhase.of(store))
             HStack(spacing: 6) {
                 MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
                                          onPick: { b1PickProject($0) })
@@ -720,17 +742,12 @@ struct MobileShellView: View {
     }
 
     private func padNewThreadContent(width: CGFloat) -> some View {
-        let colWidth = min(width - 24, 736)
+        let colWidth = max(0, min(width - 24, 736))
         return VStack(spacing: 0) {
             Spacer()
-            Text("What should we work on?")
-                .font(.system(size: isPad ? 30 : 24))
-                .kerning(isPad ? -0.75 : -0.4)
-                .foregroundStyle(T3.fg(scheme))
-                .multilineTextAlignment(.center)
-                .frame(height: 32)
+            // Same home hero as the iPhone (mark and serif greeting).
+            MobileNewChatHero()
                 .padding(.bottom, 8)
-                .accessibilityAddTraits(.isHeader)
             Menu {
                 Button("No project") { draftProjectId = nil }
                 ForEach(store.userProjects) { p in
@@ -768,7 +785,7 @@ struct MobileShellView: View {
                 Spacer()
                 permissionsMenu
             }
-            .frame(width: colWidth - 16)
+            .frame(width: max(0, colWidth - 16))
             .padding(.top, 8)
             systemBanners.frame(width: colWidth).padding(.top, 8)
             Spacer()
@@ -883,10 +900,14 @@ struct MobileShellView: View {
         let name = selectedModelOption?.shortLabel ?? modelLabel.name
         let full = selectedModelOption?.label ?? modelLabel.name
         return Button { showModelPicker.toggle() } label: {
+            let label = MobileModelPickerPrefs.resolvedChipLabel(chipLabelRaw)
             HStack(spacing: 6) {
                 MobileOptionLogo(option: selectedModelOption, size: 14)
-                Text(name).foregroundStyle(T3.controlFg(scheme))
-                Text(effortTitle).foregroundStyle(T3.fgMuted(scheme))
+                    .overlay(alignment: .topTrailing) {
+                        if label == "icon" { MobileEffortDot(effort: effort, size: 6).offset(x: 2, y: -2) }
+                    }
+                if label != "icon" { Text(name).foregroundStyle(T3.controlFg(scheme)) }
+                if label == "full" { Text(effortTitle).foregroundStyle(T3.fgMuted(scheme)) }
             }
             .font(.system(size: 14))
             .padding(.horizontal, 8)
@@ -1307,8 +1328,10 @@ struct MobileShellView: View {
     private var compactModelChip: some View {
         Button { showModelPicker = true } label: {
             let raw = shownModelRaw.isEmpty ? (fallbackModelId ?? "claude") : shownModelRaw
+            let label = MobileModelPickerPrefs.resolvedChipLabel(chipLabelRaw)
             MobileComposerModelChip(option: modelOptions.first { $0.id == raw }, fallback: raw,
-                                    effort: effort, fast: fastModeOn)
+                                    effort: effort, fast: fastModeOn,
+                                    showsDetail: label == "full", iconOnly: label == "icon")
                 .mobileZoomSource(.threadSettings, cornerRadius: 16) // [motion]
         }
         .buttonStyle(.plain)
@@ -1432,6 +1455,13 @@ struct MobileShellView: View {
         if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
             // Tour en cours : Queue (après le tour) ou Steer now (réoriente l'agent), comme T3.
             let action = followUp ?? MobileFollowUp(rawValue: followUpSetting) ?? .queue
+            // Provider picked for this thread while it works: steer and queue would drop the
+            // switch. Sent as a turn, the daemon queues it with its provider (handoff after the turn).
+            let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
+            if let current = store.selectedThread?.providerInstanceId, send.provider != current {
+                Task { await store.sendTurn(text: text, threadId: tid, provider: send.provider, modelId: send.model, runtimeMode: mode) }
+                return
+            }
             Task {
                 if action == .steer {
                     await store.steerRun(threadId: tid, text: text, declinePending: false)
@@ -1442,21 +1472,24 @@ struct MobileShellView: View {
         } else if let tid = store.selectedThreadId {
             // T3 : le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
             let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
-            // [threads-B1] T3 thread outbox : hors ligne, le message attend sur l'appareil (« Pending »).
+            // [threads-B1] T3 thread outbox : hors ligne, le message attend sur l'appareil (« Will send when connected »).
             if !store.isConnected && files.isEmpty {
                 MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
                 return
             }
             let fresh = freshSessionThreads.remove(tid) != nil
             let opts = turnOptions()
+            // One run id and idempotency key for this message: an outbox retry cannot run it twice.
+            let rid = MobileThreadOutbox.newRunId(), key = MobileThreadOutbox.newIdempotencyKey()
             Task {
                 if fresh { await store.startFreshSession(threadId: tid) }
                 else { await MobileThreadB1ComposerState.shared.compactFirstIfNeeded(store, threadId: tid) } // [threads-B1]
                 await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider,
                                      modelId: send.model, runtimeMode: mode, effort: opts.effort, thinking: opts.thinking,
-                                     fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects)
+                                     fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects, runId: rid, idempotencyKey: key)
                 if store.lastSendTurnStatus == 0 && files.isEmpty { // [threads-B1] l'hôte n'a pas répondu
-                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
+                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode,
+                                                      runId: rid, idempotencyKey: key)
                     return
                 }
                 // [threads-A] T3 outbox restoreRejectedQueuedMessage: a refused message returns to the composer.
@@ -1512,12 +1545,15 @@ struct MobileShellView: View {
                     return
                 }
                 MobileThreadB1ShareInbox.shared.consume(projectId: pid) // [threads-B1]
+                let rid = MobileThreadOutbox.newRunId(), key = MobileThreadOutbox.newIdempotencyKey()
                 await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider, modelId: send.model,
                                      runtimeMode: mode,
-                                     effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects)
+                                     effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects,
+                                     runId: rid, idempotencyKey: key)
                 // Premier message perdu (tunnel coupé) : même outbox que pour un fil existant, sinon retour au composer.
                 if store.lastSendTurnStatus == 0 && files.isEmpty {
-                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
+                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode,
+                                                      runId: rid, idempotencyKey: key)
                 } else if let refusal = store.sendTurnFailure {
                     promptText = text
                     sendRefusal = refusal
@@ -1570,16 +1606,24 @@ struct MobileShellView: View {
         if MobileConnectionPhase.of(store) == .unavailable && store.hasAttemptedConnection {
             // [ios-parity2] T3 connectionFloatingStatus « error » : aucun état connu, la connexion a échoué.
             MobileConnectionFailedPill(machine: machine, error: store.lastError) { store.retryConnectionNow() }
+                .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
         } else if MobileConnectionPhase.of(store) != .connected && store.hasAttemptedConnection {
             MobileReconnectBanner(machine: machine, detail: store.lastError ?? "") {
                 store.retryConnectionNow()
             }
+            .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
         } else if store.isConnected, let err = store.lastError, err != dismissedError {
             MobileErrorBanner(message: err) { dismissedError = err }
         }
     }
 
     // MARK: - Thread
+
+    /// Server start of the thread's running turn (`runState.startedAtMs`), for the live "Working for" header.
+    private func turnStartMs(threadId: String) -> Int64? {
+        if let page = store.currentPage, page.thread.id == threadId { return page.thread.runState.startedAtMs }
+        return store.shell?.activeThreads.first(where: { $0.id == threadId })?.runState.startedAtMs
+    }
 
     /// Bloc du fil, égalable : son body n'est réévalué que si l'élément, sa sortie ou le pli changent.
     @ViewBuilder
@@ -1590,6 +1634,16 @@ struct MobileShellView: View {
                 // [threads-B] T3 HandoffRow "Context handoff" / modelSwitch note (FondationKit TimelineHandoffRow).
                 TimelineHandoffItemRow(item: item)
                     .id(item.id)
+            } else if botChrome != nil, TimelineBlock.proactiveIds.contains(item.id) {
+                // [bots] A reply the bot wrote on its own (BotProactiveTimeline).
+                VStack(alignment: .leading, spacing: 6) {
+                    MobileProactiveBadge()
+                    MobileTimelineRow(item: item, output: item.kind.commandId.flatMap { store.commandOutputs[$0] }) {
+                        row(item, threadId: threadId).modifier(W4CopyThought(item: item))
+                    }
+                    .equatable()
+                }
+                .id(item.id)
             } else {
             MobileTimelineRow(item: item, output: item.kind.commandId.flatMap { store.commandOutputs[$0] }) {
                 row(item, threadId: threadId).modifier(W4CopyThought(item: item)) // [w4] « Copy thought »
@@ -1598,11 +1652,13 @@ struct MobileShellView: View {
             .id(item.id)
             }
         case .work(_, let items, let dur, let running):
+            let liveStart = running ? turnStartMs(threadId: threadId) : nil
             MobileWorkFoldRow(items: items, durationMs: dur, running: running,
-                              outputs: items.compactMap { $0.kind.commandId.flatMap { store.commandOutputs[$0] } }) {
+                              outputs: items.compactMap { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
+                              liveStartMs: liveStart) {
                 WorkedForRow(items: items, durationMs: dur, running: running, render: { it in
                     AnyView(row(it, threadId: threadId).modifier(W4CopyThought(item: it)).id(it.id))
-                }, trailing: agentsChip(runId: items.first?.runId, threadId: threadId))
+                }, trailing: agentsChip(runId: items.first?.runId, threadId: threadId), liveStartMs: liveStart)
             }
             .equatable()
             .id(block.id)
@@ -1640,11 +1696,12 @@ struct MobileShellView: View {
     /// Lignes du fil pour la variante UICollectionView : mêmes vues que le LazyVStack, une par id stable.
     private func timelineRows(threadId: String, colWidth: CGFloat) -> MobileTimelineRows {
         guard let page = store.currentPage, page.thread.id == threadId else {
-            // [threads-B] T3 OpeningThreadLoadingScreen : message au-dessus du spinner.
-            return MobileTimelineRows(rows: [MobileTimelineRowSpec(id: "loading", content: AnyView(VStack(spacing: 12) {
-                Text("Opening thread…").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                ProgressView()
-            }.frame(maxWidth: .infinity).padding(.top, 120)))])
+            // [threads-B] T3 OpeningThreadLoadingScreen, offline-first: nothing cached yet. The skeleton is an
+            // overlay over the whole timeline (MobileThreadSkeletonOverlay, see threadView), not a row, so it
+            // fills the screen and leaves the collection's layout alone; the connection state is the status
+            // pill above the composer, never a blocking screen. One empty row keeps the collection valid.
+            return MobileTimelineRows(rows: [MobileTimelineRowSpec(id: "loading", content: AnyView(
+                Color.clear.frame(height: 1).accessibilityHidden(true)))])
         }
         let machines = mobileTimelineMachines(store)
         let latestAssistant = embedded ? MobileTimelineLatest.assistantId(page) : nil // [chat-ui]
@@ -1721,7 +1778,63 @@ struct MobileShellView: View {
         // lignes qui ont une vue.
         return MobileTimelineRows(rows: rows,
                                   content: { wrap(timelineBlock(blocks[$0], threadId: threadId)) },
-                                  token: { timelineToken(blocks[$0], latestAssistantId: latestAssistant) })
+                                  token: { timelineToken(blocks[$0], latestAssistantId: latestAssistant) },
+                                  firstItem: { i in
+                                      let first = Self.blockItems(blocks[i]).first
+                                      return (first?.id, first?.ordinal)
+                                  })
+    }
+
+    private static func blockItems(_ b: TimelineBlock) -> [TurnItem] {
+        switch b {
+        case .item(let i): return [i]
+        case .work(_, let items, _, _): return items
+        case .agents(_, let items): return items
+        }
+    }
+
+    /// Position de lecture remise après un crash, un kill ou une éviction (ThreadScrollRestore) : ligne posée en
+    /// haut de l'écran par la collection, une fois.
+    @State private var scrollRestore: (threadId: String, rowId: String, offset: CGFloat)?
+
+    /// Attend la page du fil (copie hors ligne, puis page du démon), retrouve la ligne enregistrée, charge au
+    /// besoin quelques pages plus anciennes ; sinon le fil reste à sa fin.
+    private func runScrollRestore(threadId: String) async {
+        let positions = ThreadScrollPositions.shared
+        let base = store.baseURL.absoluteString
+        guard let saved = positions.restoreTarget(threadId: threadId, baseURL: base) else { return }
+        let start = Date()
+        var loads = 0
+        while !Task.isCancelled {
+            let waited = Date().timeIntervalSince(start)
+            if let page = store.currentPage, page.thread.id == threadId {
+                let run = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+                let rows = TimelineBlock.cached(page.items, workingRunId: run).map { b in
+                    (id: b.id, itemIds: Self.blockItems(b).map(\.id))
+                }
+                switch ThreadScrollRestore.plan(saved, rows: rows, firstOrdinal: page.items.first?.ordinal,
+                                                hasEarlier: page.hasEarlier, pageIsCached: store.currentPageIsCached,
+                                                waited: waited, earlierLoads: loads) {
+                case .row(let id, let offset):
+                    scrollRestore = (threadId, id, CGFloat(offset))
+                    return // la collection appelle finishRestore une fois la ligne posée
+                case .loadEarlier:
+                    loads += 1
+                    guard let before = page.gapBeforeOrdinal ?? page.items.first?.ordinal else { break }
+                    await store.loadThread(threadId, includeDiff: false, beforeOrdinal: before)
+                    continue
+                case .bottom:
+                    positions.finishRestore(threadId: threadId)
+                    return
+                case .wait:
+                    break
+                }
+            } else if waited > 15 {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        positions.finishRestore(threadId: threadId)
     }
 
     /// Message lu à voix haute dans ce fil ("Jump to current" y ramène, IOS-0597). Même recherche que le Mac.
@@ -1769,9 +1882,19 @@ struct MobileShellView: View {
                                  focusId: quoteJumpId ?? readAloudItemId(threadId: threadId),
                                  focusRequest: voice.jumpRequest + quoteJumpToken,
                                  onFocusAway: { away in if voice.awayFromCurrent != away { voice.awayFromCurrent = away } },
-                                 openThreadId: threadId, openAnchorId: openAnchorId(threadId: threadId)) { far in
+                                 openThreadId: threadId, openAnchorId: openAnchorId(threadId: threadId),
+                                 restoreThreadId: threadId,
+                                 restoreRowId: scrollRestore?.threadId == threadId ? scrollRestore?.rowId : nil,
+                                 restoreOffset: scrollRestore?.offset ?? 0,
+                                 onRestored: { ThreadScrollPositions.shared.finishRestore(threadId: threadId) },
+                                 onPosition: { [store] p in
+                                     ThreadScrollPositions.shared.note(ThreadScrollPosition(
+                                         threadId: threadId, baseURL: store.baseURL.absoluteString, rowId: p.rowId,
+                                         itemId: p.itemId, ordinal: p.ordinal, offset: Double(p.offset), atEnd: p.atEnd))
+                                 }) { far in
             withAnimation(.easeOut(duration: 0.18)) { showScrollToEnd = far }
         }
+        .task(id: threadId) { await runScrollRestore(threadId: threadId) }
         .overlay(alignment: .bottom) {
             if showScrollToEnd {
                 // [chat-ui] Au-dessus du composer flottant.
@@ -1785,7 +1908,7 @@ struct MobileShellView: View {
     }
 
     private func threadView(threadId: String, width: CGFloat) -> some View {
-        let colWidth = min(width - 24, 736)
+        let colWidth = max(0, min(width - 24, 736))
         // [chat-ui] Composer Liquid Glass flottant : le fil prend toute la hauteur et défile dessous
         // (MobileChatUI.swift). Fil SwiftUI de secours : pile verticale comme avant.
         return MobileFloatingComposerStack(floating: MobileTimelineMode.uikit) {
@@ -1870,6 +1993,17 @@ struct MobileShellView: View {
                 }
             }
             } }
+            // [threads-B] First open with nothing cached: full-height skeleton over the timeline, removed with a
+            // crossfade when the page arrives (the animation is scoped to this overlay, not to the feed).
+            .overlay {
+                let opening = store.currentPage?.thread.id != threadId
+                ZStack {
+                    if opening {
+                        MobileThreadSkeletonOverlay(columnWidth: colWidth).transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.22), value: opening)
+            }
             // [w4] T3 prompt-link-actions : brouillon vide, le prompt le remplit ; sinon « Replace draft? ».
             .onReceive(NotificationCenter.default.publisher(for: .w4PromptLinkApply)) { note in
                 guard let text = note.userInfo?["text"] as? String else { return }
@@ -1990,7 +2124,12 @@ struct MobileShellView: View {
             }
             MobileThreadSideChatsRow(store: store, threadId: threadId).frame(width: colWidth) // [ios-threads] T3 ThreadSideChatsRow
             MobileThreadBHandoffCard(store: store, threadId: threadId).frame(width: colWidth) // [threads-B] T3 ThreadHandoffCard
-            systemBanners.frame(width: colWidth).padding(.bottom, 8)
+            // Offline-first status pill (MobileThreadConnectionStatus) in place of the reconnect banners.
+            MobileThreadConnectionStatus(store: store).mobileHostActionsHook(store: store) // MobileHostRelaunch.swift
+                .frame(width: colWidth).padding(.bottom, 8)
+            if store.isConnected, MobileConnectionPhase.of(store) == .connected, let err = store.lastError, err != dismissedError {
+                MobileErrorBanner(message: err) { dismissedError = err }.frame(width: colWidth).padding(.bottom, 8)
+            }
             // T3 ReadAloudBar au-dessus du composer replié aussi (le composer déplié l'affiche lui-même).
             if voice.currentText != nil, !(isPad || composerExpanded) {
                 MobileReadAloudBar(voice: voice).frame(width: colWidth).padding(.bottom, 6)
@@ -2225,9 +2364,11 @@ struct MobileWorkFoldRow<Content: View>: View, Equatable {
     let durationMs: Int64
     let running: Bool
     let outputs: [String]
+    var liveStartMs: Int64? = nil
     let content: () -> Content
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.durationMs == b.durationMs && a.running == b.running && a.items == b.items && a.outputs == b.outputs
+        a.durationMs == b.durationMs && a.running == b.running && a.liveStartMs == b.liveStartMs
+            && a.items == b.items && a.outputs == b.outputs
     }
     var body: some View { content() }
 }
@@ -2388,17 +2529,12 @@ struct MobileConnectionFailedPill: View {
     }
 
     var body: some View {
-        Button(action: onRetry) {
-            HStack(spacing: 8) {
-                Image(systemName: "bolt.horizontal.circle").font(.system(size: 13)).foregroundStyle(T3M.danger)
-                Text(Self.label(machine: machine, error: error))
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.tail)
-            }
-            .padding(.horizontal, 14).frame(height: 36)
-            .background(.regularMaterial, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Retries the connection")
+        // Same capsule as the other connection states (StatusCapsule); the reason, when known,
+        // follows the title in muted text and truncates first.
+        StatusCapsule(tone: .failure, title: "Can't connect to \(machine)",
+                      detail: error.flatMap { $0.isEmpty ? nil : $0 }, actionTitle: "Retry", action: onRetry)
+            .accessibilityLabel(Self.label(machine: machine, error: error))
+            .accessibilityHint("Retries the connection")
+            .transition(.statusCapsule)
     }
 }

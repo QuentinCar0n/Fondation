@@ -125,13 +125,9 @@ struct MobileScreensReviewScreen: View {
         }
         .background(T3M.screen.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
+        // System back button (Liquid Glass, interactive swipe back).
         .toolbarBackground(T3M.screen, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: { Image(systemName: "chevron.left").foregroundStyle(T3M.fg) }
-                    .accessibilityLabel("Back to chat")
-            }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(files.isEmpty && loading ? "Review changes" : section.title)

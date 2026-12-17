@@ -22,7 +22,9 @@ let package = Package(
         .target(
             name: "FondationKit",
             dependencies: ["FondationSpeech"],
-            path: "Sources/FondationKit"
+            path: "Sources/FondationKit",
+            // Health suggestion card art (Mac and iOS).
+            resources: [.process("Health/HealthCards.xcassets")]
         ),
         .testTarget(
             name: "FondationKitTests",

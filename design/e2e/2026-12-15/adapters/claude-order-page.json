@@ -1,0 +1,120 @@
+{
+  "thread": {
+    "id": "thr_3f1150225d82",
+    "project_id": "prj_e2e",
+    "parent_thread_id": null,
+    "link_origin": null,
+    "title": "E2E claude order",
+    "branch": "main",
+    "worktree_path": null,
+    "provider_instance_id": "claude-default",
+    "model_id": null,
+    "provider_session_id": "241f0d92-b5ff-492d-b03e-4c15bbbaa305",
+    "runtime_mode": "full_access",
+    "interaction_mode": "default",
+    "run_state": {
+      "kind": "completed",
+      "run_id": "run_0bda96950729",
+      "duration_ms": 44344
+    },
+    "settled_at_ms": null,
+    "snoozed_until_ms": null,
+    "pinned": false,
+    "group_name": null,
+    "is_side_chat": false,
+    "queued_turns": 0,
+    "last_seq": 55,
+    "pending_approvals": 0,
+    "diff_added": 0,
+    "diff_removed": 0,
+    "updated_at_ms": 1797380692600
+  },
+  "items": [
+    {
+      "id": "itm_01a27c3c2cfe75ad98f98a9f91f83b20",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "init",
+      "ordinal": 1,
+      "created_at_ms": 1797380648179,
+      "updated_at_ms": 1797380648179,
+      "kind": {
+        "type": "thread_created",
+        "initial_branch": "main"
+      }
+    },
+    {
+      "id": "itm_01a27c3c2d0175d0a209b57d55b2a85f",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "run_0bda96950729",
+      "ordinal": 2,
+      "created_at_ms": 1797380648193,
+      "updated_at_ms": 1797380648193,
+      "kind": {
+        "type": "user_message",
+        "text": "Do exactly this, in order: first write the sentence 'Checking the repo.' Then run the shell command `echo order-e2e` with your Bash tool. After the command, write the sentence 'Done after the command.' Nothing else.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c3c2d4e72e48d9420f7790576fe",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "run_0bda96950729",
+      "ordinal": 3,
+      "created_at_ms": 1797380680850,
+      "updated_at_ms": 1797380680850,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Checking the repo.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c3cac9277e5adbe946c2f99d397",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "run_0bda96950729",
+      "ordinal": 5,
+      "created_at_ms": 1797380680850,
+      "updated_at_ms": 1797380681170,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_0122v1tZsq5gTp6NBjJkzufv",
+        "command": "echo order-e2e",
+        "cwd": "/private/tmp/claude-501/-Users-quentin-Desktop-Documents-Notes-Project-Ultra/ebb05d28-8813-4a30-975d-d8614cb4e5bd/scratchpad/e2e/proj/notes-app",
+        "exit_code": 0,
+        "duration_ms": 320
+      }
+    },
+    {
+      "id": "itm_01a27c3cac9277e5adbe946bb94dfba3",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "run_0bda96950729",
+      "ordinal": 7,
+      "created_at_ms": 1797380692152,
+      "updated_at_ms": 1797380692152,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Done after the command.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c3cda7872b29af017ddc44a7832",
+      "thread_id": "thr_3f1150225d82",
+      "run_id": "run_0bda96950729",
+      "ordinal": 8,
+      "created_at_ms": 1797380692600,
+      "updated_at_ms": 1797380692600,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_3f1150225d82_1797380692538",
+        "git_ref": "refs/fondation/checkpoints/thr_3f1150225d82/1797380692538",
+        "added": 0,
+        "removed": 0
+      }
+    }
+  ],
+  "has_earlier": false,
+  "gap_before_ordinal": null,
+  "total_items": 6
+}

@@ -20,7 +20,8 @@ public struct AccountMachine: Identifiable, Equatable, Sendable {
     public var symbol: String {
         if let d = device {
             switch d.platform {
-            case "ios": return "iphone"
+            // iPads registered as "ios" before the platform split: told apart by name.
+            case "ios": return d.name.localizedCaseInsensitiveContains("ipad") ? "ipad" : "iphone"
             case "ipados": return "ipad"
             case "macos": return "laptopcomputer"
             default: break

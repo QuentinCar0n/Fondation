@@ -75,12 +75,9 @@ enum RightSurface: String, CaseIterable, Identifiable {
 
 @main
 struct FondationMacApp: App {
-    // First stored property: Release builds drop FONDATION_* test hooks before anything reads them.
-    @State private var store: FondationStoreViewModel = {
-        ReleaseEnvironmentGuard.apply()
-        AccountKeychain.runSelfTestIfRequested() // Debug only, inert without FONDATION_KEYCHAIN_SELFTEST
-        return FondationStoreViewModel()
-    }()
+    // SwiftUI builds these values lazily, during the first view update: nothing here may run a
+    // hook, spin the run loop or set other state (see `init` and `scheduleDebugLaunchHooks`).
+    @State private var store = FondationStoreViewModel()
     @State private var supervisor = DaemonSupervisor()
     @State private var voice = VoiceController()
 
@@ -92,6 +89,16 @@ struct FondationMacApp: App {
     }()
 
     init() {
+        // First: Release builds drop FONDATION_* test hooks before anything reads them.
+        ReleaseEnvironmentGuard.apply()
+        AccountKeychain.runSelfTestIfRequested() // Debug only, inert without FONDATION_KEYCHAIN_SELFTEST; no UI
+        #if DEBUG
+        Self.scheduleDebugLaunchHooks()
+        #endif
+        CrashDiagnosticsCollector.shared.start() // MetricKit crashes, kept locally (Settings > Diagnostics > Crashes)
+        _ = Self.relaunchPlace
+        // Debug only, inert without FONDATION_AUTOMATIONS_SNAPSHOT; runs before SwiftUI builds the scene.
+        AutomationsSnapshot.runIfRequested()
         _ = Self.captureActivity
         // T3 (Chromium) dessine le texte sans lissage renforcé : même rendu, traits plus fins.
         // Réglage "Font smoothing" (activé par défaut, comme T3). Sur un écran 1x (pas Retina),
@@ -103,6 +110,26 @@ struct FondationMacApp: App {
             UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])
         }
     }
+
+    /// The thread that was open when the previous run crashed or was killed (nil after a clean quit).
+    private static let relaunchPlace = LaunchSession.shared.begin()
+
+    #if DEBUG
+    /// Design-check renders, inert without their variable. They draw offscreen, may spin the run
+    /// loop, then quit. They run once launching has finished: an App or @State initializer runs
+    /// inside a SwiftUI view update, where they abort the app (AttributeGraph "setting value
+    /// during update", crash of 2026-12-15). `scripts/check-debug-hooks.sh` enforces this.
+    private static func scheduleDebugLaunchHooks() {
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification,
+                                                   object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                SidebarAccountBarSnapshots.runIfRequested() // inert without FONDATION_RENDER_ACCOUNT_BAR
+                WordmarkHeroSnapshots.runIfRequested() // inert without FONDATION_RENDER_WORDMARK_HERO
+                HealthSnapshots.runIfRequested() // inert without FONDATION_RENDER_HEALTH
+            }
+        }
+    }
+    #endif
 
     var body: some Scene {
         // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
@@ -116,6 +143,8 @@ struct FondationMacApp: App {
                     ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
                     // Daemon relaunched after a crash, possibly on a new port: point the store at it.
                     supervisor.onDaemonRelaunched = { [store] url in store.reconnect(to: url) }
+                    MacTimelineRestore.arm(Self.relaunchPlace) // and back to where the reader was in it
+                    store.restore(Self.relaunchPlace) // after a crash: back to the thread that was open
                     if ProcessInfo.processInfo.environment["FONDATION_NEWTHREAD"] == "1" {
                         store.selectedThreadId = nil
                         store.draftRequested = true
@@ -129,6 +158,7 @@ struct FondationMacApp: App {
                     }
                     _ = AppUpdater.shared
                     ThreadNotifier.shared.start(store)
+                    DeviceApprovalNotifier.shared.start() // nouvel appareil à approuver : notification Approve / Deny
                     SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
                     BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)
                     // [browser] "Prendre la main" ouvre le panneau Browser sur l'onglet ; notification d'intervention.
@@ -143,7 +173,9 @@ struct FondationMacApp: App {
                     // Préférences de l'app importées de T3 (`fondationd import-t3-settings` ou un autre appareil).
                     await T3ClientPrefs.sync(store, platform: "mac")
                 }
+                .onChange(of: store.selectedThreadId) { _, id in LaunchSession.shared.remember(threadId: id, baseURL: store.baseURL) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    LaunchSession.shared.endCleanly()
                     supervisor.shutdownIfOwned()
                 }
         }
@@ -269,7 +301,6 @@ struct FondationMacRootView: View {
     @AppStorage("pref.confirmDelete") private var confirmDelete = true
     @AppStorage(Pref.navPRs) private var navPRs = true
     @AppStorage(Pref.navIssues) private var navIssues = true
-    @AppStorage(Pref.navUsage) private var navUsage = true
     @AppStorage(Pref.projectOrder) private var projectOrder = "updated_at"
     @AppStorage(ManualProjectOrder.key) private var manualProjectOrder = ""
     @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
@@ -291,6 +322,8 @@ struct FondationMacRootView: View {
     @State private var useWorktree = false
     @State private var dictation = DictationController()
     @State private var dictationBase = ""
+    /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
+    @State private var dictationThreadId: String?? = .none
     @State private var draftProjectId: String?
 
     // Carte env
@@ -298,9 +331,9 @@ struct FondationMacRootView: View {
     /// FONDATION_OPEN_MENU=surfaces : ouvert et actif au lancement (captures).
     @State private var showBlankTab = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "surfaces"
     @State private var blankTabActive = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "surfaces"
-    @State private var showEditorMenu = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "editor"
-    @State private var showBranchPicker = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "branch"
-    @State private var showEnvBranchPicker = false
+    /// Open flags of the root's popovers (Projects scope, editor, branch pickers): read only inside
+    /// `PopoverFlagHost`, so opening one does not re-evaluate this whole view (SidebarIsolation.swift).
+    @State private var popovers = ShellPopoverFlags()
     @State private var showCommitSheet = false
     @State private var commitMessage = ""
     @State private var showAddScript = false
@@ -315,6 +348,9 @@ struct FondationMacRootView: View {
     /// Bot page (BotPage.swift): the bot shown and its open tab.
     @State private var selectedBotId: String?
     @State private var botTab: BotTab = .conversation
+    /// Automation page (AutomationPage.swift): the automation shown and its open tab.
+    @State private var selectedAutomationId: String?
+    @State private var automationTab: AutomationTab = .overview
     @State private var showAddProject = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "addproject"
     @State private var addSource: AddProjectSource?
     /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
@@ -342,8 +378,6 @@ struct FondationMacRootView: View {
     @State private var findText = ""
     @State private var findIndex = 0
     @State private var closedTabs: [RightSurface] = []
-    @State private var hoveredTab: RightSurface?
-    @State private var blankTabHovered = false
     /// Onglet Device en cours de renommage ("Device tab name") et nom choisi (PanelTabStrip.swift).
     @State private var renamingDeviceTab = false
     @AppStorage("panel.deviceTabName") private var deviceTabName = ""
@@ -351,7 +385,6 @@ struct FondationMacRootView: View {
     @State private var showSnoozedDrawer = false
     // Sidebar T3
     @State private var sb = SidebarState()
-    @State private var scopeOpen = false
     @State private var customSnoozeIds: [String]?
     @State private var groupDialog: GroupDialogState?
     @State private var pendingBulkDelete: [String]?
@@ -390,7 +423,11 @@ struct FondationMacRootView: View {
     @State private var scrollTarget: String?
     /// Hauteur des bannières et du composer flottant posés sur le bas du fil.
     @State private var floatingComposerInset: CGFloat = 0
+    /// SwiftUI timeline: the reader is at the end, so a growing reply keeps the view there (TimelineFollow).
+    @State private var timelineFollowsEnd = true
     @State private var minimapState = TimelineMinimapState()
+    /// Jumps into the AppKit timeline and its "Scroll to end" state (TimelineAppKit.swift).
+    @State private var timelineController = MacTimelineController()
     @State private var headerRenaming = false
     @State private var savedDraft: (text: String, projectId: String?)?
     @State private var sidebarDragStart: Double?
@@ -440,7 +477,11 @@ struct FondationMacRootView: View {
                 .frame(maxWidth: .infinity)
                 .background(T3.canvas(scheme).ignoresSafeArea())
                 // La carte à la demande ne vit qu'avec le panneau droit ouvert.
-                .onChange(of: showRightPanel) { _, open in if !open { envCardPeek = false } }
+                .onChange(of: showRightPanel) { _, open in
+                    if !open { envCardPeek = false }
+                    // Rouvert après la fermeture du dernier onglet : revenir sur Diff plutôt qu'un panneau vide.
+                    if open && openTabs.isEmpty && !showBlankTab { openTabs = [.diff]; rightSurface = .diff }
+                }
             }
 
             if showRightPanel {
@@ -681,9 +722,9 @@ struct FondationMacRootView: View {
             // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { page = MainPage(rawValue: pg) }
         }
-        // FONDATION_BOT=<id> FONDATION_BOT_TAB=conversation|screen|journal|settings: a bot's page (captures).
+        // FONDATION_BOT=<id> FONDATION_BOT_TAB=today|conversation|screen|journal|settings: a bot's page (captures).
         if let bid = env["FONDATION_BOT"] {
-            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .conversation
+            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .today
             openBot(bid, tab: tab)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openBot(bid, tab: tab) }
         }
@@ -710,12 +751,9 @@ struct FondationMacRootView: View {
     // étagères Working / Snoozed / Settled poussées en bas, lignes fines pour Snoozed et Settled.
 
     /// Wordmark texte bicolore : « Fondation » en couleur forte, « Ultra » à l'accent du thème. Pas de logo.
+    /// Même vue que les écrans vides (FondationWordmark, FondationKit).
     private func wordmark(size: CGFloat, ultra: Bool = true) -> some View {
-        (Text("Fondation").font(.system(size: size, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
-         + Text(ultra ? " Ultra" : "").font(.system(size: size, weight: .semibold)).foregroundStyle(T3.accent(scheme)))
-            .kerning(-0.3)
-            .lineLimit(1)
-            .fixedSize()
+        FondationWordmark(size: size, ultra: ultra)
     }
 
     private func sidebarTitleRow(size: CGFloat, arrows: Bool) -> some View {
@@ -762,6 +800,8 @@ struct FondationMacRootView: View {
             .padding(.trailing, 10)
 
             sidebarSearchRow
+            // Primary nav: Health (MacHealthPage.swift), like the Claude app's sidebar item.
+            SidebarHealthNavRow(active: columnPage == .health) { page = columnPage == .health ? nil : .health }
 
             GeometryReader { geo in
                 ScrollView {
@@ -774,55 +814,48 @@ struct FondationMacRootView: View {
                 .scrollIndicators(.never)
             }
 
-            // Pied : sur une page (PR, Issues, Usage), T3 affiche "Back" à la place des raccourcis.
-            if columnPage != nil {
-                HStack {
-                    Button { if page == .bot { closeBot() } else { page = nil } } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.left").font(.system(size: 12))
-                            Text("Back").font(T3.body)
-                        }
-                        .foregroundStyle(T3.text(scheme))
-                        .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(page == .bot ? nil : KeyboardShortcut(.escape, modifiers: []))
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 40)
-            } else {
+            // Ligne d'alerte (mémoire, fournisseurs, mise à jour, connexion), seulement s'il y a une action.
+            SidebarHealthFooter(store: store, onOpenProviders: { openSettings(.providers) },
+                                onRestartDaemon: { Task { if let url = await supervisor.ensureDaemonRunning() { store.reconnect(to: url) } } }, placement: .banner)
+            // Pied : les raccourcis restent toujours là, même sur une page (PR, Issues). Pas de ligne
+            // "Back" : l'icône de la page ouverte est mise en avant et la referme au second clic ;
+            // Échap, ⌘[ ou un clic sur un thread ramènent aussi au thread.
             HStack(spacing: 4) {
                 // T3 : boutons 32 x 32, icônes lucide 16 en 8B8B8B, pas de 36.
                 T3IconButton(icon: .settings, size: 32, help: "Settings (⌘,)", restColor: T3.hex(0x8B8B8B)) { showSettings = true }
                 if navPRs {
-                    T3IconButton(icon: .pullRequests, size: 32, help: "Pull requests", restColor: T3.hex(0x8B8B8B)) { page = .pullRequests }
+                    T3IconButton(icon: .pullRequests, active: columnPage == .pullRequests, size: 32, help: "Pull requests", restColor: T3.hex(0x8B8B8B)) {
+                        page = columnPage == .pullRequests ? nil : .pullRequests
+                    }
                 }
                 if navIssues {
-                    T3IconButton(icon: .issues, size: 32, help: "Issues", restColor: T3.hex(0x8B8B8B)) { page = .issues }
-                }
-                if navUsage {
-                    T3IconButton(icon: .usage, size: 32, help: "Usage (⌘U)", restColor: T3.hex(0x8B8B8B)) { page = .usage }
+                    T3IconButton(icon: .issues, active: columnPage == .issues, size: 32, help: "Issues", restColor: T3.hex(0x8B8B8B)) {
+                        page = columnPage == .issues ? nil : .issues
+                    }
                 }
                 if let u = sb.undo {
                     SidebarUndoPill(undo: u) { runUndo() }.transition(.opacity)
                 }
                 Spacer(minLength: 0)
+                // Témoin de santé quand tout va bien (un point) ; les alertes ont leur ligne au-dessus.
+                SidebarHealthFooter(store: store, onOpenProviders: { openSettings(.providers) },
+                                    onRestartDaemon: { Task { if let url = await supervisor.ensureDaemonRunning() { store.reconnect(to: url) } } }, placement: .indicator)
             }
             .padding(.leading, 10)
             .padding(.trailing, 10)
             .frame(height: 40)
-            }
-            // Barre de compte (SidebarAccountBar.swift), pastille de connexion à droite.
-            SidebarAccountBar(openSettings: { openSettings($0) }, openUsage: { page = .usage }) {
-                SidebarHealthFooter(store: store, onOpenProviders: { openSettings(.providers) },
-                                    onRestartDaemon: { Task { await supervisor.ensureDaemonRunning() } })
-            }
+            // Barre de compte pleine largeur (SidebarAccountBar.swift) et son menu.
+            SidebarAccountBar(openSettings: { openSettings($0) }, openUsage: { page = .usage },
+                              appearance: currentAppearance, setAppearance: { setAppearance($0) },
+                              limitsBase: store.baseURL)
         }
         .background {
             // Échap vide la multi-sélection (T3).
             if !sb.selection.isEmpty {
                 Button("") { sb.selection = []; sb.anchorId = nil }.keyboardShortcut(.cancelAction).opacity(0)
+            } else if columnPage != nil, page != .bot {
+                // Échap referme la page (PR, Issues) et rend le thread, sans ligne "Back" dans la sidebar.
+                Button("") { page = nil }.keyboardShortcut(.cancelAction).opacity(0)
             }
         }
         .animation(.easeOut(duration: 0.18), value: sb.undo?.id)
@@ -875,8 +908,8 @@ struct FondationMacRootView: View {
                 .foregroundStyle(T3.text(scheme))
                 .padding(.leading, 8).padding(.trailing, 4)
                 .frame(height: 32)
-                .background(T3.hex(0x161617), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(searchFocused ? T3.hex(0x4752A9) : T3.hex(0x303030), lineWidth: 1))
+                .background(T3.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(searchFocused ? T3.focusRing(scheme) : T3.fieldBorder(scheme), lineWidth: 1))
                 .onChange(of: searchFocused) { _, f in if !f && searchQuery.isEmpty { searchActive = false } }
             } else {
                 Button {
@@ -896,29 +929,31 @@ struct FondationMacRootView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button { scopeOpen.toggle() } label: {
+            PopoverFlagHost(flags: popovers, flag: \.scope) { scopeOpen in
+            Button { scopeOpen.wrappedValue.toggle() } label: {
                 Group {
                     if let p = scopedProject {
                         T3ProjectBadge(name: p.name, size: 16)
                     } else if sb.scope == "none" {
                         RoundedRectangle(cornerRadius: 3).strokeBorder(T3.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.3, dash: [2, 2])).frame(width: 14, height: 14)
                     } else {
-                        T3Icon(name: .folder, size: 16, color: scopeOpen ? T3.fg(scheme) : T3.fgMuted(scheme))
+                        T3Icon(name: .folder, size: 16, color: scopeOpen.wrappedValue ? T3.fg(scheme) : T3.fgMuted(scheme))
                     }
                 }
                 .frame(width: 28, height: 28)
-                .background(scopeOpen ? T3.fg(scheme).opacity(scheme == .dark ? 0.06 : 0.07) : .clear)
+                .background(scopeOpen.wrappedValue ? T3.fg(scheme).opacity(scheme == .dark ? 0.06 : 0.07) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Projects")
             .accessibilityLabel("Projects")
-            .t3Popover(isPresented: $scopeOpen, id: "sidebar-scope", placement: .belowLeading, gap: 5) {
+            .t3Popover(isPresented: scopeOpen, id: "sidebar-scope", placement: .belowLeading, gap: 5) {
                 ProjectScopeMenu(projects: (store.shell?.projects ?? []).filter { !$0.isBotProject }, state: sb,
                                  onAddProject: { showAddProject = true },
                                  onProjectSettings: { _ in showSettings = true },
-                                 onClose: { scopeOpen = false })
+                                 onClose: { popovers.scope = false })
+            }
             }
             T3IconButton(icon: .newThread, help: store.activeProject == nil ? "New thread (⌘N)" : "New thread (⌘N)\nNew thread in current project: Shift+click") {
                 // T3 : Maj-clic = nouveau thread dans le projet courant.
@@ -963,6 +998,7 @@ struct FondationMacRootView: View {
             // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
             // Pinned, Chats without a project, then Projects (3 latest chats each), Snoozed and Settled below.
             draftRow
+            automationsSection
             botsSection
             if !pinnedThreads.isEmpty { sectionLabel("Pinned") }
             ForEach(pinnedThreads) { cardRow($0) }
@@ -980,6 +1016,7 @@ struct FondationMacRootView: View {
             Spacer(minLength: 12)
             sidebarShelves
         } else {
+            automationsSection
             botsSection
             if store.shell != nil && sidebarProjects.isEmpty && pinnedThreads.isEmpty && activeThreads.isEmpty {
                 // T3 : état vide sans projet, bouton "Add project".
@@ -1078,6 +1115,11 @@ struct FondationMacRootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Automations section (AutomationsSidebarSection.swift), above the bots.
+    private var automationsSection: some View {
+        AutomationsSidebarSection(store: store, activeId: page == .automation ? selectedAutomationId : nil) { openAutomation($0.id) }
     }
 
     /// Bots section (BotsSidebarSection.swift), above the projects.
@@ -1239,7 +1281,7 @@ struct FondationMacRootView: View {
     private var sidebarSearchHits: [ThreadSummary] {
         let q = searchQuery.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
-        let names = Dictionary(uniqueKeysWithValues: (store.shell?.projects ?? []).map { ($0.id, $0.name) })
+        let names = Dictionary((store.shell?.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return scopedThreads.filter {
             $0.title.localizedCaseInsensitiveContains(q) || (names[$0.projectId] ?? "").localizedCaseInsensitiveContains(q)
         }
@@ -1259,6 +1301,9 @@ struct FondationMacRootView: View {
 
     /// Title of a page in the column header; a bot page shows the bot's name.
     private var columnPageTitle: String? {
+        if columnPage == .automation {
+            return AutomationsStore.shared.automations.first { $0.id == selectedAutomationId }?.name ?? columnPage?.title
+        }
         guard columnPage == .bot else { return columnPage?.title }
         return store.bots.first { $0.id == selectedBotId }?.name ?? columnPage?.title
     }
@@ -1273,9 +1318,9 @@ struct FondationMacRootView: View {
         botHomeThreadIds.contains(id)
     }
 
-    /// Opens a bot's page and its home thread (the Conversation tab).
+    /// Opens a bot's page on its Today tab, with its home thread ready behind the Conversation tab.
     private func openBot(_ id: String, tab: BotTab? = nil) {
-        if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
+        if let tab { botTab = tab } else if selectedBotId != id { botTab = .today }
         selectedBotId = id
         page = .bot
         Task {
@@ -1284,6 +1329,18 @@ struct FondationMacRootView: View {
                   store.selectedThreadId != home else { return }
             if let t = store.shell?.activeThreads.first(where: { $0.id == home }) { open(t) } else { await store.loadThread(home) }
         }
+    }
+
+    /// Opens an automation's page (Overview tab when switching automation).
+    private func openAutomation(_ id: String) {
+        if selectedAutomationId != id { automationTab = .overview }
+        selectedAutomationId = id
+        page = .automation
+    }
+
+    private func closeAutomation() {
+        page = nil
+        selectedAutomationId = nil
     }
 
     /// The bot was deleted from its page.
@@ -1491,7 +1548,7 @@ struct FondationMacRootView: View {
         let hovered = sidebarHover.isHovered(thread.id)
         let projectName = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
         // Mise en page T3 (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
-        SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decode(sidebarRowLayoutJSON), content: SidebarCardContent(
+        SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decodeCached(sidebarRowLayoutJSON), content: SidebarCardContent(
             projectIcon: AnyView(ProjectBadge(name: projectName)),
             projectName: projectName,
             title: { wrap in AnyView(
@@ -1508,22 +1565,22 @@ struct FondationMacRootView: View {
                                 .onExitCommand { renamingThreadId = nil }
                         } else {
                             Text(sb.regenerating.contains(thread.id) ? "Regenerating…" : thread.title)
-                                .font(.system(size: 14, weight: snoozes.isUnread(thread.id) ? .semibold : .regular))
-                                .foregroundStyle(T3.textStrong(scheme))
+                                .font(.system(size: 14, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .regular))
+                                .foregroundStyle(selected ? T3.textStrong(scheme) : T3.text(scheme))
                                 .lineLimit(wrap ? 2 : 1)
                                 .threadTitleFade(thread.title)
                         }
                     }
             ) },
-            environment: Host.current().localizedName ?? store.shell?.environment.name ?? "This machine",
+            environment: MacHostName.current ?? store.shell?.environment.name ?? "This machine",
             branch: thread.branch,
             agent: AnyView({
                 let inst = store.providers.first { $0.instanceId == thread.providerInstanceId }
                 return ProviderAccountMark(name: inst?.label ?? thread.providerInstanceId, appearance: inst?.appearance ?? ProviderAppearance(), badgeSize: 9) {
-                    AgentLogo(id: inst?.driverKind ?? thread.providerInstanceId, label: thread.providerInstanceId, size: 12)
+                    AgentLogo(id: inst?.logoKey ?? thread.providerInstanceId, label: inst?.label ?? thread.providerInstanceId, size: 12)
                 }
             }()),
-            subagents: (store.shell?.activeThreads ?? []).filter { $0.parentThreadId == thread.id && $0.runState.isWorking }.count,
+            subagents: (store.shell?.activeThreads ?? []).reduce(into: 0) { n, t in if t.parentThreadId == thread.id && t.runState.isWorking { n += 1 } },
             time: AnyView(HStack(spacing: 7) {
                         // T3 : le bouton "Woke" garde sa place au survol, les actions s'ajoutent à côté.
                         if isWoke(thread) {
@@ -1567,8 +1624,20 @@ struct FondationMacRootView: View {
         ))
         .padding(.horizontal, 10)
         .padding(.vertical, 10)
-        .background(selected ? T3.selectedRow(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
+        .background(selected ? T3.accentSoft(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        // Chat ouvert : contour + barre d'accent à gauche, visible d'un coup d'œil.
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(T3.accent(scheme).opacity(0.45), lineWidth: 1)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if selected {
+                Capsule().fill(T3.accent(scheme)).frame(width: 3).padding(.vertical, 12).offset(x: -5)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { startRename(thread) }
         .onTapGesture { rowClick(thread) }
@@ -1641,8 +1710,11 @@ struct FondationMacRootView: View {
         .padding(.leading, kind == .grouped ? 36 : 10)
         .padding(.trailing, 10)
         .frame(height: 34)
-        .background(selected ? T3.selectedRow(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
+        .background(selected ? T3.accentSoft(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(alignment: .leading) {
+            if selected { Capsule().fill(T3.accent(scheme)).frame(width: 3).padding(.vertical, 8).offset(x: -5) }
+        }
         .contentShape(Rectangle())
         .onTapGesture { if kind == .settled { open(thread) } else { rowClick(thread) } }
         .padding(.horizontal, 8)
@@ -1654,9 +1726,9 @@ struct FondationMacRootView: View {
     @ViewBuilder
     private func projectSection(_ project: Project, threads: [ThreadSummary]) -> some View {
         let collapsed = collapsedProjects.contains(project.id)
-        Button {
-            if collapsed { collapsedProjects.remove(project.id) } else { collapsedProjects.insert(project.id) }
-        } label: {
+        let toggle = { if collapsed { collapsedProjects.remove(project.id) } else { collapsedProjects.insert(project.id) } }
+        HStack(spacing: 0) {
+        Button(action: toggle) {
             HStack(spacing: 8) {
                 ProjectBadge(name: project.name)
                 Text(project.name)
@@ -1671,17 +1743,33 @@ struct FondationMacRootView: View {
                 if let last = threads.map(\.updatedAtMs).max() {
                     Text(T3.relative(last)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
                 }
-                Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(T3.textMuted(scheme))
             }
             .padding(.leading, 17)
-            .padding(.trailing, 20)
             .frame(height: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("New thread in \(project.name)")
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        // "+" : nouveau chat dans ce projet, juste avant le chevron.
+        Button { startDraft(projectId: project.id) } label: {
+            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+        .help("New chat in \(project.name)")
+        .accessibilityLabel("New chat in \(project.name)")
+        Button(action: toggle) {
+            Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 18, height: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(collapsed ? "Expand \(project.name)" : "Collapse \(project.name)")
+        }
+        .padding(.trailing, 15)
         .modifier(ProjectReorderModifier(projectId: project.id, visible: sidebarProjects.map(\.id), enabled: projectOrder == "manual"))
         .contextMenu {
             Button("New thread") { startDraft(projectId: project.id) }
@@ -1705,7 +1793,7 @@ struct FondationMacRootView: View {
     /// Labs « Two-line folder rows » : le titre, puis les éléments de la carte réglés dans Appearance.
     @ViewBuilder
     private func folderRow(_ t: ThreadSummary) -> some View {
-        if boringMultiline { cardRow(t, layoutOverride: SidebarRowLayout.decode(sidebarRowLayoutJSON).folderTwoLines) } else { slimRow(t, kind: .grouped) }
+        if boringMultiline { cardRow(t, layoutOverride: SidebarRowLayout.decodeCached(sidebarRowLayoutJSON).folderTwoLines) } else { slimRow(t, kind: .grouped) }
     }
 
     /// Chats without a project (the hidden "No project" one): a foldable section above the projects,
@@ -1933,7 +2021,7 @@ struct FondationMacRootView: View {
                     if !headerRenaming, t.linkOrigin == "fork" { MacMergeBackButton(store: store, thread: t) { open($0) } } // T3 "Merge back to <parent>"
                     if !headerRenaming { GuestShareBanner(monitor: guestMonitor, store: store).padding(.leading, 8) } // T3 GuestShareIndicator
                 } else {
-                    MainPageTitle(title: showNoProjectsHero ? "" : columnPageTitle ?? "New thread", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
+                    MainPageTitle(title: showNoProjectsHero || columnPage == .health ? "" : columnPageTitle ?? "New thread", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
                 }
                 Spacer()
                 if columnPage == nil && page != .bot && !showNoProjectsHero {
@@ -1973,6 +2061,8 @@ struct FondationMacRootView: View {
                         case .usage: EmptyView()
                         case .workflows: WorkflowsPage(store: store)
                         case .bot: BotPage(store: store, botId: selectedBotId ?? "", tab: $botTab, onClose: closeBot)
+                        case .automation: AutomationPage(automationId: selectedAutomationId ?? "", tab: $automationTab, onClose: closeAutomation)
+                        case .health: MacHealthPage(store: store, onOpenThread: { t in self.page = nil; open(t) })
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2068,9 +2158,17 @@ struct FondationMacRootView: View {
         }
     }
 
+    /// The page of the selected thread, nil while another thread's page is still loaded. `loadThread`
+    /// selects the thread at once and keeps the previous page until the new one (cached copy or daemon)
+    /// lands: showing it would rebuild the old thread under the new selection (iOS: MobileShell mainColumn).
+    private var shownPage: TimelinePage? {
+        guard let page = store.currentPage, page.thread.id == store.selectedThreadId else { return nil }
+        return page
+    }
+
     private var findMatches: [String] {
         let q = findText.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty, let items = store.currentPage?.items else { return [] }
+        guard !q.isEmpty, let items = shownPage?.items else { return [] }
         return items.filter { $0.searchableText.localizedCaseInsensitiveContains(q) }.map(\.id)
     }
 
@@ -2097,93 +2195,30 @@ struct FondationMacRootView: View {
     /// T3 : la colonne des messages suit exactement celle du composer (même bord gauche, même largeur, retrait 4).
     private func timeline(left: CGFloat, width: CGFloat) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                ZStack(alignment: .topLeading) {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        if let page = store.currentPage {
-                            if page.hasEarlier, let gap = page.gapBeforeOrdinal {
-                                Button("Load earlier turns") {
-                                    Task { await store.loadThread(page.thread.id, includeDiff: false, beforeOrdinal: gap) }
-                                }
-                                .buttonStyle(.plain)
-                                .font(T3.small)
-                                .foregroundStyle(T3.textMuted(scheme))
-                                .frame(maxWidth: .infinity)
-                            }
-                            TimelineThreadHeader(store: store, page: page) { if !openTabs.contains(.terminal) { openTabs.append(.terminal) }; rightSurface = .terminal; showRightPanel = true }
-                            let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
-                            ForEach(TimelineBlock.build(page.items, workingRunId: workingRun)) { block in
-                                TimelineGapRow(store: store, block: block, items: page.items, threadId: page.thread.id)
-                                switch block {
-                                case .item(let item):
-                                    row(item, threadId: page.thread.id).id(item.id)
-                                        .minimapVisibility(minimapState, id: item.id)
-                                case .work(_, let items, let dur, let running):
-                                    WorkedForRow(items: items, durationMs: dur, running: running) { it in
-                                        AnyView(row(it, threadId: page.thread.id).id(it.id))
-                                    }
-                                    .id(block.id)
-                                    .minimapVisibility(minimapState, id: block.id)
-                                }
-                            }
-                            TimelineCompactingFooter(thread: page.thread)
-                            GuestPendingMessagesView(monitor: guestMonitor, store: store) // T3 GuestPendingMessages
-                            if AgentThinkingIndicator.shows(page) {
-                                // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
-                                AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
-                                                       startedAtMs: page.thread.runState.startedAtMs,
-                                                       seed: page.thread.id,
-                                                       palette: .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme)))
-                                    .frame(minHeight: 28, alignment: .leading)
-                                    .accessibilityIdentifier("thinking-row")
-                            }
-                        } else {
-                            emptyState
-                        }
-                        // Réserve la hauteur du composer flottant : la dernière ligne reste lisible au-dessus.
-                        // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
-                        Color.clear.frame(height: max(1, floatingComposerInset + 12)).id("bottom")
-                    }
-                    .frame(width: max(0, width - 8), alignment: .leading)
-                    .padding(.leading, left + 4)
-                    .padding(.vertical, 16)
-                    .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
-                    .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(store.currentPage))
-                    .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
-                    .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
-                    .environment(\.timelineStore, store)
-                    // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
-                    .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
-                        AnyView(ProviderLogo(provider: driver, size: size))
-                    })
-                    // Barre d'actions toujours visible sous la seule dernière réponse ; les autres au survol.
-                    .environment(\.timelineLatestAssistantId, store.currentPage.flatMap {
-                        TimelineLatestAssistant.id(items: $0.items, workingRunId: $0.thread.runState.isWorking ? $0.thread.runState.runId : nil)
-                    })
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Minimap : repère des lignes, et position du contenu dans le ScrollView.
-                .coordinateSpace(.named(TimelineMinimapState.contentSpace))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TimelineMinimapState.viewportSpace)) } action: {
-                    minimapState.contentTop = $0.minY
-                    minimapState.contentHeight = $0.height
+            Group {
+                if MacTimelineMode.appKit {
+                    // Perf: virtualized AppKit timeline (TimelineAppKit.swift), the default.
+                    MacTimelineCollection(model: appKitRows(left: left, width: width), controller: timelineController,
+                                          minimap: minimapState, bottomInset: floatingComposerInset,
+                                          loadAround: { tid, ordinal in Task { await store.loadThreadAround(tid, ordinal: ordinal) } })
+                } else {
+                    swiftUITimeline(left: left, width: width, proxy: proxy)
                 }
             }
             .coordinateSpace(.named(TimelineMinimapState.viewportSpace))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { minimapState.viewportHeight = $0 }
-            .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators)
             // Minimap fixe : hors du contenu défilant, centrée dans la partie visible au-dessus du composer.
             // Elle occupe x 26 à 46 et n'a de place que dans une gouttière d'au moins 48 pt.
             .overlay(alignment: .leading) {
-                if left >= 48, let items = store.currentPage?.items, items.count > 2 {
+                if left >= 48, let items = shownPage?.items, items.count > 2 {
                     GeometryReader { g in
                         TimelineMinimapOverlay(state: minimapState, items: items,
-                                               workingRunId: store.currentPage.flatMap { $0.thread.runState.isWorking ? $0.thread.runState.runId : nil },
+                                               workingRunId: shownPage.flatMap { $0.thread.runState.isWorking ? $0.thread.runState.runId : nil },
                                                maxHeight: max(80, g.size.height - floatingComposerInset - 24),
-                                               threadProvider: store.currentPage?.thread.providerInstanceId,
+                                               threadProvider: shownPage?.thread.providerInstanceId,
                                                driverKind: { id in store.providers.first { $0.instanceId == id }?.driverKind ?? id }) { id, jump in
                             // Glisser : suit le pointeur sans animation ; clic et chevrons : saut animé.
-                            if jump == .scrub { proxy.scrollTo(id, anchor: .top) } else { withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) } }
+                            self.jump(proxy, to: id, anchor: .top, animation: jump == .scrub ? nil : .snappy(duration: 0.3))
                         }
                         .frame(width: 20)
                         .frame(maxHeight: max(80, g.size.height - floatingComposerInset))
@@ -2193,25 +2228,287 @@ struct FondationMacRootView: View {
                 }
             }
             .onChange(of: store.selectedThreadId) { _, _ in minimapState.reset() }
-            .onChange(of: floatingComposerInset, initial: true) { _, h in minimapState.bottomInset = h }
-            .onChange(of: store.currentPage?.items.count) { _, _ in
-                proxy.scrollTo("bottom", anchor: .bottom)
+            .onChange(of: shownPage?.items.count) { _, _ in
+                if ChatPerfFlags.legacy { proxy.scrollTo("bottom", anchor: .bottom) }
             }
+            .onAppear { if ChatPerfFlags.legacy { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: floatingComposerInset, initial: true) { _, h in minimapState.bottomInset = h }
             .onChange(of: findIndex) { _, i in
-                if !findMatches.isEmpty { withAnimation { proxy.scrollTo(findMatches[i % findMatches.count], anchor: .center) } }
+                if !findMatches.isEmpty {
+                    jump(proxy, to: findMatches[i % findMatches.count], anchor: .center, animation: .default)
+                }
             }
             .onChange(of: findText) { _, _ in
                 findIndex = 0
-                if let f = findMatches.first { withAnimation { proxy.scrollTo(f, anchor: .center) } }
+                if let f = findMatches.first {
+                    jump(proxy, to: f, anchor: .center, animation: .default)
+                }
             }
-            .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
             // Bannières "Open approval" / "Open question" : défilement jusqu'à l'élément.
             .onChange(of: scrollTarget) { _, id in
                 guard let id else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                jump(proxy, to: id, anchor: .center, animation: .default)
                 scrollTarget = nil
             }
-            .modifier(TimelineExtras(proxy: proxy, store: store, bottomInset: floatingComposerInset))
+            .modifier(TimelineExtras(proxy: proxy, store: store, bottomInset: floatingComposerInset,
+                                     controller: MacTimelineMode.appKit ? timelineController : nil))
+        }
+    }
+
+
+    /// Jump to a row (minimap, find, banners): AppKit timeline, or the SwiftUI one through its proxy.
+    private func jump(_ proxy: ScrollViewProxy, to id: String, anchor: UnitPoint, animation: Animation?) {
+        if MacTimelineMode.appKit {
+            timelineController.scroll(to: id, anchor: anchor == .top ? .top : .center, animated: animation != nil)
+        } else {
+            TimelineTailWindow.shared.scroll(proxy, to: id, anchor: anchor, threadId: shownPage?.thread.id, animation: animation)
+        }
+    }
+
+    /// SwiftUI timeline (default, and `FONDATION_PERF_LEGACY=1`): lazy stack in a scroll view.
+    private func swiftUITimeline(left: CGFloat, width: CGFloat, proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if let page = shownPage {
+                        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+                        let blocks = TimelineBlockCache.blocks(page.items, workingRunId: workingRun)
+                        if TimelineTailWindow.shared.hidesEarlier(blocks, threadId: page.thread.id) {
+                            // Perf: rows above the render window (TimelinePerf.swift), added on demand.
+                            Button("Show earlier turns") { TimelineTailWindow.shared.showMore(blocks, threadId: page.thread.id) }
+                                .buttonStyle(.plain)
+                                .font(T3.small)
+                                .foregroundStyle(T3.textMuted(scheme))
+                                .frame(maxWidth: .infinity)
+                        } else if page.hasEarlier, let gap = page.gapBeforeOrdinal {
+                            Button("Load earlier turns") {
+                                Task { await store.loadThread(page.thread.id, includeDiff: false, beforeOrdinal: gap) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(T3.small)
+                            .foregroundStyle(T3.textMuted(scheme))
+                            .frame(maxWidth: .infinity)
+                        }
+                        TimelineThreadHeader(store: store, page: page) { if !openTabs.contains(.terminal) { openTabs.append(.terminal) }; rightSurface = .terminal; showRightPanel = true }
+                        ForEach(TimelineTailWindow.shared.visible(blocks, threadId: page.thread.id)) { block in
+                            TimelineGapRow(store: store, block: block, items: page.items, threadId: page.thread.id)
+                            switch block {
+                            case .item(let item):
+                                if TimelineBlockCache.proactiveIds.contains(item.id) { ProactiveMessageBadge() }
+                                row(item, threadId: page.thread.id).id(item.id)
+                                    .minimapVisibility(minimapState, id: item.id)
+                            case .work(_, let items, let dur, let running):
+                                WorkedForRow(items: items, durationMs: dur, running: running) { it in
+                                    AnyView(row(it, threadId: page.thread.id).id(it.id))
+                                }
+                                .id(block.id)
+                                .minimapVisibility(minimapState, id: block.id)
+                            }
+                        }
+                        TimelineCompactingFooter(thread: page.thread)
+                        GuestPendingMessagesView(monitor: guestMonitor, store: store) // T3 GuestPendingMessages
+                        if AgentThinkingIndicator.shows(page) {
+                            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
+                            // With the running Claude hook under it ("Running Stop hook").
+                            ThreadWorkingIndicator(store: store, page: page,
+                                                   palette: .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme)))
+                                .frame(minHeight: 28, alignment: .leading)
+                                .accessibilityIdentifier("thinking-row")
+                        }
+                    } else {
+                        emptyState
+                    }
+                    // Réserve la hauteur du composer flottant : la dernière ligne reste lisible au-dessus.
+                    // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
+                    Color.clear.frame(height: max(1, floatingComposerInset + 12)).id("bottom")
+                }
+                .frame(width: max(0, width - 8), alignment: .leading)
+                .padding(.leading, left + 4)
+                .padding(.vertical, 16)
+                .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+                .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(shownPage))
+                .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
+                .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
+                .environment(\.timelineStore, store)
+                // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
+                .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                    AnyView(ProviderLogo(provider: driver, size: size))
+                })
+                // Barre d'actions toujours visible sous la seule dernière réponse ; les autres au survol.
+                .environment(\.timelineLatestAssistantId, shownPage.flatMap {
+                    TimelineLatestAssistant.id(items: $0.items, workingRunId: $0.thread.runState.isWorking ? $0.thread.runState.runId : nil)
+                })
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Minimap : repère des lignes, et position du contenu dans le ScrollView.
+            .coordinateSpace(.named(TimelineMinimapState.contentSpace))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TimelineMinimapState.viewportSpace)) } action: {
+                minimapState.contentTop = $0.minY
+                minimapState.contentHeight = $0.height
+            }
+        }
+        // Perf: the thread opens at its end without `scrollTo("bottom")`, which made the LazyVStack lay out
+        // every row above the end (200+ ms to open a long thread). Once open, TimelineFollow keeps it there
+        // as rows arrive (a `scrollTo` from the end, where the rows are already laid out).
+        // One scroll view per shown thread, so a newly opened thread always starts at its end. Keyed on the
+        // page, not the selection: keying on the selection rebuilt the old thread once more before its page came.
+        // `shownPage` is nil until the selected thread's page (cached or from the daemon) is loaded.
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .initialOffset)
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .alignment)
+        // Content size changes keep the offset; following the end is done by TimelineFollow below.
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .top, for: .sizeChanges)
+        .id(ChatPerfFlags.legacy ? nil : shownPage?.thread.id)
+        .onScrollGeometryChange(for: TimelineFollow.Geometry.self) { TimelineFollow.geometry($0) } action: { old, new in
+            guard !ChatPerfFlags.legacy else { return }
+            let step = TimelineFollow.next(following: timelineFollowsEnd, old: old, new: new)
+            if timelineFollowsEnd != step.follow {
+                timelineFollowsEnd = step.follow
+                if !step.follow, let id = shownPage?.thread.id {
+                    TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: id)
+                }
+            }
+            if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
+        // A message sent from here: back to the end and follow the reply, as T3 does.
+        .onChange(of: store.lastLocalSend) { _, send in
+            guard !ChatPerfFlags.legacy, let send, send.threadId == shownPage?.thread.id else { return }
+            timelineFollowsEnd = true
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+        // Near the top: the next rows of the render window join the stack.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 1200 } action: { _, near in
+            guard near, let id = shownPage?.thread.id else { return }
+            TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: id)
+        }
+        .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators)
+    }
+
+    /// Environment every timeline row reads, set on each row of the AppKit timeline (its rows are hosted
+    /// outside this view tree, they do not inherit it).
+    private func timelineRowEnvironment<V: View>(_ v: V, page: TimelinePage?) -> some View {
+        let scheme = scheme
+        let store = store
+        return v
+            .environment(\.colorScheme, scheme)
+            .tint(T3.accent(scheme))
+            .environment(\.timelineContext, TimelineContext(page: page))
+            .environment(\.markdownRunInTerminal, { cmd in TerminalRunQueue.run(cmd) })
+            .environment(\.planSaveToWorkspace, { path, content in
+                guard let pid = store.currentPage?.thread.projectId else { return }
+                Task { await PlanWorkspaceSave.save(store: store, projectId: pid, path: path, content: content) }
+            })
+            .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+            .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(page))
+            .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
+            .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
+            .environment(\.timelineStore, store)
+            .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                AnyView(ProviderLogo(provider: driver, size: size))
+            })
+            .environment(\.timelineLatestAssistantId, page.flatMap {
+                TimelineLatestAssistant.id(items: $0.items, workingRunId: $0.thread.runState.isWorking ? $0.thread.runState.runId : nil)
+            })
+    }
+
+    /// Rows of the AppKit timeline: the same views as the SwiftUI stack, one row per block, a few fixed rows.
+    private func appKitRows(left: CGFloat, width: CGFloat) -> MacTimelineRows {
+        var model = MacTimelineRows(threadId: shownPage?.thread.id)
+        model.columnLeft = left + 4
+        model.columnWidth = max(0, width - 8)
+        guard let page = shownPage else {
+            model.head = [MacTimelineFixedRow(id: "empty") { AnyView(timelineRowEnvironment(emptyState, page: nil)) }]
+            return model
+        }
+        let threadId = page.thread.id
+        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+        let info = TimelineBlockCache.rowInfo(page.items, workingRunId: workingRun)
+        let latest = TimelineLatestAssistant.id(items: page.items, workingRunId: workingRun)
+        let context = TimelineContext(page: page)
+        var key = Hasher()
+        key.combine(scheme == .dark)
+        key.combine(String(describing: T3.theme))
+        key.combine(String(describing: T3.accent(scheme)))
+        key.combine(context.running)
+        key.combine(context.checkpointOrdinals)
+        key.combine(context.unreadSteerIds)
+        key.combine(TimelineDebug.workingRunId(page))
+        key.combine(store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+        model.contextKey = key.finalize()
+
+        if page.hasEarlier, let gap = page.gapBeforeOrdinal {
+            model.head.append(MacTimelineFixedRow(id: "earlier", key: AnyHashable(gap)) {
+                AnyView(timelineRowEnvironment(
+                    Button("Load earlier turns") {
+                        Task { await store.loadThread(threadId, includeDiff: false, beforeOrdinal: gap) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(T3.small)
+                    .foregroundStyle(T3.textMuted(scheme))
+                    .frame(maxWidth: .infinity), page: page))
+            })
+        }
+        model.head.append(MacTimelineFixedRow(id: "header", key: AnyHashable(page.thread)) {
+            AnyView(timelineRowEnvironment(TimelineThreadHeader(store: store, page: page) {
+                if !openTabs.contains(.terminal) { openTabs.append(.terminal) }
+                rightSurface = .terminal
+                showRightPanel = true
+            }, page: page))
+        })
+        model.blockIds = info.ids
+        model.content = { b in
+            let block = info.blocks[b]
+            return AnyView(timelineRowEnvironment(VStack(alignment: .leading, spacing: 18) {
+                TimelineGapRow(store: store, block: block, items: page.items, threadId: threadId)
+                blockView(block, threadId: threadId)
+            }, page: page))
+        }
+        model.token = { b in
+            switch info.blocks[b] {
+            case .item(let it):
+                return MacTimelineToken(items: [it], outputs: [it.kind.commandId.flatMap { store.commandOutputs[$0] }],
+                                        latest: it.id == latest, previousOrdinal: info.previousOrdinal(b))
+            case .work(_, let its, let dur, let running):
+                return MacTimelineToken(items: its, outputs: its.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
+                                        running: running, durationMs: dur, previousOrdinal: info.previousOrdinal(b))
+            }
+        }
+        model.ordinal = { info.firstOrdinal($0) }
+        model.version = { info.version($0) }
+        model.tail.append(MacTimelineFixedRow(id: "compacting", key: AnyHashable(page.thread.runState.kind)) {
+            AnyView(timelineRowEnvironment(TimelineCompactingFooter(thread: page.thread), page: page))
+        })
+        model.tail.append(MacTimelineFixedRow(id: "guest-pending", key: AnyHashable(threadId)) {
+            AnyView(timelineRowEnvironment(GuestPendingMessagesView(monitor: guestMonitor, store: store), page: page)) // T3 GuestPendingMessages
+        })
+        if AgentThinkingIndicator.shows(page) {
+            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
+            var thinkingKey = Hasher()
+            thinkingKey.combine(page.thread.id)
+            thinkingKey.combine(page.thread.providerInstanceId)
+            thinkingKey.combine(page.thread.runState.startedAtMs)
+            model.tail.append(MacTimelineFixedRow(id: "thinking", key: AnyHashable(thinkingKey.finalize())) {
+                AnyView(timelineRowEnvironment(
+                    // With the running Claude hook under it ("Running Stop hook").
+                    ThreadWorkingIndicator(store: store, page: page,
+                                           palette: .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme)))
+                        .frame(minHeight: 28, alignment: .leading)
+                        .accessibilityIdentifier("thinking-row"), page: page))
+            })
+        }
+        return model
+    }
+
+    /// One block of the timeline: a row, or a "Worked for" fold with its rows.
+    @ViewBuilder private func blockView(_ block: TimelineBlock, threadId: String) -> some View {
+        switch block {
+        case .item(let item):
+            if TimelineBlockCache.proactiveIds.contains(item.id) { ProactiveMessageBadge() }
+            row(item, threadId: threadId)
+        case .work(_, let items, let dur, let running):
+            WorkedForRow(items: items, durationMs: dur, running: running) { it in
+                AnyView(row(it, threadId: threadId).id(it.id))
+            }
         }
     }
 
@@ -2267,12 +2564,14 @@ struct FondationMacRootView: View {
                         WorktreeRepositoriesButton(projectId: pid, choices: draftRepositories)
                     }
                     Spacer(minLength: 4)
-                    Button { showBranchPicker.toggle() } label: {
-                        ComposerFooterLabel(icon: .branch, text: store.gitStatus?.branch ?? "main", active: showBranchPicker)
+                    PopoverFlagHost(flags: popovers, flag: \.newBranch) { open in
+                        Button { open.wrappedValue.toggle() } label: {
+                            ComposerFooterLabel(icon: .branch, text: store.gitStatus?.branch ?? "main", active: open.wrappedValue)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
+                        .t3Popover(isPresented: open, id: "newBranch", placement: .aboveTrailing) { branchPicker }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
-                    .t3Popover(isPresented: $showBranchPicker, id: "newBranch", placement: .aboveTrailing) { branchPicker }
                     PermissionsMenuButton(mode: permissionBinding)
                 }
                 .padding(.horizontal, 8)
@@ -2320,10 +2619,10 @@ struct FondationMacRootView: View {
         BranchPickerList(
             branches: store.gitRefs.filter { !$0.isRemote }.map(\.name),
             current: store.gitStatus?.branch ?? "main",
-            onSwitch: { b in showBranchPicker = false; showEnvBranchPicker = false; if let pid = draftProject?.id { Task {
+            onSwitch: { b in popovers.newBranch = false; popovers.envBranch = false; if let pid = draftProject?.id { Task {
                 if let e = await store.switchBranchReporting(projectId: pid, name: b) { ToastCenter.shared.show(.error, "Failed to switch ref.", description: e) }
             } } },
-            onCreate: { b in showBranchPicker = false; showEnvBranchPicker = false; if let pid = draftProject?.id { Task {
+            onCreate: { b in popovers.newBranch = false; popovers.envBranch = false; if let pid = draftProject?.id { Task {
                 if let e = await store.createBranchReporting(projectId: pid, name: b) { ToastCenter.shared.show(.error, "Failed to create and switch ref.", description: e) }
             } } }
         )
@@ -2503,9 +2802,10 @@ struct FondationMacRootView: View {
                         dictation.baseURL = store.baseURL // moteurs Whisper local et cloud du démon
                         dictation.projectId = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }?.projectId ?? draftProject?.id
                         dictationBase = promptText.isEmpty ? "" : promptText + " "
+                        dictationThreadId = .some(store.selectedThreadId)
                         // T3 "Esc discards" : le composer revient au texte d'avant la dictée.
-                        dictation.onDiscard = { promptText = dictationBase.hasSuffix(" ") ? String(dictationBase.dropLast()) : dictationBase }
-                    }) { t in promptText = dictationBase + t }
+                        dictation.onDiscard = { writeDictation(dictationBase.hasSuffix(" ") ? String(dictationBase.dropLast()) : dictationBase) }
+                    }) { t in writeDictation(dictationBase + t) }
                         .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {
@@ -2601,13 +2901,34 @@ struct FondationMacRootView: View {
         if showRightPanel && rightSurface == .terminal { closeTab(.terminal) } else { open(.terminal) }
     }
 
+    /// État des onglets du panneau droit vu comme un seul modèle (FondationKit `PanelTabsModel`,
+    /// testé) : fermer un onglet, même le dernier, ne ferme jamais le panneau.
+    private var panelTabs: PanelTabsModel<RightSurface> {
+        get {
+            PanelTabsModel(tabs: openTabs, active: rightSurface, blankTabShown: showBlankTab,
+                           blankTabActive: blankTabActive, closed: closedTabs, panelOpen: showRightPanel)
+        }
+        nonmutating set {
+            openTabs = newValue.tabs
+            rightSurface = newValue.active
+            showBlankTab = newValue.blankTabShown
+            blankTabActive = newValue.blankTabActive
+            closedTabs = newValue.closed
+            showRightPanel = newValue.panelOpen
+            if !newValue.panelOpen { rightMaximized = false }
+        }
+    }
+
+    /// Le dernier onglet fermé ferme aussi le panneau (PanelTabsModel).
     private func closeTab(_ tab: RightSurface) {
         guard openTabs.contains(tab) else { return }
-        openTabs.removeAll { $0 == tab }
-        closedTabs.append(tab)
-        if rightSurface == tab { rightSurface = openTabs.last ?? .diff }
-        if openTabs.isEmpty && showBlankTab { blankTabActive = true }
-        // T3 : le dernier onglet fermé laisse le panneau sur « Open a surface » (PanelSurfaceLauncher).
+        panelTabs.close(tab, fallback: .diff)
+    }
+
+    /// ⌘W (rightPanel.close) : onglet actif, puis onglet vierge ; sur le panneau déjà vide, un second
+    /// ⌘W ferme le panneau (comme un navigateur ferme la fenêtre sans onglet), jamais la fenêtre.
+    private func closeActivePanelTab() -> Bool {
+        panelTabs.performClose(fallback: .diff)
     }
 
     /// "+" : un onglet vierge « New tab », actif, qui liste les surfaces (un seul à la fois).
@@ -2651,6 +2972,8 @@ struct FondationMacRootView: View {
             HStack(spacing: 4) {
                 PanelTabScroller(activeId: blankTabActive ? "tab-blank" : "tab-\(openTabs.firstIndex(of: rightSurface) ?? 0)") {
                 ForEach(Array(openTabs.enumerated()), id: \.element) { tabIndex, tab in
+                    // Survol tenu par l'onglet (HoverHost) : en @State de la racine, il réévaluait toute la fenêtre.
+                    HoverHost { tabHovered in
                     Button { rightSurface = tab; blankTabActive = false } label: {
                         HStack(spacing: 4) {
                             T3Icon(name: tab.t3Icon, size: 12, color: isActiveTab(tab) ? T3.fg(scheme) : T3.fgMuted(scheme))
@@ -2669,15 +2992,14 @@ struct FondationMacRootView: View {
                         .padding(.leading, 6)
                         .padding(.trailing, 8)
                         .frame(height: 28)
-                        .background(isActiveTab(tab) ? T3.fg(scheme).opacity(scheme == .dark ? 0.07 : 0.08) : hoveredTab == tab ? T3.fg(scheme).opacity(0.04) : .clear)
+                        .background(isActiveTab(tab) ? T3.fg(scheme).opacity(scheme == .dark ? 0.07 : 0.08) : tabHovered ? T3.fg(scheme).opacity(0.04) : .clear)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .overlay(alignment: .trailing) {
-                        PanelTabCloseButton(title: tabLabel(tab), visible: hoveredTab == tab) { closeTab(tab) }.padding(.trailing, 6)
+                        PanelTabCloseButton(title: tabLabel(tab), visible: tabHovered) { closeTab(tab) }.padding(.trailing, 6)
                     }
-                    .onHover { hoveredTab = $0 ? tab : (hoveredTab == tab ? nil : hoveredTab) }
                     .simultaneousGesture(TapGesture(count: 2).onEnded { if tab == .device { renamingDeviceTab = true } })
                     .contextMenu {
                         PanelTabMenuItems(tab: tab, index: tabIndex, count: openTabs.count, actions: PanelTabMenuActions(
@@ -2696,6 +3018,7 @@ struct FondationMacRootView: View {
                             closeAll: { for t in openTabs { closeTab(t) } }))
                         Divider()
                         Button("Open in separate window") { openWindow(id: "popout-surface", value: tab.rawValue) }
+                    }
                     }
                     .id("tab-\(tabIndex)")
                 }
@@ -2759,11 +3082,8 @@ struct FondationMacRootView: View {
                 case .device:
                     DeviceSurfaceView(store: store, onClose: { closeTab(.device) })
                 case .sideChat:
-                    SideChatView(store: store, onClose: {
-                        openTabs.removeAll { $0 == .sideChat }
-                        rightSurface = openTabs.first ?? .diff
-                        if openTabs.isEmpty { showRightPanel = false }
-                    }, onAddToChat: { mention in promptText += mention }, onOpenInMainView: { t in
+                    // Fermer le side chat ferme son onglet, jamais le panneau (même s'il était le dernier).
+                    SideChatView(store: store, onClose: { closeTab(.sideChat) }, onAddToChat: { mention in promptText += mention }, onOpenInMainView: { t in
                         closeTab(.sideChat)
                         open(t)
                     })
@@ -2791,6 +3111,7 @@ struct FondationMacRootView: View {
 
     /// Onglet vierge « New tab » : même gabarit que les autres onglets, croix au survol, ⌘W le ferme.
     private var blankTabChip: some View {
+        HoverHost { blankTabHovered in
         Button { blankTabActive = true } label: {
             HStack(spacing: 4) {
                 T3Icon(name: .plus, size: 12, color: blankTabActive ? T3.fg(scheme) : T3.fgMuted(scheme)).frame(width: 16, height: 16)
@@ -2807,11 +3128,11 @@ struct FondationMacRootView: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .trailing) {
-            PanelTabCloseButton(title: "New tab", visible: blankTabHovered || blankTabActive) { closeBlankTab() }.padding(.trailing, 6)
+            PanelTabCloseButton(title: "New tab", visible: blankTabHovered || blankTabActive) { panelTabs.closeBlankTab() }.padding(.trailing, 6)
         }
-        .onHover { blankTabHovered = $0 }
-        .contextMenu { Button("Close") { closeBlankTab() } }
+        .contextMenu { Button("Close") { panelTabs.closeBlankTab() } }
         .accessibilityLabel("New tab")
+        }
     }
 
     // ── Carte Environnement flottante (signature T3) ──
@@ -2949,7 +3270,7 @@ struct FondationMacRootView: View {
         let ahead = (store.gitStatus?.ahead ?? 0) > 0
         let hasRemote = store.gitRefs.contains { $0.isRemote }
         let branch = store.gitStatus?.branch ?? thread?.branch ?? "main"
-        let machine = Host.current().localizedName ?? store.shell?.environment.name ?? "Mac"
+        let machine = MacHostName.current ?? store.shell?.environment.name ?? "Mac"
         switch b {
         case .environment:
             HStack(spacing: 0) {
@@ -2979,29 +3300,31 @@ struct FondationMacRootView: View {
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(EnvSSHRoute.remoteName(store) != nil)
                 .help(EnvSSHRoute.remoteName(store).map { EnvSSHRoute.hint($0) } ?? "Open in VS Code")
-                Button { showEditorMenu.toggle() } label: {
+                PopoverFlagHost(flags: popovers, flag: \.editor) { showEditorMenu in
+                Button { showEditorMenu.wrappedValue.toggle() } label: {
                     envIcon(.chevronDown).frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(T3RowButtonStyle())
                 .help("Choose editor")
                 .accessibilityLabel("Choose editor")
-                .t3Popover(isPresented: $showEditorMenu, id: "editor", placement: .belowTrailing) {
+                .t3Popover(isPresented: showEditorMenu, id: "editor", placement: .belowTrailing) {
                     T3MenuList(width: 262) {
                         if let remote = EnvSSHRoute.remoteName(store) { EnvSSHRouteHintRow(environment: remote) } else {
                         T3MenuListRow(title: "VS Code", shortcut: "⌘O") { VSCodeLogo() } action: {
-                            showEditorMenu = false
+                            popovers.editor = false
                             if let pid { Task { await store.openInEditor(projectId: pid) } }
                         }
                         T3MenuListRow(title: "Finder") { FinderLogo() } action: {
-                            showEditorMenu = false
+                            popovers.editor = false
                             if let p = store.activeProject { NSWorkspace.shared.open(URL(fileURLWithPath: p.rootPath)) }
                         }
                         T3MenuListRow(title: "Terminal") { envIcon(.terminal) } action: {
-                            showEditorMenu = false
+                            popovers.editor = false
                             if let p = store.activeProject { openInTerminalApp(p.rootPath) }
                         }
                         }
                     }
+                }
                 }
             }
         case .scripts:
@@ -3032,14 +3355,16 @@ struct FondationMacRootView: View {
             }
         case .branch:
             VStack(spacing: 0) {
-                envRow(branch) {
-                    envIcon(.branch)
-                } trailing: {
-                    envIcon(.chevronDown)
-                } action: {
-                    showEnvBranchPicker.toggle()
+                PopoverFlagHost(flags: popovers, flag: \.envBranch) { open in
+                    envRow(branch) {
+                        envIcon(.branch)
+                    } trailing: {
+                        envIcon(.chevronDown)
+                    } action: {
+                        open.wrappedValue.toggle()
+                    }
+                    .t3Popover(isPresented: open, id: "envBranch", placement: .belowTrailing) { branchPicker }
                 }
-                .t3Popover(isPresented: $showEnvBranchPicker, id: "envBranch", placement: .belowTrailing) { branchPicker }
                 if let pr = envLinkedPR {
                     EnvPullRequestRow(pr: pr,
                                       onOpen: { ActivityRoute.open(.pullRequest, pr.number); page = .pullRequests },
@@ -3185,6 +3510,7 @@ struct FondationMacRootView: View {
         actions.append(.init(id: "add", title: "Add project", icon: .folder, keepOpen: true, kind: .action { addSource = nil; showAddProject = true }))
         actions.append(.init(id: "prs", title: "Open pull requests", icon: .pullRequests, kind: .action { page = .pullRequests }))
         actions.append(.init(id: "issues", title: "Open issues", icon: .issues, kind: .action { page = .issues }))
+        actions.append(.init(id: "health", title: "Open Health", icon: .usage, kind: .action { page = .health }))
         if UserDefaults.standard.bool(forKey: "pref.labs.workflows") {
             actions.append(.init(id: "workflows", title: "Open workflows", icon: .issues, kind: .action { page = .workflows }))
         }
@@ -3207,7 +3533,7 @@ struct FondationMacRootView: View {
                          icon: .folder, project: (p.id, p.name), terms: [p.rootPath], kind: .action { startDraft(projectId: p.id) })
         }.filter { $0.matches(query) }
         if !projects.isEmpty { out.append(PaletteSection(label: "Projects", items: query.isEmpty ? Array(projects.prefix(5)) : projects)) }
-        let names = Dictionary(uniqueKeysWithValues: (store.shell?.projects ?? []).map { ($0.id, $0.name) })
+        let names = Dictionary((store.shell?.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let full = Set(store.searchResults.map(\.threadId))
         let threads = visibleThreads.sorted { $0.updatedAtMs > $1.updatedAtMs }
             .filter { query.isEmpty || PaletteEntry(id: $0.id, title: $0.title, kind: .action {}).matches(query) || full.contains($0.id) }
@@ -3435,6 +3761,20 @@ struct FondationMacRootView: View {
         headerRenaming = false
     }
 
+    /// Texte dicté : dans le composer si le thread d'origine est toujours ouvert, sinon dans le
+    /// brouillon de ce thread (jamais dans le thread ouvert entre-temps).
+    private func writeDictation(_ text: String) {
+        guard case .some(let origin) = dictationThreadId, origin != store.selectedThreadId else {
+            promptText = text
+            return
+        }
+        if let origin {
+            ThreadDraftStore.shared.save(threadId: origin, text: text, attachments: ThreadDraftStore.shared.attachments(origin))
+        } else {
+            savedDraft = (text: text, projectId: savedDraft?.projectId ?? draftProjectId)
+        }
+    }
+
     private func discardDraft() {
         savedDraft = nil
         ThreadDraftStore.shared.save(threadId: ThreadDraftStore.newThreadKey, text: "", attachments: [])
@@ -3477,7 +3817,7 @@ struct FondationMacRootView: View {
             paletteStart = nil; showSearchSheet.toggle()
         case "filePicker.toggle": showSearchSheet = false; showProjectSearch = false; pickerFromPalette = false; showFilePicker.toggle()
         case "projectSearch.toggle": showSearchSheet = false; showFilePicker = false; pickerFromPalette = false; showProjectSearch.toggle()
-        case "navigation.back": if page == .usage { page = nil } else { goBack() }
+        case "navigation.back": if page != nil { page = nil } else { goBack() }
         case "navigation.forward": goForward()
         case "thread.previous": stepThread(-1)
         case "thread.next": stepThread(1)
@@ -3500,8 +3840,8 @@ struct FondationMacRootView: View {
             if !showRightPanel { showRightPanel = true }
             rightMaximized.toggle()
         case "rightPanel.close":
-            guard showRightPanel else { return false }
-            if blankTabActive { closeBlankTab() } else { closeTab(rightSurface) }
+            // Onglet actif, onglet vierge, puis le panneau vide lui-même (PanelTabsModel.performClose).
+            return closeActivePanelTab()
         case "rightPanel.new":
             guard showRightPanel else { return false }
             openBlankTab()
@@ -3538,7 +3878,7 @@ struct FondationMacRootView: View {
         case "themeEditor.toggle": openSettings(.appearance)
         // Composer (T3 ⌘⇧G / ⌘⇧X / ⌘⇧E / ⌘⇧A / ⌘⇧H).
         case "composer.branch":
-            if store.selectedThreadId == nil { showBranchPicker.toggle() } else { revealThreadDetails(); showEnvBranchPicker.toggle() }
+            if store.selectedThreadId == nil { popovers.newBranch.toggle() } else { revealThreadDetails(); popovers.envBranch.toggle() }
         case "composer.previousWorktree":
             guard store.selectedThreadId == nil else { return false }
             if let p = store.previousWorktree(projectId: draftProject?.id) {
@@ -3556,7 +3896,7 @@ struct FondationMacRootView: View {
         case "composer.mode":
             planMode.toggle()
             ToastCenter.shared.show(.info, planMode ? "Plan mode" : "Build mode")
-        case "composer.host": revealThreadDetails(); showEnvBranchPicker = false
+        case "composer.host": revealThreadDetails(); popovers.envBranch = false
         case "composer.increaseEffort", "composer.decreaseEffort":
             let levels = ["low", "medium", "high", "xhigh", "max"]
             let i = (levels.firstIndex(of: effort) ?? 1) + (cmd == "composer.increaseEffort" ? 1 : -1)
@@ -3812,6 +4152,24 @@ struct FondationMacRootView: View {
             // T3 : avec « ⌘ + Enter » pour envoyer, l'inverse pour un message est ⌘ + Shift + Enter.
             let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
             let alt = sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
+            // Provider picked for this thread while it works: a steer or a plain queued message
+            // would drop the switch. Sent as a turn, the daemon queues it with its provider and
+            // runs it there, with the handoff row, once the current turn ends.
+            let send = ComposerSendTarget.resolve(
+                threadProvider: store.selectedThread?.providerInstanceId,
+                pickedModel: modelId ?? selectedModel, pickedExplicitly: modelPickedFor == tid,
+                providers: store.providers, draftProvider: selectedProvider)
+            if let current = store.selectedThread?.providerInstanceId, send.provider != current {
+                Task {
+                    await store.sendTurn(text: msg, threadId: tid, attachments: atts, provider: send.provider, modelId: send.model,
+                                         runtimeMode: selectedMode, interactionMode: planMode ? "plan" : "default", effort: effort,
+                                         thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
+                                         fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
+                                         agent: ComposerTurnOptions.agent(model: send.model, store: store))
+                    await queued.refresh(threadId: tid)
+                }
+                return
+            }
             Task { await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
                                                behavior: .resolve(pref: followUp, alternate: alt), store: store) }
             return
@@ -4028,15 +4386,16 @@ struct FondationMacRootView: View {
         case "toggleRight": showRightPanel.toggle()
         case "toggleTerminal": toggleTerminal()
         case "toggleEnvCard": toggleThreadDetails()
-        case "back": if page == .usage { page = nil } else { goBack() }
+        case "back": if page != nil { page = nil } else { goBack() }
         case "forward": goForward()
         case "usage": page = .usage
         case "pullRequests": page = .pullRequests
         case "issues": page = .issues
         case "workflows": page = .workflows
+        case "health": page = .health
         case "addProject": showAddProject = true
         case "find": if store.selectedThreadId != nil { showFind = true }
-        case "closeTab": closeTab(rightSurface)
+        case "closeTab": _ = closeActivePanelTab()
         case "reopenTab": reopenClosedTab()
         case "rename": if let t = store.selectedThread { startRename(t) }
         case "welcome": showWelcome = true
@@ -4074,8 +4433,9 @@ struct GroupDialogState {
 }
 
 enum MainPage: String {
-    case pullRequests, issues, usage, workflows
+    case pullRequests, issues, usage, workflows, health
     case bot
+    case automation
     var title: String {
         switch self {
         case .pullRequests: return "Pull requests"
@@ -4083,6 +4443,8 @@ enum MainPage: String {
         case .usage: return "Usage"
         case .workflows: return "Workflows"
         case .bot: return "Bot"
+        case .automation: return "Automations"
+        case .health: return "Health"
         }
     }
 }
@@ -4095,7 +4457,7 @@ struct PaletteRowStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(hover || configuration.isPressed ? 0.07 : 0)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hover || configuration.isPressed ? 0.07 : 0)))
             .onHover { hover = $0 }
     }
 }

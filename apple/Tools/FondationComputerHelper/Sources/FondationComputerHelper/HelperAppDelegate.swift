@@ -18,6 +18,10 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     private var server: UnixLineServer?
     private var serving: Task<Void, Never>?
     private var instanceLock: InstanceLock?
+    // Remote desktop (spec 2026-12-16): socket mode only.
+    private var desktopServer: DesktopServer?
+    private var desktopController: DesktopController?
+    private var desktopIndicator: DesktopIndicator?
     private let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "app")
 
     init(mode: HelperLaunch.Mode) {
@@ -83,6 +87,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         case .socket:
             LoginItem.registerIfNeeded(log: log)
             startSocket(path: HelperLaunch.socketPath(applicationSupport: support), router: router)
+            startDesktop(support: support, peerCheck: peerCheck)
         case .stdio:
             startStdio(router: router)
         case .guest:
@@ -100,6 +105,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         server?.stop()
         serving?.cancel()
+        desktopServer?.stop()
+        desktopController?.shutdown()
+        desktopIndicator?.close()
         backend.stopMonitoring()
         banner?.close()
     }
@@ -119,6 +127,35 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             log.error("helper_socket_failed error=\(String(describing: error), privacy: .public)")
             NSApp.terminate(nil)
+        }
+    }
+
+    /// Remote desktop socket `desktop.sock` (spec 2026-12-16 section 5.1): the daemon's hello
+    /// token must match `computer.token` (read again at each hello), and the peer must pass the
+    /// same daemon check as `imessage_*` (signed fondationd holding the app daemon's lock, run
+    /// as its launchd job or as the app's registered child). A failure leaves the tool socket
+    /// running.
+    private func startDesktop(support: URL, peerCheck: DaemonPeerCheck) {
+        let tokenPath = HelperLaunch.tokenPath(applicationSupport: support)
+        let controller = DesktopController()
+        let indicator = DesktopIndicator { [weak controller] in controller?.stopAll() }
+        controller.attach(ui: indicator)
+        do {
+            let server = try DesktopServer(
+                path: HelperLaunch.desktopSocketPath(applicationSupport: support),
+                expectedToken: { TokenAuth.readTokenFile(at: tokenPath) },
+                peerAllowed: { peer in
+                    peerCheck.isDaemon(peer) && peerCheck.holdsDaemonLock(peer)
+                        && peerCheck.isAppDaemon(peer)
+                },
+                handlers: controller.handlers)
+            server.start()
+            desktopServer = server
+            desktopController = controller
+            desktopIndicator = indicator
+            log.info("helper_desktop_socket_serving")
+        } catch {
+            log.error("helper_desktop_socket_failed error=\(String(describing: error), privacy: .public)")
         }
     }
 

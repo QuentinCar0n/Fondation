@@ -319,7 +319,7 @@ struct MobileScreensUsageLimits: View {
 
     // MARK: Cache local (dernière réponse par environnement)
 
-    private static func cacheURL(for base: URL) -> URL {
+    static func cacheURL(for base: URL) -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
         return dir.appendingPathComponent("usage-limits-\(String(key)).json")

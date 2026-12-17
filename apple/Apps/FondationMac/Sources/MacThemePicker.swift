@@ -11,12 +11,13 @@ struct MacThemePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SText(text: "Theme", size: 16, weight: .semibold, lineHeight: 24)
+            SText(text: "Theme", size: 15, weight: .semibold, lineHeight: 24)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.horizontal, 16)
             HStack(spacing: 11.5) {
                 ForEach(FondationThemeID.allCases) { t in card(t) }
             }
+            .padding(.horizontal, 16)
             if themes.theme == .claude {
                 SSection("Claude") {
                     SRow("Serif headings", "Titles use a serif face.") {

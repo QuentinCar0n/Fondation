@@ -357,6 +357,7 @@ struct MobileChatsListScreen: View {
             filterChips
             pendingRows
             // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
+            if query.isEmpty && projectScope == "all" { MobileAutomationsEntry(store: store, sidebar: sidebar) }
             if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
             if boringSidebar {
                 organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
@@ -421,7 +422,7 @@ struct MobileChatsListScreen: View {
         .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
         .swipeActions(edge: .trailing) {
             Button { Task { _ = await store.archiveThreads([t.id], archived: false) } } label: { Label("Unarchive", systemImage: "arrow.uturn.backward") }
-                .tint(.blue)
+                .tint(MobileSwipeTint.archive)
         }
         .accessibilityLabel("\(t.title), Archived")
     }
@@ -501,11 +502,20 @@ struct MobileChatsListScreen: View {
             .onAppear {
                 #if DEBUG
                 if UserDefaults.standard.string(forKey: "FONDATION_OPEN_ARRANGE") == "1" { arranging = true }
+                // Captures: -FONDATION_OPEN_HEALTH 1 pushes Health once, like the heart button.
+                if UserDefaults.standard.string(forKey: "FONDATION_OPEN_HEALTH") == "1" && !MobileHealthButton.debugOpened {
+                    MobileHealthButton.debugOpened = true
+                    MobileScreens.push(.health)
+                }
                 #endif
             }
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
             .toolbar { listToolbar }
+            // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).
+            .onChange(of: projectScope, initial: true) { _, scope in
+                MobileNewChat.filterProjectId = scope == "all" || scope == Project.noProjectId ? nil : scope
+            }
     }
 
     private var environmentsSheet: some View {
@@ -660,9 +670,9 @@ struct MobileChatsListScreen: View {
         guard store.isConnected else { return "Opens the thread" }
         let snooze = MobileBulkPlan.canSnooze(row.thread)
         switch row.shelf {
-        case .settled: return snooze ? "Opens the thread. Swipe left for un-settle and snooze actions." : "Opens the thread. Swipe left to un-settle."
-        case .snoozed: return snooze ? "Opens the thread. Swipe left for wake and snooze actions." : "Opens the thread. Swipe left to wake."
-        default: return snooze ? "Opens the thread. Swipe left for settle and snooze actions." : "Opens the thread. Swipe left to settle."
+        case .settled: return snooze ? "Opens the thread. Swipe right to un-settle, left to archive or snooze." : "Opens the thread. Swipe right to un-settle, left to archive or delete."
+        case .snoozed: return snooze ? "Opens the thread. Swipe right to wake, left to snooze." : "Opens the thread. Swipe right to wake, left to delete."
+        default: return "Opens the thread. Swipe right for \(W4ThreadSwipe.full.label.lowercased()), left for more actions."
         }
     }
 
@@ -677,10 +687,25 @@ struct MobileChatsListScreen: View {
                                      onClear: { query = "" })
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button { searchTaps += 1; searching = true } label: {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
+            MobileHealthButton { MobileScreens.push(.health) }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            // Usage ring (MobileUsageRing.swift) in the same item as Search: a fourth trailing item would
+            // push the header buttons into the overflow menu on iPhone.
+            HStack(spacing: 14) {
+                Button { searchTaps += 1; searching = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
+                }
+                    .accessibilityLabel(sidebar ? "Search threads" : "Search")
+                MobileUsageRingButton(store: store)
             }
-                .accessibilityLabel(sidebar ? "Search threads" : "Search")
+        }
+        if sidebar {
+            // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    .accessibilityLabel("New chat")
+            }
         }
         if !sidebar {
             // Bulle du compte à droite de la loupe : ouvre Settings (l'onglet Settings a quitté le dock).
@@ -1053,41 +1078,57 @@ struct MobileChatsListScreen: View {
                     Button("Dismiss Woke notification") { act(.wake, ids: [row.thread.id]) }
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) { if !selecting { swipe(row) } }
+            // [swipe-ios26] Mail-style split: the primary action (Settle / Un-settle / Wake) leads,
+            // Archive + the secondary action trail, at most two buttons per edge so the row never clips.
+            // Icon-only: the system draws compact Mail-style glyph buttons; each keeps its accessibility label.
+            .swipeActions(edge: .leading, allowsFullSwipe: true) { if !selecting { leadingSwipe(row).labelStyle(.iconOnly) } }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) { if !selecting { swipe(row).labelStyle(.iconOnly) } }
             .contextMenu { if !selecting { contextMenu(row) } }
         }
     }
 
-    /// resolveThreadListV2SwipeActions: primary Settle / Un-settle / Wake, secondary Snooze.
+    /// resolveThreadListV2SwipeActions, leading edge: the primary action (swipe right, full swipe runs it).
+    @ViewBuilder
+    private func leadingSwipe(_ row: MobileListRowData) -> some View {
+        let t = row.thread
+        switch row.shelf {
+        case .settled:
+            Button { act(.unsettle, ids: [t.id]) } label: { Label("Un-settle", systemImage: "arrow.uturn.backward") }
+                .tint(MobileSwipeTint.neutral)
+                .accessibilityLabel("Un-settle \(t.title)")
+        case .snoozed:
+            Button { act(.wake, ids: [t.id]) } label: { Label("Wake", systemImage: "alarm") }
+                .tint(MobileSwipeTint.wake)
+                .accessibilityLabel("Wake \(t.title) now")
+        default:
+            // [w4] Réglages > Thread rows > Swipe actions (T3 threadSwipes) : Full swipe.
+            configuredSwipe(W4ThreadSwipe.full, t)
+        }
+    }
+
+    /// Trailing edge (swipe left): Archive outermost (full swipe), then the secondary action (Snooze / Delete).
     @ViewBuilder
     private func swipe(_ row: MobileListRowData) -> some View {
         let t = row.thread
         switch row.shelf {
         case .settled:
-            Button { act(.unsettle, ids: [t.id]) } label: { Label("Un-settle", systemImage: "arrow.uturn.backward") }
-                .tint(T3M.muted)
-                .accessibilityLabel("Un-settle \(t.title)")
-            if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
             // [ios-parity2] Archive : hors de l'étagère Settled, gardé dans « Archived threads ».
-            Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
-                .tint(T3M.sky.opacity(0.8))
-                .accessibilityLabel("Archive \(t.title)")
+            archiveSwipe(t)
+            if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
         case .snoozed:
-            Button { act(.wake, ids: [t.id]) } label: { Label("Wake", systemImage: "alarm") }
-                .tint(T3M.primary)
-                .accessibilityLabel("Wake \(t.title) now")
             if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
         default:
-            // [w4] Réglages > Thread rows > Swipe actions (T3 threadSwipes) : Full swipe, puis Second button.
-            configuredSwipe(W4ThreadSwipe.full, t)
-            configuredSwipe(W4ThreadSwipe.secondary, t)
             // T3 thread.archive : un fil au travail est refusé par le démon, on ne le propose pas.
-            if !t.runState.isWorking && !t.runState.isAwaitingInput {
-                Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
-                    .tint(T3M.sky.opacity(0.8))
-                    .accessibilityLabel("Archive \(t.title)")
-            }
+            if !t.runState.isWorking && !t.runState.isAwaitingInput { archiveSwipe(t) }
+            // [w4] Second button.
+            configuredSwipe(W4ThreadSwipe.secondary, t)
         }
+    }
+
+    private func archiveSwipe(_ t: ThreadSummary) -> some View {
+        Button { archive([t.id]) } label: { Label("Archive", systemImage: "archivebox") }
+            .tint(MobileSwipeTint.archive)
+            .accessibilityLabel("Archive \(t.title)")
     }
 
     /// Bouton d'une action choisie dans Swipe actions (T3 thread-list-items swipeButton).
@@ -1095,30 +1136,30 @@ struct MobileChatsListScreen: View {
     private func configuredSwipe(_ action: W4ThreadSwipe, _ t: ThreadSummary) -> some View {
         switch action {
         case .settle:
-            Button { act(.settle, ids: [t.id]) } label: { Label("Settle", systemImage: "checkmark.circle") }
-                .tint(T3M.emerald.opacity(0.8))
+            Button { act(.settle, ids: [t.id]) } label: { Label("Settle", systemImage: "checkmark") }
+                .tint(MobileSwipeTint.settle)
                 .accessibilityLabel("Settle \(t.title)")
         case .snooze:
             if MobileBulkPlan.canSnooze(t) { snoozeSwipe(t) } else { deleteSwipe(t) }
         case .pin:
             if t.pinned == true {
                 Button { act(.unpin, ids: [t.id]) } label: { Label("Unpin", systemImage: "pin.slash") }
-                    .tint(T3M.warning.opacity(0.7))
+                    .tint(MobileSwipeTint.pin)
                     .accessibilityLabel("Unpin \(t.title)")
             } else {
                 Button { act(.pin, ids: [t.id]) } label: { Label("Pin", systemImage: "pin") }
-                    .tint(T3M.warning.opacity(0.7))
+                    .tint(MobileSwipeTint.pin)
                     .accessibilityLabel("Pin \(t.title)")
             }
         case .copyThread:
             Button {
                 MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
-            } label: { Label("Copy", systemImage: "text.bubble") }
-                .tint(T3M.sky.opacity(0.8))
+            } label: { Label("Copy", systemImage: "doc.on.doc") }
+                .tint(MobileSwipeTint.neutral)
                 .accessibilityLabel("Copy thread \(t.title)")
         case .markUnread:
             Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Unread", systemImage: "envelope.badge") }
-                .tint(T3M.primary)
+                .tint(MobileSwipeTint.unread)
                 .accessibilityLabel("Mark unread \(t.title)")
         }
     }
@@ -1131,7 +1172,7 @@ struct MobileChatsListScreen: View {
 
     private func snoozeSwipe(_ t: ThreadSummary) -> some View {
         Button { snoozeChooser = t } label: { Label("Snooze", systemImage: "clock") }
-            .tint(T3M.warning.opacity(0.85))
+            .tint(MobileSwipeTint.snooze)
             .accessibilityLabel("Choose when to snooze \(t.title)")
     }
 
@@ -1861,4 +1902,16 @@ enum MobileProjectIcon {
         let b = String(String(second).uppercased().prefix(1))
         return a + b
     }
+}
+
+/// [swipe-ios26] Native swipe-action tints (Mail / Messages): UIKit system colors adapt to light and dark,
+/// stay legible under white glyphs and read the same in every Fondation theme (Claude, Codex, default).
+enum MobileSwipeTint {
+    static let settle = Color(uiColor: .systemGreen)
+    static let snooze = Color(uiColor: .systemOrange)
+    static let archive = Color(uiColor: .systemIndigo)
+    static let wake = Color(uiColor: .systemBlue)
+    static let unread = Color(uiColor: .systemBlue)
+    static let pin = Color(uiColor: .systemTeal)
+    static let neutral = Color(uiColor: .systemGray)
 }

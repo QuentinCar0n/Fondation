@@ -1,0 +1,376 @@
+{
+  "marks": {
+    "dispatch_ack_ms": 80,
+    "user_item_ms": 81,
+    "running_ms": 81,
+    "first_provider_event_ms": 7927,
+    "first_assistant_ms": 13457,
+    "done_ms": 25592
+  },
+  "eventTypes": {
+    "thread_upserted": 5,
+    "turn_item_upserted": 9
+  },
+  "events": [
+    {
+      "t": 107.874,
+      "type": "thread_upserted",
+      "ev": {
+        "type": "thread_upserted",
+        "id": "thr_93a0c5354e47",
+        "project_id": "prj_e2e",
+        "parent_thread_id": null,
+        "link_origin": null,
+        "title": "E2E pilot",
+        "branch": "fondation/thr_93a0",
+        "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "provider_instance_id": "claude-default",
+        "model_id": null,
+        "provider_session_id": null,
+        "runtime_mode": "auto",
+        "interaction_mode": "default",
+        "run_state": {
+          "kind": "starting",
+          "run_id": "run_bb6ee7ae5ce2",
+          "phase": "launching",
+          "turn_started": false,
+          "cancel_requested": false,
+          "started_at_ms": 1797378170839
+        },
+        "settled_at_ms": null,
+        "snoozed_until_ms": null,
+        "pinned": false,
+        "group_name": null,
+        "is_side_chat": false,
+        "queued_turns": 0,
+        "last_seq": 4,
+        "pending_approvals": 0,
+        "diff_added": 0,
+        "diff_removed": 0,
+        "updated_at_ms": 1797378170839
+      }
+    },
+    {
+      "t": 107.927458,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c165fd771f89907d64216ab92de",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 2,
+        "created_at_ms": 1797378170839,
+        "updated_at_ms": 1797378170839,
+        "kind": {
+          "type": "user_message",
+          "text": "In this repo, add a function mul(a, b) to calc.py that returns a * b, add a test_mul test to test_calc.py, and create a new file CHANGES.md with the single line '- add mul'. Then run `python3 -m unittest -q` and tell me the result in one short sentence.",
+          "attachments": [],
+          "is_steer": false
+        }
+      }
+    },
+    {
+      "t": 108.002542,
+      "type": "thread_upserted",
+      "ev": {
+        "type": "thread_upserted",
+        "id": "thr_93a0c5354e47",
+        "project_id": "prj_e2e",
+        "parent_thread_id": null,
+        "link_origin": null,
+        "title": "E2E pilot",
+        "branch": "fondation/thr_93a0",
+        "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "provider_instance_id": "claude-default",
+        "model_id": null,
+        "provider_session_id": null,
+        "runtime_mode": "auto",
+        "interaction_mode": "default",
+        "run_state": {
+          "kind": "running",
+          "run_id": "run_bb6ee7ae5ce2",
+          "started_at_ms": 1797378170839,
+          "pending_steers": []
+        },
+        "settled_at_ms": null,
+        "snoozed_until_ms": null,
+        "pinned": false,
+        "group_name": null,
+        "is_side_chat": false,
+        "queued_turns": 0,
+        "last_seq": 5,
+        "pending_approvals": 0,
+        "diff_added": 0,
+        "diff_removed": 0,
+        "updated_at_ms": 1797378170916
+      }
+    },
+    {
+      "t": 363.9225,
+      "type": "thread_upserted",
+      "ev": {
+        "type": "thread_upserted",
+        "id": "thr_93a0c5354e47",
+        "project_id": "prj_e2e",
+        "parent_thread_id": null,
+        "link_origin": null,
+        "title": "E2E pilot",
+        "branch": "fondation/thr_93a0",
+        "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "provider_instance_id": "claude-default",
+        "model_id": null,
+        "provider_session_id": "edc02119-e39a-4bf1-ab2a-90ab9b9ff97e",
+        "runtime_mode": "auto",
+        "interaction_mode": "default",
+        "run_state": {
+          "kind": "running",
+          "run_id": "run_bb6ee7ae5ce2",
+          "started_at_ms": 1797378170839,
+          "pending_steers": []
+        },
+        "settled_at_ms": null,
+        "snoozed_until_ms": null,
+        "pinned": false,
+        "group_name": null,
+        "is_side_chat": false,
+        "queued_turns": 0,
+        "last_seq": 7,
+        "pending_approvals": 0,
+        "diff_added": 0,
+        "diff_removed": 0,
+        "updated_at_ms": 1797378171173
+      }
+    },
+    {
+      "t": 7954.077625,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c167e8b77418ce01daef99ce091",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 3,
+        "created_at_ms": 1797378178699,
+        "updated_at_ms": 1797378178699,
+        "kind": {
+          "type": "command_execution",
+          "command_id": "toolu_01HgmTedqKoMP4RpufS1acnh",
+          "command": "ls; cat calc.py test_calc.py; ls BOARD.md 2>/dev/null",
+          "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+          "exit_code": null,
+          "duration_ms": null
+        }
+      }
+    },
+    {
+      "t": 8189.572708,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c167e8b77418ce01daef99ce091",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 3,
+        "created_at_ms": 1797378178699,
+        "updated_at_ms": 1797378178999,
+        "kind": {
+          "type": "command_execution",
+          "command_id": "toolu_01HgmTedqKoMP4RpufS1acnh",
+          "command": "ls; cat calc.py test_calc.py; ls BOARD.md 2>/dev/null",
+          "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+          "exit_code": 1,
+          "duration_ms": 300
+        }
+      }
+    },
+    {
+      "t": 10530.556417,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c1688db70cda82e16c4d78dce7b",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 5,
+        "created_at_ms": 1797378181339,
+        "updated_at_ms": 1797378181339,
+        "kind": {
+          "type": "command_execution",
+          "command_id": "toolu_01Ma7tbe6hdDGxPZJsZutN7i",
+          "command": "cat >> calc.py <<'EOF'\n\n\ndef mul(a, b):\n    return a * b\nEOF\nsed -i '' 's/^from calc import add, sub$/from calc import add, mul, sub/' test_calc.py\npython3 - <<'EOF'\np='test_calc.py'\ns=open(p).read()\ns=s.replace(\"        self.assertEqual(sub(5, 3), 2)\\n\",\"        self.assertEqual(sub(5, 3), 2)\\n\\n    def test_mul(self):\\n        self.assertEqual(mul(4, 3), 12)\\n\",1)\nopen(p,'w').write(s)\nEOF\nprintf -- '- add mul\\n' > CHANGES.md\npython3 -m unittest -q",
+          "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+          "exit_code": null,
+          "duration_ms": null
+        }
+      }
+    },
+    {
+      "t": 12257.827583,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c1688db70cda82e16c4d78dce7b",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 5,
+        "created_at_ms": 1797378181339,
+        "updated_at_ms": 1797378183006,
+        "kind": {
+          "type": "command_execution",
+          "command_id": "toolu_01Ma7tbe6hdDGxPZJsZutN7i",
+          "command": "cat >> calc.py <<'EOF'\n\n\ndef mul(a, b):\n    return a * b\nEOF\nsed -i '' 's/^from calc import add, sub$/from calc import add, mul, sub/' test_calc.py\npython3 - <<'EOF'\np='test_calc.py'\ns=open(p).read()\ns=s.replace(\"        self.assertEqual(sub(5, 3), 2)\\n\",\"        self.assertEqual(sub(5, 3), 2)\\n\\n    def test_mul(self):\\n        self.assertEqual(mul(4, 3), 12)\\n\",1)\nopen(p,'w').write(s)\nEOF\nprintf -- '- add mul\\n' > CHANGES.md\npython3 -m unittest -q",
+          "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+          "exit_code": 0,
+          "duration_ms": 1667
+        }
+      }
+    },
+    {
+      "t": 13431.1125,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c169430758f8b9df64e42be7ac4",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 7,
+        "created_at_ms": 1797378184240,
+        "updated_at_ms": 1797378184240,
+        "kind": {
+          "type": "reasoning",
+          "text": "",
+          "duration_ms": null,
+          "collapsed": true
+        }
+      }
+    },
+    {
+      "t": 13483.498917,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c16602473ffa48d13b8389be0d8",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 8,
+        "created_at_ms": 1797378184241,
+        "updated_at_ms": 1797378184241,
+        "kind": {
+          "type": "assistant_message",
+          "text": "`mul` ajouté, `test_mul` ajouté, `CHANGES.md` créé ; `python3 -m unittest -q` passe : 3 tests, tous OK.",
+          "streaming": true
+        }
+      }
+    },
+    {
+      "t": 25261.814125,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c16602473ffa48d13b8389be0d8",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 8,
+        "created_at_ms": 1797378196000,
+        "updated_at_ms": 1797378196000,
+        "kind": {
+          "type": "assistant_message",
+          "text": "`mul` ajouté, `test_mul` ajouté, `CHANGES.md` créé ; `python3 -m unittest -q` passe : 3 tests, tous OK.",
+          "streaming": false
+        }
+      }
+    },
+    {
+      "t": 25555.472542,
+      "type": "thread_upserted",
+      "ev": {
+        "type": "thread_upserted",
+        "id": "thr_93a0c5354e47",
+        "project_id": "prj_e2e",
+        "parent_thread_id": null,
+        "link_origin": null,
+        "title": "E2E pilot",
+        "branch": "fondation/thr_93a0",
+        "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "provider_instance_id": "claude-default",
+        "model_id": null,
+        "provider_session_id": "edc02119-e39a-4bf1-ab2a-90ab9b9ff97e",
+        "runtime_mode": "auto",
+        "interaction_mode": "default",
+        "run_state": {
+          "kind": "awaiting_checkpoint",
+          "run_id": "run_bb6ee7ae5ce2",
+          "started_at_ms": 1797378170839,
+          "provider_completed_at_ms": 1797378196365,
+          "queued_commands": []
+        },
+        "settled_at_ms": null,
+        "snoozed_until_ms": null,
+        "pinned": false,
+        "group_name": null,
+        "is_side_chat": false,
+        "queued_turns": 0,
+        "last_seq": 8,
+        "pending_approvals": 0,
+        "diff_added": 0,
+        "diff_removed": 0,
+        "updated_at_ms": 1797378196365
+      }
+    },
+    {
+      "t": 25618.520208,
+      "type": "thread_upserted",
+      "ev": {
+        "type": "thread_upserted",
+        "id": "thr_93a0c5354e47",
+        "project_id": "prj_e2e",
+        "parent_thread_id": null,
+        "link_origin": null,
+        "title": "E2E pilot",
+        "branch": "fondation/thr_93a0",
+        "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "provider_instance_id": "claude-default",
+        "model_id": null,
+        "provider_session_id": "edc02119-e39a-4bf1-ab2a-90ab9b9ff97e",
+        "runtime_mode": "auto",
+        "interaction_mode": "default",
+        "run_state": {
+          "kind": "completed",
+          "run_id": "run_bb6ee7ae5ce2",
+          "duration_ms": 25526
+        },
+        "settled_at_ms": null,
+        "snoozed_until_ms": null,
+        "pinned": false,
+        "group_name": null,
+        "is_side_chat": false,
+        "queued_turns": 0,
+        "last_seq": 16,
+        "pending_approvals": 0,
+        "diff_added": 9,
+        "diff_removed": 1,
+        "updated_at_ms": 1797378196428
+      }
+    },
+    {
+      "t": 25618.532125,
+      "type": "turn_item_upserted",
+      "ev": {
+        "type": "turn_item_upserted",
+        "id": "itm_01a27c16c3cc7655baa1a8737d24ff42",
+        "thread_id": "thr_93a0c5354e47",
+        "run_id": "run_bb6ee7ae5ce2",
+        "ordinal": 9,
+        "created_at_ms": 1797378196428,
+        "updated_at_ms": 1797378196428,
+        "kind": {
+          "type": "checkpoint",
+          "checkpoint_id": "cp_thr_93a0c5354e47_1797378196365",
+          "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797378196365",
+          "added": 9,
+          "removed": 1
+        }
+      }
+    }
+  ]
+}

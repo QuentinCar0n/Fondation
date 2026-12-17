@@ -260,7 +260,7 @@ struct ThreadsSettingsPage: View {
             SCompactLabel(text: label) {
                 if !textGenModel.isEmpty && textGenModel != "off" {
                     let inst = String(textGenModel.split(separator: "/", maxSplits: 1).first ?? "")
-                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.logoKey ?? inst, label: label, size: 16)
                 }
             }
         }
@@ -288,7 +288,7 @@ struct ThreadsSettingsPage: View {
             SCompactLabel(text: label) {
                 if !selection.isEmpty {
                     let inst = String(selection.split(separator: "/", maxSplits: 1).first ?? "")
-                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.driverKind ?? inst, label: label, size: 16)
+                    AgentLogo(id: store.providers.first { $0.instanceId == inst }?.logoKey ?? inst, label: label, size: 16)
                 }
             }
         }
@@ -470,7 +470,7 @@ struct BrowserSettingsPage: View {
                         HStack(spacing: 7) {
                             Text(p).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
                             if p == defaultProfile {
-                                Text("Default").font(SFont.ui(12, .medium)).foregroundStyle(.white)
+                                Text("Default").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.switchThumbOn)
                                     .padding(.horizontal, 4).frame(height: 18)
                                     .background(RoundedRectangle(cornerRadius: 4).fill(SettingsColors.switchOn))
                             }
@@ -694,6 +694,8 @@ struct DevicesSettingsPage: View {
         }
         // Hôtes Simlock et Expo de l'environnement (W4SettingsDeviceHosts.swift).
         DeviceHostsSection(store: store)
+        // Bureau à distance du Mac depuis l'iPhone et l'iPad (SettingsRemoteDesktop.swift).
+        RemoteDesktopSettingsSection(store: store)
     }
 
     @State private var checkingVersions = false
@@ -903,16 +905,11 @@ struct ProjectsSettingsPage: View {
     private var project: Project? { store.shell?.projects.first { $0.id == scopeProject } }
 
     var body: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 4) {
-                SText(text: "Import projects and their threads", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
-                SText(text: store.shell?.environment.name ?? "", size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme))
+        SSection("Import", gap: 28) {
+            SRow("Import projects and their threads", store.shell?.environment.name ?? "") {
+                SButton("Open") { importProject() }
             }
-            Spacer()
-            SButton("Open") { importProject() }
         }
-        .padding(.bottom, 48)
-        .padding(.horizontal, -55)
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .padding(.bottom, -8)
         if let p = project {
@@ -1064,11 +1061,12 @@ struct ProjectsSettingsPage: View {
         } message: { Text("This action cannot be undone.") }
         Text((store.shell?.projects ?? []).isEmpty ? "Add a project from the sidebar to configure it here." : "Choose a project to manage its name, icon, checkouts and actions.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
             .frame(height: 20)
+            .padding(.horizontal, 16)
             .padding(.bottom, 12)
         VStack(spacing: 0) {
             let list = store.shell?.projects ?? []
             ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
-                if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
+                if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1).padding(.horizontal, 16) }
                 Button { scopeProject = scopeProject == p.id ? "" : p.id } label: {
                     HStack(spacing: 12) {
                         ProjectIconView(projectId: p.id, name: p.name, size: 16)
@@ -1086,10 +1084,6 @@ struct ProjectsSettingsPage: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(1)
-        .background(SettingsColors.card(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
         .padding(.bottom, 32)
         .task(id: scopeProject) { await loadActions() }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in

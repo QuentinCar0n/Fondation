@@ -39,6 +39,13 @@ public enum HelperLaunch {
             .appendingPathComponent("computer.sock").path
     }
 
+    /// Remote desktop socket (`DesktopServer`, spec 2026-12-16 section 5.1), next to
+    /// `computer.sock`. Socket mode only.
+    public static func desktopSocketPath(applicationSupport: URL) -> String {
+        computerDir(applicationSupport: applicationSupport)
+            .appendingPathComponent("desktop.sock").path
+    }
+
     public static func tokenPath(applicationSupport: URL) -> String {
         computerDir(applicationSupport: applicationSupport)
             .appendingPathComponent("computer.token").path

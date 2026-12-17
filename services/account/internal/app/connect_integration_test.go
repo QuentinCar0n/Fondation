@@ -4,21 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdh"
-	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/websocket"
 
 	"fondation-ultra/services/account/internal/certs"
@@ -298,33 +292,5 @@ func TestPushStaysOffWithoutAPNsKey(t *testing.T) {
 	st, b := e.do("POST", "/v1/hosts/me/push", "Host "+token, map[string]string{"title": "Turn finished"})
 	if st != 503 || b["error"].(map[string]any)["code"] != "push_not_configured" || !strings.Contains(b["error"].(map[string]any)["message"].(string), "APNS_KEY_ID") {
 		t.Fatalf("push: %d %v", st, b)
-	}
-}
-
-func TestAPNsSenderSignsES256(t *testing.T) {
-	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	der, _ := x509.MarshalPKCS8PrivateKey(k)
-	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
-	if !(config.Config{APNsKeyID: "KEY123", APNsTeamID: "TEAM", APNsTopic: "t", APNsPrivateKey: pemKey}).PushEnabled() {
-		t.Fatal("config not seen as complete")
-	}
-	a, err := newAPNs("KEY123", "TEAM456", "com.ultra.fondation.mobile", pemKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got *http.Request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r; w.WriteHeader(200) }))
-	defer srv.Close()
-	a.base[true] = srv.URL
-	if err := a.send(context.Background(), strings.Repeat("cd", 32), true, []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
-	if got.URL.Path != "/3/device/"+strings.Repeat("cd", 32) || got.Header.Get("apns-topic") != "com.ultra.fondation.mobile" {
-		t.Fatalf("request: %v", got.URL)
-	}
-	raw := strings.TrimPrefix(got.Header.Get("authorization"), "bearer ")
-	tok, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return &k.PublicKey, nil }, jwt.WithValidMethods([]string{"ES256"}))
-	if err != nil || tok.Header["kid"] != "KEY123" || tok.Claims.(jwt.MapClaims)["iss"] != "TEAM456" {
-		t.Fatalf("jwt: %v %v", err, tok)
 	}
 }

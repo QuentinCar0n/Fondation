@@ -456,6 +456,8 @@ async fn api_all_issues(
             })
             .collect();
         items.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
+        // Labeled issues join the automation queues (automations_glue.rs).
+        crate::automations_glue::on_issues_listed(&rt, &items);
         Ok(AggregatedList {
             items,
             errors,
@@ -779,9 +781,17 @@ async fn api_usage(
     }
     let since_ms = crate::usage_summary::since_ms_for(days, tz);
     let report = tokio::task::spawn_blocking(move || {
-        store
+        let mut rep = store
             .usage_report_tz(since_ms, tz)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        // Ledger tokens priced with the custom model prices ("Model prices"), like the agents.
+        let prices = crate::usage_prices::load_prices(&store);
+        fondation_store::usage::apply_ledger_tokens(
+            &mut rep,
+            &std::collections::HashSet::new(),
+            &prices,
+        );
+        Ok::<_, String>(rep)
     })
     .await
     .map_err(internal)?

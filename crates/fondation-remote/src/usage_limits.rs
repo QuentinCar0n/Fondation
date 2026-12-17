@@ -11,8 +11,11 @@
 //!
 //! Tokens stay in memory for the length of one request: never logged, never written, never sent
 //! anywhere but Anthropic. A failure becomes an error row on its account, never a failed request.
-//! Every enabled Claude instance gets its own card. Instances that share a config folder (same
-//! account) are read once and the answer is copied to each card.
+//! Every enabled Claude instance gets its own card. Instances that share a config folder are read
+//! once. When two cards resolve to the same sign-in (same folder, or same account and organization
+//! in their `.claude.json`, or the same token), only the first one shows bars: the others show a
+//! "same account" warning instead of a silent copy of its numbers. Identities are compared as
+//! hashes in memory only: never logged, never serialized.
 //!
 //! Results are cached (stale-while-revalidate): the last report is served at once, kept on disk
 //! in the daemon data dir (`usage-limits-cache-v1.json`), and read again in the background when it
@@ -431,6 +434,46 @@ struct ClaudeCredentials {
     subscription: Option<String>,
 }
 
+/// Who a Claude card is signed in as, as hashes only (never logged, never serialized). Two cards
+/// with a matching hash read the same subscription limits.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct ClaudeIdentity {
+    /// sha256 of `oauthAccount.accountUuid` and `organizationUuid` from the folder's `.claude.json`.
+    account: Option<[u8; 32]>,
+    /// sha256 of the OAuth access token.
+    token: Option<[u8; 32]>,
+}
+
+impl ClaudeIdentity {
+    fn same_as(&self, other: &Self) -> bool {
+        let eq = |a: Option<[u8; 32]>, b: Option<[u8; 32]>| matches!((a, b), (Some(a), Some(b)) if a == b);
+        eq(self.account, other.account) || eq(self.token, other.token)
+    }
+}
+
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).into()
+}
+
+/// Hash of the signed-in account and organization of a `.claude.json`, when it names one.
+fn claude_account_hash(claude_json: &Value) -> Option<[u8; 32]> {
+    let o = claude_json.get("oauthAccount")?;
+    let field = |k: &str| {
+        o.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+    };
+    let account = field("accountUuid");
+    if account.is_empty() {
+        return None;
+    }
+    Some(sha256(
+        format!("account:{account}|org:{}", field("organizationUuid")).as_bytes(),
+    ))
+}
+
 pub fn parse_claude_credentials_json(text: &str) -> Option<(String, Option<i64>, Option<String>)> {
     let v: Value = serde_json::from_str(text.trim()).ok()?;
     let o = v.get("claudeAiOauth")?;
@@ -480,13 +523,17 @@ async fn read_claude_credentials(home: &Path, target: &ClaudeTarget) -> Option<C
     parse_claude_credentials_json(&text).map(to_creds)
 }
 
-/// `oauthAccount.emailAddress` of the folder's `.claude.json` (default: `~/.claude.json`).
-fn claude_email(home: &Path, target: &ClaudeTarget) -> Option<String> {
+/// The folder's `.claude.json` (default: `~/.claude.json`).
+fn claude_json(home: &Path, target: &ClaudeTarget) -> Option<Value> {
     let path = match &target.config_dir {
         Some(d) => d.join(".claude.json"),
         None => home.join(".claude.json"),
     };
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+/// `oauthAccount.emailAddress` of a `.claude.json`.
+fn claude_email(v: &Value) -> Option<String> {
     v.get("oauthAccount")?
         .get("emailAddress")?
         .as_str()
@@ -507,21 +554,40 @@ fn claude_plan_label(subscription: Option<&str>) -> String {
 
 const CLAUDE_USER_AGENT: &str = "claude-code/2.1.273";
 
-async fn probe_claude(http: &reqwest::Client, home: &Path, target: &ClaudeTarget) -> LimitAccount {
+async fn probe_claude(
+    http: &reqwest::Client,
+    home: &Path,
+    target: &ClaudeTarget,
+) -> (LimitAccount, ClaudeIdentity) {
+    let config = claude_json(home, target);
     let mut acc = LimitAccount {
         key: target.key.clone(),
         label: target.label.clone(),
         plan: None,
         windows: Vec::new(),
         observed_at_ms: now_ms(),
-        email: claude_email(home, target),
+        email: config.as_ref().and_then(claude_email),
         reset_credits: None,
         error: None,
     };
     let Some(creds) = read_claude_credentials(home, target).await else {
         acc.error = Some("Sign in to Claude Code to see limits.".into());
-        return acc;
+        return (acc, ClaudeIdentity::default());
     };
+    // Only a folder with a token has an identity: a signed-out folder is never a duplicate.
+    let identity = ClaudeIdentity {
+        account: config.as_ref().and_then(claude_account_hash),
+        token: Some(sha256(creds.access_token.as_bytes())),
+    };
+    let acc = probe_claude_usage(http, acc, creds).await;
+    (acc, identity)
+}
+
+async fn probe_claude_usage(
+    http: &reqwest::Client,
+    mut acc: LimitAccount,
+    creds: ClaudeCredentials,
+) -> LimitAccount {
     acc.plan = Some(claude_plan_label(creds.subscription.as_deref()));
     if creds.expires_at_ms.is_some_and(|e| e < now_ms()) {
         acc.error = Some("The Claude sign-in expired. Open Claude Code to refresh it.".into());
@@ -1007,6 +1073,53 @@ async fn probe_antigravity(binary: &Path, home: &Path) -> LimitAccount {
 
 // ── Report ──────────────────────────────────────────────────────────────────────────────────────
 
+/// One read of a Claude config folder.
+struct ClaudeRead {
+    config_dir: Option<PathBuf>,
+    account: LimitAccount,
+    identity: ClaudeIdentity,
+}
+
+/// One pool per Claude card, in card order. A card on the same sign-in as an earlier card (same
+/// folder, or same account by identity) gets `same_account_as` and a warning instead of a copy of
+/// the earlier card's bars.
+fn claude_pools(targets: &[ClaudeTarget], reads: &[ClaudeRead]) -> Vec<LimitPool> {
+    let read_of = |t: &ClaudeTarget| reads.iter().find(|r| r.config_dir == t.config_dir);
+    let mut out = Vec::new();
+    for (i, t) in targets.iter().enumerate() {
+        let Some(read) = read_of(t) else {
+            continue;
+        };
+        let mut acc = read.account.clone();
+        acc.key = t.key.clone();
+        acc.label = t.label.clone();
+        let first = targets[..i].iter().find(|o| {
+            o.config_dir == t.config_dir
+                || read_of(o).is_some_and(|r| r.identity.same_as(&read.identity))
+        });
+        let same_account_as = first.map(|o| {
+            acc.windows.clear();
+            acc.reset_credits = None;
+            acc.error = Some(if o.config_dir == t.config_dir {
+                format!(
+                    "Same Claude sign-in as {}: both use the same config folder. Give this instance its own CLAUDE_CONFIG_DIR and sign in there to see its limits.",
+                    o.label
+                )
+            } else {
+                format!(
+                    "Signed in to the same Claude account as {}. Run claude /login in this instance's config folder to use its own account.",
+                    o.label
+                )
+            });
+            o.key.clone()
+        });
+        let mut p = pool("claude", &t.key, &t.label, acc);
+        p.same_account_as = same_account_as;
+        out.push(p);
+    }
+    out
+}
+
 fn pool(driver: &str, key: &str, label: &str, acc: LimitAccount) -> LimitPool {
     LimitPool {
         driver: driver.into(),
@@ -1043,7 +1156,14 @@ pub async fn read_limits(
     }
     let claude_fut = futures_join_all(accounts.iter().map(|t| {
         let http = http.clone();
-        async move { (t.config_dir.clone(), probe_claude(&http, home, t).await) }
+        async move {
+            let (acc, identity) = probe_claude(&http, home, t).await;
+            ClaudeRead {
+                config_dir: t.config_dir.clone(),
+                account: acc,
+                identity,
+            }
+        }
     }));
 
     let codex_bin = find_binary(home, "codex");
@@ -1074,22 +1194,10 @@ pub async fn read_limits(
     };
 
     let (claude_res, codex_res, agy_res) = tokio::join!(claude_fut, codex_fut, agy_fut);
-    let mut report = LimitsReport::default();
-    for t in &claude {
-        let Some((_, read)) = claude_res.iter().find(|(dir, _)| *dir == t.config_dir) else {
-            continue;
-        };
-        let mut acc = read.clone();
-        acc.key = t.key.clone();
-        acc.label = t.label.clone();
-        let mut p = pool("claude", &t.key, &t.label, acc);
-        p.same_account_as = claude
-            .iter()
-            .find(|o| o.config_dir == t.config_dir)
-            .filter(|o| o.key != t.key)
-            .map(|o| o.key.clone());
-        report.pools.push(p);
-    }
+    let mut report = LimitsReport {
+        pools: claude_pools(&claude, &claude_res),
+        ..Default::default()
+    };
     for acc in codex_res {
         let key = acc.key.clone();
         let label = if key == "codex" {
@@ -1205,6 +1313,8 @@ const CACHE_TTL_MS: i64 = 60_000;
 /// `fresh=1` still reuses a report this young.
 const FRESH_MIN_MS: i64 = 10_000;
 pub const LIMITS_CACHE_FILE: &str = "usage-limits-cache-v1.json";
+/// Version 2: duplicate Claude cards carry a warning instead of copied bars.
+const LIMITS_CACHE_VERSION: u32 = 2;
 
 /// Last report, kept in memory and on disk. `accounts` names the Claude cards it was read for:
 /// when the instances change, the report is read again before it is served.
@@ -1238,7 +1348,7 @@ fn load_cached(data_dir: &Path) -> Option<CachedLimits> {
     let text = std::fs::read_to_string(data_dir.join(LIMITS_CACHE_FILE)).ok()?;
     serde_json::from_str::<CachedLimits>(&text)
         .ok()
-        .filter(|c| c.version == 1)
+        .filter(|c| c.version == LIMITS_CACHE_VERSION)
 }
 
 fn save_cached(data_dir: &Path, entry: &CachedLimits) {
@@ -1288,7 +1398,7 @@ async fn read_and_store(
     let observed_ms = now_ms();
     report.observed_at_ms = Some(observed_ms);
     let entry = CachedLimits {
-        version: 1,
+        version: LIMITS_CACHE_VERSION,
         accounts,
         observed_ms,
         report,
@@ -1666,6 +1776,149 @@ mod tests {
         assert!(fp.contains("claude-ska="));
     }
 
+    fn claude_target(key: &str, label: &str, dir: Option<&str>) -> ClaudeTarget {
+        ClaudeTarget {
+            key: key.into(),
+            label: label.into(),
+            config_dir: dir.map(PathBuf::from),
+        }
+    }
+
+    fn claude_read(dir: Option<&str>, session: f64, identity: ClaudeIdentity) -> ClaudeRead {
+        ClaudeRead {
+            config_dir: dir.map(PathBuf::from),
+            account: LimitAccount {
+                key: String::new(),
+                label: String::new(),
+                plan: Some("Claude Max".into()),
+                windows: vec![LimitWindow {
+                    id: "five_hour".into(),
+                    label: "Session".into(),
+                    used_percent: session,
+                    window_minutes: Some(SESSION_MINS),
+                    resets_at_ms: None,
+                }],
+                observed_at_ms: 1,
+                email: None,
+                reset_credits: None,
+                error: None,
+            },
+            identity,
+        }
+    }
+
+    fn identity(account: Option<&str>, token: &str) -> ClaudeIdentity {
+        ClaudeIdentity {
+            account: account.map(|a| sha256(a.as_bytes())),
+            token: Some(sha256(token.as_bytes())),
+        }
+    }
+
+    #[test]
+    fn claude_account_hash_needs_an_account_and_tells_orgs_apart() {
+        let a = json!({"oauthAccount": {"accountUuid": "acct-1", "organizationUuid": "org-1"}});
+        let b = json!({"oauthAccount": {"accountUuid": "acct-1", "organizationUuid": "org-2"}});
+        let a2 = json!({"oauthAccount": {"accountUuid": " acct-1 ", "organizationUuid": "org-1"}});
+        assert!(claude_account_hash(&a).is_some());
+        assert_eq!(claude_account_hash(&a), claude_account_hash(&a2));
+        assert_ne!(claude_account_hash(&a), claude_account_hash(&b));
+        assert!(claude_account_hash(&json!({"oauthAccount": {"accountUuid": ""}})).is_none());
+        assert!(claude_account_hash(&json!({})).is_none());
+    }
+
+    #[test]
+    fn claude_identity_matches_on_account_or_token_only() {
+        let a = identity(Some("acct-1"), "tok-a");
+        assert!(a.same_as(&identity(Some("acct-1"), "tok-b")));
+        assert!(a.same_as(&identity(None, "tok-a")));
+        assert!(!a.same_as(&identity(Some("acct-2"), "tok-b")));
+        assert!(!a.same_as(&identity(None, "tok-b")));
+        // Two signed-out folders are not the same account.
+        assert!(!ClaudeIdentity::default().same_as(&ClaudeIdentity::default()));
+    }
+
+    #[test]
+    fn claude_cards_on_the_same_folder_warn_instead_of_copying_bars() {
+        // The live setup: "Claude SKA" has no CLAUDE_CONFIG_DIR, so it reads ~/.claude too.
+        let targets = [
+            claude_target("claude-default", "Claude", None),
+            claude_target("claude-ska", "Claude SKA", None),
+            claude_target("claude-augura", "Claude Augura", Some("/h/.claude-augura")),
+        ];
+        let reads = [
+            claude_read(None, 54.0, identity(Some("acct-ska"), "tok-1")),
+            claude_read(
+                Some("/h/.claude-augura"),
+                7.0,
+                identity(Some("acct-augura"), "tok-2"),
+            ),
+        ];
+        let pools = claude_pools(&targets, &reads);
+        let keys: Vec<&str> = pools.iter().map(|p| p.key.as_str()).collect();
+        assert_eq!(keys, ["claude-default", "claude-ska", "claude-augura"]);
+        assert_eq!(pools[0].same_account_as, None);
+        assert_eq!(pools[0].accounts[0].windows[0].used_percent, 54.0);
+        assert_eq!(pools[1].same_account_as.as_deref(), Some("claude-default"));
+        assert!(pools[1].accounts[0].windows.is_empty());
+        let warning = pools[1].accounts[0].error.as_deref().unwrap();
+        assert!(warning.contains("Same Claude sign-in as Claude"));
+        assert!(warning.contains("CLAUDE_CONFIG_DIR"));
+        assert_eq!(pools[1].accounts[0].key, "claude-ska");
+        assert_eq!(pools[2].same_account_as, None);
+        assert_eq!(pools[2].accounts[0].windows[0].used_percent, 7.0);
+    }
+
+    #[test]
+    fn claude_cards_in_two_folders_on_one_account_warn() {
+        let targets = [
+            claude_target("claude-default", "Claude", None),
+            claude_target("claude-ska", "Claude SKA", Some("/h/.claude-ska")),
+            claude_target("claude-augura", "Claude Augura", Some("/h/.claude-augura")),
+        ];
+        let reads = [
+            claude_read(None, 54.0, identity(Some("acct-ska"), "tok-1")),
+            // Separate folder and token, same account and organization.
+            claude_read(
+                Some("/h/.claude-ska"),
+                54.0,
+                identity(Some("acct-ska"), "tok-3"),
+            ),
+            claude_read(
+                Some("/h/.claude-augura"),
+                7.0,
+                identity(Some("acct-augura"), "tok-2"),
+            ),
+        ];
+        let pools = claude_pools(&targets, &reads);
+        assert_eq!(pools[1].same_account_as.as_deref(), Some("claude-default"));
+        assert!(pools[1].accounts[0].windows.is_empty());
+        let warning = pools[1].accounts[0].error.as_deref().unwrap();
+        assert!(warning.contains("same Claude account as Claude."));
+        assert!(warning.contains("claude /login"));
+        assert_eq!(pools[2].same_account_as, None);
+        assert!(!pools[2].accounts[0].windows.is_empty());
+    }
+
+    #[test]
+    fn signed_out_claude_folders_are_not_duplicates() {
+        let targets = [
+            claude_target("claude-a", "A", Some("/h/.claude-a")),
+            claude_target("claude-b", "B", Some("/h/.claude-b")),
+        ];
+        let mut a = claude_read(Some("/h/.claude-a"), 0.0, ClaudeIdentity::default());
+        a.account.windows.clear();
+        a.account.error = Some("Sign in to Claude Code to see limits.".into());
+        let mut b = claude_read(Some("/h/.claude-b"), 0.0, ClaudeIdentity::default());
+        b.account.windows.clear();
+        b.account.error = Some("Sign in to Claude Code to see limits.".into());
+        let pools = claude_pools(&targets, &[a, b]);
+        assert!(pools.iter().all(|p| p.same_account_as.is_none()));
+        assert_eq!(
+            pools[1].accounts[0].error.as_deref(),
+            Some("Sign in to Claude Code to see limits.")
+        );
+    }
+
     #[test]
     fn limits_cache_round_trips_on_disk() {
         let dir =
@@ -1688,7 +1941,7 @@ mod tests {
             error: None,
         };
         let entry = CachedLimits {
-            version: 1,
+            version: LIMITS_CACHE_VERSION,
             accounts: "claude-ska=".into(),
             observed_ms: 5,
             report: LimitsReport {

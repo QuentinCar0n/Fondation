@@ -30,6 +30,8 @@ enum TimelineBlock: Identifiable {
     /// du store, et `build` reparcourait toute la page (O(n)) à chaque fois, défilement compris.
     @MainActor private static var memoKey: MemoKey?
     @MainActor private static var memoValue: [TimelineBlock] = []
+    /// [bots] Replies a bot wrote on its own in the last page built: shown with "✦ Proactive".
+    @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
         let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
@@ -43,9 +45,13 @@ enum TimelineBlock: Identifiable {
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
                           running: workingRunId, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) })
         if key == memoKey { return memoValue }
-        let v = build(items, workingRunId: workingRunId)
+        // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
+        // nothing changes in a thread without them.
+        let folded = BotProactiveTimeline.fold(items)
+        let v = build(folded.items, workingRunId: workingRunId)
         memoKey = key
         memoValue = v
+        proactiveIds = folded.proactiveIds
         return v
     }
 
@@ -54,6 +60,9 @@ enum TimelineBlock: Identifiable {
         let items = TimelineFailureStreaks.visible(items)
         var out: [TimelineBlock] = []
         var i = 0
+        // Run start = the user message that opened it: Claude may send its whole reply at once,
+        // so the run's own items can span only a few ms ("Worked for 368ms" after 30 s of work).
+        var runStart: [String: Int64] = [:]
         let standalone: Set<String> = [
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
@@ -79,6 +88,7 @@ enum TimelineBlock: Identifiable {
             }
             if (standalone.contains(it.kind.type) || it.isMcpCard || it.isFreshSessionDivider) {
                 if it.kind.type != "thread_created" { out.append(.item(it)) }
+                if it.kind.type == "user_message", runStart[it.runId] == nil { runStart[it.runId] = it.createdAtMs }
                 i += 1
                 continue
             }
@@ -98,7 +108,9 @@ enum TimelineBlock: Identifiable {
                 work.remove(at: f)
             }
             if !work.isEmpty {
-                let start = run.map(\.createdAtMs).min() ?? 0
+                let itemsStart = run.map(\.createdAtMs).min() ?? 0
+                // Only the run's first fold counts from the user message; later folds keep their own span.
+                let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
                 let end = run.map(\.updatedAtMs).max() ?? start
                 let cp = work.first(where: { $0.kind.type == "checkpoint" })
                 let dur = max(end - start, Int64(cp?.kind.durationMs ?? 0))
@@ -194,7 +206,31 @@ struct WorkedForRow: View {
     let render: (TurnItem) -> AnyView
     /// [threads-B] Run fold chip ("N agents", T3 ThreadFeed agentsLabel), at the end of the header row.
     var trailing: AnyView? = nil
+    /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
+    var liveStartMs: Int64? = nil
     @State private var expanded = false
+
+    /// "Working for Xs": live from the turn start while running, else the fold's own duration.
+    @ViewBuilder private var workedLabel: some View {
+        if botChrome != nil {
+            // [bots] A bot's thread shows no time: "Working" then "Worked".
+            Text(running ? "Working" : "Worked")
+                .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+                .foregroundStyle(T3.textMuted(scheme))
+        } else if running, let start = liveStartMs {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                workedText(max(durationMs, Int64(ctx.date.timeIntervalSince1970 * 1000) - start))
+            }
+        } else {
+            workedText(durationMs)
+        }
+    }
+
+    private func workedText(_ ms: Int64) -> some View {
+        Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(ms)))
+            .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+            .foregroundStyle(T3.textMuted(scheme))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -203,10 +239,7 @@ struct WorkedForRow: View {
                 withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    // [bots] A bot's thread shows no time: "Working" then "Worked".
-                    Text(botChrome != nil ? (running ? "Working" : "Worked") : TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
-                        .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
-                        .foregroundStyle(T3.textMuted(scheme))
+                    workedLabel
                         .layoutPriority(1)
                     // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
                     WorkedForSummary(stats: .init(items))

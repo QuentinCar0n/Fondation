@@ -43,6 +43,11 @@ public enum T3 {
     /// Valeurs CSS exactes de T3 (oklab 0.97 = #F5F5F5, oklab 0.708 = #A1A1A1).
     public static func fg(_ s: ColorScheme) -> Color { themed(s, \.fg) ?? (s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A)) }
     public static func fgMuted(_ s: ColorScheme) -> Color { themed(s, \.fgMuted) ?? (s == .dark ? hex(0xA1A1A1) : hex(0x737373)) }
+    /// Fond d'un champ de saisie (recherche de la sidebar, dialogues) : T3 sombre mesuré #161617,
+    /// blanc en clair, fond du composer pour les autres thèmes.
+    public static func fieldBg(_ s: ColorScheme) -> Color { themed(s, \.composerBg) ?? (s == .dark ? hex(0x161617) : hex(0xFFFFFF)) }
+    /// Bord d'un champ de saisie au repos.
+    public static func fieldBorder(_ s: ColorScheme) -> Color { border(s) }
     /// Libellé des contrôles du composer (`text-foreground/80`).
     public static func controlFg(_ s: ColorScheme) -> Color {
         if let p = FondationThemeStore.shared.palette(s) { return hex(p.fg, 0.8) }

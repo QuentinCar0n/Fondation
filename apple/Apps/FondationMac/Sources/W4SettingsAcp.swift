@@ -260,7 +260,7 @@ struct AcpNativeSessionsSection: View {
     }
 }
 
-/// Mises à jour de fournisseurs lancées dans Terminal : un fichier témoin signale la fin.
+/// Mises à jour de fournisseurs lancées en arrière-plan : un fichier témoin signale la fin.
 @MainActor
 @Observable
 final class ProviderUpdateTracker {
@@ -269,20 +269,30 @@ final class ProviderUpdateTracker {
 
     func isUpdating(_ instanceId: String) -> Bool { running.contains(instanceId) }
 
-    /// Suit le témoin écrit par le script en fin de commande (30 min au plus).
-    func track(_ instanceId: String, marker: URL) {
+    /// Suit le témoin écrit en fin de commande (30 min au plus). Il contient le code de sortie.
+    func track(_ instanceId: String, marker: URL, log: URL? = nil) {
         running.insert(instanceId)
         Task {
             let deadline = Date().addingTimeInterval(1800)
             while Date() < deadline, !FileManager.default.fileExists(atPath: marker.path) {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(1))
             }
             running.remove(instanceId)
-            let done = FileManager.default.fileExists(atPath: marker.path)
+            let status = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
             try? FileManager.default.removeItem(at: marker)
-            if done {
+            guard let status else {
+                _ = ToastCenter.shared.show(.error, "Update timed out", description: log.map { "Details: \($0.path)" } ?? "The update did not finish in 30 minutes.")
+                return
+            }
+            if status.isEmpty || status == "0" {
+                if let log { try? FileManager.default.removeItem(at: log) }
                 _ = ToastCenter.shared.show(.success, "Update finished", description: "Refresh the provider list to see the new version.")
                 NotificationCenter.default.post(name: Self.finished, object: instanceId)
+            } else {
+                let tail = log.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
+                    .split(separator: "\n").suffix(3).joined(separator: "\n") ?? ""
+                _ = ToastCenter.shared.show(.error, "Update failed (exit \(status))",
+                                            description: tail.isEmpty ? (log?.path ?? "") : tail)
             }
         }
     }

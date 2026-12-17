@@ -36,7 +36,7 @@ use crate::templates::template_defaults;
 use fondation_store::usage::load_model_prices;
 
 const MAX_NAME_CHARS: usize = 64;
-const MEMORY_MAX_BYTES: usize = 1024 * 1024;
+pub(crate) const MEMORY_MAX_BYTES: usize = 1024 * 1024;
 const DEFAULT_JOURNAL_LIMIT: u32 = 50;
 const DEFAULT_SCREEN_WAIT_MS: u64 = 1500;
 const MAX_SCREEN_WAIT_MS: u64 = 5000;
@@ -95,7 +95,7 @@ pub(crate) fn store_err(e: BotsError) -> ApiErr {
     }
 }
 
-fn internal(msg: &'static str, e: impl std::fmt::Display) -> ApiErr {
+pub(crate) fn internal(msg: &'static str, e: impl std::fmt::Display) -> ApiErr {
     tracing::warn!(error = %e, "{}", msg);
     api_err(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
 }
@@ -282,6 +282,7 @@ async fn create_bot(
         let _ = rt.host.archive_thread(&bot.home_thread_id);
         return Err(store_err(e));
     }
+    crate::proactive::apply_template(&rt.store, &id, new.template, now);
     rt.supervisor.notify(&id);
     publish_updated(&rt, &bot);
     tracing::info!(bot_id = %id, "bot_created");
@@ -431,6 +432,7 @@ async fn delete_bot(
     rt.screens.remove(&id);
     // Out of every other bot's reachable list and of the room members.
     rt.team.forget_bot(&id).await;
+    crate::proactive::forget_bot(&rt.store, &id);
     // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the
     // archived project, and MEMORY.md is the user's.
     match std::fs::remove_dir_all(rt.paths.journal_dir(&id)) {
@@ -613,7 +615,7 @@ impl InboxSink for RuntimeInboxSink {
 
 /// Bot id a scheduled task's options aim at (`{"destination":{"kind":"bot","botId":...}}`,
 /// KV `schedule.<id>.options`, written by fondation-remote's `schedule_options`).
-fn schedule_bot_id(options: &Value) -> Option<&str> {
+pub(crate) fn schedule_bot_id(options: &Value) -> Option<&str> {
     let d = options.get("destination")?;
     (d.get("kind")?.as_str()? == "bot")
         .then(|| d.get("botId")?.as_str())
@@ -795,14 +797,14 @@ async fn get_screen(
 }
 
 /// `ETag` of MEMORY.md: the quoted sha256 hex of its bytes (a missing file reads as empty).
-fn memory_etag(bytes: &[u8]) -> String {
+pub(crate) fn memory_etag(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(bytes);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     format!("\"{hex}\"")
 }
 
-async fn read_memory(rt: &BotsRuntime, id: &str) -> ApiResult<String> {
+pub(crate) async fn read_memory(rt: &BotsRuntime, id: &str) -> ApiResult<String> {
     match tokio::fs::read_to_string(rt.paths.memory(id)).await {
         Ok(t) => Ok(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -858,10 +860,20 @@ async fn put_memory(
             ));
         }
     }
+    write_bot_file(&rt, &id, rt.paths.memory(&id), body.to_vec()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Writes a file of the bot folder (MEMORY.md, USER.md) atomically, private to the user.
+pub(crate) async fn write_bot_file(
+    rt: &BotsRuntime,
+    id: &str,
+    path: PathBuf,
+    body: Vec<u8>,
+) -> ApiResult<()> {
     rt.paths
-        .ensure(&id)
+        .ensure(id)
         .map_err(|e| internal("bot_folder_create_failed", e))?;
-    let path = rt.paths.memory(&id);
     // One temporary file per write: two concurrent PUTs never interleave in one file.
     let tmp = path.with_extension(format!("md.{}.tmp", uuid::Uuid::new_v4().simple()));
     let write = {
@@ -876,11 +888,11 @@ async fn put_memory(
         let _ = std::fs::remove_file(&tmp);
         return Err(internal("bot_memory_write_failed", e));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 /// Writes a file only the user can read (0600 on Unix, M15), replacing any content.
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create(true).truncate(true);
@@ -1099,6 +1111,7 @@ pub(crate) fn bots_router_with(rt: BotsRuntime, bench: bool) -> Router {
             get(get_card_preview),
         )
         .merge(channel_routes())
+        .merge(crate::proactive::api::routes())
         .merge(mcp_routes())
         .with_state(rt)
 }

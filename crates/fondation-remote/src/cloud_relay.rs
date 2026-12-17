@@ -50,7 +50,17 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 const READ_IDLE: Duration = Duration::from_secs(50);
 /// A session online this long resets the reconnect backoff.
 const STABLE_SESSION: Duration = Duration::from_secs(30);
-const MAX_BACKOFF_MS: u64 = 15_000;
+/// Retrying the relay costs one failed DNS lookup or TCP connect; while it is down, every
+/// device that is not on the Mac's LAN sees the Mac offline. A short cap brings the Mac back
+/// within a few seconds of the network (a 15 s cap kept it offline up to 15 s longer than
+/// the network outage itself).
+const MAX_BACKOFF_MS: u64 = 5_000;
+/// Last verified device list (`<data-dir>/cloud_devices.json`, mode 0600), restored at start.
+const DEVICE_CACHE_FILE: &str = "cloud_devices.json";
+/// A copy older than this is not trusted: the account service must answer first.
+const DEVICE_CACHE_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
+/// An unchanged copy is written again after this long, so its age tracks the last answer.
+const DEVICE_CACHE_REWRITE_AFTER: Duration = Duration::from_secs(3600);
 
 /// Persisted link state (`<data-dir>/cloud.json`, mode 0600). Holds the host credential.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -126,6 +136,9 @@ pub struct CloudState {
     noise_private: Vec<u8>,
     pub noise_public: Vec<u8>,
     tunnel_addr: Mutex<Option<SocketAddr>>,
+    /// Device id of each open tunnel stream, by the local port of its loopback connection, so
+    /// the tunnel listener knows which paired device sent a request (`TunnelDevice`).
+    tunnel_peers: Mutex<HashMap<u16, String>>,
     wake: Notify,
     http: reqwest::Client,
     /// Resumable mux sessions (relay and LAN direct), by session id.
@@ -189,6 +202,7 @@ impl CloudState {
             noise_private: private,
             noise_public: public,
             tunnel_addr: Mutex::new(None),
+            tunnel_peers: Mutex::new(HashMap::new()),
             wake: Notify::new(),
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(8))
@@ -228,6 +242,18 @@ impl CloudState {
     }
 
     /// Loopback listener that serves the daemon router to remote devices.
+    /// The paired device behind the tunnel connection from local port `port`.
+    pub(crate) fn tunnel_device(&self, port: u16) -> Option<crate::local_guard::TunnelDevice> {
+        let id = self.tunnel_peers.lock().get(&port).cloned()?;
+        let name = self
+            .devices
+            .lock()
+            .get(&id)
+            .map(|d| d.name.clone())
+            .unwrap_or_default();
+        Some(crate::local_guard::TunnelDevice { id, name })
+    }
+
     pub(crate) fn tunnel_addr(&self) -> Option<SocketAddr> {
         *self.tunnel_addr.lock()
     }
@@ -248,9 +274,75 @@ impl CloudState {
             ..Default::default()
         });
         self.devices.lock().clear();
+        self.remove_device_cache();
         self.connected.lock().clear();
         self.close_sessions_except(&|_| false);
         self.set_relay("disabled");
+    }
+
+    fn device_cache_path(&self) -> PathBuf {
+        self.data_dir.join(DEVICE_CACHE_FILE)
+    }
+
+    /// Keeps the parts of a `/v1/hosts/me` answer that the device check needs (public keys,
+    /// certificates, statuses, names), with the time it was saved. No credential is in it.
+    pub(crate) fn save_device_cache(&self, v: &Value) {
+        let devices: Vec<Value> = v["devices"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|d| {
+                        json!({
+                            "id": d["id"], "name": d["name"], "platform": d["platform"],
+                            "status": d["status"], "noise_pub": d["noise_pub"],
+                            "sign_pub": d["sign_pub"], "cert_sig": d["cert_sig"],
+                            "issuer": d["issuer"],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut copy = json!({
+            "status": v["status"],
+            "root_device_id": v["root_device_id"],
+            "issuer": v["issuer"],
+            "cert_sig": v["cert_sig"],
+            "devices": devices,
+        });
+        // The account is read every minute: the file is written again only when it changed or
+        // is getting old, not on every read.
+        if let Some(mut old) = self.load_device_cache() {
+            let age_ms = now_ms().saturating_sub(old["saved_ms"].as_i64().unwrap_or(0));
+            if let Some(o) = old.as_object_mut() {
+                o.remove("saved_ms");
+            }
+            if old == copy && age_ms < DEVICE_CACHE_REWRITE_AFTER.as_millis() as i64 {
+                return;
+            }
+        }
+        copy["saved_ms"] = json!(now_ms());
+        if let Ok(bytes) = serde_json::to_vec(&copy)
+            && let Err(e) = write_private(&self.device_cache_path(), &bytes)
+        {
+            warn!(error = %e, "cloud_devices_cache_not_saved");
+        }
+    }
+
+    /// The saved answer, if it is an approved one and younger than `DEVICE_CACHE_MAX_AGE`.
+    pub(crate) fn load_device_cache(&self) -> Option<Value> {
+        let v: Value =
+            serde_json::from_slice(&std::fs::read(self.device_cache_path()).ok()?).ok()?;
+        let age_ms = now_ms().saturating_sub(v["saved_ms"].as_i64()?);
+        if v["status"].as_str() != Some("approved")
+            || !(0..=DEVICE_CACHE_MAX_AGE.as_millis() as i64).contains(&age_ms)
+        {
+            return None;
+        }
+        Some(v)
+    }
+
+    pub(crate) fn remove_device_cache(&self) {
+        let _ = std::fs::remove_file(self.device_cache_path());
     }
 
     pub(crate) fn devices_snapshot(&self) -> HashMap<String, AccountDevice> {
@@ -557,6 +649,7 @@ async fn api_forget(State(c): State<Ctx>) -> Json<Value> {
         ..Default::default()
     });
     c.st.devices.lock().clear();
+    c.st.remove_device_cache();
     c.st.set_relay("disabled");
     Json(json!({ "forgotten": true }))
 }
@@ -590,10 +683,53 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
             st.save(cfg);
             // Removed from the account: every remote session ends now, relay and LAN alike.
             st.devices.lock().clear();
+            st.remove_device_cache();
             st.close_sessions_except(&|_| false);
         }
         return Err(format!("Machine status: {status}"));
     }
+    let mut cfg = st.config();
+    let verified = verified_devices(rt, st, &cfg, &v)?;
+    *st.devices.lock() = verified.devices;
+    // A daemon that restarts while the account service is out of reach (network still coming
+    // up, VPN reconnecting, service redeploying) still knows which devices it trusts: without
+    // this copy it refused every device, on the relay and on the LAN alike, until the service
+    // answered again.
+    st.save_device_cache(&v);
+    let root = verified.root_sign;
+    let root_id = verified.root_id;
+    if cfg.root_sign_pub.is_none() {
+        cfg.root_sign_pub = Some(certs::b64(&root));
+        cfg.root_device_id = Some(root_id);
+    }
+    cfg.account_id = v["account_id"].as_str().map(str::to_string);
+    crate::cloud_webhooks::after_refresh(st, &cfg);
+    if cfg.status != "linked" {
+        cfg.status = "linked".into();
+        cfg.linked_ms = Some(now_ms());
+    }
+    st.save(cfg);
+    Ok(())
+}
+
+/// Devices of a `/v1/hosts/me` answer whose certificates chain to the account root this
+/// machine trusts, and that root.
+struct VerifiedDevices {
+    devices: HashMap<String, AccountDevice>,
+    root_id: String,
+    root_sign: Vec<u8>,
+}
+
+/// Verifies a `/v1/hosts/me` answer: the root against the pinned one (or the expected
+/// fingerprint), this machine's certificate, and every device's chain. Shared by the live
+/// refresh and the copy restored at start, so a copy on disk is trusted exactly as much as
+/// the answer it came from.
+fn verified_devices(
+    rt: &FondationRuntime,
+    st: &CloudState,
+    cfg: &CloudConfig,
+    v: &Value,
+) -> Result<VerifiedDevices, String> {
     let mut chain: HashMap<String, certs::ChainDevice> = HashMap::new();
     let mut info: HashMap<String, (String, String, String)> = HashMap::new();
     for d in v["devices"].as_array().cloned().unwrap_or_default() {
@@ -634,7 +770,6 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
     let root = chain
         .get(&root_id)
         .ok_or("The account has no root device.")?;
-    let mut cfg = st.config();
     match (&cfg.root_sign_pub, &cfg.expected_root_fingerprint) {
         (Some(pinned), _) => {
             if certs::unb64(pinned).as_deref() != Some(root.sign.as_slice())
@@ -696,19 +831,44 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
             },
         );
     }
-    *st.devices.lock() = devices;
-    if cfg.root_sign_pub.is_none() {
-        cfg.root_sign_pub = Some(certs::b64(&root.sign));
-        cfg.root_device_id = Some(root_id);
+    let root_sign = root.sign.clone();
+    Ok(VerifiedDevices {
+        devices,
+        root_id,
+        root_sign,
+    })
+}
+
+/// Puts back the devices of the last account answer saved on disk, verified again against
+/// the pinned root. Only for a linked machine whose root is pinned (no trust on first use
+/// from a file), and only while the copy is recent. Returns how many devices it restored.
+pub(crate) fn restore_cached_devices(rt: &FondationRuntime, st: &CloudState) -> usize {
+    let cfg = st.config();
+    if cfg.status != "linked" || cfg.host_token.is_none() || cfg.root_sign_pub.is_none() {
+        return 0;
     }
-    cfg.account_id = v["account_id"].as_str().map(str::to_string);
-    crate::cloud_webhooks::after_refresh(st, &cfg);
-    if cfg.status != "linked" {
-        cfg.status = "linked".into();
-        cfg.linked_ms = Some(now_ms());
+    if !st.devices.lock().is_empty() {
+        return 0;
     }
-    st.save(cfg);
-    Ok(())
+    let Some(v) = st.load_device_cache() else {
+        return 0;
+    };
+    match verified_devices(rt, st, &cfg, &v) {
+        Ok(verified) => {
+            let n = verified.devices.len();
+            let mut devices = st.devices.lock();
+            // A live refresh that landed meanwhile wins.
+            if devices.is_empty() {
+                *devices = verified.devices;
+            }
+            n
+        }
+        Err(e) => {
+            warn!(error = %e, "cloud_devices_cache_rejected");
+            st.remove_device_cache();
+            0
+        }
+    }
 }
 
 // ── Supervisor ──
@@ -735,14 +895,38 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                     ))
                     // Noise_IK and device certificates already authenticate the peer: the
                     // local guard skips the API token (Host and Origin rules still apply).
-                    .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel));
-                let _ = axum::serve(listener, app).await;
+                    .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel))
+                    .layer(axum::middleware::from_fn_with_state(
+                        Arc::clone(&st2),
+                        mark_tunnel_device,
+                    ));
+                let _ = axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await;
             }
             Err(e) => warn!("cloud tunnel listener: {e}"),
         }
     });
     crate::cloud_direct::spawn(Arc::clone(&rt), Arc::clone(&st));
     tokio::spawn(async move { supervise(rt, st).await });
+}
+
+/// Tags a tunnel request with the paired device whose stream carries it (`TunnelDevice`).
+async fn mark_tunnel_device(
+    State(st): State<Arc<CloudState>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let port = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.port());
+    if let Some(device) = port.and_then(|p| st.tunnel_device(p)) {
+        req.extensions_mut().insert(device);
+    }
+    next.run(req).await
 }
 
 /// The tunnel never exposes the linking routes to remote devices.
@@ -760,7 +944,7 @@ async fn block_cloud_routes(
 }
 
 /// Next reconnect delay: immediate-ish after a session that was stable, exponential (with
-/// jitter) while the relay keeps failing, capped at 15 s.
+/// jitter) while the relay keeps failing, capped at `MAX_BACKOFF_MS`.
 fn next_backoff_ms(prev_ms: u64, online_for: Option<Duration>) -> u64 {
     match online_for {
         Some(d) if d >= STABLE_SESSION => 250,
@@ -770,6 +954,10 @@ fn next_backoff_ms(prev_ms: u64, online_for: Option<Duration>) -> u64 {
 
 async fn supervise(rt: Arc<FondationRuntime>, st: Arc<CloudState>) {
     let mut backoff_ms = 250u64;
+    let restored = restore_cached_devices(&rt, &st);
+    if restored > 0 {
+        info!(devices = restored, "cloud_devices_restored");
+    }
     loop {
         let cfg = st.config();
         if cfg.status == "pending" && cfg.host_token.is_some() {
@@ -1336,6 +1524,14 @@ impl FrameRouter {
             return;
         };
         let _ = tcp.set_nodelay(true);
+        // Registered before any byte goes out: the listener sees the request after this.
+        let port = tcp.local_addr().ok().map(|a| a.port());
+        if let Some(port) = port {
+            self.st
+                .tunnel_peers
+                .lock()
+                .insert(port, session.device_id.clone());
+        }
         let (mut rd, mut wr) = tcp.into_split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         session.streams.lock().insert(sid, tx);
@@ -1348,6 +1544,7 @@ impl FrameRouter {
             let _ = wr.shutdown().await;
         });
         let s = Arc::clone(session);
+        let st = Arc::clone(&self.st);
         tokio::spawn(async move {
             let mut buf = vec![0u8; CHUNK];
             loop {
@@ -1361,6 +1558,9 @@ impl FrameRouter {
                 }
             }
             s.streams.lock().remove(&sid);
+            if let Some(port) = port {
+                st.tunnel_peers.lock().remove(&port);
+            }
             s.send_now(FRAME_CLOSE, sid, &[]);
         });
     }
@@ -1384,3 +1584,6 @@ mod tests;
 
 #[cfg(test)]
 mod resume_tests;
+
+#[cfg(test)]
+mod device_cache_tests;

@@ -172,6 +172,10 @@ pub struct ModelDescriptor {
     /// Effort the model starts with (`isDefault` of the T3 select, Codex `defaultReasoningEffort`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
+    /// Upstream provider of a model an agent routes elsewhere (OpenCode `azure/...` gives "Azure"):
+    /// the picker groups and subtitles the short `label` with it. The full id stays in `id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
 }
 
 /// [wave19] T3 `select` model option descriptor: an id, an optional label, and its choices (the first
@@ -326,6 +330,22 @@ pub struct ProviderInstanceStatus {
     /// Claude config folder (`CLAUDE_CONFIG_DIR`, T3 `homePath`), as typed (`~` kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
+    /// Product behind the instance, for its logo (`opencode`, `gemini`, `kiro`, `pi`...): read from
+    /// the ACP binary, since every ACP instance has driver kind `acp`. None: use the driver kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brand: Option<String>,
+    /// Binary the instance runs (`opencode`, `/opt/homebrew/bin/opencode`): its resolved path when
+    /// found, else the name looked up. For the "Not found" line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+    /// Where `models` comes from: `agent` (listed live by the provider), `default` (the agent
+    /// listed none, only its default model), `signin` (the agent asks for a sign-in first) or
+    /// `unresponsive` (the agent did not answer the model probe). None: built-in catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_source: Option<String>,
+    /// Unix time (seconds) of the last model listing from the provider, when it lists live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models_refreshed_at: Option<u64>,
 }
 
 // ── Settings & Policies ──
@@ -709,6 +729,15 @@ impl UserInputOption {
     }
 }
 
+/// `answer` of a question dismissed without answering (T3 "Dismiss without answering"), also
+/// the text the agent reads.
+pub const USER_INPUT_DISMISSED: &str = "The user dismissed the question without answering.";
+
+/// `answer` of a `UserInputRequest` that closed without an answer because the turn that asked it
+/// ended (Stop, the provider process exited, the CLI withdrew it, a daemon restart). Clients show
+/// the card as closed; nothing is sent to the agent.
+pub const USER_INPUT_CLOSED: &str = "The question closed before it was answered.";
+
 /// An answer to one question (T3 `PendingUserInputAnswer`): a text, or the checked options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -853,6 +882,13 @@ pub struct QueuedTurn {
     /// Who queued it when not the user (T3 `QueuedRunSender`): the app itself, an agent or an automation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<QueuedSender>,
+    /// Provider the message was sent to when it differs from the thread's: a provider switch made
+    /// while a turn runs waits here and starts on that provider, with the context handoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_instance_id: Option<String>,
+    /// Model picked with that provider switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Sender of a queued message (T3 `resolveUserMessagePresentation` attribution).
@@ -1573,6 +1609,26 @@ pub enum OrchestrationCommand {
         checkpoint_id: String,
         provider_can_rollback: bool,
     },
+    /// Sent by the runtime once the files of a checkpoint revert are back on disk (T3 checkpoint
+    /// revert): the timeline loses every item from `truncate_from` on (absent when nothing follows
+    /// the checkpoint), the diff counters take the restored values and the provider session is
+    /// dropped, so the next turn replays the remaining context and the agent forgets the
+    /// reverted turns.
+    CheckpointRestored {
+        thread_id: String,
+        checkpoint_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        truncate_from: Option<u64>,
+        added: u32,
+        removed: u32,
+    },
+    /// A thread worktree folder moved (migration of worktrees out of the repository): every
+    /// thread bound to `from_path`, or to a folder below it, follows. Their provider session was
+    /// opened in the old folder, so it is dropped and the next turn replays the context.
+    WorktreeRelocated {
+        from_path: String,
+        to_path: String,
+    },
     DelegateSubagent {
         parent_thread_id: String,
         child_thread_id: String,
@@ -1743,6 +1799,11 @@ pub enum OutboxEffect {
         request_id: String,
         approved: bool,
         text: Option<String>,
+        /// Answers by question id of a `UserInputRequest` with `questions`, for adapters that hand
+        /// the provider structured answers (Claude `AskUserQuestion`); `text` is the same answers
+        /// formatted for the agent. Empty for anything else.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        answers: std::collections::BTreeMap<String, UserInputAnswer>,
     },
     CaptureCheckpoint {
         thread_id: String,
@@ -2142,6 +2203,29 @@ pub enum FramePayload {
     EventDelta {
         seq: u64,
         event: DomainEvent,
+    },
+    /// Text appended to a streaming assistant reply (`AssistantMessage { streaming: true }`),
+    /// sent instead of the whole item to a client that asked for it (`?stream_deltas=1` on
+    /// `/ws` or `/ws-json`). The client holds the first `offset` bytes (UTF-8) of the text and
+    /// appends `text`; the text is then `len` bytes long. `version` counts the appends since the
+    /// last whole snapshot of the item on this connection (1, 2, ...): a client that did not see
+    /// the previous one, or holds another length, has a gap and asks for `StreamResync`. A whole
+    /// item (`EventDelta`) still comes first, periodically, and always for the final text.
+    StreamAppend {
+        seq: u64,
+        thread_id: String,
+        item_id: String,
+        run_id: String,
+        ordinal: u64,
+        updated_at_ms: i64,
+        offset: u64,
+        text: String,
+        len: u64,
+        version: u64,
+    },
+    /// Client to daemon: send the next snapshot of this item whole (a gap in `StreamAppend`).
+    StreamResync {
+        item_id: String,
     },
     Error {
         code: String,

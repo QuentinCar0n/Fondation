@@ -473,7 +473,7 @@ struct ProjectSearchView: View {
                 .underline(underline)
                 .foregroundStyle(v.wrappedValue ? T3.fg(scheme) : T3.fgMuted(scheme))
                 .frame(width: 26, height: 24)
-                .background(v.wrappedValue ? T3.hex(0x4752A9).opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(v.wrappedValue ? T3.accent(scheme).opacity(0.3) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(help)

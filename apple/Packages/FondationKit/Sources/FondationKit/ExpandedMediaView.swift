@@ -66,6 +66,8 @@ struct ExpandedMediaView: View {
     let urls: [String]
     @State var index: Int
     let alt: String
+    /// Démon qui sert les images de l'hôte quand le Mac ne peut pas lire le fichier lui-même.
+    let host: MarkdownMediaHost?
     let onClose: () -> Void
 
     @State private var image: NSImage?
@@ -80,10 +82,11 @@ struct ExpandedMediaView: View {
     /// Fichier PNG de l'image annotée (après Done), joint par "Add to chat".
     @State private var annotatedFile: URL?
 
-    init(urls: [String], index: Int, alt: String, onClose: @escaping () -> Void) {
+    init(urls: [String], index: Int, alt: String, host: MarkdownMediaHost? = nil, onClose: @escaping () -> Void) {
         self.urls = urls
         _index = State(initialValue: max(0, min(index, urls.count - 1)))
         self.alt = alt
+        self.host = host
         self.onClose = onClose
     }
 
@@ -300,11 +303,18 @@ struct ExpandedMediaView: View {
         failed = false
         annotatedFile = nil
         strokes = []
-        guard let url else { failed = true; return }
-        let data: Data? = url.isFileURL || url.scheme == "data"
-            ? try? Data(contentsOf: url)
-            : try? await URLSession.shared.data(from: url).0
-        if let data, let img = NSImage(data: data) { image = img } else { failed = true }
+        guard urls.indices.contains(index), let source = MarkdownMediaSource.of(urls[index]) else { failed = true; return }
+        // La vignette déjà affichée sert d'aperçu immédiat, l'image entière la remplace.
+        if let thumb = MarkdownImageLoader.shared.cached(source, host: host, width: MarkdownImageTile.requestWidth) {
+            image = NSImage(cgImage: thumb.cgImage, size: .zero)
+        }
+        do {
+            let meta = try await MarkdownImageLoader.shared.meta(source, host: host)
+            let full = try await MarkdownImageLoader.shared.image(source, host: host, width: nil, meta: meta)
+            image = NSImage(cgImage: full.cgImage, size: .zero)
+        } catch {
+            if image == nil, !Task.isCancelled { failed = true }
+        }
     }
 }
 

@@ -1,0 +1,209 @@
+import Foundation
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+import Testing
+@testable import FondationKit
+
+/// Questionnaire d'un agent (Claude `AskUserQuestion`, Codex `requestUserInput`) tel que le daemon
+/// l'envoie : décodage, réponses envoyées, règles du bouton Submit, et captures des cartes Mac et
+/// iPhone (seulement si FONDATION_RENDER_DIR est posé).
+@MainActor
+struct QuestionFormTests {
+    /// Carte d'un `AskUserQuestion` telle que `claude_questions::card_kind` la sérialise.
+    static let claudeItemJSON = #"""
+    {"id":"itm_1","thread_id":"t1","run_id":"r1","ordinal":4,"created_at_ms":1,"updated_at_ms":1,
+     "kind":{"type":"user_input_request","request_id":"ask_1","prompt":"2 questions: Auth · Platforms",
+      "options":[],"answer":null,"multi_select":false,"dismissible":true,
+      "questions":[
+        {"id":"q1","header":"Auth","question":"Which sign-in method should the app use?","multi_select":false,
+         "allow_custom_answer":true,"required":true,
+         "options":[{"label":"Passkeys (Recommended)","description":"Face ID / Touch ID, no password"},
+                    {"label":"Email link","description":"Magic link by email",
+                     "preview":"Subject: Sign in to Fondation\n\n  Tap to sign in:\n  [ Sign in ]"}]},
+        {"id":"q2","header":"Platforms","question":"Which platforms ship first?","multi_select":true,
+         "allow_custom_answer":true,"required":true,
+         "options":[{"label":"iOS","description":"iPhone and iPad"},{"label":"macOS","description":"Mac app"},
+                    {"label":"Web","description":"Browser"}]}]}}
+    """#
+
+    static func item(answer: String? = nil, answers: String? = nil) throws -> TurnItem {
+        var json = claudeItemJSON
+        if let answer {
+            let a = String(data: try JSONEncoder().encode(answer), encoding: .utf8)!
+            json = json.replacingOccurrences(of: #""answer":null"#, with: #""answer":\#(a)"# + (answers.map { #","answers":\#($0)"# } ?? ""))
+        }
+        return try JSONDecoder().decode(TurnItem.self, from: Data(json.utf8))
+    }
+
+    @Test func decodesEveryQuestionOptionAndPreview() throws {
+        let item = try Self.item()
+        let qs = try #require(item.kind.questions)
+        #expect(qs.count == 2)
+        #expect(qs[0].header == "Auth")
+        #expect(qs[0].options[0].shownDescription == "Face ID / Touch ID, no password")
+        #expect(qs[0].options[1].preview?.hasPrefix("Subject:") == true)
+        #expect(qs[1].multiSelect)
+        #expect(qs[1].allowsCustomAnswer)
+        #expect(item.kind.dismissible == true)
+    }
+
+    @Test func answersEncodeAsTheDaemonExpects() throws {
+        let qs = try #require(try Self.item().kind.questions)
+        var drafts: [String: PendingUserInputDraft] = [:]
+        // Nothing answered yet: Submit stays disabled.
+        #expect(PendingUserInput.answers(qs, drafts) == nil)
+        drafts["q1"] = PendingUserInput.toggle(qs[0], nil, "Passkeys (Recommended)")
+        // A required multiple choice with nothing checked is not an answer.
+        #expect(PendingUserInput.answers(qs, drafts) == nil)
+        #expect(QuestionFormCard.nextUnanswered(qs, drafts, after: 0) == 1)
+        drafts["q2"] = PendingUserInput.toggle(qs[1], drafts["q2"], "macOS")
+        drafts["q2"] = PendingUserInput.toggle(qs[1], drafts["q2"], "iOS")
+        #expect(QuestionFormCard.nextUnanswered(qs, drafts, after: 1) == nil)
+        let answers = try #require(PendingUserInput.answers(qs, drafts))
+        // Body of `respond_user_input.answers` (FondationStoreViewModel.respondUserInput).
+        let body = try JSONSerialization.data(withJSONObject: answers.mapValues(\.jsonValue), options: .sortedKeys)
+        #expect(String(data: body, encoding: .utf8) == #"{"q1":"Passkeys (Recommended)","q2":["macOS","iOS"]}"#)
+
+        // "Other": the free text replaces the radio choice.
+        drafts["q1"] = PendingUserInput.setCustom(qs[0], drafts["q1"], "  Sign in with Apple ")
+        #expect(PendingUserInput.answers(qs, drafts)?["q1"] == .text("Sign in with Apple"))
+        #expect(!PendingUserInput.isSelected(qs[0], drafts["q1"], "Passkeys (Recommended)"))
+    }
+
+    @Test func summaryNamesTheOutcome() throws {
+        #expect(QuestionFormSummary.outcome(nil, answers: nil) == nil)
+        #expect(QuestionFormSummary.outcome(questionFormDismissedAnswer, answers: [:]) == "Skipped")
+        #expect(QuestionFormSummary.outcome(questionFormClosedAnswer, answers: [:]) == "Closed without an answer")
+        #expect(QuestionFormSummary.outcome("x", answers: ["q1": .text("x")]) == nil)
+        let answered = try Self.item(answer: "Which sign-in…", answers: #"{"q1":"Email link","q2":["iOS","macOS"]}"#)
+        #expect(answered.kind.answers?["q2"]?.display == "iOS, macOS")
+    }
+
+    // MARK: Captures
+
+    @Test func renderQuestionnaireCards() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] else { return }
+        let open = try Self.item()
+        let qs = try #require(open.kind.questions)
+        var drafts: [String: PendingUserInputDraft] = [:]
+        drafts["q1"] = PendingUserInput.toggle(qs[0], nil, "Email link")
+        drafts["q2"] = PendingUserInput.toggle(qs[1], nil, "iOS")
+        drafts["q2"] = PendingUserInput.toggle(qs[1], drafts["q2"], "macOS")
+        let half: [String: PendingUserInputDraft] = ["q1": PendingUserInput.toggle(qs[0], nil, "Passkeys (Recommended)")]
+        let answered = try Self.item(answer: "Which sign-in method should the app use?\nEmail link\n\nWhich platforms ship first?\niOS, macOS",
+                                     answers: #"{"q1":"Email link","q2":["iOS","macOS"]}"#)
+        let skipped = try Self.item(answer: questionFormDismissedAnswer, answers: nil)
+
+        let saved = FondationThemeStore.shared.theme
+        defer { FondationThemeStore.shared.theme = saved }
+        FondationThemeStore.shared.theme = .claude
+        for dark in [true, false] {
+            let scheme: ColorScheme = dark ? .dark : .light
+            let suffix = dark ? "dark" : "light"
+            func card(_ d: [String: PendingUserInputDraft], active: Int, layout: QuestionFormLayout) -> some View {
+                QuestionFormCard(questions: qs, drafts: .constant(d), active: .constant(active), layout: layout,
+                                 onSubmit: { _ in }, onDismiss: {})
+            }
+            // Mac: the drawer above the composer (header row of the drawer drawn for context).
+            let mac = VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Question").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).padding(.leading, 12)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                card(drafts, active: 1, layout: .mac).padding(.leading, 24).padding(.trailing, 16).padding(.bottom, 12)
+            }
+            .background(RoundedRectangle(cornerRadius: 16).fill(T3.composerBg(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(T3.composerBorder(scheme)))
+            #if os(macOS)
+            try save(mac, width: 720, scheme: scheme, dir: dir, name: "mac-card-\(suffix)")
+            try save(card(half, active: 1, layout: .mac), width: 720, scheme: scheme, dir: dir, name: "mac-card-partial-\(suffix)")
+            try save(QuestionFormSummary(item: answered, layout: .mac), width: 720, scheme: scheme, dir: dir, name: "mac-summary-\(suffix)")
+            try save(QuestionFormSummary(item: skipped, layout: .mac), width: 720, scheme: scheme, dir: dir, name: "mac-summary-skipped-\(suffix)")
+            #else
+            // iPhone (run in the iOS Simulator: real iOS controls and Liquid Glass buttons).
+            try save(MobileUserInputFormCard(item: open), width: 393, scheme: scheme, dir: dir, name: "ios-card-empty-\(suffix)")
+            let phone = VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("USER INPUT NEEDED").font(.caption2.weight(.bold)).tracking(1.1).foregroundStyle(T3.fgMuted(scheme))
+                    Text("2 questions for you").font(.headline).foregroundStyle(T3.fg(scheme))
+                }
+                card(drafts, active: 0, layout: .phone)
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(T3.cardBg(scheme)))
+            try save(phone, width: 393, scheme: scheme, dir: dir, name: "ios-card-\(suffix)")
+            try save(MobileUserInputFormCard(item: answered), width: 393, scheme: scheme, dir: dir, name: "ios-summary-\(suffix)")
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    /// Captures through a real `NSHostingView` in an offscreen window, so text fields, buttons and
+    /// scroll views draw as in the app (ImageRenderer leaves AppKit controls blank).
+    private func save<V: View>(_ view: V, width: CGFloat, scheme: ColorScheme, dir: String, name: String) throws {
+        let framed = view
+            .padding(16)
+            .frame(width: width)
+            .background(T3.canvas(scheme))
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: framed)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let size = host.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = host.appearance
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        // @2x, like a Retina screenshot.
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let data = try #require(rep.representation(using: .png, properties: [:]))
+        try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        window.contentView = nil
+    }
+    #else
+    /// Captures a `UIHostingController` in a window with `drawHierarchy`, at 3x like an iPhone.
+    private func save<V: View>(_ view: V, width: CGFloat, scheme: ColorScheme, dir: String, name: String) throws {
+        let framed = view
+            .padding(16)
+            .frame(width: width)
+            .background(T3.canvas(scheme))
+            .environment(\.colorScheme, scheme)
+        let host = UIHostingController(rootView: framed)
+        host.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 10_000))
+        // A window attached to the test host's scene draws; a scene-less one stays blank.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = host.overrideUserInterfaceStyle
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image {
+            if scene == nil || !host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true) {
+                host.view.layer.render(in: $0.cgContext)
+            }
+        }
+        let data = try #require(image.pngData())
+        try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        window.isHidden = true
+    }
+    #endif
+}

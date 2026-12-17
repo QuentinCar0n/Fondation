@@ -145,7 +145,7 @@ struct MobileLinkedThreadView: View {
         case "user_message":
             HStack {
                 Spacer(minLength: 40)
-                Text(item.kind.text ?? "")
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest)
                     .font(.subheadline)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)

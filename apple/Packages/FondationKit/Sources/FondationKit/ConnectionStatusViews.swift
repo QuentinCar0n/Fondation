@@ -4,19 +4,22 @@ import SwiftUI
 /// n'apparaît qu'après `delay` secondes et disparaît dès que le parent le retire (connexion revenue).
 public struct AfterDisconnectDelay<Content: View>: View {
     var delay: Double
+    var transition: AnyTransition
     let content: () -> Content
     @State private var shown = false
 
-    public init(delay: Double = 3, @ViewBuilder content: @escaping () -> Content) {
+    public init(delay: Double = 3, transition: AnyTransition = .opacity, @ViewBuilder content: @escaping () -> Content) {
         self.delay = delay
+        self.transition = transition
         self.content = content
     }
 
     public var body: some View {
-        Group { if shown { content().transition(.opacity) } }
+        // A real container: modifiers on an empty Group apply to no view, so `.task` may never run.
+        ZStack { if shown { content().transition(transition) } }
             .task {
                 try? await Task.sleep(for: .seconds(delay))
-                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
+                if !Task.isCancelled { withAnimation(.spring(duration: 0.35, bounce: 0.12)) { shown = true } }
             }
     }
 }

@@ -52,19 +52,26 @@ struct MobileFloatingComposerStack<Main: View, Bottom: View>: View {
 
 extension MobileFloatingComposerStack {
     /// Effet de bord de défilement derrière le composer (comme la barre de saisie de Messages) : le fil
-    /// s'estompe dans le fond sous les pilules et le composer, jusque sous l'indicateur d'accueil.
-    /// Uniquement la bande basse (le haut de la pile reste transparent pour ne pas voiler le fil).
+    /// s'estompe sur `scrollEdgeFade` points au-dessus de la pile, puis le fond est plein derrière les
+    /// pilules et le composer jusque sous l'indicateur d'accueil. Le verre du composer ne laisse donc
+    /// jamais lire le texte du fil à travers lui, et rien ne dépasse sous la pilule.
     fileprivate var scrollEdge: some View {
         let c = T3.canvas(scheme)
-        return LinearGradient(stops: [.init(color: c.opacity(0), location: 0),
-                                      .init(color: c.opacity(0.78), location: 0.5),
-                                      .init(color: c.opacity(0.94), location: 1)],
-                              startPoint: .top, endPoint: .bottom)
-            .frame(height: 96)
-            .ignoresSafeArea(.container, edges: .bottom)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        return VStack(spacing: 0) {
+            LinearGradient(stops: [.init(color: c.opacity(0), location: 0),
+                                   .init(color: c.opacity(0.85), location: 0.7),
+                                   .init(color: c, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.scrollEdgeFade)
+            c
+        }
+        .padding(.top, -Self.scrollEdgeFade)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
+
+    fileprivate static var scrollEdgeFade: CGFloat { 28 }
 }
 
 /// Pose son contenu au-dessus du composer flottant (bouton "Scroll to end").

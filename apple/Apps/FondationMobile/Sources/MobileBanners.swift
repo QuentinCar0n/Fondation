@@ -2,46 +2,21 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-/// Bannière système sous le composer (ambre) : environnement en reconnexion. Compacte (une ligne,
-/// "Retry" en ligne) et retardée : elle n'apparaît qu'après 3 s de coupure et disparaît dès que la
-/// connexion revient (le parent la retire). Libellés T3 : "<machine> is reconnecting", "Retry now".
+/// Bannière système au-dessus du composer : environnement en reconnexion. Petite capsule centrée
+/// (StatusCapsule, FondationKit), "Retry" en ligne, retardée : elle n'apparaît qu'après 3 s de coupure
+/// et disparaît dès que la connexion revient (le parent la retire). Libellés T3 : "<machine> is
+/// reconnecting", "Retry now".
 struct MobileReconnectBanner: View {
-    @Environment(\.colorScheme) private var scheme
     let machine: String
     let detail: String
     let onRetry: () -> Void
 
     var body: some View {
-        MobileAfterDisconnectDelay { line }
-    }
-
-    private var line: some View {
-        let amber = T3.hex(0xF59E0B)
-        return HStack(spacing: 8) {
-            Circle().fill(amber).frame(width: 6, height: 6)
-            Text("\(machine) is reconnecting…")
-                .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
-            Button("Retry", action: onRetry)
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(T3.fg(scheme))
-                .padding(.horizontal, 6)
-                .frame(height: 24)
-                .contentShape(Rectangle())
-                .accessibilityLabel("Retry now")
+        MobileAfterDisconnectDelay(transition: .statusCapsule) {
+            StatusCapsule(tone: .progress, title: "\(machine) is reconnecting…", actionTitle: "Retry", action: onRetry)
+                .accessibilityLabel("\(machine) is reconnecting")
+                .accessibilityHint(detail)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 4)
-        .frame(height: 28)
-        .background(amber.opacity(0.10))
-        .clipShape(Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(machine) is reconnecting")
-        .accessibilityHint(detail)
     }
 }
 

@@ -178,6 +178,7 @@ pub fn system_notes(ctx: &TurnContext, paths: &BotPaths) -> Vec<String> {
         "Your working folder is {}.",
         paths.work(id).display()
     ));
+    notes.push(crate::proactive::user_note(paths, id));
     if !ctx.journal_summary.is_empty() {
         let lines: Vec<String> = ctx
             .journal_summary

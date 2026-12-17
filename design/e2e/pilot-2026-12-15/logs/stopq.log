@@ -1,0 +1,14 @@
+[  0.07s] send (200, {'idempotency_key': 'k_aa94076a22154560b70189e30067a659', 'committed_seq': 379, 'thread_id': 'thr_2588c5ee'}, 72.8)
+[  3.43s] sleep cmd visible, state running
+[  3.43s] queue (200, {'idempotency_key': 'k_bff75c49b4b74fc598312d87e30fbe10', 'committed_seq': 383, 'thread_id': 'thr_2588c5ee'}, 1.4)
+[  3.43s] queue api (200, {'queued': [{'run_id': 'run_0b178828', 'text': 'After that, reply with the word queued-ok.', 'attachments': [], 'queued_at_ms': 1797358238883}], 'send_now': 'steer', 'can_send_now': False, 'can_promote_to_steer': True, 'is_held': False})
+[  3.43s] thread queued_turns 1
+[  5.44s] cancel (200, {'idempotency_key': 'k_87ef337382f54feea9fe42950aa65135', 'committed_seq': 386, 'thread_id': 'thr_2588c5ee'}, 1.9)
+[  5.44s] state after cancel {"kind": "cancelled", "run_id": "run_b23ada76"}
+[  8.44s] state +3s {"kind": "cancelled", "run_id": "run_b23ada76"}
+[  8.44s] 23 user_message {"type": "user_message", "text": "Run the shell command `sleep 40` and then reply with the single word done.", "attachments": [], "is_steer": false}
+[  8.45s] 24 command_execution {"type": "command_execution", "command_id": "toolu_01JogzvjsK1cgq6c4NbGE4xf", "command": "sleep 40", "cwd": "/Users/quentin/Desktop/Documents/Notes/Project_Ultra/Ultra_OS/Dev App/fondation-e2e-pilot", "exit_code": null, "duration_ms": null}
+[  8.45s] 25 reasoning {"type": "reasoning", "text": "", "duration_ms": null, "collapsed": true}
+[  8.45s] 26 run_interrupt_request {"type": "run_interrupt_request", "reason": "user_stop"}
+[  8.45s] 27 assistant_message {"type": "assistant_message", "text": "Blocked: `sleep 40` was rejected by the harness (\"standalone sleep\"). Did not run it. Not done.\n\nOptions: I can run it in background, or you can run `sleep 40` yourself.", "streaming": false}
+[  8.45s] queue api (200, {'queued': [{'run_id': 'run_0b178828', 'text': 'After that, reply with the word queued-ok.', 'attachments': [], 'queued_at_ms': 1797358238883}], 'send_now': 'turn', 'can_send_now': True, 'can_promote_to_steer': False, 'is_held': True})

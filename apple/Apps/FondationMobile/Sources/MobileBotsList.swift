@@ -66,6 +66,7 @@ struct MobileBotsList: View {
         .task {
             await store.refreshBots()
             loaded = true
+            BotProactiveStore.shared.startPolling(store: store)
             if opensNewBot && !showNewBot {
                 try? await Task.sleep(for: .milliseconds(400))
                 showNewBot = true
@@ -222,7 +223,10 @@ struct MobileBotRow: View {
         HStack(spacing: 14) {
             MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 32)
             VStack(alignment: .leading, spacing: 3) {
-                Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(bot.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                    if MobileBotsData.isProactive(bot) { MobileProactiveMark() }
+                }
                 HStack(spacing: 6) {
                     MobileBotStatusDot(status: bot.status)
                     Text(bot.status.label).font(.system(size: 13, weight: .medium)).foregroundStyle(bot.status.color)
@@ -237,7 +241,7 @@ struct MobileBotRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if waiting > 0 { MobileBotBadge(count: waiting) }
+            if waiting > 0 { MobileBotBadge(count: waiting, proactive: MobileBotsData.isProactive(bot)) }
             Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.chevron)
         }
         .padding(.horizontal, 16).padding(.vertical, 13)
@@ -262,6 +266,8 @@ struct MobileBotsEntry: View {
             if sidebar { sidebarSection } else { phoneRow }
         }
         .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+        // Today feeds of every bot: the ✦ marks and the "Needs you" counts.
+        .task { BotProactiveStore.shared.startPolling(store: store) }
     }
 
     private var phoneRow: some View {
@@ -356,8 +362,9 @@ struct MobileBotsEntry: View {
                         MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: 22)
                         Text(bot.name).font(.system(size: 15, weight: active ? .semibold : .regular))
                             .foregroundStyle(T3M.fg).lineLimit(1)
+                        if MobileBotsData.isProactive(bot) { MobileProactiveMark() }
                         Spacer(minLength: 4)
-                        if waiting > 0 { MobileBotBadge(count: waiting) }
+                        if waiting > 0 { MobileBotBadge(count: waiting, proactive: MobileBotsData.isProactive(bot)) }
                         MobileBotStatusDot(status: bot.status)
                     }
                     .padding(.horizontal, 12).frame(height: 40)
@@ -388,9 +395,14 @@ final class MobileBotsSelection {
 @MainActor
 enum MobileBotsData {
     /// Cards waiting in the bot's home thread (`BotSidebarItem.unread`).
+    /// For a proactive bot, everything in its "Needs you" (cards, memory suggestions, follow-ups due).
     static func waiting(_ bot: Bot, store: FondationStoreViewModel) -> Int {
-        BotSidebarItem.make(bot: bot, homeThread: store.shell?.activeThreads.first { $0.id == bot.homeThreadId }).unread
+        let cards = BotSidebarItem.make(bot: bot, homeThread: store.shell?.activeThreads.first { $0.id == bot.homeThreadId }).unread
+        let proactive = BotProactiveStore.shared
+        return proactive.isProactive(bot.id) ? max(cards, proactive.needsYouCount(bot.id)) : cards
     }
+
+    static func isProactive(_ bot: Bot) -> Bool { BotProactiveStore.shared.isProactive(bot.id) }
 
     static func totalWaiting(_ store: FondationStoreViewModel) -> Int {
         store.bots.reduce(0) { $0 + waiting($1, store: store) }
@@ -507,13 +519,16 @@ struct MobileBotWideButton: View {
 /// Count of cards waiting for the user's OK.
 struct MobileBotBadge: View {
     let count: Int
+    /// Pink "Needs you" count of a proactive bot instead of the amber cards count.
+    var proactive = false
     var body: some View {
         Text("\(count)")
             .font(.system(size: 12, weight: .semibold).monospacedDigit())
-            .foregroundStyle(Color.black.opacity(0.85))
+            .foregroundStyle(proactive ? Color.white : Color.black.opacity(0.85))
             .padding(.horizontal, 6)
             .frame(minWidth: 20, minHeight: 20)
-            .background(Capsule().fill(FondationPalette.amber))
+            .background(Capsule().fill(proactive ? BotProactiveStyle.pink : FondationPalette.amber))
+            .contentTransition(.numericText())
             .accessibilityHidden(true)
     }
 }
@@ -659,4 +674,14 @@ extension FondationStoreViewModel {
     /// [bots] The user's projects, without the bots' projects (`prj_bot_<id>`): the lists that start a
     /// thread or pick a project never offer a bot's project.
     var userProjects: [Project] { (shell?.projects ?? []).filter { !$0.isBotProject } }
+}
+
+/// ✦ after the name of a proactive bot.
+struct MobileProactiveMark: View {
+    var body: some View {
+        Image(systemName: BotProactiveStyle.sparkle)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(BotProactiveStyle.pink)
+            .accessibilityLabel("Proactive")
+    }
 }

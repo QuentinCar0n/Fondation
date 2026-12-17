@@ -197,6 +197,10 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     var efforts: [String] = []
     /// Effort de départ du modèle (Opus 5.5 : Medium, Sonnet 5.5 : High).
     var defaultEffort: String? = nil
+    /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure ») et id complet chez
+    /// l'agent : le nom court reste lisible, l'id complet sert d'infobulle et de sélection.
+    var upstream: String? = nil
+    var modelId: String = ""
 
     /// Groupe du rail : un par compte (« Claude », « Claude Augura »...).
     var groupName: String { group.isEmpty ? provider : group }
@@ -260,8 +264,8 @@ struct ModelOption: Identifiable, Hashable, Sendable {
     /// Plusieurs comptes Claude (T3 « Claude accounts ») : chaque compte a son groupe, ses modèles gardent
     /// l'id nu sur le compte principal et une clé `"<instance>|<modèle>"` ailleurs (ComposerSendTarget).
     static func merged(with providers: [ProviderInstanceStatus]) -> [ModelOption] {
-        let live = providers.filter(\.available)
-        let ordered = live.filter { $0.instanceId.hasSuffix("-default") } + live.filter { !$0.instanceId.hasSuffix("-default") }
+        // Ordre choisi dans Settings > Providers : le démon renvoie la liste déjà triée.
+        let ordered = providers.filter(\.available)
         let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" }
         let claudes = ordered.filter(isClaude)
         func group(_ p: ProviderInstanceStatus) -> String { isClaude(p) && p.label == "Claude Code" ? "Claude" : p.label }
@@ -282,7 +286,8 @@ struct ModelOption: Identifiable, Hashable, Sendable {
                                 provider: isClaude(p) ? "Claude" : p.label,
                                 supportsFast: m.supportsFastMode ?? false, agents: m.agents ?? [],
                                 group: group(p), appearance: p.appearance,
-                                efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
+                                efforts: m.efforts ?? [], defaultEffort: m.defaultEffort,
+                                upstream: m.upstream, modelId: m.id))
             }
         }
         return out
@@ -354,6 +359,9 @@ struct ModelPickerButton: View {
     var providerStatuses: [ProviderInstanceStatus] = []
 
     @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "model"
+    /// Settings › Chat › Model picker (Full / Minimal) et Model label in composer (Full / Compact / Icon only).
+    @AppStorage(Pref.modelPickerStyle) private var pickerStyle = ModelPickerStyle.full.rawValue
+    @AppStorage(Pref.modelChipLabel) private var chipLabel = ModelChipLabelStyle.full.rawValue
 
     /// Modèles du daemon plus ceux simulés par FONDATION_EXTRA_MODELS (capture de parité).
     private var allModels: [ModelOption] { models + ModelOption.extraFromEnvironment }
@@ -372,8 +380,9 @@ struct ModelPickerButton: View {
     var buttonTitle: String {
         if multiIds.count > 1 { return MultiModelLabel.text(multiIds, models: models) }
         let name = current?.label ?? model ?? "Choose model"
-        if let c = current, c.appearance.showsBadge { return "\(name), \(c.groupName), \(effortValue.title)" }
-        return "\(name), \(effortValue.title)"
+        let tail = fastShown ? ", Fast" : ""
+        if let c = current, c.appearance.showsBadge { return "\(name), \(c.groupName), \(effortValue.title)\(tail)" }
+        return "\(name), \(effortValue.title)\(tail)"
     }
 
     var body: some View {
@@ -381,7 +390,8 @@ struct ModelPickerButton: View {
             ModelPickerLabel(provider: current?.provider ?? "Claude", account: current?.groupName ?? "Claude",
                              appearance: current?.appearance ?? ProviderAppearance(),
                              name: multiIds.count > 1 ? MultiModelLabel.text(multiIds, models: models) : (current?.shortLabel ?? model ?? "Choose model"),
-                             effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown)
+                             effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown,
+                             style: ModelChipLabelStyle(rawValue: chipLabel) ?? .full, effortLevel: effortValue)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -392,14 +402,20 @@ struct ModelPickerButton: View {
         // T3 composer.effort (⌘⇧E) : ouvre le sélecteur de modèle et d'effort.
         .background(Button("") { open.toggle() }.keyboardShortcut("e", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true))
         .t3Popover(isPresented: $open, id: "model", placement: .aboveTrailing) {
-            ModelMenuPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
-                           ultracode: ultracode, permission: permission, visibleCount: visibleCount,
-                           current: current, multi: multi,
-                           // FONDATION_SETUP_PROVIDERS=Cursor : provider indisponible simulé (capture de parité).
-                           setupProviders: setupProviders + (ProcessInfo.processInfo.environment["FONDATION_SETUP_PROVIDERS"]?
-                                .split(separator: ",").map(String.init) ?? []),
-                           providerStatuses: providerStatuses,
-                           onClose: { open = false })
+            if pickerStyle == ModelPickerStyle.minimal.rawValue {
+                ModelMenuMinimalPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
+                                      ultracode: ultracode, current: current, multi: multi,
+                                      onClose: { open = false })
+            } else {
+                ModelMenuPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
+                               ultracode: ultracode, permission: permission, visibleCount: visibleCount,
+                               current: current, multi: multi,
+                               // FONDATION_SETUP_PROVIDERS=Cursor : provider indisponible simulé (capture de parité).
+                               setupProviders: setupProviders + (ProcessInfo.processInfo.environment["FONDATION_SETUP_PROVIDERS"]?
+                                    .split(separator: ",").map(String.init) ?? []),
+                               providerStatuses: providerStatuses,
+                               onClose: { open = false })
+            }
         }
     }
 }
@@ -450,7 +466,6 @@ struct ModelMenuPanel: View {
     @State private var providerFilter: String?
     /// Rail "Favorites" (étoile) sélectionné.
     @State private var showFavorites = false
-    @State private var hoveredRow: String?
     @State private var showPermissions = false
     /// Favoris T3 (`setModelFavorites`), ids séparés par des virgules.
     @AppStorage("fu.modelFavorites") private var favoritesRaw = ""
@@ -500,7 +515,12 @@ struct ModelMenuPanel: View {
     /// Comme T3 (`Br`) : favoris d'abord, puis les autres modèles du provider.
     private var filtered: [ModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
+        if !q.isEmpty {
+            // Nom court, id complet chez l'agent (`claude-sonnet-4-5`) et fournisseur amont.
+            return models.filter { m in
+                [m.label, m.modelId, m.upstream ?? ""].contains { $0.localizedCaseInsensitiveContains(q) }
+            }
+        }
         let fav = favorites
         if showFavorites { return favoriteModels + recentModels }
         let base = models.filter { $0.groupName == selectedProvider }
@@ -513,6 +533,14 @@ struct ModelMenuPanel: View {
         if !showFavorites && query.isEmpty && setupProviders.contains(selectedProvider) { return [] }
         if query.isEmpty && !showFavorites && !showMore { return Array(all.prefix(visibleCount)) }
         return all
+    }
+
+    /// ⌘1 à ⌘9 des lignes visibles, calculés une fois par rendu : chaque ligne relisait `visibleRows`
+    /// (filtre de tous les modèles), soit un rendu en O(n²) à chaque survol.
+    private var jumpIndex: [String: Int] {
+        var out: [String: Int] = [:]
+        for (i, m) in visibleRows.prefix(9).enumerated() where out[m.id] == nil { out[m.id] = i }
+        return out
     }
 
     /// T3 modelPicker.jump.N (⌘N, picker ouvert) : choisit la N-ième ligne visible.
@@ -627,6 +655,8 @@ struct ModelMenuPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     let all = filtered
                     let primary = query.isEmpty && !showFavorites ? Array(all.prefix(visibleCount)) : all
+                    let jumps = jumpIndex
+                    let favs = Set(favorites)
                     if !showFavorites && query.isEmpty && setupProviders.contains(selectedProvider) {
                         VStack(alignment: .leading, spacing: 8) {
                             // Compte présent mais sans connexion (T3 "{provider} is unauthenticated").
@@ -663,31 +693,38 @@ struct ModelMenuPanel: View {
                             .frame(maxWidth: .infinity, minHeight: 64)
                     } else if showFavorites && query.isEmpty {
                         // Rail Favorites : favoris, puis « Recent » (récents partagés avec l'iPhone).
-                        let favs = favoriteModels, recent = recentModels
-                        if !favs.isEmpty {
+                        let favModels = favoriteModels, recent = recentModels
+                        if !favModels.isEmpty {
                             sectionHeader("Favorites")
-                            ForEach(favs) { m in modelRow(m) }
+                            ForEach(favModels) { m in modelRow(m, jumps: jumps, favorites: favs) }
                         }
                         if !recent.isEmpty {
                             sectionHeader("Recent")
-                            ForEach(recent, id: \.id) { m in modelRow(m) }
+                            ForEach(recent, id: \.id) { m in modelRow(m, jumps: jumps, favorites: favs) }
                         }
-                    } else if !showFavorites && query.isEmpty && !favorites.isEmpty && all.contains(where: { favorites.contains($0.id) }) {
+                    } else if !showFavorites && query.isEmpty && !favs.isEmpty && all.contains(where: { favs.contains($0.id) }) {
                         sectionHeader("Favorites")
                     }
                     if !(showFavorites && query.isEmpty) {
                         // Vue provider : « Favorites » couvre seulement les favoris, le reste sous le nom du provider.
-                        let splitFavorites = !showFavorites && query.isEmpty && primary.first.map { favorites.contains($0.id) } == true
+                        let splitFavorites = !showFavorites && query.isEmpty && primary.first.map { favs.contains($0.id) } == true
+                        // Agents qui routent vers plusieurs fournisseurs (OpenCode : Azure, OpenRouter) : un
+                        // en-tête par fournisseur amont, dans l'ordre de l'agent.
+                        let byUpstream = !showFavorites && query.isEmpty && Set(all.compactMap(\.upstream)).count > 1
                         ForEach(Array(primary.enumerated()), id: \.element.id) { i, m in
-                            if splitFavorites && i > 0 && !favorites.contains(m.id) && favorites.contains(primary[i - 1].id) {
+                            if splitFavorites && i > 0 && !favs.contains(m.id) && favs.contains(primary[i - 1].id) {
                                 sectionHeader(selectedProvider).padding(.top, 4)
                             }
-                            modelRow(m)
+                            if byUpstream, !favs.contains(m.id), let u = m.upstream,
+                               i == 0 || primary[i - 1].upstream != u || favs.contains(primary[i - 1].id) {
+                                sectionHeader(u).padding(.top, i == 0 ? 0 : 4)
+                            }
+                            modelRow(m, jumps: jumps, favorites: favs, showsUpstream: !byUpstream)
                         }
                     }
                     if query.isEmpty && !showFavorites && all.count > visibleCount {
                         if showMore {
-                            ForEach(Array(all.dropFirst(visibleCount))) { m in modelRow(m) }
+                            ForEach(Array(all.dropFirst(visibleCount))) { m in modelRow(m, jumps: jumps, favorites: favs, showsUpstream: true) }
                         }
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : "Show more")
@@ -719,11 +756,12 @@ struct ModelMenuPanel: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func modelRow(_ m: ModelOption) -> some View {
+    private func modelRow(_ m: ModelOption, jumps: [String: Int], favorites: Set<String>, showsUpstream: Bool = true) -> some View {
         let picks = multi?.wrappedValue ?? []
         let isFavorite = favorites.contains(m.id)
         let selected = picks.count > 1 ? picks.contains(m.id) : m.id == current?.id
-        return T3MenuItem(highlighted: selected, highlight: 0.09, radius: 4, height: 32) {
+        // Survol tenu par la ligne : un survol ne réévalue plus tout le panneau (rail, colonnes, lignes).
+        return HoverHost { rowHovered in T3MenuItem(highlighted: selected, highlight: 0.09, radius: 4, height: 32) {
             // T3 : ⇧-clic ajoute ou retire le modèle de la sélection multiple ("Choose models").
             if let multi, (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.shift) {
                 var list = multi.wrappedValue
@@ -748,6 +786,10 @@ struct ModelMenuPanel: View {
                     ProviderLogo(provider: m.provider, size: 16)
                 }
                 Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    .layoutPriority(1)
+                if showsUpstream, let u = m.upstream {
+                    Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                }
                 if m.isNew {
                     Text("NEW")
                         .font(.system(size: 9, weight: .bold))
@@ -761,7 +803,7 @@ struct ModelMenuPanel: View {
                 }
                 if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
                 Spacer(minLength: 4)
-                if let i = visibleRows.prefix(9).firstIndex(where: { $0.id == m.id }) {
+                if let i = jumps[m.id] {
                     Text("⌘\(i + 1)")
                         .font(.system(size: 11))
                         .foregroundStyle(T3.fgMuted(scheme))
@@ -774,6 +816,8 @@ struct ModelMenuPanel: View {
             }
             .padding(.leading, 8)
         }
+        // Id complet chez l'agent (`anthropic/claude-sonnet-4-5-20250929`) quand le nom court le cache.
+        .help(!m.modelId.isEmpty && m.modelId != m.label ? m.modelId : "")
         // Étoile hors du bouton de ligne (un bouton imbriqué ne recevrait pas le clic).
         .overlay(alignment: .trailing) {
             Button { toggleFavorite(m.id) } label: {
@@ -784,9 +828,9 @@ struct ModelMenuPanel: View {
             .buttonStyle(.plain)
             .help(isFavorite ? "Remove from favorites" : "Add to favorites")
             .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
-            .opacity(isFavorite || hoveredRow == m.id ? 1 : 0.001)
+            .opacity(isFavorite || rowHovered ? 1 : 0.001)
         }
-        .onHover { hoveredRow = $0 ? m.id : (hoveredRow == m.id ? nil : hoveredRow) }
+        }
     }
 
     /// Options T3 du provider sous l'effort (descripteurs `thinking` booléen et `agent`, AddProviderInstanceDialog) :
@@ -974,6 +1018,16 @@ struct T3MenuItem<Label: View>: View {
     }
 }
 
+/// Survol tenu par la vue elle-même : `content` reçoit l'état, seul ce sous-arbre se réévalue au survol.
+struct HoverHost<Content: View>: View {
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var hover = false
+
+    var body: some View {
+        content(hover).onHover { hover = $0 }
+    }
+}
+
 /// Groupe segmenté T3 : fond blanc 4,4 %, rayon 8, marge 2.
 struct T3Segmented<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
@@ -1029,23 +1083,32 @@ struct ModelPickerLabel: View {
     let effort: String
     var active = false
     var fast = false
+    /// Settings › Chat › Model label in composer : Full, Compact (sans effort) ou Icon only.
+    var style: ModelChipLabelStyle = .full
+    /// Effort pour le point du style Icon only.
+    var effortLevel: ReasoningEffort = .defaultEffort
     @State private var hover = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: style == .icon ? 4 : 6) {
             // T3 : logo du fournisseur + petit badge arrondi aux initiales du compte, dans sa couleur.
             ProviderAccountMark(name: account.isEmpty ? provider : account, appearance: appearance, badgeSize: 10) {
                 ProviderLogo(provider: provider, size: 16)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
-                // Effort en libellé secondaire discret, l'éclair seulement en Fast.
-                if !effort.isEmpty {
-                    Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
-                }
-                if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+            .overlay(alignment: .topTrailing) {
+                if style == .icon && !effort.isEmpty { ModelEffortDot(effort: effortLevel).offset(x: 2, y: -1) }
             }
-            .lineLimit(1)
+            if style != .icon {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                    // Effort en libellé secondaire discret, l'éclair seulement en Fast.
+                    if !effort.isEmpty && style == .full {
+                        Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                    }
+                    if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
+                }
+                .lineLimit(1)
+            }
             Image(systemName: "chevron.down")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(T3.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
@@ -1065,24 +1128,26 @@ struct ModelPickerLabel: View {
     }
 }
 
-/// Logo du provider tel que T3 l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI).
+/// Logo du provider tel que T3 l'affiche (Claude : étoile orange #D97757, Codex : logo OpenAI), marques
+/// officielles des agents ACP (OpenCode, Gemini, Kiro, Pi), pastille d'initiales sinon. `provider` :
+/// nom du groupe, id d'instance ou driver ; une instance renommée retrouve sa marque par le démon.
 struct ProviderLogo: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
     var size: CGFloat = 16
     var body: some View {
         let p = provider.lowercased()
-        if p.contains("claude") || p.contains("anthropic") {
+        switch ProviderBrand.resolve(provider) ?? (p.contains("gpt") ? .codex : nil) {
+        case .claude?:
             T3Icon(name: .claude, size: size)
-        } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
+        case .codex?:
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
-        } else if p.contains("antigravity") {
+        case .antigravity?:
             Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
-        } else {
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.8))
-                .foregroundStyle(T3.fgMuted(scheme))
-                .frame(width: size, height: size)
+        case let b? where b.hasVectorMark:
+            ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+        default:
+            ProviderInitialsMark(label: provider, size: size)
         }
     }
 }

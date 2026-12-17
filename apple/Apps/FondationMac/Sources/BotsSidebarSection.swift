@@ -12,6 +12,7 @@ struct BotsSidebarSection: View {
     let onOpen: (Bot) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
+    @State private var proactive = BotProactiveStore.shared
     @State private var roomState = BotRoomState.shared
     @State private var showRoomSettings = false
 
@@ -48,7 +49,10 @@ struct BotsSidebarSection: View {
                 .padding(.leading, 18).padding(.trailing, 14)
                 .frame(height: 26)
                 ForEach(items) { item in
-                    BotSidebarRow(item: item, active: item.id == activeBotId) {
+                    BotSidebarRow(item: item, active: item.id == activeBotId,
+                                  proactive: proactive.isProactive(item.id),
+                                  // Cards come live from the shell, the rest with the feed (every minute).
+                                  needsYou: max(proactive.needsYouCount(item.id), item.unread)) {
                         if let bot = store.bots.first(where: { $0.id == item.id }) { onOpen(bot) }
                     }
                 }
@@ -65,6 +69,8 @@ struct BotsSidebarSection: View {
             .sheet(isPresented: $showRoomSettings) {
                 BotsRoomSheet(store: store) { showRoomSettings = false }
             }
+            // Today feeds of every bot: the ✦ marks and the "Needs you" badges.
+            .task { proactive.startPolling(store: store) }
         }
     }
 
@@ -118,6 +124,9 @@ struct TeamRoomSidebarRow: View {
 struct BotSidebarRow: View {
     let item: BotSidebarItem
     let active: Bool
+    /// Proactive bot: a ✦ after the name and a pink "Needs you" count instead of the amber cards count.
+    var proactive = false
+    var needsYou = 0
     let action: () -> Void
     @State private var hover = false
     @Environment(\.colorScheme) private var scheme
@@ -130,8 +139,23 @@ struct BotSidebarRow: View {
                     .font(.system(size: 13.5, weight: active ? .medium : .regular))
                     .foregroundStyle(active ? T3.fg(scheme) : T3.text(scheme))
                     .lineLimit(1)
+                if proactive {
+                    Image(systemName: BotProactiveStyle.sparkle)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(BotProactiveStyle.pink)
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 4)
-                if item.unread > 0 {
+                if proactive, needsYou > 0 {
+                    Text("\(needsYou)")
+                        .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(BotProactiveStyle.pink))
+                        .contentTransition(.numericText())
+                        .accessibilityHidden(true)
+                } else if !proactive, item.unread > 0 {
                     Text("\(item.unread)")
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Color.black.opacity(0.85))
@@ -160,7 +184,12 @@ struct BotSidebarRow: View {
 
     private var accessibilityText: String {
         var s = "\(item.name), \(item.status.label)"
-        if item.unread > 0 { s += ", \(item.unread) waiting for your OK" }
+        if proactive { s += ", proactive" }
+        if proactive, needsYou > 0 {
+            s += ", \(needsYou) need you"
+        } else if !proactive, item.unread > 0 {
+            s += ", \(item.unread) waiting for your OK"
+        }
         return s
     }
 }

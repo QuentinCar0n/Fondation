@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, ProviderInstanceConfig, RuntimeMode, TurnModelOptions};
 use fondation_providers::{
-    AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, ProviderRegistry,
-    TurnRequest,
+    AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, ProviderEvent,
+    ProviderRegistry, TurnRequest,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -336,6 +336,21 @@ async fn codex_gets_model_effort_and_tier_from_its_catalog() {
     assert_eq!(rpc(&r, "turn/start")["params"]["effort"], "low");
 }
 
+/// First Codex turn after a daemon restart, before anything asked for the provider list: the
+/// account's catalog (here a ChatGPT account without the manifest default) picks the model, not
+/// the bundled manifest (pilot 2026-12-15: "The 'gpt-6.3-astra' model is not supported").
+#[tokio::test]
+async fn codex_first_turn_without_health_check_uses_the_account_catalog() {
+    let dir = TempDir::new();
+    let bin = fake(&dir.0, "codex");
+    let luna_only = r#"{"models":[{"slug":"gpt-6-luna","display_name":"GPT-6-Luna","visibility":"list",
+      "priority":8,"default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low"}]}]}"#;
+    std::fs::write(dir.0.join("catalog.json"), luna_only).unwrap();
+    let codex = CodexAppServerAdapter::new("codex-default", Some(bin));
+    let r = turn(&dir.0, &codex, request(&dir.0, None, effort("low"))).await;
+    assert_eq!(rpc(&r, "thread/start")["params"]["model"], "gpt-6-luna");
+}
+
 #[test]
 fn codex_without_catalog_falls_back_to_the_manifest() {
     let codex = CodexAppServerAdapter::new("codex-x", Some(PathBuf::from("/nonexistent/codex")));
@@ -371,6 +386,12 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
             "sessionUpdate": "config_option_update", "configOptions": [model_opt(ALL[:2], "azure/gpt-6-sol")]}}})
     elif meth == "session/prompt":
+        # Slow start, as opencode reconnecting an MCP server: a title, then a retry notice, then text.
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
+            "sessionUpdate": "session_info_update", "title": "hello"}}})
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
+            "sessionUpdate": "session_info_update",
+            "_meta": {"opencode/retry": {"attempt": 1, "nextRetryAt": 0, "error": "Request timed out"}}}}})
         send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "ses_1", "update": {
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "ok"}}}})
         send({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn"}})
@@ -421,7 +442,14 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
         ["azure/gpt-6-sol", "azure/kimi-k3"],
         "the config_option_update list wins"
     );
-    assert_eq!(models[1].label, "Azure / Kimi K3");
+    // Short name for the picker, upstream provider apart, full id kept for selection.
+    assert_eq!(models[1].label, "Kimi K3");
+    assert_eq!(models[1].upstream.as_deref(), Some("Azure"));
+    assert_eq!(
+        oc.model_source().map(|(s, _)| s).as_deref(),
+        Some("agent"),
+        "listed live by the agent"
+    );
     assert_eq!(models[0].agents, ["build", "plan"]);
     assert_eq!(oc.default_model().as_deref(), Some("azure/gpt-6-sol"));
     let log = std::fs::read_to_string(dir.0.join("log")).unwrap_or_default();
@@ -479,4 +507,52 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
             "{model:?}"
         );
     }
+}
+
+/// A slow ACP agent that streams session updates before its answer is alive: each update is an
+/// `AgentActivity` (the first-output watchdog counts it), and an `opencode/retry` notice is a
+/// status line that the first answer text clears.
+#[tokio::test]
+async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
+    let dir = TempDir::new();
+    let bin = dir.0.join("opencode");
+    std::fs::write(&bin, FAKE_OPENCODE).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let oc = AcpStdioAdapter::new(
+        "opencode-acp",
+        "OpenCode",
+        bin.to_string_lossy().to_string(),
+        vec!["acp".into()],
+    );
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        oc.run_turn(request(&dir.0, None, TurnModelOptions::default()), tx),
+    )
+    .await
+    .expect("turn ends")
+    .expect("turn ok");
+    let mut kinds = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        kinds.push(match ev {
+            ProviderEvent::AgentActivity { .. } => "activity".to_string(),
+            ProviderEvent::ExtensionStatus { key, text, .. } => format!("status {key}={text}"),
+            ProviderEvent::ItemUpserted(_) => "item".into(),
+            ProviderEvent::TurnCompleted { .. } => "completed".into(),
+            _ => "other".into(),
+        });
+    }
+    let first_item = kinds.iter().position(|k| k == "item").expect("an answer item");
+    let before = &kinds[..first_item];
+    assert!(before.iter().filter(|k| k.as_str() == "activity").count() >= 2, "{kinds:?}");
+    assert!(
+        before.iter().any(|k| k == "status acp-retry=OpenCode is retrying: Request timed out, attempt 1"),
+        "{kinds:?}"
+    );
+    assert!(kinds.contains(&"status acp-retry=".to_string()), "the answer clears the notice: {kinds:?}");
+    assert_eq!(kinds.last().map(String::as_str), Some("completed"));
 }

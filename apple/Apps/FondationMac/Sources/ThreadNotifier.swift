@@ -98,7 +98,11 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         Task {
             // Before alerting, learn whether the user is on another device right now.
             if !NoticeCenter.shared.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
-            for d in change.drafts { NoticeCenter.shared.submit(Self.botTitled(d, bots: bots)) }
+            for d in change.drafts {
+                // A proactive bot's quiet check stays silent; its own message notifies as "✦ <bot>".
+                guard let shaped = await BotProactiveStore.shared.shape(d, bots: bots, store: store) else { continue }
+                NoticeCenter.shared.submit(Self.botTitled(shaped, bots: bots))
+            }
         }
     }
 
@@ -164,6 +168,11 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let device = info[DeviceApprovalNotifier.deviceKey] as? String {
+            let action = response.actionIdentifier
+            await DeviceApprovalNotifier.shared.handle(action: action, deviceId: device)
+            return
+        }
         let key = info["noticeKey"] as? String
         let thread = info["threadId"] as? String
         await MainActor.run {

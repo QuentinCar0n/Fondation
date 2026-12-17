@@ -43,6 +43,15 @@ pub const TOKEN_FILE: &str = "api-token";
 #[derive(Debug, Clone, Copy)]
 pub struct TunnelPeer;
 
+/// The paired device behind a tunnel request: its Fondation Connect id and name. Set by
+/// `cloud_relay`'s tunnel listener from the mux session that opened the stream; absent for the
+/// daemon's own tunnel requests (webhooks), so a route that needs it fails closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelDevice {
+    pub id: String,
+    pub name: String,
+}
+
 pub async fn mark_tunnel(mut req: Request, next: Next) -> Response {
     req.extensions_mut().insert(TunnelPeer);
     next.run(req).await

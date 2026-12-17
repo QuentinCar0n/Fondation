@@ -24,8 +24,22 @@ import Testing
     }
 
     @Test func foregroundKeepaliveStillCatchesASilentLink() {
-        #expect(P.probe(direct: true, reason: .keepalive, sinceRx: 9) == .ping(deadline: nil))
-        if case .reconnect = P.probe(direct: true, reason: .keepalive, sinceRx: 26) {} else { Issue.record("expected reconnect") }
+        // Every keepalive now waits for its echo: a dead LAN path is dropped 3 s after a tick.
+        #expect(P.probe(direct: true, reason: .keepalive, sinceRx: 4) == .ping(deadline: P.directKeepaliveDeadline))
+        if case .reconnect = P.probe(direct: true, reason: .keepalive, sinceRx: 13) {} else { Issue.record("expected reconnect") }
+    }
+
+    /// Goal of the keepalive timings: in the foreground a dead link (relay or LAN) is noticed
+    /// within 10 s, then replaced at once (the mux session resumes, nothing is lost).
+    @Test func aDeadLinkIsNoticedWithinTenSeconds() {
+        #expect(P.worstDetection(direct: false, every: AccountRelayTunnel.pingEvery) <= 10)
+        #expect(P.worstDetection(direct: true, every: AccountRelayTunnel.directPingEvery) <= 10)
+        // A tick on time is never mistaken for a wake from suspension, at either period.
+        #expect(P.reason(forTickGap: AccountRelayTunnel.pingEvery + 0.5, every: AccountRelayTunnel.pingEvery) == .keepalive)
+        #expect(P.reason(forTickGap: AccountRelayTunnel.directPingEvery + 0.5, every: AccountRelayTunnel.directPingEvery) == .keepalive)
+        // The daemon closes silent links far later than the client pings them.
+        #expect(AccountRelayTunnel.directPingEvery * 3 < P.directDaemonIdle)
+        #expect(AccountRelayTunnel.pingEvery * 3 < P.relayDaemonIdle)
     }
 
     @Test func relayProbes() {

@@ -1066,6 +1066,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "fondation-automations"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "fondation-store",
+ "parking_lot",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "fondation-bots"
 version = "0.1.0"
 dependencies = [
@@ -1220,6 +1241,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "fondation-auth",
+ "fondation-automations",
  "fondation-bots",
  "fondation-browser",
  "fondation-git",
@@ -1231,6 +1253,7 @@ dependencies = [
  "fondation-store",
  "fondation-update",
  "futures-util",
+ "jumpspace-policy",
  "parking_lot",
  "quinn",
  "rand 0.8.8",
@@ -2736,6 +2759,10 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "jumpspace-policy"
+version = "0.1.0"
 
 [[package]]
 name = "kstring"

@@ -1,0 +1,208 @@
+{
+  "thread": {
+    "id": "thr_05fa0603018f",
+    "project_id": "prj_e2e",
+    "parent_thread_id": null,
+    "link_origin": null,
+    "title": "E2E codex approval",
+    "branch": "main",
+    "worktree_path": null,
+    "provider_instance_id": "codex-default",
+    "model_id": "gpt-5.6-terra",
+    "provider_session_id": "01a27c3b-ccf2-70e1-a9bd-71e9b54fe7ec",
+    "runtime_mode": "supervised",
+    "interaction_mode": "default",
+    "run_state": {
+      "kind": "cancelled",
+      "run_id": "run_dd4fe13e4252"
+    },
+    "settled_at_ms": null,
+    "snoozed_until_ms": null,
+    "pinned": false,
+    "group_name": null,
+    "is_side_chat": false,
+    "queued_turns": 0,
+    "last_seq": 39,
+    "pending_approvals": 0,
+    "diff_added": 1,
+    "diff_removed": 0,
+    "updated_at_ms": 1797380642170
+  },
+  "items": [
+    {
+      "id": "itm_01a27c3bcc8a76e48ac3767c8d91ad11",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "init",
+      "ordinal": 1,
+      "created_at_ms": 1797380623488,
+      "updated_at_ms": 1797380623488,
+      "kind": {
+        "type": "thread_created",
+        "initial_branch": "main"
+      }
+    },
+    {
+      "id": "itm_01a27c3bcc8d70d69054a1c8642d6beb",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 2,
+      "created_at_ms": 1797380623501,
+      "updated_at_ms": 1797380623501,
+      "kind": {
+        "type": "user_message",
+        "text": "Run exactly this shell command: `echo approved > codex-approval-e2e.txt` and then answer with the single word 'written'.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c3bccb973d59a48a12c5a76fbb6",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 3,
+      "created_at_ms": 1797380633368,
+      "updated_at_ms": 1797380633368,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Écriture du fichier.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c3bf31872039e0f480ff6a99961",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 10,
+      "created_at_ms": 1797380633368,
+      "updated_at_ms": 1797380633590,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "exec-493d55d9-1ccd-44d6-a338-ede0871b3d29",
+        "command": "echo approved > codex-approval-e2e.txt",
+        "cwd": "/private/tmp/claude-501/-Users-quentin-Desktop-Documents-Notes-Project-Ultra/ebb05d28-8813-4a30-975d-d8614cb4e5bd/scratchpad/e2e/proj/notes-app",
+        "exit_code": 0,
+        "duration_ms": 0
+      }
+    },
+    {
+      "id": "itm_01a27c3bf31872039e0f48123946f491",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 11,
+      "created_at_ms": 1797380633368,
+      "updated_at_ms": 1797380633560,
+      "kind": {
+        "type": "approval_request",
+        "request_id": "apr_01a27c3bf31872039e0f481117ec42d4",
+        "title": "Run command",
+        "command": "echo approved > codex-approval-e2e.txt",
+        "hook_digest": null,
+        "subagent_name": null,
+        "decision": "approve_once"
+      }
+    },
+    {
+      "id": "itm_01a27c3bf31872039e0f4810f90fce9d",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 13,
+      "created_at_ms": 1797380634531,
+      "updated_at_ms": 1797380634531,
+      "kind": {
+        "type": "assistant_message",
+        "text": "written",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c3bf80b70ca81359a84bf6d0f2b",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_d3d0d8059c29",
+      "ordinal": 14,
+      "created_at_ms": 1797380634635,
+      "updated_at_ms": 1797380634635,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_05fa0603018f_1797380634573",
+        "git_ref": "refs/fondation/checkpoints/thr_05fa0603018f/1797380634573",
+        "added": 1,
+        "removed": 0
+      }
+    },
+    {
+      "id": "itm_01a27c3bf8a173da9be765d532988d69",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_dd4fe13e4252",
+      "ordinal": 15,
+      "created_at_ms": 1797380634785,
+      "updated_at_ms": 1797380634785,
+      "kind": {
+        "type": "user_message",
+        "text": "Run exactly this shell command: `rm -f codex-approval-e2e.txt` and then answer 'removed'.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c3bf8a2709ebf7e92a38820bd0f",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_dd4fe13e4252",
+      "ordinal": 16,
+      "created_at_ms": 1797380641754,
+      "updated_at_ms": 1797380641754,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Suppression du fichier demandé.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c3c13da76e6a360bc1234faa3e4",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_dd4fe13e4252",
+      "ordinal": 24,
+      "created_at_ms": 1797380641754,
+      "updated_at_ms": 1797380642172,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "exec-d90f16e1-a494-4fb6-bdc5-27004e8f70be",
+        "command": "rm -f codex-approval-e2e.txt",
+        "cwd": "/private/tmp/claude-501/-Users-quentin-Desktop-Documents-Notes-Project-Ultra/ebb05d28-8813-4a30-975d-d8614cb4e5bd/scratchpad/e2e/proj/notes-app",
+        "exit_code": 1,
+        "duration_ms": 417
+      }
+    },
+    {
+      "id": "itm_01a27c3c144574de873e07764a0fac8e",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_dd4fe13e4252",
+      "ordinal": 25,
+      "created_at_ms": 1797380641861,
+      "updated_at_ms": 1797380641861,
+      "kind": {
+        "type": "approval_request",
+        "request_id": "apr_01a27c3c144574de873e07754207b7d8",
+        "title": "Run command",
+        "command": "rm -f codex-approval-e2e.txt",
+        "hook_digest": null,
+        "subagent_name": null,
+        "decision": null
+      }
+    },
+    {
+      "id": "itm_01a27c3c157a76fd84514d7e39783748",
+      "thread_id": "thr_05fa0603018f",
+      "run_id": "run_dd4fe13e4252",
+      "ordinal": 26,
+      "created_at_ms": 1797380642170,
+      "updated_at_ms": 1797380642170,
+      "kind": {
+        "type": "run_interrupt_request",
+        "reason": "e2e stop"
+      }
+    }
+  ],
+  "has_earlier": false,
+  "gap_before_ordinal": null,
+  "total_items": 12
+}

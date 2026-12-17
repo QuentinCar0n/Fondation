@@ -46,6 +46,7 @@ final class DaemonSupervisor {
     init() {
         if Self.current == nil { Self.current = self }
         Self.registerLocalDaemonToken() // I11: the store sends this daemon's API token
+        DaemonLogRotation.startPeriodicCap(in: Self.appDataDirectory)
     }
 
     nonisolated static let preferredPort = 7480
@@ -211,10 +212,15 @@ final class DaemonSupervisor {
         // is written so an inherited FONDATION_BOTS_LOCAL_TOKEN=0 never turns it off.
         env["FONDATION_BOTS_LOCAL_TOKEN"] = "1"
         proc.environment = env
-        let logURL = dataDir.appendingPathComponent("fondationd.log")
-        FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        let log = try? FileHandle(forWritingTo: logURL)
-        log?.seekToEndOfFile()
+        let logURL = dataDir.appendingPathComponent(DaemonLogRotation.fileName)
+        // Launch point: a previous daemon no longer writes here (or keeps writing to the renamed
+        // file through its own fd), so renaming an oversized log is safe.
+        DaemonLogRotation.rotateIfNeeded(in: dataDir)
+        // O_APPEND (unlike `FileHandle(forWritingTo:)`): every write lands at the current end of
+        // file, so the periodic copy-then-truncate in `DaemonLogRotation` cannot leave a sparse
+        // hole behind the child's next write.
+        let fd = open(logURL.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
+        let log = fd >= 0 ? FileHandle(fileDescriptor: fd, closeOnDealloc: true) : nil
         proc.standardOutput = log ?? FileHandle.nullDevice
         proc.standardError = log ?? FileHandle.nullDevice
         proc.terminationHandler = Self.makeTerminationHandler(for: self)
@@ -584,5 +590,97 @@ final class DaemonSupervisor {
         candidates += [URL(fileURLWithPath: "/usr/local/bin/fondationd"), URL(fileURLWithPath: "/opt/homebrew/bin/fondationd")]
         #endif
         return candidates.first(where: { fm.isExecutableFile(atPath: $0.path) })
+    }
+}
+
+/// Size cap for `fondationd.log`, written by the app's child (`DaemonSupervisor.spawnDaemon`)
+/// and by the keep-reachable agent (launchd `StandardOutPath`/`StandardErrorPath`).
+///
+/// Two paths:
+/// - At launch points (before the app starts a child, before it bootstraps or kickstarts the
+///   agent): over `rotateBytes`, the log is renamed to `.1` (`.1` to `.2`, the old `.2` is
+///   dropped). Renaming never disturbs a live writer: its fd follows the renamed file until it
+///   exits, and the next daemon opens a fresh `fondationd.log`.
+/// - A daemon under launchd can run for weeks without a launch point. Every hour, off the main
+///   actor, a log over `hardCapBytes` is copied to `.1` and then truncated in place. Truncating
+///   a file a live process writes to is acceptable here only because every writer opens it
+///   with O_APPEND (launchd opens StandardOutPath append-only, the app's child gets an O_APPEND
+///   fd from `spawnDaemon`): each write goes to the current end of file, so after truncation
+///   the daemon simply continues at offset 0 instead of at its old offset (which would leave a
+///   sparse hole of the old size). Lines written between the copy and the truncation are lost;
+///   that is the accepted cost of a hard cap reached only in pathological cases.
+enum DaemonLogRotation {
+    static let fileName = "fondationd.log"
+    /// Rotate at a launch point above 10 MiB.
+    static let rotateBytes: UInt64 = 10 << 20
+    /// Copy-then-truncate a live log above 50 MiB.
+    static let hardCapBytes: UInt64 = 50 << 20
+    /// Generations kept besides the live file: `.1` and `.2`.
+    static let generations = 2
+    static let checkInterval: Duration = .seconds(3600)
+
+    /// Serializes the launch-point rename and the periodic copy-then-truncate.
+    private static let lock = NSLock()
+    /// Guarded by `lock`.
+    nonisolated(unsafe) private static var watchStarted = false
+
+    /// Renames an oversized log out of the way. Call only right before a daemon (re)starts.
+    static func rotateIfNeeded(in dataDir: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        let log = dataDir.appendingPathComponent(fileName)
+        guard size(of: log) > rotateBytes else { return }
+        shiftGenerations(of: log)
+        _ = rename(log.path, generation(1, of: log).path)
+    }
+
+    /// Starts the hourly hard-cap check once per app process.
+    static func startPeriodicCap(in dataDir: URL) {
+        lock.lock()
+        let first = !watchStarted
+        watchStarted = true
+        lock.unlock()
+        guard first else { return }
+        Task.detached(priority: .background) {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: checkInterval)
+                capLiveLog(in: dataDir)
+            }
+        }
+    }
+
+    /// Copy-then-truncate when the log is over the hard cap (see the type comment for why
+    /// truncating under a live O_APPEND writer is safe).
+    static func capLiveLog(in dataDir: URL) {
+        lock.lock()
+        defer { lock.unlock() }
+        let log = dataDir.appendingPathComponent(fileName)
+        guard size(of: log) > hardCapBytes else { return }
+        shiftGenerations(of: log)
+        // APFS clones the file (copy-on-write): cheap even at 50 MiB.
+        guard (try? FileManager.default.copyItem(at: log, to: generation(1, of: log))) != nil else { return }
+        _ = truncate(log.path, 0)
+    }
+
+    private static func size(of url: URL) -> UInt64 {
+        var st = stat()
+        guard stat(url.path, &st) == 0 else { return 0 }
+        return UInt64(max(0, st.st_size))
+    }
+
+    private static func generation(_ n: Int, of log: URL) -> URL {
+        log.deletingLastPathComponent().appendingPathComponent("\(log.lastPathComponent).\(n)")
+    }
+
+    /// `.n-1` to `.n`, ..., `.1` to `.2`: rename(2) replaces the oldest atomically, so `.1` is
+    /// free afterwards.
+    private static func shiftGenerations(of log: URL) {
+        for n in stride(from: generations, to: 1, by: -1) {
+            let from = generation(n - 1, of: log)
+            let to = generation(n, of: log)
+            _ = rename(from.path, to.path)
+        }
+        // Single generation configured, or a stale `.1` left behind: make room for the new `.1`.
+        unlink(generation(1, of: log).path)
     }
 }

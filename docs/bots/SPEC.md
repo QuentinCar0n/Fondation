@@ -582,3 +582,153 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
   prompt système du bot le dit, et le mode reste la seule source d'autorisation. En mode Auto, une
   action hors des listes demande toujours une carte, même si un texte à l'écran prétend
   l'autoriser.
+
+## 13. Bots proactifs
+
+Statut : ajouté le 16 décembre 2026. Les sections 1 à 12 décrivent des bots qui répondent ; cette
+section les fait parler en premier, sur le modèle de Hermes Agent (tâches récurrentes en langage
+naturel livrées sur un canal, mémoire que l'agent tient lui-même) et d'Instinct (un agent qui
+relance les sujets en suspens et ne dérange que quand quelque chose mérite l'attention). Tout est
+désactivé par défaut ; un bot sans réglage proactif se comporte exactement comme avant.
+
+### 13.1 Réglages
+
+Clé KV `bots.<id>.proactive` (gardée par la règle `bots.*` de la section 12), écrite seulement
+par `PUT /api/bots/{id}/proactive` :
+
+```json
+{
+  "enabled": false,
+  "heartbeatMinutes": 30,
+  "quietHours": {"enabled": true, "start": "22:00", "end": "08:00"},
+  "sources": [],
+  "instructions": "",
+  "delivery": "app",
+  "briefings": {
+    "morning": {"enabled": false, "time": "08:00"},
+    "evening": {"enabled": false, "time": "18:00"}
+  }
+}
+```
+
+- `heartbeatMinutes` : 5 à 1440 (400 `bad_request` hors bornes). Heures `HH:MM`, heure locale du
+  Mac ; une plage qui passe minuit (22:00–08:00) est permise, `start == end` veut dire « jamais ».
+- `sources`, au choix et par bot : `mail_calendar` (Mail et Calendrier, par les connecteurs ou
+  l'écran), `channels` (messages iMessage et Telegram restés sans réponse), `fondation_threads`
+  (threads Fondation bloqués, en attente d'approbation ou d'une réponse, échoués, terminés et pas
+  encore rangés), `web` (actualité des sujets des consignes ; jamais par défaut).
+- `instructions` : consignes permanentes en texte libre, « ce qui compte pour moi » (4000
+  caractères au plus).
+- `delivery` : `app`, `imessage` ou `telegram`. Un canal éteint ou sans destinataire autorisé
+  retombe sur `app` ; le destinataire est le premier expéditeur autorisé du canal (section 10, P3).
+- Modèles de la feuille « Nouveau bot » : Assistant perso = proactif, `mail_calendar` +
+  `channels`, briefing du matin ; Ops la nuit = proactif, `fondation_threads`, battement de 15 min, sans heures calmes.
+  Les autres modèles laissent le proactif éteint.
+
+### 13.2 Battement (heartbeat)
+
+Un minuteur du module `proactive` (toutes les 30 s, pas un second scheduler : le scheduler de
+la section 6 ouvre des tâches sur des threads, celui-ci ne fait qu'écrire dans l'inbox) regarde
+chaque bot proactif. Un battement est dû quand `heartbeatMinutes` sont passées depuis le dernier
+(ou depuis l'activation, ou depuis le démarrage du démon : jamais de rafale au réveil) et que :
+- l'heure locale n'est pas dans les heures calmes ;
+- le stop global n'est pas actif, le bot n'est ni en pause, ni bloqué, ni arrêté ;
+- le bot ne fait pas de tour et son inbox n'a aucune entrée en attente (un battement ne passe
+  jamais devant un vrai travail ; il est retenté au tic suivant).
+
+Le battement écrit une entrée `source = heartbeat` (clé de fusion `proactive.heartbeat`). Son
+corps demande au bot de vérifier ses sources et ses relances (les relances dues y sont listées,
+avec les consignes permanentes et, pour `fondation_threads`, un résumé des threads concernés lu
+dans l'état de l'orchestrateur), et de répondre exactement `NOTHING` quand rien ne mérite
+l'attention de l'utilisateur. Le tour suit le chemin ordinaire (section 3) ; l'expéditeur affiché
+dans le thread maison est `heartbeat`.
+
+Fin du tour (crochet de réponse du superviseur, qui passe les autres entrées aux canaux) :
+- réponse `NOTHING` (casse ignorée ; espaces, `*`, `` ` ``, `_`, guillemets et `.` autour ignorés ; une réponse vide aussi) : une ligne `quiet` dans le
+  journal proactif, rien d'autre : ni notification, ni non-lu, ni envoi sur un canal ;
+- autre réponse : message proactif. Il reste dans le thread maison (c'est la réponse du tour), le
+  journal proactif le marque `message`, les apps le montrent avec le badge « ✦ Proactive » et le
+  notifient, et il part sur le canal de `delivery` s'il est configuré ;
+- tour échoué ou interrompu : ligne `failed`, jamais notifiée.
+
+Les apps lisent le flux du jour (13.6) quand un tour du thread maison d'un bot proactif finit :
+un battement silencieux n'ouvre aucune notification, un message proactif ouvre la sienne avec
+son texte.
+
+### 13.3 Briefings
+
+Matin et soir, chacun activable (08:00 et 18:00 par défaut). À l'heure dite, une fois par jour
+local, une entrée `source = briefing` (`source_ref` = `morning` ou `evening`) demande un résumé
+de la journée (matin : agenda, mails qui attendent, relances du jour ; soir : ce qui a été fait,
+ce qui reste, demain). Les heures calmes ne retiennent pas un briefing (l'heure est choisie par
+l'utilisateur) ; une pause, un blocage ou le stop global le retiennent, et un briefing qui n'a pas
+pu partir dans les 3 heures est abandonné pour ce jour. Sa réponse suit la règle du battement.
+
+### 13.4 Relances (open loops)
+
+Fichier `~/.fondation/bots/<id>/proactive/loops.json` (0600), à côté de `MEMORY.md` : `id`,
+`title`, `dueAt` (ms, optionnel), `status` (`open`, `done`, `snoozed`), `snoozedUntil`,
+`sourceRef`, `createdAt`, `doneAt`. Outils MCP ajoutés au serveur `fondation-computer` du bot
+(moteur provider ; le moteur natif les recevra avec ses autres outils dans une phase suivante) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
+`loop_done {id}`, `loop_snooze {id, until?, minutes?}` (sans durée : demain 09:00). Une relance
+`snoozed` redevient `open` à son heure. Le corps du battement liste les relances dues (échéance
+passée ou dans la journée). 200 relances ouvertes au plus par bot ; les relances faites sont
+oubliées après 30 jours.
+
+### 13.5 Mémoire proposée et `USER.md`
+
+- `memory_suggest {text, reason}` (outil MCP) range une proposition en attente
+  (`proactive/suggestions.json`, 50 au plus, un texte identique n'est pas répété). L'utilisateur
+  l'accepte (le texte est ajouté à la fin de `MEMORY.md` par l'écriture conditionnelle de la
+  section 7 : `If-Match` du client s'il l'envoie, sinon l'ETag lu juste avant ; 409 `conflict` si
+  le fichier a changé) ou la rejette.
+- `USER.md`, à côté de `MEMORY.md` : ce que le bot sait de l'utilisateur. Lu en entier à chaque
+  tour comme `MEMORY.md` (préparation, section 3), éditable par le bot et depuis les réglages.
+
+### 13.6 API
+
+| Route | Rôle |
+|---|---|
+| `GET /api/bots/{id}/proactive`, `PUT` | Réglages 13.1 (le `PUT` remplace tout ; activer remet le compteur du battement à zéro). |
+| `GET /api/bots/{id}/today` | Flux du jour : `needsYou` (cartes d'approbation en attente, mémoire proposée, relances dues), `done` (messages proactifs, briefings et tours terminés du jour local, plus `quietChecks` : nombre et heure du premier battement silencieux), `upcoming` (prochain battement, prochains briefings, heures calmes, tâches planifiées qui visent le bot, relances futures ou sans échéance). |
+| `GET /api/bots/{id}/loops`, `POST` | Liste ; ajout par l'utilisateur (`{title, dueAt?}`). |
+| `POST /api/bots/{id}/loops/{loop}/{action}` | `done`, `snooze` (`{until?}`, ms), `reopen`, `delete`. |
+| `POST /api/bots/{id}/memory/suggestions/{sid}/accept`, `/dismiss` | 13.5. `accept` rend le nouvel `ETag` de `MEMORY.md`. |
+| `GET /api/bots/{id}/memory/user`, `PUT` | `USER.md`, mêmes règles d'ETag et de taille que `MEMORY.md`. |
+
+Erreurs : codes génériques du contrat (`not_found`, `bad_request`, `conflict`, `too_large`,
+`internal`) ; aucun nouveau code. `PUT …/proactive`, `PUT …/memory/user` et `POST …/accept`
+élargissent ce que le bot fait ou sait : ils exigent le jeton d'API comme `PUT …/memory`
+(section 12). Les actions sur les relances et le rejet d'une proposition ne l'exigent pas.
+
+### 13.7 Interface
+
+- **Page du bot** : en-tête avec avatar, nom, statut et pastille rose « ✦ Proactive · next check
+  in 12 min » ; onglets Today (premier, par défaut), Conversation, et un menu qui garde Écran,
+  Journal et Réglages. Today : « Needs you » (cartes à boutons : approuver ou refuser, Remember ou
+  Dismiss, Snooze ou Done), « Done today » (messages proactifs et briefings ; un toucher ouvre la
+  conversation ; les battements silencieux tiennent en une ligne atténuée « 6 quiet checks »),
+  « Coming up » (quatre tuiles : prochain battement, briefing du soir, relances, heures calmes).
+- **iPhone et iPad** : grand titre avec avatar et ligne proactive, contrôle segmenté
+  Today / Chat / Screen / Journal, listes groupées, balayage Snooze / Done sur une relance,
+  retour haptique.
+- **Liste des bots** : ✦ pour un bot proactif, pastille rose du nombre de « Needs you ».
+- **Conversation** : la réponse d'un battement ou d'un briefing porte un badge discret
+  « ✦ Proactive » ; l'invite du battement et les réponses `NOTHING` sont repliées.
+- **Réglages** : section « Proactive » (13.1) et section « Memory » (`MEMORY.md` et `USER.md`).
+- **Notifications (Mac)** : à la fin d'un tour du fil d'accueil d'un bot proactif, l'app relit le
+  flux du jour et le compare à ce qu'elle a déjà compté : un battement silencieux ne notifie pas,
+  un message proactif ou un briefing notifie « ✦ <bot> » avec son texte, le reste notifie comme
+  un tour ordinaire. Aucun nouvel événement côté démon.
+- **Nouveau bot** : les modèles proactifs portent un ✦ ; un interrupteur « Proactive » montre le
+  résumé (fréquence, sources, briefing, heures calmes) et, s'il diffère du modèle, les réglages
+  sont écrits juste après la création.
+
+### 13.8 Tests
+
+Rust : heures calmes (plage simple, plage qui passe minuit, désactivées), détection de `NOTHING`,
+battement retenu en pause, bloqué, sous le stop global et pendant un tour, battement écrit quand
+il est dû, cycle de vie d'une relance, acceptation d'une proposition avec `If-Match` (bon et
+périmé), aller-retour des réglages et refus des bornes, flux du jour. Swift : décodage des
+modèles et des routes du client, repli de la conversation (invites et `NOTHING`), décision de
+notification contre ce qui a déjà été compté.

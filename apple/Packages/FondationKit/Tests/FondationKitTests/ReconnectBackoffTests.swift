@@ -60,4 +60,20 @@ final class ReconnectBackoffTests: XCTestCase {
             XCTAssertEqual(got, want, accuracy: 1e-9)
         }
     }
+
+    /// Daemon restart: a working link lost less than 15 s ago is retried every 0.5 s, so the
+    /// client is back under a second after the daemon (pilot 2026-12-15, bug 4).
+    func testRestartWindowKeepsAttemptsHalfASecondApart() {
+        var b = ReconnectBackoff(base: 0.4, cap: 2, firstRetry: 0.02, hostOfflineCap: 2)
+        let worst = (0..<8).map { _ in ReconnectBackoff.restartAware(b.next(random: 1), sinceLost: 3) }
+        XCTAssertLessThanOrEqual(worst.max() ?? 0, ReconnectBackoff.restartRetry + 1e-9)
+        XCTAssertEqual(worst.first ?? 0, 0.025, accuracy: 1e-9, "a shorter delay is kept")
+        // Past the window, or with no working link lost, the backoff is unchanged.
+        XCTAssertEqual(ReconnectBackoff.restartAware(2, sinceLost: 16), 2)
+        XCTAssertEqual(ReconnectBackoff.restartAware(2, sinceLost: nil), 2)
+        // The relay's host-offline schedule (cap 2 s) shrinks the same way.
+        var relay = ReconnectBackoff(base: 1, cap: 8, firstRetry: 0.3, hostOfflineCap: 2)
+        _ = relay.next(hostOffline: true, random: 1)
+        XCTAssertEqual(ReconnectBackoff.restartAware(relay.next(hostOffline: true, random: 1), sinceLost: 1), 0.5)
+    }
 }

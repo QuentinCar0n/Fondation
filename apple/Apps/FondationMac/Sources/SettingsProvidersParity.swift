@@ -57,25 +57,40 @@ enum ProviderSettingsWriter {
         return true
     }
 
-    /// Lance une commande de mise à jour dans Terminal ; T3 signale un lancement impossible.
+    /// Lance une commande de mise à jour en arrière-plan, sans ouvrir Terminal.
+    /// Le témoin reçoit le code de sortie ; la sortie complète va dans un journal temporaire.
     @discardableResult
     static func runUpdate(_ command: String, instanceId: String? = nil) -> Bool {
         let tag = UUID().uuidString.prefix(8)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-update-\(tag).command")
-        // Témoin de fin : « Updating » reste affiché jusqu'à ce que la commande se termine.
-        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-update-\(tag).done")
-        let script = "#!/bin/zsh -l\necho '$ \(command.replacingOccurrences(of: "'", with: "'\\''"))'\n\(command)\ntouch '\(marker.path)'\necho\necho 'Done. You can close this window.'\n"
-        do {
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-            guard NSWorkspace.shared.open(url) else { throw CocoaError(.fileReadUnknown) }
-            _ = ToastCenter.shared.show(.info, "Starting update", description: command)
-            if let instanceId { ProviderUpdateTracker.shared.track(instanceId, marker: marker) }
-            return true
-        } catch {
+        let tmp = FileManager.default.temporaryDirectory
+        let marker = tmp.appendingPathComponent("fondation-update-\(tag).done")
+        let log = tmp.appendingPathComponent("fondation-update-\(tag).log")
+        guard FileManager.default.createFile(atPath: log.path, contents: nil),
+              let out = try? FileHandle(forWritingTo: log) else {
             _ = ToastCenter.shared.show(.error, "Could not update provider", description: "The provider update command could not be started.")
             return false
         }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        // Shell de connexion : même PATH que dans Terminal (npm, brew, ~/.local/bin).
+        process.arguments = ["-l", "-c", command]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = out
+        process.standardError = out
+        process.terminationHandler = { p in
+            try? out.close()
+            try? "\(p.terminationStatus)".write(to: marker, atomically: true, encoding: .utf8)
+        }
+        do {
+            try process.run()
+        } catch {
+            try? out.close()
+            _ = ToastCenter.shared.show(.error, "Could not update provider", description: "The provider update command could not be started.")
+            return false
+        }
+        _ = ToastCenter.shared.show(.info, "Updating in the background", description: command)
+        if let instanceId { ProviderUpdateTracker.shared.track(instanceId, marker: marker, log: log) }
+        return true
     }
 }
 

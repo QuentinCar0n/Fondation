@@ -1,0 +1,172 @@
+{
+  "build" : "Release",
+  "memory_mb_long_first_page" : 134,
+  "open_long" : {
+    "data_ms" : 376,
+    "first_paint_ms" : 383.5,
+    "max_main_busy_ms" : 181.40000000000001,
+    "settled_ms" : 425.10000000000002
+  },
+  "open_short" : {
+    "data_ms" : 412.5,
+    "first_paint_ms" : 430.80000000000001,
+    "max_main_busy_ms" : 340.39999999999998,
+    "settled_ms" : 472.5
+  },
+  "platform" : "macOS Version 27.3 (Build 26C60)",
+  "refresh_hz" : 120,
+  "stream" : {
+    "cpu_percent" : 10.300000000000001,
+    "fps" : 115.59999999999999,
+    "frame_ms" : {
+      "count" : 780,
+      "max" : 104.2,
+      "p50" : 8.3000000000000007,
+      "p95" : 8.3000000000000007
+    },
+    "frames" : 780,
+    "hitch_ratio_ms_per_s" : 35.799999999999997,
+    "hitches" : 7,
+    "hitches_over_16ms" : 5,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 2404,
+        "max" : 267.80000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 2404,
+      "passes_over_4ms" : 10,
+      "passes_over_16ms" : 8,
+      "utilization_percent" : 8.6999999999999993
+    },
+    "memory_mb" : 144.59999999999999,
+    "reply_complete" : true,
+    "stream_mode" : "new",
+    "typing_queue_delay_ms" : {
+      "count" : 271,
+      "max" : 135.30000000000001,
+      "p50" : 0,
+      "p95" : 5.9000000000000004
+    },
+    "wall_s" : 7,
+    "worst_frame_ms" : 104.2,
+    "ws_kb" : 66
+  },
+  "stream_runs" : [
+    {
+      "cpu_percent" : 10.300000000000001,
+      "fps" : 115.59999999999999,
+      "frame_ms" : {
+        "count" : 780,
+        "max" : 104.2,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 780,
+      "hitch_ratio_ms_per_s" : 35.799999999999997,
+      "hitches" : 7,
+      "hitches_over_16ms" : 5,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 2404,
+          "max" : 267.80000000000001,
+          "p50" : 0,
+          "p95" : 0.10000000000000001
+        },
+        "passes" : 2404,
+        "passes_over_4ms" : 10,
+        "passes_over_16ms" : 8,
+        "utilization_percent" : 8.6999999999999993
+      },
+      "memory_mb" : 144.59999999999999,
+      "reply_complete" : true,
+      "stream_mode" : "new",
+      "typing_queue_delay_ms" : {
+        "count" : 271,
+        "max" : 135.30000000000001,
+        "p50" : 0,
+        "p95" : 5.9000000000000004
+      },
+      "wall_s" : 7,
+      "worst_frame_ms" : 104.2,
+      "ws_kb" : 66
+    },
+    {
+      "cpu_percent" : 6.5,
+      "fps" : 115.2,
+      "frame_ms" : {
+        "count" : 784,
+        "max" : 127.8,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 784,
+      "hitch_ratio_ms_per_s" : 39.399999999999999,
+      "hitches" : 8,
+      "hitches_over_16ms" : 5,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 2416,
+          "max" : 96.799999999999997,
+          "p50" : 0,
+          "p95" : 0.10000000000000001
+        },
+        "passes" : 2416,
+        "passes_over_4ms" : 10,
+        "passes_over_16ms" : 5,
+        "utilization_percent" : 5
+      },
+      "memory_mb" : 140.59999999999999,
+      "reply_complete" : true,
+      "stream_mode" : "new",
+      "typing_queue_delay_ms" : {
+        "count" : 267,
+        "max" : 53.5,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "wall_s" : 6.7999999999999998,
+      "worst_frame_ms" : 127.8,
+      "ws_kb" : 65.900000000000006
+    },
+    {
+      "cpu_percent" : 13.1,
+      "fps" : 110.09999999999999,
+      "frame_ms" : {
+        "count" : 794,
+        "max" : 376.39999999999998,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 794,
+      "hitch_ratio_ms_per_s" : 81.799999999999997,
+      "hitches" : 9,
+      "hitches_over_16ms" : 6,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 2478,
+          "max" : 257.69999999999999,
+          "p50" : 0,
+          "p95" : 0.10000000000000001
+        },
+        "passes" : 2478,
+        "passes_over_4ms" : 11,
+        "passes_over_16ms" : 8,
+        "utilization_percent" : 10
+      },
+      "memory_mb" : 148,
+      "reply_complete" : true,
+      "stream_mode" : "new",
+      "typing_queue_delay_ms" : {
+        "count" : 285,
+        "max" : 173.69999999999999,
+        "p50" : 0,
+        "p95" : 29.800000000000001
+      },
+      "wall_s" : 7.4000000000000004,
+      "worst_frame_ms" : 376.39999999999998,
+      "ws_kb" : 66.400000000000006
+    }
+  ]
+}

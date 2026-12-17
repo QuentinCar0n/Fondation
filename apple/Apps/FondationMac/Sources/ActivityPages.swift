@@ -2008,7 +2008,7 @@ struct AUSegmented: View {
                         .background {
                             // La sélection glisse d'une option à l'autre.
                             if on {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.0792))
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(scheme == .dark ? Color.white.opacity(0.0792) : AU.card(scheme))
                                     .matchedGeometryEffect(id: "selection", in: ns)
                             }
                         }
@@ -2018,7 +2018,7 @@ struct AUSegmented: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.044)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? Color.white.opacity(0.044) : Color.black.opacity(0.05)))
     }
 
     @available(macOS 26.0, *)
@@ -2351,6 +2351,7 @@ struct UsagePage: View {
                         typeBars(r)
                         breakdownTable(r)
                         if !r.byProject.isEmpty && provider == "all" { projectsTable(r) }
+                        if let threads = r.byThread, !threads.isEmpty, provider == "all" { threadsTable(threads) }
                         if let s = r.agentScan {
                             Text("Scanned \(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from public list prices.")
                                 .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
@@ -2401,8 +2402,8 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.hex(0x070707)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.048), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? T3.hex(0x070707) : AU.card(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 20)
             HStack(spacing: 12) {
                 AgentLogo(id: "codex", label: "Codex", size: 16).frame(width: 20, height: 20)
@@ -2417,8 +2418,8 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.hex(0x070707)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.048), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? T3.hex(0x070707) : AU.card(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 8)
             HStack(spacing: 8) {
                 Spacer()
@@ -2710,6 +2711,23 @@ struct UsagePage: View {
                 ForEach(r.byProject) { p in
                     Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     tableRow([p.name, "\(p.threads)", "\(p.messages)"], numericFrom: 1)
+                }
+            }
+            .modifier(AUCardChrome())
+        }
+    }
+
+    /// Conversations de la période (registre d'usage du daemon) : un fil supprimé garde ses
+    /// chiffres et s'affiche "Deleted conversation".
+    private func threadsTable(_ threads: [ThreadUsage]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("By conversation").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            VStack(spacing: 0) {
+                tableRow(["Conversation", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
+                ForEach(threads.prefix(20)) { t in
+                    Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
+                    tableRow([t.title, "\(t.runs)", Self.compact(t.totalTokens), Self.usd(t.costUsd)], numericFrom: 1)
+                        .opacity(t.isDeleted ? 0.7 : 1)
                 }
             }
             .modifier(AUCardChrome())

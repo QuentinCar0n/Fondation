@@ -119,6 +119,9 @@ struct MobileEnvironmentsScreen: View {
                         list(others)
                     }
                 }
+                if store.isConnected || store.hasAttemptedConnection {
+                    MobileHostControlSection(store: store) // Relaunch Mac app / Restart Fondation service, MobileHostRelaunch.swift
+                }
                 MobileAccountEnvironmentsSection(store: store) // [account] CloudEnvironmentRows, MobileAccountScreens.swift
                 MobileScreensEnvironmentLinks(store: store) // [ios-screens] LinkedEnvironmentsSection + LinkSeveralEnvironmentsAction
                 MobilePRRoutingSettings(environments: envs.saved) // [ios-pr] PullRequestRoutingSettings

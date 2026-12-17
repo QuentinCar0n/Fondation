@@ -6,6 +6,11 @@ use fondation_protocol::{
 };
 use thiserror::Error;
 
+/// `QueuedSender::attribution` of a `SendTurn` that retries the last failed turn: the turn runs
+/// with the text of the user message already in the timeline and adds no new user message, so a
+/// "Retry" never duplicates the message (sent by `POST /api/threads/{id}/retry-turn`).
+pub const RETRY_ATTRIBUTION: &str = "retry";
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum OrchestratorError {
     #[error("project not found: {0}")]
@@ -72,7 +77,7 @@ pub fn thread_is_working(state: &RunState) -> bool {
 }
 
 /// Answer recorded when the user dismisses a question (T3 "Dismiss without answering").
-pub const USER_INPUT_DISMISSED: &str = "The user dismissed the question without answering.";
+pub use fondation_protocol::USER_INPUT_DISMISSED;
 
 /// T3 "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
 pub const DEFAULT_AUTO_SETTLE_AFTER_DAYS: i64 = 7;
@@ -194,11 +199,17 @@ pub fn current_run_id(state: &RunState) -> Option<&str> {
 /// stopped process that exits after the user started a new turn), and a failure report for a run
 /// the user stopped (the CLI exits by signal after Stop: the thread stays Cancelled instead of
 /// showing an error). A completion after Stop still goes through, so the stopped turn's files
-/// are checkpointed.
+/// are checkpointed. A second failure report for a run that already failed (the turn watchdog
+/// failed it, then the stopped CLI reports its exit) is stale too: one failure row per run.
 pub fn is_stale_terminal_report(state: &RunState, run_id: &str, failure: bool) -> bool {
     match current_run_id(state) {
         Some(current) if current != run_id => true,
-        _ => failure && matches!(state, RunState::Cancelled { run_id: r } if r == run_id),
+        _ => {
+            failure
+                && matches!(state,
+                    RunState::Cancelled { run_id: r } | RunState::Failed { run_id: r, .. }
+                        if r == run_id)
+        }
     }
 }
 
@@ -229,6 +240,18 @@ impl Decision {
             affected_thread_id: thread_id,
         }
     }
+}
+
+/// A turn works on the thread: a new message waits in the queue, drained when the turn ends.
+fn is_busy_for_queue(state: &RunState) -> bool {
+    matches!(
+        state,
+        RunState::Starting { .. }
+            | RunState::Running { .. }
+            | RunState::AwaitingInput { .. }
+            | RunState::Compacting { .. }
+            | RunState::AwaitingCheckpoint { .. }
+    )
 }
 
 fn monogram_for(name: &str) -> String {
@@ -656,15 +679,52 @@ fn decide_inner(
             if let Some(t) = title {
                 thread.title = t;
             }
-            if let Some(p) = provider_instance_id {
-                thread.provider_instance_id = p;
-            }
+            let mut d = Decision::new(Some(thread_id.clone()));
+            let previous_model = thread.model_id.clone();
             if let Some(m) = model_id {
                 thread.model_id = if m.is_empty() || m == "Default" {
                     None
                 } else {
                     Some(m)
                 };
+            }
+            if let Some(p) = provider_instance_id
+                && p != thread.provider_instance_id
+            {
+                // The running session belongs to the old provider: switch between turns only.
+                if is_busy_for_queue(&thread.run_state) {
+                    return Err(OrchestratorError::ThreadBusy("running"));
+                }
+                // Same invariant as a switch from `send_turn`: an explicit handoff, shown inline,
+                // and a fresh session (the old session id belongs to the old provider or account,
+                // so resuming it there fails or hangs). The next turn gets the conversation.
+                let from = std::mem::replace(&mut thread.provider_instance_id, p.clone());
+                let summary = format!(
+                    "Portable context handoff from {from} to {p} on thread '{}'",
+                    thread.title
+                );
+                d.events.push(DomainEvent::ContextHandoffCreated {
+                    thread_id: thread_id.clone(),
+                    from_provider: from.clone(),
+                    to_provider: p.clone(),
+                    summary: summary.clone(),
+                });
+                d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: thread_id.clone(),
+                    run_id: format!("handoff_{now_ms}"),
+                    ordinal: *state.next_ordinal.get(&thread_id).unwrap_or(&2),
+                    created_at_ms: now_ms,
+                    updated_at_ms: now_ms,
+                    kind: TurnItemKind::Handoff {
+                        from_provider: from,
+                        to_provider: p,
+                        summary,
+                        from_model: previous_model,
+                        to_model: thread.model_id.clone(),
+                    },
+                }));
+                thread.provider_session_id = None;
             }
             if let Some(rm) = runtime_mode {
                 thread.runtime_mode = rm;
@@ -685,7 +745,6 @@ fn decide_inner(
                 thread.project_id = pid;
             }
             thread.updated_at_ms = now_ms;
-            let mut d = Decision::new(Some(thread_id));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             Ok(d)
         }
@@ -903,6 +962,32 @@ fn decide_inner(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
 
+            // A message sent to another provider while a turn works cannot be steered into the
+            // running session: it waits in the queue with its provider and starts on it, with the
+            // context handoff, once the current turn ends. Without this the switch was lost.
+            let switches_provider = provider_instance_id
+                .as_ref()
+                .is_some_and(|p| *p != thread.provider_instance_id);
+            if switches_provider && is_busy_for_queue(&thread.run_state) {
+                thread.queued_turns += 1;
+                thread.updated_at_ms = now_ms;
+                let mut d = Decision::new(Some(thread_id.clone()));
+                d.events.push(DomainEvent::TurnQueued {
+                    thread_id,
+                    queued: QueuedTurn {
+                        run_id,
+                        text,
+                        attachments,
+                        queued_at_ms: now_ms,
+                        sender,
+                        provider_instance_id,
+                        model_id: model_id.filter(|m| m != "Default" && !m.is_empty()),
+                    },
+                });
+                d.events.push(DomainEvent::ThreadUpserted(thread));
+                return Ok(d);
+            }
+
             match &thread.run_state {
                 RunState::Idle
                 | RunState::Completed { .. }
@@ -1028,29 +1113,35 @@ fn decide_inner(
             };
             thread.updated_at_ms = now_ms;
 
-            let user_item = TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: thread_id.clone(),
-                run_id: run_id.clone(),
-                ordinal,
-                created_at_ms: now_ms,
-                updated_at_ms: now_ms,
-                kind: TurnItemKind::UserMessage {
-                    text: text.clone(),
-                    attachments: attachments.clone(),
-                    is_steer: false,
-                    sender,
-                },
-            };
-
+            // "Retry" of a failed turn runs the message already in the timeline again: no second
+            // copy of it (see `RETRY_ATTRIBUTION`).
+            let is_retry = sender
+                .as_ref()
+                .is_some_and(|s| s.attribution == RETRY_ATTRIBUTION);
             d.events.push(DomainEvent::ThreadUpserted(thread.clone()));
-            d.events.push(DomainEvent::TurnItemUpserted(user_item));
+            if !is_retry {
+                d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: thread_id.clone(),
+                    run_id: run_id.clone(),
+                    ordinal,
+                    created_at_ms: now_ms,
+                    updated_at_ms: now_ms,
+                    kind: TurnItemKind::UserMessage {
+                        text: text.clone(),
+                        attachments: attachments.clone(),
+                        is_steer: false,
+                        sender,
+                    },
+                }));
+                ordinal += 1;
+            }
             if let Some(kind) = model_switch {
                 d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                     id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
-                    ordinal: ordinal + 1,
+                    ordinal,
                     created_at_ms: now_ms,
                     updated_at_ms: now_ms,
                     kind,
@@ -1126,6 +1217,8 @@ fn decide_inner(
                     attachments,
                     queued_at_ms: now_ms,
                     sender,
+                    provider_instance_id: None,
+                    model_id: None,
                 },
             });
             d.events.push(DomainEvent::ThreadUpserted(thread));
@@ -1200,23 +1293,34 @@ fn decide_inner(
                         };
                         // T3 approval feedback: the message declines the request, so the card shows
                         // it as denied with this text, as a Decline from the card would.
-                        if let Some(mut req_item) = state.open_requests.get(&req).cloned()
-                            && let TurnItemKind::ApprovalRequest {
-                                decision: ref mut dec,
-                                ..
-                            } = req_item.kind
-                        {
-                            *dec = Some(ApprovalDecision::Deny {
-                                feedback: Some(text.clone()),
-                            });
-                            req_item.updated_at_ms = now_ms;
-                            d.events.push(DomainEvent::TurnItemUpserted(req_item));
+                        if let Some(mut req_item) = state.open_requests.get(&req).cloned() {
+                            let changed = match &mut req_item.kind {
+                                TurnItemKind::ApprovalRequest { decision: dec, .. } => {
+                                    *dec = Some(ApprovalDecision::Deny {
+                                        feedback: Some(text.clone()),
+                                    });
+                                    true
+                                }
+                                // A question answered by a message: the card closes with it.
+                                TurnItemKind::UserInputRequest { answer, .. }
+                                    if answer.is_none() =>
+                                {
+                                    *answer = Some(text.clone());
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if changed {
+                                req_item.updated_at_ms = now_ms;
+                                d.events.push(DomainEvent::TurnItemUpserted(req_item));
+                            }
                         }
                         d.effects.push(OutboxEffect::ResolveProviderRequest {
                             thread_id: thread_id.clone(),
                             request_id: req,
                             approved: false,
                             text: Some(text.clone()),
+                            answers: Default::default(),
                         });
                     } else {
                         queued_steers.push(entry);
@@ -1489,6 +1593,7 @@ fn decide_inner(
                 request_id,
                 approved,
                 text: feedback,
+                answers: Default::default(),
             });
             Ok(d)
         }
@@ -1536,6 +1641,13 @@ fn decide_inner(
             // [wave19] T3 UserInputAttachments: at most PROVIDER_SEND_TURN_MAX_ATTACHMENTS files.
             if attachments.len() > fondation_protocol::USER_INPUT_MAX_ATTACHMENTS {
                 return Err(OrchestratorError::TooManyAttachments);
+            }
+            // A question already answered, dismissed or closed with its turn takes no answer.
+            if matches!(
+                state.open_requests.get(&request_id).map(|i| &i.kind),
+                Some(TurnItemKind::UserInputRequest { answer: Some(_), .. })
+            ) {
+                return Err(OrchestratorError::PendingRequestNotFound(request_id));
             }
             // T3 `answers`: a request with several questions is answered by question id, checked
             // like `buildPendingUserInputAnswers`; the agent reads one block per question.
@@ -1592,6 +1704,9 @@ fn decide_inner(
 
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
+            // Adapters that hand the provider structured answers (Claude `AskUserQuestion`)
+            // read them by question id; `text` stays the formatted answer for the others.
+            let provider_answers = answers;
             // [wave19] The agent reads the attached files' names with the answer.
             let text = if attachments.is_empty() {
                 answer
@@ -1612,6 +1727,7 @@ fn decide_inner(
                 request_id,
                 approved: true,
                 text: Some(text),
+                answers: provider_answers,
             });
             Ok(d)
         }
@@ -1665,6 +1781,7 @@ fn decide_inner(
                 request_id,
                 approved,
                 text: approved.then_some(delivered_via),
+                answers: Default::default(),
             });
             Ok(d)
         }
@@ -1711,6 +1828,7 @@ fn decide_inner(
                 request_id,
                 approved: true,
                 text: Some(response),
+                answers: Default::default(),
             });
             Ok(d)
         }
@@ -2264,11 +2382,15 @@ fn decide_inner(
             checkpoint_id,
             provider_can_rollback,
         } => {
-            if !state.threads.contains_key(&thread_id) {
+            let Some(thread) = state.threads.get(&thread_id) else {
                 return Err(OrchestratorError::ThreadNotFound(thread_id));
-            }
+            };
             if !provider_can_rollback {
                 return Err(OrchestratorError::RollbackUnsupportedByProvider);
+            }
+            // Restoring files under a running agent would mix both states (T3 refuses too).
+            if let Some(busy) = revert_busy_reason(&thread.run_state) {
+                return Err(OrchestratorError::ThreadBusy(busy));
             }
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::CheckpointRollbackCommitted {
@@ -2281,6 +2403,87 @@ fn decide_inner(
             });
             Ok(d)
         }
+
+        OrchestrationCommand::CheckpointRestored {
+            thread_id,
+            checkpoint_id: _,
+            truncate_from,
+            added,
+            removed,
+        } => {
+            let mut thread = state
+                .threads
+                .get(&thread_id)
+                .cloned()
+                .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if let Some(busy) = revert_busy_reason(&thread.run_state) {
+                return Err(OrchestratorError::ThreadBusy(busy));
+            }
+            let mut d = Decision::new(Some(thread_id.clone()));
+            if let Some(from_ordinal) = truncate_from {
+                // Ordinal 1 carries ThreadCreated / Fork: it always stays.
+                if from_ordinal < 2 {
+                    return Err(OrchestratorError::InvalidOrdinal(from_ordinal));
+                }
+                d.events.push(DomainEvent::ThreadTruncated {
+                    thread_id: thread_id.clone(),
+                    from_ordinal,
+                });
+            }
+            // The native session holds the reverted turns: the next turn starts a fresh one.
+            thread.provider_session_id = None;
+            thread.diff_added = added;
+            thread.diff_removed = removed;
+            thread.updated_at_ms = now_ms;
+            d.events.push(DomainEvent::ThreadUpserted(thread));
+            Ok(d)
+        }
+
+        OrchestrationCommand::WorktreeRelocated { from_path, to_path } => {
+            let from = from_path.trim_end_matches('/');
+            let to = to_path.trim_end_matches('/');
+            // An empty path would match every worktree: nothing moves.
+            if from.is_empty() || to.is_empty() {
+                return Ok(Decision::new(None));
+            }
+            let mut moved: Vec<ThreadSummary> = state
+                .threads
+                .values()
+                .filter_map(|t| {
+                    let wt = t.worktree_path.as_deref()?;
+                    let rest = wt.strip_prefix(from)?;
+                    if !(rest.is_empty() || rest.starts_with('/')) {
+                        return None;
+                    }
+                    let mut t = t.clone();
+                    t.worktree_path = Some(format!("{to}{rest}"));
+                    t.provider_session_id = None;
+                    t.updated_at_ms = now_ms;
+                    Some(t)
+                })
+                .collect();
+            moved.sort_by(|a, b| a.id.cmp(&b.id));
+            let mut d = Decision::new(moved.first().map(|t| t.id.clone()));
+            d.events
+                .extend(moved.into_iter().map(DomainEvent::ThreadUpserted));
+            Ok(d)
+        }
+    }
+}
+
+/// Why a checkpoint revert must wait, or `None` when the thread is at rest.
+fn revert_busy_reason(state: &RunState) -> Option<&'static str> {
+    match state {
+        RunState::Starting { .. } => Some("starting"),
+        RunState::Running { .. } => Some("running"),
+        RunState::AwaitingInput { .. } => Some("awaiting_input"),
+        RunState::Compacting { .. } => Some("compacting"),
+        RunState::AwaitingCheckpoint { .. } => Some("awaiting_checkpoint"),
+        RunState::Idle
+        | RunState::Completed { .. }
+        | RunState::Cancelled { .. }
+        | RunState::Failed { .. }
+        | RunState::PausedUsageLimit { .. } => None,
     }
 }
 
@@ -2325,6 +2528,15 @@ mod tests {
                             answered: false,
                             ..
                         } => {
+                            state.open_requests.insert(request_id.clone(), i.clone());
+                        }
+                        // An answered (or closed) question keeps its entry, now with the answer,
+                        // so a second answer to it is refused.
+                        TurnItemKind::UserInputRequest {
+                            request_id,
+                            answer: Some(_),
+                            ..
+                        } if state.open_requests.contains_key(request_id) => {
                             state.open_requests.insert(request_id.clone(), i.clone());
                         }
                         TurnItemKind::ProposedPlan { .. } => {
@@ -2763,6 +2975,54 @@ mod tests {
             "other projects untouched"
         );
         assert!(decide(&s, delete_project, 3000).is_ok());
+    }
+
+    /// "Retry" (`RETRY_ATTRIBUTION` sender): the turn starts with the text, no user message.
+    #[test]
+    fn retry_send_turn_adds_no_user_message() {
+        let s = base_state();
+        use fondation_protocol::QueuedSender;
+        let send = |run: &str, sender: Option<QueuedSender>| OrchestrationCommand::SendTurn {
+            sender,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: run.into(),
+            text: "Look at my steps".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        let users = |d: &Decision| {
+            d.events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e,
+                        DomainEvent::TurnItemUpserted(TurnItem {
+                            kind: TurnItemKind::UserMessage { .. },
+                            ..
+                        })
+                    )
+                })
+                .count()
+        };
+        let plain = decide(&s, send("r1", None), 2000).unwrap();
+        assert_eq!(users(&plain), 1);
+        let retry = QueuedSender {
+            attribution: RETRY_ATTRIBUTION.into(),
+            label: None,
+            thread_id: None,
+            task_id: None,
+        };
+        let d = decide(&s, send("r2", Some(retry)), 2000).unwrap();
+        assert_eq!(users(&d), 0);
+        assert!(d.effects.iter().any(|e| matches!(
+            e,
+            OutboxEffect::StartProviderTurn { run_id, text, .. }
+                if run_id == "r2" && text == "Look at my steps"
+        )));
     }
 
     fn start_turn(s: &mut OrchestratorState, thread_id: &str, at: i64) {
@@ -4090,5 +4350,289 @@ mod tests {
         let text = text.unwrap();
         assert!(text.starts_with("This one"));
         assert!(text.contains("logo1.png"));
+    }
+
+    fn update_provider(provider: &str, model: Option<&str>) -> OrchestrationCommand {
+        OrchestrationCommand::UpdateThread {
+            thread_id: "t1".into(),
+            title: None,
+            provider_instance_id: Some(provider.into()),
+            model_id: model.map(String::from),
+            runtime_mode: None,
+            interaction_mode: None,
+            pinned: None,
+            group_name: None,
+            project_id: None,
+        }
+    }
+
+    fn send_to(run_id: &str, provider: Option<&str>, model: Option<&str>) -> OrchestrationCommand {
+        OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+            text: "Continue on the other account".into(),
+            attachments: vec![],
+            model_id: model.map(String::from),
+            provider_instance_id: provider.map(String::from),
+            runtime_mode: None,
+            interaction_mode: None,
+        }
+    }
+
+    /// Provider switch from the thread settings (`update_thread`): the old provider's session id
+    /// is dropped (a Claude session belongs to one CLAUDE_CONFIG_DIR, resuming it under another
+    /// account fails or hangs), the switch is shown inline, and it is refused while a turn runs.
+    #[test]
+    fn update_thread_provider_switch_drops_the_session_and_shows_the_handoff() {
+        let mut s = base_state();
+        s.threads.get_mut("t1").unwrap().provider_session_id = Some("sess-default".into());
+        let d = decide(
+            &s,
+            update_provider("claude-ska", Some("claude-opus-5-5")),
+            3000,
+        )
+        .unwrap();
+        assert!(d.events.iter().any(|e| matches!(e,
+            DomainEvent::ContextHandoffCreated { from_provider, to_provider, .. }
+                if from_provider == "claude-default" && to_provider == "claude-ska")));
+        assert!(d.events.iter().any(|e| matches!(e,
+            DomainEvent::TurnItemUpserted(TurnItem { kind: TurnItemKind::Handoff { from_provider, to_provider, to_model, .. }, .. })
+                if from_provider == "claude-default" && to_provider == "claude-ska"
+                    && to_model.as_deref() == Some("claude-opus-5-5"))));
+        apply(&mut s, &d);
+        let t = &s.threads["t1"];
+        assert_eq!(t.provider_instance_id, "claude-ska");
+        assert_eq!(t.provider_session_id, None);
+
+        // The next turn starts a fresh session on the new account.
+        let d = decide(&s, send_to("r_after", None, None), 3010).unwrap();
+        assert!(d.effects.iter().any(|e| matches!(e,
+            OutboxEffect::StartProviderTurn { provider_instance_id, provider_session_id: None, .. }
+                if provider_instance_id == "claude-ska")));
+
+        // Same provider: no handoff, session kept.
+        let mut s = base_state();
+        s.threads.get_mut("t1").unwrap().provider_session_id = Some("sess".into());
+        let d = decide(&s, update_provider("claude-default", None), 3020).unwrap();
+        assert!(
+            !d.events
+                .iter()
+                .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. }))
+        );
+        apply(&mut s, &d);
+        assert_eq!(s.threads["t1"].provider_session_id.as_deref(), Some("sess"));
+
+        // While a turn runs the switch is refused, not applied under the running session.
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 4000);
+        assert!(matches!(
+            decide(&s, update_provider("codex-default", None), 4010),
+            Err(OrchestratorError::ThreadBusy(_))
+        ));
+    }
+
+    /// The bug the user hit: a provider picked while a turn works, then a send. The running
+    /// session cannot take it (a steer drops the provider), so it waits in the queue with its
+    /// provider and model; when the turn ends it starts there with the handoff.
+    #[test]
+    fn send_to_another_provider_while_running_is_queued_with_its_provider() {
+        for target in ["claude-ska", "codex-default"] {
+            let mut s = base_state();
+            send_and_start(&mut s, "r1", 4000);
+            let d = decide(&s, send_to("r2", Some(target), Some("Default")), 4010).unwrap();
+            assert!(d.effects.is_empty(), "nothing starts while r1 runs");
+            let queued = d.events.iter().find_map(|e| match e {
+                DomainEvent::TurnQueued { queued, .. } => Some(queued.clone()),
+                _ => None,
+            });
+            let queued = queued.expect("queued");
+            assert_eq!(queued.provider_instance_id.as_deref(), Some(target));
+            assert_eq!(
+                queued.model_id, None,
+                "Default means the provider's default"
+            );
+            apply(&mut s, &d);
+            assert_eq!(s.threads["t1"].queued_turns, 1);
+            assert_eq!(s.threads["t1"].provider_instance_id, "claude-default");
+
+            // Drained after the turn: the queued send switches provider with the handoff.
+            s.threads.get_mut("t1").unwrap().run_state = RunState::Completed {
+                run_id: "r1".into(),
+                duration_ms: 1,
+            };
+            s.threads.get_mut("t1").unwrap().provider_session_id = Some("sess-old".into());
+            let d = decide(
+                &s,
+                send_to(
+                    "r2",
+                    queued.provider_instance_id.as_deref(),
+                    queued.model_id.as_deref(),
+                ),
+                4100,
+            )
+            .unwrap();
+            assert!(
+                d.events
+                    .iter()
+                    .any(|e| matches!(e, DomainEvent::ContextHandoffCreated { .. }))
+            );
+            assert!(d.effects.iter().any(|e| matches!(e,
+                OutboxEffect::StartProviderTurn { provider_instance_id, provider_session_id: None, handoff_context: Some(_), .. }
+                    if provider_instance_id == target)));
+        }
+
+        // Same provider while running keeps the old behavior: busy (the app steers instead).
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 4000);
+        assert!(matches!(
+            decide(&s, send_to("r3", Some("claude-default"), None), 4010),
+            Err(OrchestratorError::ThreadBusy(_))
+        ));
+    }
+
+    /// T3 checkpoint revert: refused while a turn runs; once the files are back the timeline is
+    /// cut after the checkpoint, counters follow and the provider session is forgotten.
+    #[test]
+    fn checkpoint_restored_truncates_resets_session_and_counters() {
+        let mut s = base_state();
+        let bound = decide(
+            &s,
+            OrchestrationCommand::ProviderSessionBound {
+                thread_id: "t1".into(),
+                session_id: "sess_1".into(),
+            },
+            7000,
+        )
+        .unwrap();
+        apply(&mut s, &bound);
+        let mut t = s.threads["t1"].clone();
+        t.diff_added = 9;
+        t.diff_removed = 3;
+        s.threads.insert("t1".into(), t);
+
+        let send = decide(
+            &s,
+            OrchestrationCommand::SendTurn {
+                sender: None,
+                model_options: None,
+                thread_id: "t1".into(),
+                run_id: "r9".into(),
+                text: "go".into(),
+                attachments: vec![],
+                model_id: None,
+                provider_instance_id: None,
+                runtime_mode: None,
+                interaction_mode: None,
+            },
+            7001,
+        )
+        .unwrap();
+        let mut busy = s.clone();
+        apply(&mut busy, &send);
+        let rollback = OrchestrationCommand::RollbackCheckpoint {
+            thread_id: "t1".into(),
+            checkpoint_id: "cp_1".into(),
+            provider_can_rollback: true,
+        };
+        assert_eq!(
+            decide(&busy, rollback.clone(), 7002),
+            Err(OrchestratorError::ThreadBusy("starting"))
+        );
+        let d = decide(&s, rollback, 7003).unwrap();
+        assert!(matches!(
+            d.effects.as_slice(),
+            [OutboxEffect::RestoreCheckpoint { checkpoint_id, .. }] if checkpoint_id == "cp_1"
+        ));
+
+        let restored = |from: Option<u64>| OrchestrationCommand::CheckpointRestored {
+            thread_id: "t1".into(),
+            checkpoint_id: "cp_1".into(),
+            truncate_from: from,
+            added: 2,
+            removed: 1,
+        };
+        assert_eq!(
+            decide(&busy, restored(Some(6)), 7004),
+            Err(OrchestratorError::ThreadBusy("starting"))
+        );
+        assert_eq!(
+            decide(&s, restored(Some(1)), 7004),
+            Err(OrchestratorError::InvalidOrdinal(1))
+        );
+        let d = decide(&s, restored(Some(6)), 7005).unwrap();
+        assert!(matches!(
+            d.events.first(),
+            Some(DomainEvent::ThreadTruncated { thread_id, from_ordinal: 6 }) if thread_id == "t1"
+        ));
+        apply(&mut s, &d);
+        let t = &s.threads["t1"];
+        assert_eq!(t.provider_session_id, None);
+        assert_eq!((t.diff_added, t.diff_removed), (2, 1));
+        // Nothing after the checkpoint: no truncation, counters and session still reset.
+        let d = decide(&s, restored(None), 7006).unwrap();
+        assert!(
+            !d.events
+                .iter()
+                .any(|e| matches!(e, DomainEvent::ThreadTruncated { .. }))
+        );
+    }
+
+    #[test]
+    fn worktree_relocated_moves_every_bound_thread_and_drops_sessions() {
+        let mut s = base_state();
+        let mk = |id: &str, wt: Option<&str>, sess: Option<&str>| {
+            let mut t = s.threads["t1"].clone();
+            t.id = id.into();
+            t.worktree_path = wt.map(String::from);
+            t.provider_session_id = sess.map(String::from);
+            t
+        };
+        let threads = [
+            mk("a", Some("/p/.fondation-worktrees/thr_a"), Some("s1")),
+            mk("b", Some("/p/.fondation-worktrees/thr_a/api"), Some("s2")),
+            mk("c", Some("/p/.fondation-worktrees/thr_ab"), Some("s3")),
+            mk("d", None, Some("s4")),
+        ];
+        for t in threads {
+            s.threads.insert(t.id.clone(), t);
+        }
+        let d = decide(
+            &s,
+            OrchestrationCommand::WorktreeRelocated {
+                from_path: "/p/.fondation-worktrees/thr_a/".into(),
+                to_path: "/data/worktrees/p-1/thr_a".into(),
+            },
+            8000,
+        )
+        .unwrap();
+        apply(&mut s, &d);
+        assert_eq!(d.events.len(), 2);
+        assert_eq!(
+            s.threads["a"].worktree_path.as_deref(),
+            Some("/data/worktrees/p-1/thr_a")
+        );
+        assert_eq!(
+            s.threads["b"].worktree_path.as_deref(),
+            Some("/data/worktrees/p-1/thr_a/api")
+        );
+        assert_eq!(s.threads["a"].provider_session_id, None);
+        assert_eq!(
+            s.threads["c"].worktree_path.as_deref(),
+            Some("/p/.fondation-worktrees/thr_ab")
+        );
+        assert_eq!(s.threads["c"].provider_session_id.as_deref(), Some("s3"));
+        assert_eq!(s.threads["d"].provider_session_id.as_deref(), Some("s4"));
+        let none = decide(
+            &s,
+            OrchestrationCommand::WorktreeRelocated {
+                from_path: String::new(),
+                to_path: "/x".into(),
+            },
+            8001,
+        )
+        .unwrap();
+        assert!(none.events.is_empty());
     }
 }

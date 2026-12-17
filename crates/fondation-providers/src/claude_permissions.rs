@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
+use fondation_protocol::{InteractionMode, RuntimeMode, TurnItem, TurnItemKind};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
@@ -83,6 +83,8 @@ pub struct PendingPermission {
     pub input: Value,
     pub suggestions: Option<Value>,
     pub stdin: SharedStdin,
+    /// The question form's card (`AskUserQuestion`), closed when the call ends unanswered.
+    pub question_item: Option<TurnItem>,
 }
 
 /// Open approvals of one adapter, by card `request_id`, and the tool calls they asked about.
@@ -101,21 +103,34 @@ impl PermissionRegistry {
         self.pending.lock().insert(card_request_id, p);
     }
 
+    /// Reads an open request without taking it.
+    pub fn peek<T>(&self, card_request_id: &str, f: impl FnOnce(&PendingPermission) -> T) -> Option<T> {
+        self.pending.lock().get(card_request_id).map(f)
+    }
+
     pub fn take(&self, card_request_id: &str) -> Option<PendingPermission> {
         self.pending.lock().remove(card_request_id)
     }
 
-    /// Drops the request the CLI cancelled (`control_cancel_request`).
-    pub fn cancel_cli_request(&self, cli_request_id: &str) {
-        self.pending
-            .lock()
-            .retain(|_, p| p.cli_request_id != cli_request_id);
+    /// Drops the request the CLI cancelled (`control_cancel_request`) and returns it.
+    pub fn cancel_cli_request(&self, cli_request_id: &str) -> Vec<PendingPermission> {
+        self.drain(|p| p.cli_request_id == cli_request_id)
     }
 
-    /// Forgets the thread's requests once its process is gone.
-    pub fn clear_thread(&self, thread_id: &str) {
-        self.pending.lock().retain(|_, p| p.thread_id != thread_id);
+    /// Forgets the thread's requests once its process is gone and returns the ones still open.
+    pub fn clear_thread(&self, thread_id: &str) -> Vec<PendingPermission> {
         self.asked.lock().retain(|_, t| t != thread_id);
+        self.drain(|p| p.thread_id == thread_id)
+    }
+
+    fn drain(&self, pick: impl Fn(&PendingPermission) -> bool) -> Vec<PendingPermission> {
+        let mut pending = self.pending.lock();
+        let keys: Vec<String> = pending
+            .iter()
+            .filter(|(_, p)| pick(p))
+            .map(|(k, _)| k.clone())
+            .collect();
+        keys.iter().filter_map(|k| pending.remove(k)).collect()
     }
 
     pub fn was_asked(&self, tool_use_id: &str) -> bool {
@@ -250,10 +265,11 @@ pub fn control_error_line(cli_request_id: &str, error: &str) -> String {
     line
 }
 
-/// `AskUserQuestion` has no form here yet: Claude is told to ask in its reply instead, so the
-/// turn ends with the question rather than with a refusal the user never saw.
-pub const ASK_IN_REPLY: &str = "Fondation cannot show this question form. Ask the question in \
-plain text in your reply, with the options listed, and end your turn so the user can answer.";
+/// An `AskUserQuestion` input Fondation cannot show as a form (no readable question): Claude is
+/// told to ask in its reply instead, so the turn ends with the question rather than with a
+/// refusal the user never saw.
+pub const ASK_IN_REPLY: &str = "Fondation could not show this question form. Ask the question \
+in plain text in your reply, with the options listed, and end your turn so the user can answer.";
 
 /// Writes `line` to the process stdin. A process that is gone is not an error: the turn ends on
 /// its own.

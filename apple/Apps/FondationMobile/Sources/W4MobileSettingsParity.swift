@@ -114,8 +114,8 @@ struct W4SwipeActionsSection: View {
     private var isDefault: Bool { full == W4ThreadSwipe.defaultFull && secondary == W4ThreadSwipe.defaultSecondary }
 
     var body: some View {
-        MSSection("Swipe actions", footer: "A full swipe runs the first button.") {
-            row(title: "Full swipe", icon: "arrow.left", value: full, choices: W4ThreadSwipe.allCases) { choice in
+        MSSection("Swipe actions", footer: "Swipe right for the first action; a full swipe runs it. Swipe left for Archive and the second action.") {
+            row(title: "Full swipe", icon: "arrow.right", value: full, choices: W4ThreadSwipe.allCases) { choice in
                 // Choisir l'action du second bouton échange les deux.
                 if choice == secondary { secondaryRaw = full.rawValue }
                 fullRaw = choice.rawValue

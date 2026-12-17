@@ -80,6 +80,17 @@ struct SidebarRowLayout: Codable, Equatable {
         return out
     }
 
+    /// Last `decode` result: every sidebar row decodes the same preference on each sidebar render
+    /// (a JSON parse per row), so the rows share one parse until the preference changes.
+    @MainActor private static var lastDecoded: (json: String, layout: SidebarRowLayout)?
+
+    @MainActor static func decodeCached(_ json: String) -> SidebarRowLayout {
+        if let last = lastDecoded, last.json == json { return last.layout }
+        let layout = decode(json)
+        lastDecoded = (json, layout)
+        return layout
+    }
+
     var json: String { self == Self.standard ? "" : PrefJSON.encode(self) }
 
     private struct Partial: Decodable {

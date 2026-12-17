@@ -92,7 +92,7 @@ struct ProjectPickerPanel: View {
     /// Ordre de la palette : projet courant d'abord, « No project », les autres projets, puis l'ajout.
     private var allRows: [Row] {
         let list = projects.filter { !$0.isNoProject }
-        let jumps = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($0.element.id, $0.offset < 9 ? $0.offset + 1 : nil) })
+        let jumps = Dictionary(list.enumerated().map { ($0.element.id, $0.offset < 9 ? $0.offset + 1 : nil) }, uniquingKeysWith: { first, _ in first }) // a duplicate id from the server must not crash
         let current = list.first { $0.id == currentId }
         var rows: [Row] = []
         if let current { rows.append(.project(current, jump: jumps[current.id] ?? nil)) }
@@ -276,28 +276,31 @@ struct NoProjectsHero: View {
     @Environment(\.colorScheme) private var scheme
     let onAdd: () -> Void
     let onStartWithout: () -> Void
+    /// Shows the block at once, without the fade in (still renders).
+    var still = false
     @State private var hoverAdd = false
     @State private var hoverStart = false
     @State private var appeared = false
 
     var body: some View {
         ZStack {
-            // Soft accent glow behind the block, so the empty pane does not read as a blank page.
-            // Fills the pane instead of a fixed 680 pt frame: a fixed frame set the column's minimum
-            // width, so a 1300 pt window overflowed (sidebar slid under the traffic lights, right
-            // panel and its browser cut off on the right).
-            RadialGradient(colors: [OnbColor.accent(scheme).opacity(scheme == .dark ? 0.16 : 0.10), .clear],
-                           center: .center, startRadius: 0, endRadius: 340)
+            // Soft accent light behind the wordmark, same treatment as the iPhone new chat hero: a
+            // blurred shape at low opacity, so it has no edge and reads as light, not a stain. It sits
+            // in a pane-filling frame: a fixed frame set the column's minimum width, so a 1300 pt
+            // window overflowed (sidebar slid under the traffic lights, right panel cut off).
+            Ellipse()
+                .fill(OnbColor.accent(scheme).opacity(scheme == .dark ? 0.10 : 0.07))
+                .frame(width: 420, height: 200)
+                .blur(radius: 80)
+                .offset(y: -80)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
             VStack(spacing: 0) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().interpolation(.high)
-                    .frame(width: 72, height: 72)
-                    .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 18, y: 8)
-                    .padding(.bottom, 22)
-                    .accessibilityHidden(true)
+                // Brand as text, the same two-tone wordmark as the sidebar title, not the app icon.
+                FondationWordmark(size: 28)
+                    .padding(.bottom, 30)
                 Text("What should we work on?")
                     .font(.system(size: 32, weight: .semibold))
                     .kerning(-0.8)
@@ -340,8 +343,8 @@ struct NoProjectsHero: View {
                 .animation(.easeOut(duration: 0.15), value: hoverAdd)
                 .animation(.easeOut(duration: 0.15), value: hoverStart)
             }
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : 8)
+            .opacity(appeared || still ? 1 : 0)
+            .offset(y: appeared || still ? 0 : 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .onAppear { withAnimation(.easeOut(duration: 0.35)) { appeared = true } }

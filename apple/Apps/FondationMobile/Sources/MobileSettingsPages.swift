@@ -383,6 +383,8 @@ struct MobileChatSettings: View {
     @AppStorage("fondation.mobile.resizeImages") private var resize = true
     @AppStorage("fondation.mobile.streamingHaptics") private var streamingHaptics = false
     @AppStorage(W4OpenThreads.key) private var openAtLastMessage = false
+    @AppStorage(MobileModelPickerPrefs.style) private var modelPicker = "full"
+    @AppStorage(MobileModelPickerPrefs.chipLabel) private var chipLabel = ""
 
     var body: some View {
         MSPage {
@@ -396,6 +398,17 @@ struct MobileChatSettings: View {
                 MSSwitch(label: "Open threads at your last message",
                          hint: "Show your last message at the top with the reply below it, instead of jumping to the end.",
                          isOn: $openAtLastMessage)
+            }
+            MSSection("Model picker") {
+                MSChoiceGroup(options: [("full", "Full", "Every provider, with favorites, recent models, and all options."),
+                                        ("minimal", "Minimal", "Your current, favorite, and recent models first. More models opens the rest.")],
+                              selection: modelPicker) { modelPicker = $0 }
+            }
+            MSSection("Model label in composer") {
+                MSChoiceGroup(options: [("full", "Full", "Model name and reasoning level."),
+                                        ("compact", "Compact", "Model name only."),
+                                        ("icon", "Icon only", "Provider logo with a small reasoning dot.")],
+                              selection: MobileModelPickerPrefs.resolvedChipLabel(chipLabel)) { chipLabel = $0 }
             }
             MSSection("Attachments", footer: "Up to 2000 px on the longest edge.") {
                 MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
@@ -602,7 +615,7 @@ struct MobileProvidersSettings: View {
                     VStack(spacing: 0) {
                         if i > 0 { MSSeparator(icon: true) }
                         HStack(spacing: MSMetrics.rowIconGap) {
-                            MobileProviderLogo(provider: p.driverKind, size: 21).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                            MobileProviderLogo(provider: p.logoKey, size: 21, hint: p.label).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                             HStack(spacing: 8) {
                                 Text(p.label).font(MSType.body).lineLimit(1)
                                 Spacer(minLength: 8)
@@ -642,6 +655,7 @@ struct MobileProvidersSettings: View {
     private func status(_ p: ProviderInstanceStatus, enabled: Bool) -> String {
         if !enabled { return "Turned off" }
         if !p.available { return "Not installed" }
+        if p.driverKind == "acp", p.modelSource != nil { return p.modelStatusText }
         if p.models.isEmpty { return "Setup needed" }
         return "Signed in"
     }
@@ -1282,7 +1296,7 @@ struct MobileMaintenanceSettings: View {
                 MSSwitch(icon: "arrow.clockwise", label: "Check provider updates",
                          subtitle: MSManagedPolicy.shared.subtitle("checkProviderUpdates"), hint: "Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear.",
                          isOn: prefs.bool(store, "checkProviderUpdates"), disabled: projectWide || MSManagedPolicy.shared.locked("checkProviderUpdates"))
-                MSSwitch(icon: "arrow.uturn.forward", label: "Continue after restart", subtitle: MSManagedPolicy.shared.subtitle("continueAfterRestart"), hint: "Resume interrupted threads after an update or restart.",
+                MSSwitch(icon: "arrow.uturn.forward", label: "Resume after restart", subtitle: MSManagedPolicy.shared.subtitle("continueAfterRestart"), hint: "Resume interrupted turns after an update, crash or restart. Off: the turn shows Retry.",
                          isOn: prefs.bool(store, msScopedKey("continueAfterRestart")), separated: true, disabled: MSManagedPolicy.shared.locked("continueAfterRestart"))
                 MSSwitch(icon: "bolt.circle", label: "Keep awake while agents work",
                          subtitle: MSManagedPolicy.shared.subtitle("keepAwakeWhileWorking"), hint: "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.",

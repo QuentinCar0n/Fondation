@@ -9,16 +9,17 @@
 //! On `fondationd up`, before the server accepts clients, every such run is ended:
 //! - `AwaitingCheckpoint`: the provider had finished, only the checkpoint was lost. The turn is
 //!   completed again, which captures the checkpoint and drains the queue as usual.
-//! - `Starting`, `Running`, `AwaitingInput`, `Compacting`: the run fails with code
-//!   `daemon_restarted`, so the thread shows why it stopped and accepts the next message (which
-//!   resumes the provider session when the provider supports it).
+//! - `Starting`, `Running`, `AwaitingInput`, `Compacting`: the run ends with code
+//!   `daemon_restarted` (the app draws a compact "Interrupted by restart" row). When "Resume
+//!   interrupted turns after restart" is on and the provider can resume its native session, a
+//!   new turn resumes it at once (restart_resume.rs); otherwise the row offers "Retry".
 //!
 //! CLI subcommands (`fondationd thread list` while the daemon runs) must never call this.
 
 use std::sync::Arc;
 
 use fondation_orchestrator::current_run_id;
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState};
+use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, TurnItem, TurnItemKind};
 
 use crate::FondationRuntime;
 
@@ -26,8 +27,59 @@ use crate::FondationRuntime;
 pub const DAEMON_RESTARTED_CODE: &str = "daemon_restarted";
 
 /// Message of a run ended by boot recovery.
-pub const DAEMON_RESTARTED_MESSAGE: &str =
-    "Fondation restarted while this turn was running. Send a message to continue.";
+pub const DAEMON_RESTARTED_MESSAGE: &str = "Fondation restarted while this turn was running.";
+
+/// Exit code given to a command a restart cut before it ended (the shell's code for a command
+/// stopped by an interrupt): its row shows it ended, never "running" with `exit_code: null`.
+pub const INTERRUPTED_EXIT_CODE: i32 = 130;
+
+/// Rows of run `run_id` that a restart cut mid-call, closed: a command gets
+/// [`INTERRUPTED_EXIT_CODE`], a tool still `running` becomes `stopped`, a reply cut mid-text
+/// stops streaming (it kept its typing cursor forever).
+pub fn cut_rows(items: &[TurnItem], run_id: &str, now_ms: i64) -> Vec<TurnItem> {
+    items
+        .iter()
+        .filter(|i| i.run_id == run_id)
+        .filter_map(|i| {
+            let mut item = i.clone();
+            match &mut item.kind {
+                TurnItemKind::CommandExecution { exit_code, .. } if exit_code.is_none() => {
+                    *exit_code = Some(INTERRUPTED_EXIT_CODE);
+                }
+                TurnItemKind::DynamicTool { status, .. } if status == "running" => {
+                    *status = "stopped".into();
+                }
+                TurnItemKind::AssistantMessage { streaming, .. } if *streaming => {
+                    *streaming = false;
+                }
+                // A question the provider process was waiting on can no longer be answered.
+                TurnItemKind::UserInputRequest { answer, .. } if answer.is_none() => {
+                    *answer = Some(fondation_protocol::USER_INPUT_CLOSED.to_string());
+                }
+                _ => return None,
+            }
+            item.updated_at_ms = now_ms;
+            Some(item)
+        })
+        .collect()
+}
+
+/// Closes the rows of an interrupted run (see [`cut_rows`]).
+fn close_cut_rows(rt: &Arc<FondationRuntime>, thread_id: &str, run_id: &str) {
+    let Ok(page) = rt.store.get_thread_page(thread_id, None, 200) else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default();
+    for item in cut_rows(&page.items, run_id, now) {
+        let _ = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("boot_cut_{}_{}", item.id, uuid::Uuid::now_v7().simple()),
+            command: OrchestrationCommand::ProviderItemUpserted { item },
+        });
+    }
+}
 
 /// The command that ends `state` after a restart, or `None` when the thread is not mid-run.
 pub fn recovery_command(thread_id: &str, state: &RunState) -> Option<OrchestrationCommand> {
@@ -52,9 +104,19 @@ pub fn recovery_command(thread_id: &str, state: &RunState) -> Option<Orchestrati
     }
 }
 
-/// Ends every run left in flight by a previous daemon. Returns how many runs were ended.
+/// Ends every run left in flight by a previous daemon, then resumes the interrupted turns that
+/// can be (see `restart_resume`). Returns how many runs were ended.
 /// Must run inside a tokio runtime (a recovered completion spawns its checkpoint effect).
 pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
+    // Present only after a graceful shutdown that interrupted turns: tells a planned restart
+    // from a crash in the log. The persisted run states below are the source of truth.
+    let marker = crate::restart_resume::take_marker(&rt.store);
+    if let Some(runs) = &marker {
+        tracing::info!(
+            interrupted = runs.len(),
+            "boot_recovery_after_graceful_shutdown"
+        );
+    }
     let state = match rt.store.load_orchestrator_state() {
         Ok(state) => state,
         Err(e) => {
@@ -70,6 +132,10 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             continue;
         };
         let run_id = current_run_id(&thread.run_state).unwrap_or_default();
+        let interrupted = matches!(command, OrchestrationCommand::ProviderTurnFailed { .. });
+        if interrupted && !run_id.is_empty() {
+            close_cut_rows(rt, thread_id, run_id);
+        }
         // A fresh key per boot: a recovery that failed (checkpoint lost again) is retried on the
         // next restart instead of being answered by an old receipt.
         let envelope = CommandEnvelope {
@@ -82,8 +148,15 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
                 tracing::info!(thread_id = %thread_id, run_id, "boot_recovery_run_ended");
             }
             Err(e) => {
-                tracing::warn!(thread_id = %thread_id, run_id, error = %e, "boot_recovery_failed")
+                tracing::warn!(thread_id = %thread_id, run_id, error = %e, "boot_recovery_failed");
+                continue;
             }
+        }
+        if interrupted
+            && crate::restart_resume::auto_resume(rt, thread)
+            && let Err(e) = crate::restart_resume::resume(rt, thread_id, run_id)
+        {
+            tracing::warn!(thread_id = %thread_id, run_id, error = %e, "restart_resume_failed");
         }
     }
     ended
@@ -156,6 +229,82 @@ mod tests {
         rt.store.load_orchestrator_state().unwrap().threads[thread_id]
             .run_state
             .clone()
+    }
+
+    #[test]
+    fn rows_cut_by_a_restart_are_closed() {
+        let row = |id: &str, run: &str, kind: TurnItemKind| TurnItem {
+            id: id.into(),
+            thread_id: "t".into(),
+            run_id: run.into(),
+            ordinal: 3,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            kind,
+        };
+        let cmd = |exit_code| TurnItemKind::CommandExecution {
+            command_id: "c".into(),
+            command: "sleep 60".into(),
+            cwd: None,
+            exit_code,
+            duration_ms: None,
+        };
+        let tool = |status: &str| TurnItemKind::DynamicTool {
+            name: "Task".into(),
+            summary: String::new(),
+            status: status.into(),
+            server: None,
+            app_html: None,
+        };
+        let question = |answer: Option<String>| TurnItemKind::UserInputRequest {
+            request_id: "ask_1".into(),
+            prompt: "Which?".into(),
+            options: vec![],
+            answer,
+            answer_attachments: vec![],
+            multi_select: false,
+            questions: vec![],
+            answers: Default::default(),
+            dismissible: true,
+        };
+        let items = vec![
+            row("a", "r1", cmd(None)),
+            row("b", "r1", cmd(Some(0))),
+            row("c", "r1", tool("running")),
+            row("d", "r0", cmd(None)),
+            row(
+                "e",
+                "r1",
+                TurnItemKind::AssistantMessage {
+                    text: "Half a rep".into(),
+                    streaming: true,
+                },
+            ),
+            row("f", "r1", question(None)),
+            row("g", "r1", question(Some("Yes".into()))),
+        ];
+        let cut = cut_rows(&items, "r1", 9);
+        assert_eq!(cut.len(), 4);
+        assert!(matches!(
+            &cut[3].kind,
+            TurnItemKind::UserInputRequest { answer: Some(a), .. }
+                if a == fondation_protocol::USER_INPUT_CLOSED
+        ));
+        assert!(matches!(
+            cut[0].kind,
+            TurnItemKind::CommandExecution {
+                exit_code: Some(INTERRUPTED_EXIT_CODE),
+                ..
+            }
+        ));
+        assert!(
+            matches!(&cut[1].kind, TurnItemKind::DynamicTool { status, .. } if status == "stopped")
+        );
+        assert!(matches!(
+            &cut[2].kind,
+            TurnItemKind::AssistantMessage { text, streaming: false } if text == "Half a rep"
+        ));
+        assert!(cut.iter().all(|i| i.updated_at_ms == 9 && i.ordinal == 3));
     }
 
     #[test]

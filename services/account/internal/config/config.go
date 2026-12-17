@@ -50,12 +50,14 @@ type Config struct {
 	WebhookTTL         time.Duration // how long a webhook request waits for an offline machine
 	WebhookMaxBody     int           // bytes per webhook request body
 	WebhookMaxQueued   int           // requests kept per machine
-	APNsKeyID          string        // APNs token auth (.p8): all four must be set, or push stays off
+	APNsKeyID          string        // APNs token auth (.p8): key id, team id and key must be set, or push stays off
 	APNsTeamID         string
-	APNsTopic          string
-	APNsPrivateKey     string // PEM of the .p8 key (Key Vault)
-	APNsSandbox        bool
+	APNsTopic          string // bundle id of the iOS app (default com.ultra.fondation.mobile)
+	APNsPrivateKey     string // the .p8 key: PEM, or PEM in base64 (APNS_KEY_P8, Key Vault)
 }
+
+// DefaultAPNsTopic is the bundle id of FondationMobile.
+const DefaultAPNsTopic = "com.ultra.fondation.mobile"
 
 // Default Fondation Connect limits.
 const (
@@ -88,9 +90,9 @@ func (c Config) WebhookLimits() (time.Duration, int, int) {
 	return ttl, body, queued
 }
 
-// PushEnabled reports whether APNs is fully configured.
+// PushEnabled reports whether APNs is configured (the key itself is parsed at start-up).
 func (c Config) PushEnabled() bool {
-	return c.APNsKeyID != "" && c.APNsTeamID != "" && c.APNsTopic != "" && strings.Contains(c.APNsPrivateKey, "PRIVATE KEY")
+	return c.APNsKeyID != "" && c.APNsTeamID != "" && c.APNsTopic != "" && strings.TrimSpace(c.APNsPrivateKey) != ""
 }
 
 func intEnv(key string, def int) int {
@@ -144,7 +146,7 @@ func Load() (Config, error) {
 		MailFrom:           env("MAIL_FROM", "DoNotReply@localhost"),
 		MailAllowlist:      list("MAIL_ALLOWLIST", ""),
 		AppleJWKSURL:       env("APPLE_JWKS_URL", "https://appleid.apple.com/auth/keys"),
-		AppleAudience:      list("APPLE_AUDIENCE", "dev.fondation.ultra.mobile,dev.fondation.ultra.mac"),
+		AppleAudience:      list("APPLE_AUDIENCE", "com.ultra.fondation.mobile,com.ultra.fondation.mac"),
 		GitHubClientID:     env("GITHUB_CLIENT_ID", ""),
 		GitHubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
 		GitHubAuthorizeURL: env("GITHUB_AUTHORIZE_URL", "https://github.com/login/oauth/authorize"),
@@ -163,9 +165,9 @@ func Load() (Config, error) {
 		WebhookMaxQueued:   intEnv("WEBHOOK_MAX_QUEUED", DefaultWebhookMaxQueued),
 		APNsKeyID:          env("APNS_KEY_ID", ""),
 		APNsTeamID:         env("APNS_TEAM_ID", ""),
-		APNsTopic:          env("APNS_TOPIC", ""),
-		APNsPrivateKey:     env("APNS_PRIVATE_KEY", ""),
-		APNsSandbox:        env("APNS_SANDBOX", "false") == "true",
+		APNsTopic:          env("APNS_TOPIC", DefaultAPNsTopic),
+		// APNS_KEY_P8 is the documented name; APNS_PRIVATE_KEY is kept for older setups.
+		APNsPrivateKey: env("APNS_KEY_P8", env("APNS_PRIVATE_KEY", "")),
 	}
 	if c.DatabaseURL == "" {
 		return c, errors.New("DATABASE_URL is required")

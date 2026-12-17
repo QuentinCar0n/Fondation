@@ -21,6 +21,7 @@ jobs:
   meta:
     name: Version, scripts, workflows
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Version is consistent (VERSION, Cargo, Xcode projects)
@@ -35,6 +36,7 @@ jobs:
   rust:
     name: Rust (fmt, clippy, tests)
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -65,6 +67,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -77,6 +80,7 @@ jobs:
   apple:
     name: Apple apps (unsigned)
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -110,6 +114,7 @@ jobs:
   go:
     name: services/account (Go)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Detect service

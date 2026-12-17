@@ -39,4 +39,18 @@ public struct ReconnectBackoff: Sendable, Equatable {
 
     /// A link came up: the next drop retries at once again.
     public mutating func reset() { failures = 0 }
+
+    /// A link that worked drops most often because the daemon restarts (update, crash, launchd),
+    /// which takes well under `restartWindow` s. During that window attempts stay `restartRetry`
+    /// s apart, so the client is back less than a second after the daemon instead of up to a
+    /// full backoff step (2.5 s) later. Past the window the normal backoff applies.
+    public static let restartWindow: TimeInterval = 15
+    public static let restartRetry: TimeInterval = 0.5
+
+    /// `delay` from `next()`, shortened while a working link was lost less than `restartWindow`
+    /// s ago (`sinceLost`, nil when no working link was lost).
+    public static func restartAware(_ delay: TimeInterval, sinceLost: TimeInterval?) -> TimeInterval {
+        guard let sinceLost, sinceLost >= 0, sinceLost < restartWindow else { return delay }
+        return min(delay, restartRetry)
+    }
 }

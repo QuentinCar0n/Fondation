@@ -35,9 +35,19 @@ public enum RelayLinkPolicy {
     public static let directWakeDeadline: TimeInterval = 1.0
     /// Through the relay (possibly on cellular) an answer can take a second or two.
     public static let relayWakeDeadline: TimeInterval = 3.0
-    public static let relayKeepaliveDeadline: TimeInterval = 10
-    /// While the app is in the foreground, the direct link hears a pong every 10 s.
-    public static let directSilentLimit: TimeInterval = 25
+    /// A dead link must be noticed within about 10 s in the foreground: the relay is pinged
+    /// every `AccountRelayTunnel.pingEvery` (6 s) and each ping must answer within this.
+    public static let relayKeepaliveDeadline: TimeInterval = 4
+    /// The direct link sends a keepalive every `AccountRelayTunnel.directPingEvery` (5 s) and
+    /// the daemon echoes it: one that does not come back within this means the path is gone.
+    public static let directKeepaliveDeadline: TimeInterval = 3
+    /// Backstop for a direct link that hears nothing at all (several echoes missed).
+    public static let directSilentLimit: TimeInterval = 12
+    /// Worst case, in seconds, between a link dying and the tunnel noticing it while the app
+    /// is in the foreground (keepalive period plus answer deadline). Kept at 10 s or less.
+    public static func worstDetection(direct: Bool, every: TimeInterval) -> TimeInterval {
+        every + (direct ? directKeepaliveDeadline : relayKeepaliveDeadline)
+    }
 
     /// A keepalive tick that comes this much later than its period means the app was suspended.
     public static func reason(forTickGap gap: TimeInterval, every: TimeInterval) -> ProbeReason {
@@ -50,7 +60,7 @@ public enum RelayLinkPolicy {
             switch reason {
             case .keepalive:
                 if sinceRx > directSilentLimit { return .reconnect("Direct link went silent.") }
-                return .ping(deadline: nil)
+                return .ping(deadline: directKeepaliveDeadline)
             case .wake, .resume, .path:
                 // Past the daemon's idle limit it has closed this link: do not wait for a ping.
                 if sinceRx >= directDaemonIdle - 3 { return .reconnect("Direct link expired while the app was suspended.") }

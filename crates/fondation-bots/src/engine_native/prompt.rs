@@ -64,6 +64,11 @@ pub fn system_prompt(
         parts.push(LOCKED_RULE.to_string());
     }
     parts.push(format!("## Memory\n{}", ctx.memory.trim_end()));
+    let user = std::fs::read_to_string(bot_dir.join("USER.md")).unwrap_or_default();
+    parts.push(format!(
+        "## User\nUSER.md in your folder holds what you know about the user; update it with write_file when you learn a durable fact about them.\n{}",
+        user.trim_end()
+    ));
     let actions: Vec<String> = ctx
         .journal_summary
         .iter()

@@ -5,40 +5,72 @@ import SwiftUI
 // Briques visuelles T3 partagées par toutes les pages Settings.
 
 enum SettingsColors {
-    // Valeurs relevées sur T3 (Tailwind neutral, oklab) au pixel près.
-    static func strong(_ s: ColorScheme) -> Color { T3.themed(s, \.fg) ?? (s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A)) }
-    static func muted(_ s: ColorScheme) -> Color { T3.themed(s, \.fgMuted) ?? (s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x737373)) }
-    static func navMuted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1, 0.8) : T3.hex(0x737373, 0.8) }
-    static func navIcon(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x8B8B8B) : T3.hex(0x8B8B8B) }
-    static func card(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x070707) : T3.hex(0xFBFBFB)) }
-    static func cardBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBorder) ?? (s == .dark ? T3.hex(0x131313) : T3.hex(0xE6E6E6)) }
-    static func divider(_ s: ColorScheme) -> Color { T3.themed(s, \.divider) ?? (s == .dark ? T3.hex(0x111111) : T3.hex(0xEDEDED)) }
-    static func headerDivider(_ s: ColorScheme) -> Color { T3.themed(s, \.divider) ?? (s == .dark ? T3.hex(0x141414) : T3.hex(0xEBEBEB)) }
-    static func navBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.border) ?? (s == .dark ? T3.hex(0x252525) : T3.hex(0xE3E3E3)) }
-    static func panelBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.border) ?? (s == .dark ? T3.hex(0x141414) : T3.hex(0xE3E3E3)) }
-    static func navBg(_ s: ColorScheme) -> Color { T3.themed(s, \.sidebar) ?? (s == .dark ? T3.hex(0x121212) : T3.hex(0xF4F4F4)) }
-    static func field(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBg) ?? (s == .dark ? T3.hex(0x101010) : T3.hex(0xFFFFFF)) }
-    static func fieldBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBorder) ?? (s == .dark ? T3.hex(0x2A2A2A) : T3.hex(0xD8D8D8)) }
-    static func fieldBorderTop(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBorder) ?? (s == .dark ? T3.hex(0x373737) : T3.hex(0xD8D8D8)) }
-    static func navSelected(_ s: ColorScheme) -> Color { T3.themed(s, \.selectedRow) ?? (s == .dark ? T3.hex(0x191919) : T3.hex(0xEAEAEA)) }
-    /// Cartes de thème et de mode (fond 60 % gris 0.18 oklab, bordure blanc 5,6 %).
-    static func themeCard(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x0B0B0B) : T3.hex(0xF7F7F7)) }
-    static func themeCardBorder(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBorder) ?? (s == .dark ? T3.hex(0x191919) : T3.hex(0xE5E5E5)) }
-    static func kbd(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.07) : T3.hex(0x0A0A0A, 0.06) }
-    /// Interrupteur, anneaux de sélection : accent courant (palette d'accent, ou accent du thème
-    /// Claude / Codex), résolu selon l'apparence dessinée (couleur dynamique AppKit).
+    // Fenêtre Réglages : fond neutre unique, filets fins, contrôles remplis (pas de cadre).
+    // Les remplissages sont des voiles du texte principal : ils restent justes sur un thème (Claude, Codex).
+    static func strong(_ s: ColorScheme) -> Color { T3.themed(s, \.fg) ?? (s == .dark ? T3.hex(0xECECEC) : T3.hex(0x1A1A1A)) }
+    static func muted(_ s: ColorScheme) -> Color { T3.themed(s, \.fgMuted) ?? (s == .dark ? T3.hex(0x9E9E9E) : T3.hex(0x6B6B6B)) }
+    static func navMuted(_ s: ColorScheme) -> Color { muted(s).opacity(0.85) }
+    static func navIcon(_ s: ColorScheme) -> Color { strong(s).opacity(0.85) }
+    /// Fond du contenu et de la barre de titre.
+    static func window(_ s: ColorScheme) -> Color { T3.themed(s, \.canvas) ?? (s == .dark ? T3.hex(0x1D1D1D) : T3.hex(0xFFFFFF)) }
+    /// Fond de la barre latérale (un cran sous le contenu).
+    static func sidebar(_ s: ColorScheme) -> Color { T3.themed(s, \.sidebar) ?? (s == .dark ? T3.hex(0x181818) : T3.hex(0xF7F7F7)) }
+    /// Filet sous la barre de titre et entre barre latérale et contenu.
+    static func hairline(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.09) }
+    /// Filet entre deux lignes d'une section.
+    static func rowDivider(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.055 : 0.07) }
+    /// Remplissage des champs, menus, segments et badges.
+    static func fill(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.055 : 0.05) }
+    static func fillHover(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.085 : 0.075) }
+    /// Remplissage des boutons (Edit, Open...).
+    static func fillStrong(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.14 : 0.075) }
+    static func fillStrongHover(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.19 : 0.11) }
+    /// Segment choisi : plus clair que la piste en sombre, blanc en clair.
+    static func segmentSelected(_ s: ColorScheme) -> Color { s == .dark ? strong(s).opacity(0.22) : T3.hex(0xFFFFFF) }
+    /// Pilule de la page choisie dans la barre latérale.
+    static func navPill(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.12 : 0.075) }
+    static func navHover(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.05 : 0.04) }
+    /// Surlignage d'une correspondance de recherche.
+    static func highlight(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xC9A227, 0.42) : T3.hex(0xFFD84D, 0.55) }
+    static func card(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x232323) : T3.hex(0xFAFAFA)) }
+    static func cardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.1) }
+    static func divider(_ s: ColorScheme) -> Color { rowDivider(s) }
+    static func headerDivider(_ s: ColorScheme) -> Color { hairline(s) }
+    static func navBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.075 : 0.08) }
+    static func panelBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.12) }
+    static func navBg(_ s: ColorScheme) -> Color { sidebar(s) }
+    static func field(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBg) ?? (s == .dark ? T3.hex(0x262626) : T3.hex(0xF2F2F2)) }
+    static func fieldBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.12) }
+    static func fieldBorderTop(_ s: ColorScheme) -> Color { fieldBorder(s) }
+    static func navSelected(_ s: ColorScheme) -> Color { navPill(s) }
+    /// Cartes de thème et de mode.
+    static func themeCard(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x242424) : T3.hex(0xF7F7F7)) }
+    static func themeCardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.09 : 0.1) }
+    static func kbd(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.06) }
+    /// Interrupteurs, curseurs et boutons principaux : bleu des réglages, ou accent du thème
+    /// Claude / Codex quand l'un d'eux est actif. Couleur dynamique AppKit (apparence dessinée).
     static var switchOn: Color {
-        _ = AccentStore.shared.lightAccent; _ = AccentStore.shared.darkAccent; _ = T3.theme
+        _ = T3.theme
         return Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = T3.accentHex(dark ? .dark : .light)
+            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.accent ?? (dark ? 0x2B71D6 : 0x2A6FDB)
             return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
                            blue: CGFloat(v & 0xFF) / 255, alpha: 1)
         })
     }
-    static func switchOff(_ s: ColorScheme) -> Color { T3.themed(s, \.pill) ?? (s == .dark ? T3.hex(0x222222) : T3.hex(0xE5E5E5)) }
-    /// Pastille claire en sombre : un gris moyen se lisait comme « désactivé » plutôt que « arrêté ».
-    static func switchThumbOff(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xC8C8C8) : T3.hex(0xFFFFFF) }
+    static func switchOff(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.2 : 0.14) }
+    static func switchThumbOff(_ s: ColorScheme) -> Color { T3.hex(0xFFFFFF) }
+    /// Pastille d'un interrupteur activé : couleur « sur accent » du thème, pour rester visible
+    /// quand l'accent est clair (Codex sombre : accent blanc, pastille quasi noire).
+    static var switchThumbOn: Color {
+        _ = T3.theme
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.onAccent ?? 0xFFFFFF
+            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        })
+    }
 }
 
 /// Bordure intérieure 1 px (comme `border` CSS) : évite le trait à cheval sur deux pixels.
@@ -362,10 +394,103 @@ struct LucideIcon: View {
     }
 }
 
-/// Carte de section : titre, contenu en lignes séparées par des filets.
+/// Section de réglages : titre semi-gras, puis lignes séparées par des filets fins, sans carte.
 extension EnvironmentValues {
-    /// Sections à plat (sans carte) : volet de détail des fournisseurs.
+    /// Sections à plat pleine largeur (filets bord à bord) : volet de détail des fournisseurs.
     @Entry var sSectionFlush: Bool = false
+    /// Texte cherché dans la barre latérale : les titres de ligne qui le contiennent sont surlignés.
+    @Entry var sSearchQuery: String = ""
+    /// Vrai dans le contrôle de droite d'une ligne : un choix court (2 à 4 options) y devient segmenté.
+    @Entry var sInRow: Bool = false
+    /// Page regroupée sous une autre qui montre déjà la barre « Applying settings for » : pas de doublon.
+    @Entry var sScopeBarHidden: Bool = false
+}
+
+/// Noms des composants de la fenêtre Réglages (voir `SSection`, `SRow`, `SSegmented`, `SBadge`).
+typealias SettingsSection = SSection
+typealias SettingsRow = SRow
+
+/// Ancre de défilement d'une ligne (recherche : clic sur un réglage trouvé).
+enum SettingsAnchor {
+    static func id(_ title: String) -> String { "srow:" + title.lowercased() }
+}
+
+/// Texte dont les occurrences de `query` sont surlignées.
+struct SHighlightedText: View {
+    @Environment(\.colorScheme) private var scheme
+    let text: String
+    let query: String
+    var body: some View {
+        Text(attributed)
+    }
+    private var attributed: AttributedString {
+        var a = AttributedString(text)
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return a }
+        var from = text.startIndex
+        while let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+            if let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) {
+                a[lo..<hi].backgroundColor = SettingsColors.highlight(scheme)
+            }
+            from = r.upperBound
+        }
+        return a
+    }
+}
+
+/// Petit badge gris arrondi après un titre de ligne (« On this Mac », « Beta »...).
+struct SBadge: View {
+    @Environment(\.colorScheme) private var scheme
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            .padding(.horizontal, 6)
+            .frame(height: 18)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(SettingsColors.fill(scheme)))
+            .fixedSize()
+    }
+}
+
+/// Contrôle segmenté : piste grise arrondie, segment choisi plus clair.
+struct SSegmented: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Binding var value: String
+    let options: [(String, String)]
+    var label: String = ""
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { o in
+                let sel = o.0 == value
+                Button {
+                    withAnimation(.easeOut(duration: 0.12)) { value = o.0 }
+                } label: {
+                    Text(o.1).font(SFont.ui(13.5, sel ? .medium : .regular))
+                        .foregroundStyle(SettingsColors.strong(scheme).opacity(sel ? 1 : 0.78))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background {
+                            if sel {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(SettingsColors.segmentSelected(scheme))
+                                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.12), radius: 1, y: 0.5)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(o.1)
+                .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsColors.fill(scheme)))
+        .opacity(enabled ? 1 : 0.5)
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
 }
 
 struct SSection<Content: View, Accessory: View>: View {
@@ -388,35 +513,34 @@ struct SSection<Content: View, Accessory: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
-            // title HStack (next to a Spacer) was measured one line short and slid under the card.
-            VStack(alignment: .leading, spacing: 4) {
+            // title HStack (next to a Spacer) was measured one line short and slid under the rows.
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .center, spacing: 8) {
                     if let icon { icon.frame(width: 16, height: 16) }
-                    Text(title).font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(title).font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
                     Spacer(minLength: 8)
                     accessory()
                 }
-                .frame(minHeight: 28)
+                .frame(minHeight: 26)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(subtitle).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
                         .lineLimit(nil)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 4)
                 }
             }
-            .padding(.top, 3)
             .padding(.horizontal, 16)
             VStack(spacing: 0) {
                 Group(subviews: content()) { subs in
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                         sub
                         if i < subs.count - 1 {
-                            // Séparateur aligné sur la colonne de texte (16 pt de chaque côté), comme
-                            // les listes groupées de System Settings ; pleine largeur en mode à plat.
-                            Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
+                            // Filet fin entre deux lignes, aligné sur la colonne de texte ; bord à bord à plat.
+                            Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: 1)
                                 .padding(.horizontal, flush ? 0 : 16)
                         }
                     }
@@ -428,20 +552,10 @@ struct SSection<Content: View, Accessory: View>: View {
     }
 }
 
+/// Sections sans carte : les lignes reposent sur le fond de la fenêtre (le nom reste pour les appels).
 struct SCardChrome: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
     let flush: Bool
-    func body(content: Content) -> some View {
-        if flush {
-            content
-        } else {
-            content
-                .padding(1)
-                .background(SettingsColors.card(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .sBorder(SettingsColors.cardBorder(scheme), radius: 12)
-        }
-    }
+    func body(content: Content) -> some View { content }
 }
 
 extension SSection where Accessory == EmptyView {
@@ -503,13 +617,15 @@ struct SText: View {
     }
 }
 
-/// Ligne : titre + description à gauche, contrôle à droite.
+/// Ligne : titre (badge optionnel) + description à gauche, contrôle aligné à droite.
 struct SRow<Trailing: View>: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.sSearchQuery) private var query
     let title: String
     var detail: String = ""
     var titleExtra: AnyView? = nil
     var titleIconName: String? = nil
+    var badgeText: String? = nil
     @ViewBuilder var trailing: () -> Trailing
 
     init(_ title: String, _ detail: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
@@ -532,26 +648,52 @@ struct SRow<Trailing: View>: View {
         return c
     }
 
+    /// Petit badge gris après le titre (« On this Mac »...).
+    func badge(_ text: String?) -> SRow {
+        var c = self
+        c.badgeText = text
+        return c
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 32) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
                     if let titleIconName { LucideIcon(name: titleIconName, size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
-                    SText(text: title, size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                    SRowTitle(text: title, query: query)
+                    if let badgeText { SBadge(badgeText) }
                     if let titleExtra { titleExtra }
                 }
                 .frame(minHeight: 20)
                 if !detail.isEmpty {
-                    SText(text: detail, size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme))
+                    SText(text: detail, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 672, alignment: .leading)
+                        .frame(maxWidth: 640, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing()
+            trailing().environment(\.sInRow, true)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
+        .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
+    }
+}
+
+/// Titre de ligne (14 pt, normal), surligné quand il contient la recherche.
+struct SRowTitle: View {
+    @Environment(\.colorScheme) private var scheme
+    let text: String
+    var query: String = ""
+    var body: some View {
+        Group {
+            if query.isEmpty || text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) == nil {
+                SText(text: text, size: 14, weight: .regular, lineHeight: 20)
+            } else {
+                SHighlightedText(text: text, query: query).font(SFont.ui(14)).frame(minHeight: 20)
+            }
+        }
+        .foregroundStyle(SettingsColors.strong(scheme))
     }
 }
 
@@ -565,6 +707,7 @@ extension SRow where Trailing == EmptyView {
 /// Ligne T3 dont le contrôle passe sous le texte (liste, champ pleine largeur).
 struct SStackRow<Accessory: View, Content: View>: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.sSearchQuery) private var query
     let title: String
     var detail: String = ""
     @ViewBuilder var accessory: () -> Accessory
@@ -572,20 +715,21 @@ struct SStackRow<Accessory: View, Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 32) {
-                VStack(alignment: .leading, spacing: 4) {
-                    SText(text: title, size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
+                VStack(alignment: .leading, spacing: 3) {
+                    SRowTitle(text: title, query: query)
                     if !detail.isEmpty {
-                        SText(text: detail, size: 12, lineHeight: 18).foregroundStyle(SettingsColors.muted(scheme)).frame(maxWidth: 672, alignment: .leading)
+                        SText(text: detail, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme)).frame(maxWidth: 640, alignment: .leading)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                accessory()
+                accessory().environment(\.sInRow, true)
             }
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 13)
+        .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }
 
@@ -616,7 +760,7 @@ struct SSwitch: View {
 struct SDropdownLabel: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
-    var width: CGFloat = 176
+    var width: CGFloat = 200
     var icon: String? = nil
     var dots: [Color] = []
     var body: some View {
@@ -628,10 +772,9 @@ struct SDropdownLabel: View {
             }
             Text(text).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
             Spacer(minLength: 4)
-            LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
-                .padding(.trailing, -4)
+            LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.6))
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(width: width, height: 28)
         .sField()
         .contentShape(Rectangle())
@@ -689,14 +832,34 @@ struct STimeField: View {
 struct SPicker: View {
     @Binding var value: String
     let options: [(String, String)]
-    var width: CGFloat = 176
+    var width: CGFloat = 200
     var label: String = ""
     var icon: String? = nil
     var dots: [Color] = []
     /// Ligne d'aide sous le libellé d'un choix (menus T3 à deux lignes : « Supervised / Ask before… »).
     var details: [String: String] = [:]
+    /// nil : segmenté automatiquement dans une ligne quand le choix est court ; false : toujours un menu.
+    var segmented: Bool? = nil
+    @Environment(\.sInRow) private var inRow
+
+    /// Choix court (2 à 4 libellés brefs, valeur connue) : contrôle segmenté, comme les réglages système.
+    private var useSegments: Bool {
+        if let segmented { return segmented }
+        guard inRow, details.isEmpty, icon == nil, dots.isEmpty, (2...4).contains(options.count),
+              options.contains(where: { $0.0 == value }) else { return false }
+        let lengths = options.map(\.1.count)
+        return lengths.allSatisfy { $0 <= 12 } && lengths.reduce(0, +) <= (options.count == 4 ? 30 : 28)
+    }
 
     var body: some View {
+        if useSegments {
+            SSegmented(value: $value, options: options, label: label)
+        } else {
+            menu
+        }
+    }
+
+    private var menu: some View {
         Menu {
             ForEach(options, id: \.0) { o in
                 Button {
@@ -754,23 +917,27 @@ enum SIcon {
     }
 }
 
-/// Fond et bordure des contrôles T3 (`bg-white/3.5`, `border-white/11`, reflet en haut).
+/// Fond des champs, menus et pastilles : remplissage gris arrondi, sans cadre ; plus marqué au survol.
 struct SFieldChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var radius: CGFloat = 8
+    var strong = false
+    @State private var hover = false
     func body(content: Content) -> some View {
+        let fill = strong ? (hover ? SettingsColors.fillStrongHover(scheme) : SettingsColors.fillStrong(scheme))
+            : (hover ? SettingsColors.fillHover(scheme) : SettingsColors.fill(scheme))
         content
-            .background(scheme == .dark ? Color.white.opacity(0.035) : Color.white)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fill))
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: scheme == .dark ? [Color.white.opacity(0.19), Color.white.opacity(0.13)] : [T3.hex(0xD8D8D8), T3.hex(0xCFCFCF)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            )
+            .onHover { hover = $0 }
+            .animation(.easeOut(duration: 0.1), value: hover)
     }
 }
 
 extension View {
     func sField(radius: CGFloat = 8) -> some View { modifier(SFieldChrome(radius: radius)) }
+    /// Fond des boutons (Edit, Open...) : gris plus soutenu que les champs.
+    func sButtonFill(radius: CGFloat = 7) -> some View { modifier(SFieldChrome(radius: radius, strong: true)) }
 }
 
 /// Bouton T3 (`variant=outline`, 28 px, texte 14/500).
@@ -798,11 +965,11 @@ struct SButton: View {
         Button(action: action) {
             HStack(spacing: height >= 32 ? 8 : 6) {
                 if let systemImage { SIcon.view(systemImage, size: 16).opacity(0.8) }
-                if !title.isEmpty { Text(title).font(SFont.ui(14, .medium)) }
+                if !title.isEmpty { Text(title).font(SFont.ui(13.5, .medium)) }
                 if let trailingIcon { SIcon.view(trailingIcon, size: 14).opacity(0.7) }
             }
-            .foregroundStyle(prominent ? Color.white : destructive ? T3.hex(0xF87171) : SettingsColors.strong(scheme))
-            .padding(.horizontal, title.isEmpty ? 0 : (height >= 32 ? 11 : 9))
+            .foregroundStyle(prominent ? SettingsColors.switchThumbOn : destructive ? T3.hex(0xF87171) : SettingsColors.strong(scheme))
+            .padding(.horizontal, title.isEmpty ? 0 : (height >= 32 ? 12 : 10))
             .frame(minWidth: title.isEmpty ? height : nil)
             .frame(height: height)
             .modifier(SButtonChrome(prominent: prominent))
@@ -816,9 +983,9 @@ struct SButtonChrome: ViewModifier {
     var prominent: Bool
     func body(content: Content) -> some View {
         if prominent {
-            content.background(SettingsColors.switchOn).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            content.background(SettingsColors.switchOn).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         } else {
-            content.sField()
+            content.sButtonFill()
         }
     }
 }
@@ -873,7 +1040,7 @@ struct SSmallButton: View {
                 Text(title).font(SFont.ui(12, .medium))
                 if let trailingIcon { SIcon.view(trailingIcon, size: 14).opacity(0.7) }
             }
-            .foregroundStyle(prominent ? Color.white : destructive ? T3.hex(0xFF6467) : SettingsColors.strong(scheme))
+            .foregroundStyle(prominent ? SettingsColors.switchThumbOn : destructive ? T3.hex(0xFF6467) : SettingsColors.strong(scheme))
             .padding(.horizontal, 7)
             .frame(height: 24)
             .modifier(SSmallChrome(prominent: prominent))
@@ -889,7 +1056,7 @@ struct SSmallChrome: ViewModifier {
         if prominent {
             content.background(SettingsColors.switchOn).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
-            content.sField(radius: 6)
+            content.sButtonFill(radius: 6)
         }
     }
 }
@@ -922,17 +1089,51 @@ struct SCommitField: View {
     let value: String
     var width: CGFloat? = 260
     var mono = false
+    /// Élément édité (ex. id du fournisseur). Quand il change, la saisie en cours est
+    /// enregistrée sur l'ancien élément et le champ reprend la valeur du nouveau.
+    var identity: String = ""
+    /// Saves on its own a moment after the last keystroke (names, labels), not only on Return or blur.
+    var autosave = false
     let commit: (String) -> Void
     @State private var draft = ""
+    @State private var pendingSave: Task<Void, Never>?
+    @State private var baseline = ""
+    /// Fermeture capturée au début de l'édition : la saisie va à l'élément édité,
+    /// même si la sélection a changé avant la perte du focus.
+    @State private var committer: ((String) -> Void)?
     @FocusState private var focused: Bool
 
     var body: some View {
-        STextField(placeholder: placeholder, text: $draft, width: width, mono: mono) { commit(draft) }
+        STextField(placeholder: placeholder, text: $draft, width: width, mono: mono) { flush() }
             .accessibilityLabel(placeholder)
             .focused($focused)
-            .onAppear { draft = value }
-            .onChange(of: value) { _, v in if !focused { draft = v } }
-            .onChange(of: focused) { _, f in if !f && draft != value { commit(draft) } }
+            .onAppear { draft = value; baseline = value }
+            .onChange(of: value) { _, v in if !focused { draft = v; baseline = v } }
+            .onChange(of: focused) { _, f in
+                if f { committer = commit; baseline = value } else { flush() }
+            }
+            .onChange(of: draft) { _, _ in
+                guard autosave, focused else { return }
+                pendingSave?.cancel()
+                pendingSave = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    guard !Task.isCancelled else { return }
+                    flush()
+                }
+            }
+            .onChange(of: identity) { _, _ in
+                flush()
+                draft = value
+                baseline = value
+                committer = focused ? commit : nil
+            }
+    }
+
+    private func flush() {
+        pendingSave?.cancel()
+        guard draft != baseline else { return }
+        (committer ?? commit)(draft)
+        baseline = draft
     }
 }
 
@@ -1023,7 +1224,8 @@ struct SConfirmSmall: View {
 struct SPaneScroll<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @ViewBuilder var content: () -> Content
-    @State private var m: [CGFloat] = [0, 0, 0]
+    /// Read only by `SPaneScrollThumb`, so scrolling redraws the thumb and not the pane's rows.
+    @State private var metrics = SettingsScrollMetrics()
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content() }
@@ -1032,16 +1234,23 @@ struct SPaneScroll<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.never)
-        .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentOffset.y, g.contentSize.height, g.containerSize.height] } action: { _, v in m = v }
-        .overlay(alignment: .topTrailing) {
-            if m[1] > m[2] + 1, m[2] > 0 {
-                let track = m[2] - 8
-                let len = max(24, (track * m[2] / m[1]).rounded())
-                let y = 4 + ((track - len) * min(1, max(0, m[0] / (m[1] - m[2])))).rounded()
-                Capsule().fill(scheme == .dark ? Color.white.opacity(0.36) : Color.black.opacity(0.3))
-                    .frame(width: 6, height: len).padding(.top, y).padding(.trailing, 0)
-                    .allowsHitTesting(false)
-            }
+        .onScrollGeometryChange(for: [CGFloat].self) { g in [g.contentOffset.y, g.contentSize.height, g.containerSize.height] } action: { _, v in metrics.values = v }
+        .overlay(alignment: .topTrailing) { SPaneScrollThumb(metrics: metrics, scheme: scheme) }
+    }
+}
+
+private struct SPaneScrollThumb: View {
+    let metrics: SettingsScrollMetrics
+    let scheme: ColorScheme
+    var body: some View {
+        let m = metrics.values
+        if m[1] > m[2] + 1, m[2] > 0 {
+            let track = m[2] - 8
+            let len = max(24, (track * m[2] / m[1]).rounded())
+            let y = 4 + ((track - len) * min(1, max(0, m[0] / (m[1] - m[2])))).rounded()
+            Capsule().fill(scheme == .dark ? Color.white.opacity(0.36) : Color.black.opacity(0.3))
+                .frame(width: 6, height: len).padding(.top, y).padding(.trailing, 0)
+                .allowsHitTesting(false)
         }
     }
 }
@@ -1195,6 +1404,7 @@ struct SAdvanced<Content: View>: View {
 /// Barre de portée T3 : "Applying settings for [projet ▾] across [environnement ▾]".
 struct SScopeBar: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.sScopeBarHidden) private var hidden
     @Binding var projectId: String
     let projects: [Project]
     var environmentName: String
@@ -1205,6 +1415,10 @@ struct SScopeBar: View {
     }
 
     var body: some View {
+        if !hidden { bar }
+    }
+
+    private var bar: some View {
         HStack(spacing: 6) {
             Text("Applying settings for").foregroundStyle(SettingsColors.muted(scheme))
             Menu {

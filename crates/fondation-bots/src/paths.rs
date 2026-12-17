@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct BotPaths {
@@ -101,18 +101,26 @@ pub fn valid_bot_id(id: &str) -> bool {
     }
 }
 
+/// The Mac app's daemon data directory (`~/Library/Application Support/Fondation`), where the
+/// Computer Helper looks for `computer.sock` and `computer.token`.
 pub fn computer_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("Fondation")
 }
 
-pub fn socket_path() -> PathBuf {
-    computer_dir().join("computer.sock")
+/// Helper socket of the daemon that owns `data_dir`. For the Mac app's daemon this is
+/// `computer_dir()/computer.sock`, the path the helper serves.
+pub fn socket_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("computer.sock")
 }
 
-pub fn token_path() -> PathBuf {
-    computer_dir().join("computer.token")
+/// Helper token of the daemon that owns `data_dir`. Each daemon writes its own file, so a dev or
+/// test daemon (`--data-dir` elsewhere) never overwrites the Mac app daemon's token. The token is
+/// regenerated at each start, so moving it needs no migration: the Mac app's daemon keeps
+/// `computer_dir()/computer.token`, the file the helper reads.
+pub fn token_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("computer.token")
 }
 
 #[cfg(test)]
@@ -140,6 +148,17 @@ mod tests {
             let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o700, "{}", d.display());
         }
+    }
+    #[test]
+    fn helper_files_follow_the_data_dir() {
+        let a = Path::new("/tmp/fondation-test-a");
+        assert_eq!(token_path(a), a.join("computer.token"));
+        assert_eq!(socket_path(a), a.join("computer.sock"));
+        assert_ne!(token_path(a), token_path(&computer_dir()));
+        assert_eq!(
+            token_path(&computer_dir()),
+            computer_dir().join("computer.token")
+        );
     }
     #[test]
     fn rejects_unsafe_bot_ids() {

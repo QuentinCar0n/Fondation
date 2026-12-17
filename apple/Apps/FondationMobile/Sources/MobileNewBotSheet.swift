@@ -18,14 +18,18 @@ struct MobileNewBotSheet: View {
     @State private var creating = false
     @State private var failure: String?
     @FocusState private var nameFocused: Bool
+    /// Proactive on create: on for the templates that come proactive (SPEC 13.1).
+    @State private var proactiveOn = BotProactiveSettings.template(.assistant) != nil
 
     var body: some View {
         NavigationStack {
             MSPage(spacing: 18) {
                 MSSection("Template", footer: "A template fills in the persona, the mode and the allowed apps. You can change them later in the bot's settings.") {
                     ForEach(Array(BotTemplate.allCases.enumerated()), id: \.offset) { i, t in
-                        MSChoice(label: t.title, description: Self.summary(t), selected: template == t, separated: i > 0) {
+                        MSChoice(label: BotProactiveSettings.template(t) != nil ? "\(t.title) ✦" : t.title,
+                                 description: Self.summary(t), selected: template == t, separated: i > 0) {
                             template = t
+                            proactiveOn = BotProactiveSettings.template(t) != nil
                         }
                     }
                 }
@@ -53,6 +57,10 @@ struct MobileNewBotSheet: View {
                             .accessibilityLabel("Avatar emoji")
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 58)
+                }
+                MSSection(footer: proactiveOn ? BotProactiveText.summary(proactiveSettings) : "The bot only answers what it receives. You can turn this on later in its settings.") {
+                    MSSwitch(icon: "sparkle", label: "Proactive", subtitle: proactiveOn ? "Checks in and writes first" : nil,
+                             isOn: $proactiveOn.animation(.spring(response: 0.3, dampingFraction: 0.9)))
                 }
                 MobileBotEngineSection(store: store, engine: $engine, refusal: refusal)
                 if let failure {
@@ -86,6 +94,12 @@ struct MobileNewBotSheet: View {
         .onChange(of: store.providers) { _, _ in if engine.kind.isEmpty { pickDefaultProvider() } }
         // A new pick answers the refusal it was shown for.
         .onChange(of: engine) { _, _ in refusal = nil }
+    }
+
+    private var proactiveSettings: BotProactiveSettings {
+        var s = BotProactiveSettings.template(template) ?? BotProactiveSettings()
+        s.enabled = proactiveOn
+        return s
     }
 
     /// What the template prefills (crates/fondation-bots/src/templates.rs).
@@ -134,13 +148,20 @@ struct MobileNewBotSheet: View {
         Task {
             let result = await store.createBot(name: finalName, avatar: avatar.trimmingCharacters(in: .whitespacesAndNewlines),
                                                template: template, engine: engine)
-            creating = false
             switch result {
-            case .success(let bot): onCreated(bot)
+            case .success(let bot):
+                // The daemon applied the template's proactive settings; a changed switch is saved over them.
+                if proactiveOn != (BotProactiveSettings.template(template) != nil) {
+                    _ = await store.saveBotProactiveSettings(bot.id, proactiveSettings)
+                }
+                creating = false
+                onCreated(bot)
             case .failure(let e) where e.engineField(nativeEngine: engine.isNative) != nil:
+                creating = false
                 // Shown under its field (model, key...), not at the bottom.
                 refusal = e
             case .failure(let e):
+                creating = false
                 // Any other refusal, the API token one included, at the bottom (I6).
                 failure = e.status == 0 ? "The daemon did not answer. Try again." : e.displayMessage
             }

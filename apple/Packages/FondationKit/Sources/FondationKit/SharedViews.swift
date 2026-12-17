@@ -638,8 +638,13 @@ public struct TurnItemRow: View {
             TimelineApprovalRow(item: item, callbacks: callbacks)
 
         case "user_input_request":
-            // T3 : on répond dans le tiroir du composer ; la timeline garde la trace.
-            TimelineQuestionRecordRow(item: item)
+            // T3 : on répond dans le tiroir du composer ; la timeline garde la trace. Un
+            // questionnaire réglé montre ses questions et les réponses données.
+            if item.kind.answer != nil, !(item.kind.questions ?? []).isEmpty {
+                QuestionFormSummary(item: item, layout: .mac)
+            } else {
+                TimelineQuestionRecordRow(item: item)
+            }
 
         case "secret_request":
             SecretRequestCard(item: item, callbacks: callbacks)
@@ -898,7 +903,13 @@ struct TimelineUserMessageRow: View {
     @State private var skills: [ComposerCatalogEntry] = []
 
     private static let collapsedLines = 12
+    /// The whole message, as sent (Copy, Edit from here).
     private var text: String { item.kind.text ?? "" }
+    /// A chat started from Health carries a `<health_summary>` block after the question: the
+    /// bubble shows the question, the block is drawn as a chip under it.
+    private var healthSplit: (summary: HealthSummaryAttachment?, rest: String) { HealthSummaryAttachment.extract(text) }
+    /// What the bubble shows: the message without the health summary.
+    private var shownText: String { healthSplit.rest }
     /// T3 iOS ThreadFeed : un message d'un autre agent ou d'une automatisation se replie sur une ligne.
     @State private var foldOpen = false
     private var senderFold: TimelineSenderFold? { TimelineSenderFold(sender: item.kind.sender) }
@@ -908,7 +919,7 @@ struct TimelineUserMessageRow: View {
     }
 
     /// [ios-screens] liens « Assistant quote » du message (ScreensAssistantCitation.swift).
-    private var cited: (citations: [AssistantCitation], rest: String) { AssistantCitation.collect(text) }
+    private var cited: (citations: [AssistantCitation], rest: String) { AssistantCitation.collect(shownText) }
     /// [ios-screens] liens de contexte du message (ScreensComposerContext.swift).
     private var contextRefs: (references: [ComposerContextRecord.Reference], rest: String) { ComposerContextRecord.collect(cited.rest) }
 
@@ -926,7 +937,7 @@ struct TimelineUserMessageRow: View {
                     callbacks.onOpenFile(path)
                 }
                     .task(id: text) {
-                        guard text.contains("$"), let store,
+                        guard shownText.contains("$"), let store,
                               let projectId = store.currentPage?.thread.projectId else { return }
                         skills = await SkillMentionCatalog.shared.load(store: store, projectId: projectId)
                     }
@@ -945,7 +956,7 @@ struct TimelineUserMessageRow: View {
             }
     }
     private var isLong: Bool {
-        text.count > 900 || text.components(separatedBy: "\n").count > Self.collapsedLines + 2
+        shownText.count > 900 || shownText.components(separatedBy: "\n").count > Self.collapsedLines + 2
     }
 
     @Environment(\.timelineMobileActions) private var mobile
@@ -958,7 +969,7 @@ struct TimelineUserMessageRow: View {
                     // T3 : en-tête et message dans la même bulle.
                     VStack(alignment: .leading, spacing: 0) {
                         TimelineSenderFoldHeader(fold: fold, summary: foldSummary, expanded: $foldOpen)
-                        if foldOpen && !text.isEmpty {
+                        if foldOpen && !shownText.isEmpty {
                             messageText.padding(.horizontal, 14).padding(.bottom, 10)
                         }
                     }
@@ -966,7 +977,7 @@ struct TimelineUserMessageRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 } else if let sender = item.kind.sender { TimelineMessageSenderHeader(sender: sender) }
                 if senderFold == nil || foldOpen {
-                if senderFold == nil && !text.isEmpty {
+                if senderFold == nil && !shownText.isEmpty {
                     messageText
                     .padding(.horizontal, mobile ? 14 : 12)
                     .padding(.vertical, 10)
@@ -975,6 +986,9 @@ struct TimelineUserMessageRow: View {
                     .overlay { if item.kind.sender?.attribution == "guest" { Color(red: 0.85, green: 0.27, blue: 0.94).opacity(0.14).allowsHitTesting(false) } }
                     // [chat-ui] iPhone : bulle douce, plus ronde (apps ChatGPT / Claude).
                     .clipShape(RoundedRectangle(cornerRadius: mobile ? 20 : 14, style: .continuous))
+                }
+                if let health = healthSplit.summary {
+                    HealthSummaryChip(summary: health, id: item.id)
                 }
                 if let atts = item.kind.attachments, !atts.isEmpty {
                     TimelineMessageAttachments(attachments: atts)

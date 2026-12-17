@@ -66,6 +66,17 @@ struct MobileTimelineRows {
     var rows: [MobileTimelineRowSpec]
     var content: (Int) -> AnyView = { _ in AnyView(EmptyView()) }
     var token: (Int) -> MobileTimelineToken = { _ in MobileTimelineToken() }
+    /// Premier élément d'une ligne de bloc et son ordinal (position de lecture enregistrée, ThreadScrollPosition).
+    var firstItem: (Int) -> (id: String?, ordinal: UInt64?) = { _ in (nil, nil) }
+}
+
+/// Position de lecture rapportée par le fil : ligne en haut de l'écran et décalage depuis son haut.
+struct MobileTimelinePosition {
+    let rowId: String
+    let itemId: String?
+    let ordinal: UInt64?
+    let offset: CGFloat
+    let atEnd: Bool
 }
 
 private let timelineSignposter = OSSignposter(subsystem: "com.ultra.fondation.mobile", category: "timeline")
@@ -83,6 +94,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
     /// de l'utilisateur, posée en haut de l'écran une fois par ouverture (T3 openThreadsAtLastUserMessage).
     var openThreadId: String? = nil
     var openAnchorId: String? = nil
+    /// Restauration après un crash ou une éviction (ThreadScrollRestore) : ligne remise en haut de l'écran,
+    /// `restoreOffset` points sous son haut, une fois par fil. `onRestored` : posée (ou abandonnée, geste avant).
+    var restoreThreadId: String? = nil
+    var restoreRowId: String? = nil
+    var restoreOffset: CGFloat = 0
+    var onRestored: () -> Void = {}
+    /// Position de lecture à chaque changement (le receveur regroupe les écritures).
+    var onPosition: ((MobileTimelinePosition) -> Void)? = nil
     let onFarFromEnd: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -104,6 +123,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
         c.onFarFromEnd = onFarFromEnd
         c.setBottomInset(context.environment.mobileFloatingBottomInset) // [chat-ui] composer flottant
         c.setOpenAnchor(thread: openThreadId, id: openAnchorId) // [w4]
+        c.setRestore(thread: restoreThreadId, row: restoreRowId, offset: restoreOffset)
+        c.onRestored = onRestored
+        c.onPosition = onPosition
         c.apply(model)
         if scrollToEndToken != c.lastScrollToken {
             c.lastScrollToken = scrollToEndToken
@@ -150,34 +172,108 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private var openThread: String?
         private var openAnchor: String?
         private var openAnchorDone = false
+        /// Row placed at the top by the open anchor or a restore, held there until the user scrolls:
+        /// rows above or below it that resize later (an image going from its 4:3 placeholder to its real
+        /// ratio on a slow link) move the offset with it. Without this, a short tail under the anchor
+        /// counted as "at the end", and growing images below dragged the view down by a screen.
+        private var heldAnchor: (id: String, offset: CGFloat?)?
 
         func setOpenAnchor(thread: String?, id: String?) {
             if thread != openThread {
                 openThread = thread
                 openAnchorDone = false
+                heldAnchor = nil
             }
             openAnchor = id
         }
 
         /// Pose l'ancre en haut de l'écran dès que sa ligne existe ; sans ancre, rien ne change (fin du fil).
         private func applyOpenAnchor() {
+            if applyRestore() { return }
             guard !openAnchorDone, let id = openAnchor, index[id] != nil else { return }
             openAnchorDone = true
             DispatchQueue.main.async { [weak self] in _ = self?.scrollToTop(id: id) }
         }
 
-        /// Défile pour que la ligne commence en haut de l'écran, sa suite (la réponse) dessous.
+        /// Position restaurée (crash, éviction) : prime sur l'ancre d'ouverture. Un geste de l'utilisateur
+        /// avant qu'elle soit prête l'annule.
+        private var restoreThread: String?
+        private var restoreRow: String?
+        private var restoreOffset: CGFloat = 0
+        private var restoreDone = false
+        private var userDragged = false
+        var onRestored: () -> Void = {}
+        var onPosition: ((MobileTimelinePosition) -> Void)?
+        private var lastPosition: (row: String, offset: CGFloat, atEnd: Bool)?
+
+        func setRestore(thread: String?, row: String?, offset: CGFloat) {
+            if thread != restoreThread {
+                restoreThread = thread
+                restoreDone = false
+                userDragged = false
+                heldAnchor = nil
+            }
+            restoreRow = row
+            restoreOffset = offset
+        }
+
+        private func applyRestore() -> Bool {
+            guard !restoreDone, let row = restoreRow, index[row] != nil else { return false }
+            restoreDone = true
+            openAnchorDone = true
+            let done = onRestored
+            if userDragged { done(); return true }
+            let offset = restoreOffset
+            DispatchQueue.main.async { [weak self] in
+                _ = self?.scrollToTop(id: row, offset: offset)
+                done()
+            }
+            return true
+        }
+
+        /// Rapporte la ligne en haut de l'écran quand elle change (au repos en fin de fil : seulement l'arrivée).
+        private func reportPosition(_ sv: UIScrollView) {
+            guard let onPosition, !pendingEnd, sv.bounds.width > 0, !ids.isEmpty, ys.count == ids.count else { return }
+            let atEnd = distanceToEnd(sv) < 2
+            if atEnd, lastPosition?.atEnd == true { return }
+            let topY = sv.contentOffset.y + sv.adjustedContentInset.top
+            guard let i = anchorIndex(topY: topY) else { return }
+            let off = (topY - ys[i]).rounded()
+            if let l = lastPosition, l.row == ids[i], l.atEnd == atEnd, abs(l.offset - off) < 1 { return }
+            lastPosition = (ids[i], off, atEnd)
+            // Ligne fixe en haut (chargement, en-tête d'un fil vide) : rien à retrouver, sauf la fin du fil.
+            guard atEnd || specs[ids[i]]?.fixed == nil else { return }
+            let first = specs[ids[i]].flatMap { $0.fixed == nil ? blockFirstItem($0.block) : nil }
+            onPosition(MobileTimelinePosition(rowId: ids[i], itemId: first?.id, ordinal: first?.ordinal, offset: off, atEnd: atEnd))
+        }
+
+        /// Défile pour que la ligne commence en haut de l'écran, sa suite (la réponse) dessous. `offset` :
+        /// points sous le haut de la ligne (restauration) ; sinon un petit retrait au-dessus d'elle.
         @discardableResult
-        func scrollToTop(id: String) -> Bool {
+        func scrollToTop(id: String, offset: CGFloat? = nil) -> Bool {
             guard let sv = scroll, sv.bounds.width > 0, let i = index[id], i < ys.count else { return false }
             batch {
                 for k in max(0, i - 3)...min(ids.count - 1, i + 6) { measure(ids[k]) }
             }
             adjusting = true
-            let y = min(max(-sv.adjustedContentInset.top, ys[i] - sv.adjustedContentInset.top - 8), endOffset(sv))
-            sv.contentOffset.y = y
+            heldAnchor = (id, offset)
+            sv.contentOffset.y = heldOffset(sv) ?? sv.contentOffset.y
             adjusting = false
             updateMounted()
+            return true
+        }
+
+        /// Offset that puts the held row at its place under the top of the screen, within the content.
+        private func heldOffset(_ sv: UIScrollView) -> CGFloat? {
+            guard let a = heldAnchor, let i = index[a.id], i < ys.count else { return nil }
+            return min(max(-sv.adjustedContentInset.top, ys[i] - sv.adjustedContentInset.top + (a.offset ?? -8)), endOffset(sv))
+        }
+
+        /// Puts the held row back in place after a change of heights or insets. False when no row is held.
+        private func keepHeldAnchor(_ sv: UIScrollView) -> Bool {
+            guard heldAnchor != nil else { return false }
+            guard !sv.isTracking, !sv.isDecelerating else { return true }
+            if let y = heldOffset(sv), abs(sv.contentOffset.y - y) > 0.25 { sv.contentOffset.y = y }
             return true
         }
         private var prewarmScheduled = false
@@ -201,7 +297,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             adjusting = true
             sv.contentInset.bottom = v
             sv.verticalScrollIndicatorInsets.bottom = v
-            if atEnd && !sv.isTracking && !sv.isDecelerating && !pendingEnd { sv.contentOffset.y = endOffset(sv) }
+            if !pendingEnd, !keepHeldAnchor(sv), atEnd, !sv.isTracking, !sv.isDecelerating { sv.contentOffset.y = endOffset(sv) }
             adjusting = was
             if !pendingEnd { updateMounted() }
         }
@@ -234,6 +330,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private var blockContent: (Int) -> AnyView = { _ in AnyView(EmptyView()) }
         private var blockToken: (Int) -> MobileTimelineToken = { _ in MobileTimelineToken() }
+        private var blockFirstItem: (Int) -> (id: String?, ordinal: UInt64?) = { _ in (nil, nil) }
 
         private func content(_ spec: MobileTimelineRowSpec?) -> AnyView {
             guard let spec else { return AnyView(EmptyView()) }
@@ -251,6 +348,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let preAnchor = currentAnchor()
             blockContent = model.content
             blockToken = model.token
+            blockFirstItem = model.firstItem
             let t0 = MobileTimelineMetrics.enabled ? CACurrentMediaTime() : 0
             defer {
                 if MobileTimelineMetrics.enabled {
@@ -369,6 +467,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
 
         func teardown() {
+            heightTick.invalidate()
+            pendingHeights.removeAll()
             for id in Array(hosts.keys) { dropHost(id) }
             pool.removeAll()
         }
@@ -582,11 +682,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 let f = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
                 if host.view.frame != f { host.view.frame = f }
             }
-            if atEnd && !sv.isTracking && !sv.isDecelerating && !pendingEnd {
+            if !pendingEnd && keepHeldAnchor(sv) {
+                // Held row: rows above and below it moved, it did not.
+            } else if atEnd && !sv.isTracking && !sv.isDecelerating && !pendingEnd {
                 sv.contentOffset.y = endOffset(sv)
             } else if abs(pendingOffsetDelta) > 0.25 {
                 sv.contentOffset.y += pendingOffsetDelta
             }
+            clampPastEnd(sv)
             pendingOffsetDelta = 0
             if !pendingEnd { updateMounted() }
             adjusting = wasAdjusting
@@ -625,12 +728,15 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let wasAdjusting = adjusting
             adjusting = true
             rebuild()
-            if atEnd && !sv.isTracking && !sv.isDecelerating {
+            if !pendingEnd && keepHeldAnchor(sv) {
+                // Held row stays in place.
+            } else if atEnd && !sv.isTracking && !sv.isDecelerating {
                 sv.contentOffset.y = endOffset(sv)
             } else if let id = anchorId, let old, let i = index[id], i < ys.count {
                 let d = ys[i] - old
                 if abs(d) > 0.25 { sv.contentOffset.y += d }
             }
+            clampPastEnd(sv)
             updateMounted()
             adjusting = wasAdjusting
         }
@@ -643,10 +749,39 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let h = max(1, ceil(raw))
             if let old = heights.height(id, width: w), abs(old - h) < 0.5 { return }
             guard !pendingEnd else { heights.set(id, width: w, height: h); return }
-            if adjusting {
-                DispatchQueue.main.async { [weak self] in self?.batch { self?.setHeight(id, h) } }
-            } else {
-                batch { setHeight(id, h) }
+            if ChatPerfFlags.streamBaseline {
+                if adjusting {
+                    DispatchQueue.main.async { [weak self] in self?.batch { self?.setHeight(id, h) } }
+                } else {
+                    batch { setHeight(id, h) }
+                }
+                return
+            }
+            // Perf: a streaming reply reports a new height at each chunk. Heights land at the next display
+            // frame, all in one batch: one content size, frame and scroll change per frame at most.
+            pendingHeights[id] = h
+            heightTick.schedule()
+        }
+
+        private var pendingHeights: [String: CGFloat] = [:]
+        private lazy var heightTick = MobileTimelineFrameTick { [weak self] in self?.flushHeights() }
+
+        private func flushHeights() {
+            guard !pendingHeights.isEmpty, let sv = scroll else { return }
+            if adjusting { heightTick.schedule(); return }
+            let pending = pendingHeights
+            pendingHeights.removeAll()
+            let w = sv.bounds.width
+            if pendingEnd {
+                for (id, h) in pending { heights.set(id, width: w, height: h) }
+                return
+            }
+            batch {
+                for (id, h) in pending where mounted.contains(id) {
+                    guard let host = hosts[id], abs(host.view.bounds.width - w) < 0.5 else { continue }
+                    if let old = heights.height(id, width: w), abs(old - h) < 0.5 { continue }
+                    setHeight(id, h)
+                }
             }
         }
 
@@ -657,11 +792,11 @@ struct MobileTimelineCollection: UIViewRepresentable {
             if abs(sv.bounds.height - lastHeight) > 0.5 {
                 let wasStuck = stuckToEnd
                 lastHeight = sv.bounds.height
-                if wasStuck && !pendingEnd && !sv.isTracking {
+                if (wasStuck || heldAnchor != nil) && !pendingEnd && !sv.isTracking {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, let sv = self.scroll else { return }
                         self.adjusting = true
-                        sv.contentOffset.y = self.endOffset(sv)
+                        if !self.keepHeldAnchor(sv) { sv.contentOffset.y = self.endOffset(sv) }
                         self.adjusting = false
                         self.updateMounted()
                     }
@@ -784,8 +919,19 @@ struct MobileTimelineCollection: UIViewRepresentable {
             max(-s.adjustedContentInset.top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
         }
 
+        /// A row above or on screen got shorter (an image going from its 4:3 placeholder to its real
+        /// ratio) while the view was not stuck to the end (open anchor, user scrolled): the content
+        /// shrank under the offset and left a blank screen above the composer until the next scroll.
+        /// Keeps the offset within the content; an offset higher up (user reading history) is untouched.
+        private func clampPastEnd(_ sv: UIScrollView) {
+            guard !sv.isTracking, !sv.isDecelerating else { return }
+            let end = endOffset(sv)
+            if sv.contentOffset.y > end + 0.5 { sv.contentOffset.y = end }
+        }
+
         func scrollToEnd(animated: Bool) {
             guard let sv = scroll, !ids.isEmpty, sv.bounds.width > 0 else { return }
+            heldAnchor = nil
             adjusting = true
             measureTail()
             rebuild()
@@ -803,6 +949,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 for k in max(0, i - 3)...min(ids.count - 1, i + 3) { measure(ids[k]) }
             }
             scrollTarget = animated ? id : nil
+            heldAnchor = nil
             sv.setContentOffset(CGPoint(x: 0, y: centeredOffset(i, sv)), animated: animated)
             return true
         }
@@ -858,6 +1005,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
             if focusId != nil { checkFocus() }
             if !adjusting { stuckToEnd = distanceToEnd(s) < 2 }
+            reportPosition(s)
             let isFar = distanceToEnd(s) > 240
             if isFar != far {
                 far = isFar
@@ -865,6 +1013,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
         }
 
+        func scrollViewWillBeginDragging(_ s: UIScrollView) {
+            userDragged = true
+            heldAnchor = nil
+        }
+        func scrollViewShouldScrollToTop(_ s: UIScrollView) -> Bool {
+            heldAnchor = nil
+            return true
+        }
         func scrollViewDidEndDecelerating(_ s: UIScrollView) { schedulePrewarm(after: 0.15) }
         func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate: Bool) {
             if !willDecelerate { schedulePrewarm(after: 0.15) }
@@ -879,6 +1035,32 @@ final class MobileTimelineScrollView: UIScrollView {
     override func layoutSubviews() {
         onLayout?()
         super.layoutSubviews()
+    }
+}
+
+/// Display link à un coup : `action` à la prochaine image après `schedule()` (en pause entre deux).
+@MainActor
+final class MobileTimelineFrameTick: NSObject {
+    private var link: CADisplayLink?
+    private let action: () -> Void
+
+    init(_ action: @escaping () -> Void) { self.action = action }
+
+    func schedule() {
+        if let link { link.isPaused = false; return }
+        let l = CADisplayLink(target: self, selector: #selector(tick))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    @objc private func tick() {
+        link?.isPaused = true
+        action()
+    }
+
+    func invalidate() {
+        link?.invalidate()
+        link = nil
     }
 }
 

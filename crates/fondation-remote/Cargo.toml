@@ -11,11 +11,14 @@ fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-store = { path = "../fondation-store" }
 fondation-git = { path = "../fondation-git" }
 fondation-bots = { path = "../fondation-bots" }
+fondation-automations = { path = "../fondation-automations" }
 fondation-pty = { path = "../fondation-pty" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-mcp = { path = "../fondation-mcp" }
 fondation-browser = { path = "../fondation-browser" }
 fondation-update = { path = "../fondation-update" }
+# Jumpspace's pure encoder rules (bitrate split, keyframe coalescing): vendor/jumpspace-policy/JUMPSPACE_SYNC.md.
+jumpspace-policy = { path = "../../vendor/jumpspace-policy" }
 axum = { workspace = true, features = ["multipart"] }
 tempfile.workspace = true
 tower-http.workspace = true

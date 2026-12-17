@@ -1,0 +1,95 @@
+{"at":"2026-12-15T23:42:46.230Z","step":"setup","check":"helper copied with a fresh inode","ok":true,"evidence":{"inoInstalled":489704958,"inoCopy":490274749}}
+{"at":"2026-12-15T23:42:46.611Z","step":"setup","check":"temp project ready","ok":true,"evidence":{"repo":"/tmp/fondation-e2e-pilot/proj/notes-app","build":"fondationd 0.1.0 (dc0eb109a1b6)"}}
+{"at":"2026-12-15T23:42:46.629Z","step":"start","check":"throwaway daemon up","ok":true,"evidence":{"ms":16,"port":47920,"pid":7146,"idle_rss_kb":26352}}
+{"at":"2026-12-15T23:42:46.631Z","step":"live","check":"live daemon /api/health","ok":true,"evidence":{"version":"0.1.0","rss_kb":131280}}
+{"at":"2026-12-15T23:42:46.714Z","step":"live","check":"live provider list","ok":true,"evidence":["claude-augura:true","claude-default:true","claude-ska:true","codex-default:true","gemini-acp:true","opencode-acp:true"]}
+{"at":"2026-12-15T23:42:46.756Z","step":"live","check":"live daemon runs the installed helper","ok":true,"evidence":"53508 /Applications/Fondation.app/Contents/Helpers/fondationd up --port 50338 --data-dir /Users/quentin/Library/Application Support/Fondation"}
+{"at":"2026-12-15T23:42:46.810Z","step":"live","check":"installed helper build","ok":true,"evidence":"fondationd 0.1.0 (dc0eb109a1b6)"}
+{"at":"2026-12-15T23:42:46.820Z","step":"project","check":"project and worktree thread created","ok":true,"evidence":{"tid":"thr_93a0c5354e47","provider":"claude-default","run":"idle","worktree":null,"branch":"main"}}
+{"at":"2026-12-15T23:43:17.075Z","step":"turn","check":"turn completed","ok":true,"evidence":{"run_state":{"kind":"completed","run_id":"run_bb6ee7ae5ce2","duration_ms":25526},"marks":{"dispatch_ack_ms":80,"user_item_ms":81,"running_ms":81,"first_provider_event_ms":7927,"first_assistant_ms":13457,"done_ms":25592}}}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"streaming events received on /ws-json","ok":true,"evidence":{"thread_upserted":5,"turn_item_upserted":9}}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"final assistant message","ok":true,"evidence":"`mul` ajouté, `test_mul` ajouté, `CHANGES.md` créé ; `python3 -m unittest -q` passe : 3 tests, tous OK."}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"tool calls recorded","ok":true,"evidence":["thread_created","user_message","command_execution","command_execution","reasoning","assistant_message","checkpoint"]}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"no error item","ok":true,"evidence":[]}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"thread worktree under <data>/worktrees","ok":true,"evidence":"/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47"}
+{"at":"2026-12-15T23:43:17.076Z","step":"turn","check":"change written in the worktree","ok":true,"evidence":["def add(a, b):","def sub(a, b):","def mul(a, b):"]}
+{"at":"2026-12-15T23:43:17.098Z","step":"turn","check":"main checkout untouched","ok":true,"evidence":"clean"}
+{"at":"2026-12-15T23:43:17.121Z","step":"turn","check":"diff shows calc.py and test_calc.py","ok":true,"evidence":200}
+{"at":"2026-12-15T23:43:17.121Z","step":"turn","check":"diff includes untracked CHANGES.md","ok":true,"evidence":"HEAD"}
+{"at":"2026-12-15T23:43:17.126Z","step":"turn","check":"git status ?thread_id= sees the worktree changes","ok":false,"evidence":"{\"is_repo\":true,\"branch\":\"fondation/thr_93a0\",\"dirty_files\":3,\"ahead\":0,\"behind\":0,\"push_hooks\":null,\"has_upstream\":false,\"has_remote\":false}"}
+{"at":"2026-12-15T23:43:17.126Z","step":"turn","check":"git status without thread = project root (clean)","ok":true,"evidence":"{\"is_repo\":true,\"branch\":\"main\",\"dirty_files\":0,\"ahead\":0,\"behind\":0,\"push_hooks\":null,\"has_upstream\":false,\"has_remote\":false}"}
+{"at":"2026-12-15T23:43:17.138Z","step":"turn","check":"usage recorded in usage_ledger","ok":true,"evidence":"claude-default|claude-opus-5-5|6|457|134238|0.4116052|25526|completed|9"}
+{"at":"2026-12-15T23:43:17.140Z","step":"turn","check":"/api/usage answers","ok":true,"evidence":"{\"since_ms\":1797292800000,\"since_day\":\"2026-12-15\",\"totals\":{\"threads\":1,\"messages\":1,\"runs\":1,\"lines_added\":9,\"lines_removed\":1,\"input_tokens\":6,\"output_tokens\":457,\"cache_read_tokens\":134238,\"cache_"}
+{"at":"2026-12-15T23:43:59.582Z","step":"start","check":"throwaway daemon up","ok":true,"evidence":{"ms":229,"port":47920,"pid":14081,"idle_rss_kb":24304}}
+{"at":"2026-12-15T23:43:59.631Z","step":"git","check":"commit through the daemon","ok":true,"evidence":{"output":"[fondation/thr_93a0 6802ac5] Add mul (e2e pilot)\n 3 files changed, 9 insertions(+), 1 deletion(-)\n create mode 100644 CHANGES.md"}}
+{"at":"2026-12-15T23:43:59.658Z","step":"git","check":"commit landed in the thread worktree branch","ok":true,"evidence":{"branch":"fondation/thr_93a0","log":"6802ac5 Add mul (e2e pilot)\n8779835 initial"}}
+{"at":"2026-12-15T23:43:59.678Z","step":"git","check":"worktree clean after commit (untracked included)","ok":true,"evidence":"clean"}
+{"at":"2026-12-15T23:43:59.697Z","step":"git","check":"main branch not moved","ok":true,"evidence":"8779835 initial"}
+{"at":"2026-12-15T23:43:59.709Z","step":"git","check":"commits list (scoped)","ok":true,"evidence":"[{\"sha\":\"6802ac5108ed4744528db96766214d094b0f615c\",\"short_sha\":\"6802ac5\",\"message\":\"Add mul (e2e pilot)\",\"author\":\"Quentin Caron\",\"relative_time\":\"0 seconds ago\"},{\"sha\":\"8779835a8182ecb32ed945d23a00168e6f2bcbd6\",\"short_sha\":\"8779835\",\"message\":\"initial\",\"author\":\"e2e\",\"relative_time\":\"4 minutes ago\"}]"}
+{"at":"2026-12-15T23:44:21.403Z","step":"git","check":"later change on disk","ok":true,"evidence":{"dispatch_ack_ms":3,"user_item_ms":4,"running_ms":4,"first_provider_event_ms":3852,"first_assistant_ms":5816,"done_ms":21349}}
+{"at":"2026-12-15T23:44:21.404Z","step":"git","check":"checkpoints listed","ok":true,"evidence":[{"id":"cp_thr_93a0c5354e47_1797378260993","add":1,"rm":0},{"id":"cp_thr_93a0c5354e47_1797378196365","add":9,"rm":1}]}
+{"at":"2026-12-15T23:44:21.548Z","step":"git","check":"checkpoint revert answered","ok":true,"evidence":{"checkpoint_ordinal":9,"truncated_from":10,"added":0,"removed":0}}
+{"at":"2026-12-15T23:44:21.548Z","step":"git","check":"README change reverted on disk, mul kept","ok":true,"evidence":"# notes-app\nSmall demo app for the Fondation e2e pilot.\n"}
+{"at":"2026-12-15T23:44:21.550Z","step":"git","check":"timeline cut after the checkpoint","ok":true,"evidence":{"before":11,"after":7}}
+{"at":"2026-12-15T23:44:39.115Z","step":"switch","check":"codex turn settled (no silent hang)","ok":true,"evidence":{"run":{"kind":"failed","run_id":"run_cc6c92a7017a","code":"model_not_found","message":"Codex: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.","pre_turn_checkpoint_id":"cp_thr_93a0c5354e47_1797378196365"},"marks":{"dispatch_ack_ms":62,"user_item_ms":63,"running_ms":63,"first_provider_event_ms":61,"first_assistant_ms":null,"done_ms":3930}}}
+{"at":"2026-12-15T23:44:39.116Z","step":"switch","check":"handoff item claude to codex","ok":true,"evidence":{"type":"handoff","from_provider":"claude-default","to_provider":"codex-default","summary":"Portable context handoff from claude-default to codex-default on thread 'E2E pilot'"}}
+{"at":"2026-12-15T23:44:39.116Z","step":"switch","check":"codex failure surfaced in timeline","ok":false,"evidence":{"type":"error","code":"model_not_found","message":"Codex: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.","detail":"The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.","provider_instance_id":"codex-default"}}
+{"at":"2026-12-15T23:44:55.194Z","step":"switch","check":"back on Claude, turn completed","ok":true,"evidence":{"dispatch_ack_ms":2,"user_item_ms":2,"running_ms":2,"first_provider_event_ms":2,"first_assistant_ms":3796,"done_ms":15422}}
+{"at":"2026-12-15T23:44:55.194Z","step":"switch","check":"handoff context kept (answer names mul)","ok":true,"evidence":"mul"}
+{"at":"2026-12-15T23:44:55.194Z","step":"switch","check":"thread provider is claude-default again","ok":true,"evidence":"claude-default"}
+{"at":"2026-12-15T23:46:06.389Z","step":"stop","check":"throwaway daemon stopped","ok":true,"evidence":{"ms":50}}
+{"at":"2026-12-15T23:46:06.625Z","step":"start","check":"throwaway daemon up","ok":true,"evidence":{"ms":235,"port":47920,"pid":28778,"idle_rss_kb":24640}}
+{"at":"2026-12-15T23:49:00.115Z","step":"restart","check":"turn running the sleep command","ok":false}
+{"at":"2026-12-15T23:49:00.169Z","step":"restart","check":"SIGTERM during the turn","ok":true,"evidence":{"stop_ms":52}}
+{"at":"2026-12-15T23:52:00.831Z","step":"restart","check":"daemon back","ok":true,"evidence":{"up_ms":285}}
+{"at":"2026-12-15T23:52:00.832Z","step":"restart","check":"daemon_restarted row in timeline","ok":false,"evidence":["model_not_found","model_not_found"]}
+{"at":"2026-12-15T23:52:00.832Z","step":"restart","check":"turn resumed by the app and settled","ok":false,"evidence":{"run":{"kind":"completed","run_id":"run_2d9494b2aec8","duration_ms":36083},"after_ms":180663}}
+{"at":"2026-12-15T23:52:00.832Z","step":"restart","check":"user message not duplicated, ordinals unique","ok":true,"evidence":{"typed":1}}
+{"at":"2026-12-15T23:52:00.832Z","step":"restart","check":"resumed answer","ok":true,"evidence":"Je lance la commande et relève sa sortie.Elle a affiché `slept`."}
+{"at":"2026-12-15T23:56:07.771Z","step":"restart","check":"turn running the sleep command","ok":true,"evidence":"running"}
+{"at":"2026-12-15T23:56:10.786Z","step":"restart","check":"SIGTERM during the turn","ok":true,"evidence":{"stop_ms":3015}}
+{"at":"2026-12-15T23:56:51.219Z","step":"restart","check":"daemon back","ok":true,"evidence":{"up_ms":220}}
+{"at":"2026-12-15T23:56:51.220Z","step":"restart","check":"daemon_restarted row in timeline","ok":true,"evidence":["daemon_restarted"]}
+{"at":"2026-12-15T23:56:51.220Z","step":"restart","check":"turn resumed by the app and settled","ok":true,"evidence":{"run":{"kind":"completed","run_id":"run_01a27c2294c971f08e7efa1bc82c281a","duration_ms":39916},"after_ms":40433}}
+{"at":"2026-12-15T23:56:51.220Z","step":"restart","check":"user message not duplicated, ordinals unique","ok":true,"evidence":{"typed":1}}
+{"at":"2026-12-15T23:56:51.220Z","step":"restart","check":"resumed answer","ok":true,"evidence":"Commande sans effet de bord, relance sûre.La commande a affiché `slept`. Le premier essai avait été coupé par le redémarrage de Fondation, je l'ai donc relancée."}
+{"at":"2026-12-15T23:58:06.457Z","step":"approval","check":"approval request shown","ok":true,"evidence":{"title":"Run command","command":"echo approved > approval-e2e.txt","run":"awaiting_input","after_ms":4261}}
+{"at":"2026-12-15T23:58:06.458Z","step":"approval","check":"no file before approval","ok":true}
+{"at":"2026-12-15T23:58:06.460Z","step":"approval","check":"step threw","ok":false,"evidence":"Error: dispatch respond_approval: 422 Failed to deserialize the JSON body into the target type: command: unknown variant `type`, expected one of `approve_once`, `approve_session`, `deny` at line 1 column 194\n    at dispatch (file:///Users/quentin/Desktop/Documents/Notes/Project_Ultra/Ultra_OS/Dev%20App/fondation-ultra/scripts/local/e2e-pilot.mjs:92:31)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async Object.approval (file:///Users/quentin/Desktop/Documents/Notes/Project_Ultra/Ultra_OS/Dev%20App/fondation-ultra/scripts/local/e2e-pilot.mjs:442:5)\n    at async file:///Users/quentin/Desktop/Documents/Notes/Project_Ultra/Ultra_OS/Dev%20App/fondation-ultra/scripts/local/e2e-pilot.mjs:572:5"}
+{"at":"2026-12-15T23:58:06.467Z","step":"media","check":"meta of an image in the worktree","ok":true,"evidence":{"bytes":4111,"height":360,"mime":"image/png","name":"e2e-chart.png","path":"/private/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47/design/e2e-chart.png","version":"18f192c19791d11d-100f","width":640}}
+{"at":"2026-12-15T23:58:06.485Z","step":"media","check":"thumbnail fetched","ok":true,"evidence":{"status":200,"type":"image/jpeg","bytes":5828}}
+{"at":"2026-12-15T23:58:06.487Z","step":"media","check":"absolute path inside the worktree accepted","ok":true,"evidence":200}
+{"at":"2026-12-15T23:58:06.489Z","step":"media","check":"image outside every workspace refused","ok":true,"evidence":{"status":403,"body":"{\"error\":\"The image is outside the project folders.\",\"reason\":\"outside-workspace\"}"}}
+{"at":"2026-12-15T23:58:06.491Z","step":"media","check":"traversal / non-image refused","ok":true,"evidence":403}
+{"at":"2026-12-15T23:58:29.863Z","step":"media","check":"assistant message cites the image","ok":true,"evidence":"![e2e chart](design/e2e-chart.png)"}
+{"at":"2026-12-15T23:58:29.865Z","step":"guard","check":"GET /api/health-data","ok":true,"evidence":"{\"categories\":[{\"allowed\":false,\"days\":[],\"id\":\"steps\",\"label\":\"Steps\",\"unit\":\"steps\"},{\"allowed\":false,\"days\":[],\"id\":\"activeEnergy\",\"label\":\"Active energy\",\"unit\":\"kcal\"},{\"allowed\":false,\"days\":[],"}
+{"at":"2026-12-15T23:58:29.866Z","step":"guard","check":"GET /api/health-data/summary","ok":true,"evidence":"{\"summaries\":[{\"average\":null,\"category\":\"steps\",\"changePercent\":null,\"daysWithData\":0,\"from\":\"2026-12-09\",\"granularity\":\"day\",\"label\":\"Steps\",\"max\":null,\"min\":null,\"periodDays\":7,\"previousAverage\":nu"}
+{"at":"2026-12-15T23:58:29.868Z","step":"guard","check":"GET /api/health-data/context","ok":false,"evidence":"{\"error\":\"Health is off on this Mac\"}"}
+{"at":"2026-12-15T23:58:29.870Z","step":"guard","check":"GET /api/notifications/presence","ok":true,"evidence":"{\"now_ms\":1797379109870,\"stale_ms\":75000,\"devices\":[],\"reads\":{}}"}
+{"at":"2026-12-15T23:58:29.872Z","step":"guard","check":"foreign Origin on a POST refused","ok":true,"evidence":{"status":403,"body":"{\"error\":\"Cross-origin requests to the Fondation daemon are not allowed.\"}"}}
+{"at":"2026-12-15T23:58:29.874Z","step":"guard","check":"Origin: null refused","ok":true,"evidence":403}
+{"at":"2026-12-15T23:58:29.874Z","step":"guard","check":"foreign Host refused (DNS rebinding)","ok":false,"evidence":{"status":200,"body":"{\"environment\":{\"environment_id\":\"env_01a27c1380ec75b3bd4109e9d00a479c\",\"name\":\"Mac\",\"hostname\":\"Mac\",\"os\":\"macos\",\"arch\":\"aarch64\",\"always_on\":false,\"protocol_"}}
+{"at":"2026-12-15T23:58:29.876Z","step":"guard","check":"non-local request without bearer refused","ok":true,"evidence":{"status":401,"body":"{\"error\":\"This Fondation daemon needs its API token (Authorization: Bearer) for connections that are not local.\"}"}}
+{"at":"2026-12-15T23:58:29.878Z","step":"guard","check":"non-local request with bearer accepted","ok":true,"evidence":200}
+{"at":"2026-12-15T23:58:29.880Z","step":"guard","check":"wrong bearer refused","ok":true,"evidence":401}
+{"at":"2026-12-15T23:58:29.881Z","step":"guard","check":"health open to non-local","ok":true,"evidence":200}
+{"at":"2026-12-15T23:58:29.882Z","step":"guard","check":"cross-site WebSocket upgrade refused","ok":false,"evidence":"UND_ERR_INVALID_ARG"}
+{"at":"2026-12-15T23:59:10.918Z","step":"guard","check":"GET /api/health-data","ok":true,"evidence":{"status":200,"body":"{\"categories\":[{\"allowed\":false,\"days\":[],\"id\":\"steps\",\"label\":\"Steps\",\"unit\":\"steps\"},{\"allowed\":false,\"days\":[],\"id\":\"activeEnergy\",\"label\":\"Active energy\",\"unit\":\"kcal\"},{\"allowed\":false,\"days\":[],"}}
+{"at":"2026-12-15T23:59:10.921Z","step":"guard","check":"GET /api/health-data/summary","ok":true,"evidence":{"status":200,"body":"{\"summaries\":[{\"average\":null,\"category\":\"steps\",\"changePercent\":null,\"daysWithData\":0,\"from\":\"2026-12-09\",\"granularity\":\"day\",\"label\":\"Steps\",\"max\":null,\"min\":null,\"periodDays\":7,\"previousAverage\":nu"}}
+{"at":"2026-12-15T23:59:10.921Z","step":"guard","check":"GET /api/health-data/context","ok":true,"evidence":{"status":409,"body":"{\"error\":\"Health is off on this Mac\"}"}}
+{"at":"2026-12-15T23:59:10.924Z","step":"guard","check":"GET /api/notifications/presence","ok":true,"evidence":"{\"now_ms\":1797379150923,\"stale_ms\":75000,\"devices\":[],\"reads\":{}}"}
+{"at":"2026-12-15T23:59:10.927Z","step":"guard","check":"foreign Origin on a POST refused","ok":true,"evidence":{"status":403,"body":"{\"error\":\"Cross-origin requests to the Fondation daemon are not allowed.\"}"}}
+{"at":"2026-12-15T23:59:10.930Z","step":"guard","check":"Origin: null refused","ok":true,"evidence":403}
+{"at":"2026-12-15T23:59:10.937Z","step":"guard","check":"foreign Host refused (DNS rebinding)","ok":true,"evidence":"403"}
+{"at":"2026-12-15T23:59:10.939Z","step":"guard","check":"non-local request without bearer refused","ok":true,"evidence":{"status":401,"body":"{\"error\":\"This Fondation daemon needs its API token (Authorization: Bearer) for connections that are not local.\"}"}}
+{"at":"2026-12-15T23:59:10.943Z","step":"guard","check":"non-local request with bearer accepted","ok":true,"evidence":200}
+{"at":"2026-12-15T23:59:10.946Z","step":"guard","check":"wrong bearer refused","ok":true,"evidence":401}
+{"at":"2026-12-15T23:59:10.948Z","step":"guard","check":"health open to non-local","ok":true,"evidence":200}
+{"at":"2026-12-15T23:59:13.963Z","step":"guard","check":"cross-site WebSocket upgrade refused, native upgrade accepted","ok":true,"evidence":{"wsEvil":"403","wsNative":"101"}}
+{"at":"2026-12-16T00:05:26.562Z","step":"scanlog","check":"no panic in daemon log","ok":true,"evidence":[]}
+{"at":"2026-12-16T00:05:26.563Z","step":"scanlog","check":"errors and warnings by kind","ok":true,"evidence":{"WARN fondation_remote::local_guard http_request_refused":13}}
+{"at":"2026-12-16T00:05:59.398Z","step":"stop","check":"throwaway daemon stopped","ok":true,"evidence":{"ms":52}}
+{"at":"2026-12-16T00:05:59.632Z","step":"start","check":"throwaway daemon up","ok":true,"evidence":{"ms":230,"port":47920,"pid":24800,"idle_rss_kb":25136}}
+{"at":"2026-12-16T00:06:14.785Z","step":"stop","check":"throwaway daemon stopped","ok":true,"evidence":{"ms":51}}
+{"at":"2026-12-16T00:06:14.787Z","step":"scanlog","check":"no panic in daemon log","ok":true,"evidence":[]}
+{"at":"2026-12-16T00:06:14.787Z","step":"scanlog","check":"errors and warnings by kind","ok":true,"evidence":{"WARN fondation_remote::local_guard http_request_refused":13}}

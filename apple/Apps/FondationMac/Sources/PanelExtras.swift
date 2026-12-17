@@ -183,7 +183,8 @@ struct ThreadDetailsMoveHandle: View {
                 .frame(width: 10, height: 32)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        // `.borderlessButton` ne dessine que Text/Image : un label T3Icon (tracé) restait invisible.
+        .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .opacity(visible ? 1 : 0.011)
@@ -301,9 +302,11 @@ struct EnvRunOnMenu: View {
                 }
             }
         } label: {
-            T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme)).frame(width: 24, height: 32).contentShape(Rectangle())
+            // 32 pt comme les autres chevrons de la carte : alignés sur la même colonne.
+            T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        // `.borderlessButton` ne dessine que Text/Image : le chevron T3Icon (tracé) restait invisible.
+        .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Run on")
@@ -339,7 +342,7 @@ struct EnvScriptActionsMenu: View {
         } label: {
             T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Script actions")

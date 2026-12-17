@@ -3,6 +3,18 @@ import Foundation
 import os
 import Security
 
+/// Where the account secrets (device keys, session) are read and written. The apps use the
+/// keychain (`AccountKeychain.system`); tests pass a fake, so they never touch a real item.
+/// A read tells "absent" (`notFound`, the only state that means signed out) from a failure.
+public protocol AccountSecretStore: Sendable {
+    func load(service: String, account: String, allowOneTimePrompt: Bool) -> AccountKeychain.Lookup
+    @discardableResult func write(_ data: Data, service: String, account: String) -> Bool
+    func delete(service: String, account: String)
+    /// True when the secrets of this slot live in process memory only (ad-hoc builds): the
+    /// account does not survive a quit.
+    func isEphemeral(account: String) -> Bool
+}
+
 /// Keychain storage of the Fondation account secrets (device keys, session): generic passwords,
 /// this device only, never synced.
 ///
@@ -56,8 +68,26 @@ public enum AccountKeychain {
         }
     }
 
-    public static func read(service: String, account: String) -> Data? {
-        load(service: service, account: account).data
+    /// The account slot of this process: "default", or a test slot from
+    /// FONDATION_ACCOUNT_KEYS_ACCOUNT.
+    public static var currentAccount: String {
+        ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? defaultAccount
+    }
+
+    /// The real keychain, behind `AccountSecretStore`.
+    public static let system: any AccountSecretStore = System()
+
+    struct System: AccountSecretStore {
+        func load(service: String, account: String, allowOneTimePrompt: Bool) -> Lookup {
+            AccountKeychain.load(service: service, account: account, allowOneTimePrompt: allowOneTimePrompt)
+        }
+        func write(_ data: Data, service: String, account: String) -> Bool {
+            AccountKeychain.write(data, service: service, account: account)
+        }
+        func delete(service: String, account: String) {
+            AccountKeychain.delete(service: service, account: account)
+        }
+        func isEphemeral(account: String) -> Bool { AccountKeychain.backend(for: account) == .memory }
     }
 
     /// Loads an item. macOS: data protection keychain first; when it has nothing, the legacy
@@ -386,14 +416,29 @@ public enum AccountKeychain {
             out("seeded_legacy keys=\(keys) session=\(session) device_id=\(id)")
         case "check":
             out("legacy_before keys=\(Legacy.exists(keysService, account)) session=\(Legacy.exists(sessionService, account))")
-            let first = AccountDeviceKeys.loadOrCreate()
-            out("load device_id=\(first.deviceID) error=\(AccountDeviceKeys.loadError ?? "none") notice=\(notice ?? "none")")
-            let session = read(service: sessionService, account: account).map { String(decoding: $0, as: UTF8.self) } ?? "none"
+            func describe(_ r: AccountDeviceKeys.Load) -> String {
+                switch r {
+                case .ready(let k): return "device_id=\(k.deviceID)"
+                case .unavailable(let why): return "unavailable=\(why.title)"
+                }
+            }
+            let first = AccountDeviceKeys.load(account: account)
+            out("load \(describe(first)) notice=\(notice ?? "none")")
+            let session: String
+            switch load(service: sessionService, account: account) {
+            case .found(let d): session = String(decoding: d, as: UTF8.self)
+            case .notFound: session = "none"
+            case .failed(let s): session = "failed(\(s))"
+            case .abandoned: session = "abandoned"
+            }
             out("session=\(session)")
             out("legacy_after keys=\(Legacy.exists(keysService, account)) session=\(Legacy.exists(sessionService, account))")
             out("dp keys=\(dpRead(keysService, account).data != nil) session=\(dpRead(sessionService, account).data != nil)")
-            let again = AccountDeviceKeys.loadOrCreate()
-            out("reload same_identity=\(again.deviceID == first.deviceID)")
+            if case .ready(let a) = first, case .ready(let b) = AccountDeviceKeys.load(account: account) {
+                out("reload same_identity=\(a.deviceID == b.deviceID)")
+            } else {
+                out("reload same_identity=unknown")
+            }
         case "cleanup":
             for svc in [keysService, sessionService, promptedService] {
                 SecItemDelete(dpQuery(svc, account) as CFDictionary)

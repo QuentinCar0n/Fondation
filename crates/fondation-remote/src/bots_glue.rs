@@ -768,7 +768,7 @@ const HELPER_OFF: &str = "none";
 
 #[derive(Debug, PartialEq, Eq)]
 enum HelperChoice {
-    /// `helper_client_from_env()`: the helper socket, or the process client for a path.
+    /// `helper_client_from_env(data_dir)`: the helper socket, or the process client for a path.
     FromEnv,
     Disabled,
 }
@@ -785,7 +785,7 @@ fn socket_helper_allowed() -> bool {
     !cfg!(test)
 }
 
-fn default_helper() -> Arc<dyn HelperClient> {
+fn default_helper(data_dir: &Path) -> Arc<dyn HelperClient> {
     let env = std::env::var("FONDATION_COMPUTER_HELPER").ok();
     match helper_choice(env.as_deref()) {
         HelperChoice::Disabled => Arc::new(NoHelper),
@@ -795,7 +795,7 @@ fn default_helper() -> Arc<dyn HelperClient> {
                 tracing::warn!("bot_helper_socket_refused_in_tests");
                 return Arc::new(NoHelper);
             }
-            helper_client_from_env()
+            helper_client_from_env(data_dir)
         }
     }
 }
@@ -1019,7 +1019,7 @@ pub fn install_full(
     if let Some(bots) = rt.bots.get() {
         return guarded_router(rt, bots.clone());
     }
-    let helper = helper.unwrap_or_else(default_helper);
+    let helper = helper.unwrap_or_else(|| default_helper(rt.store.data_dir()));
     let paths = BotPaths::new(bots_root.unwrap_or_else(BotPaths::default_root));
     let store = Arc::new(BotStore::new(Arc::clone(&rt.store)));
     let approvals = Arc::new(Approvals::new());
@@ -1071,7 +1071,13 @@ pub fn install_full(
         )),
         Arc::clone(&helper),
     );
-    supervisor.set_reply_hook(channels.clone());
+    // Heartbeat and briefing entries end in the proactive hook (SPEC 13.2); every other entry
+    // goes on to the channels.
+    supervisor.set_reply_hook(fondation_bots::proactive::hook(
+        Arc::clone(&store),
+        paths.clone(),
+        channels.clone(),
+    ));
     // Bot team (P4): the room thread and the notices go through the daemon's team host. The
     // supervisor hands each finished turn to the team (room report) and the global stop.
     let team = Arc::new(fondation_bots::team::TeamService::new(
@@ -1110,6 +1116,7 @@ pub fn install_full(
         bots.supervisor.start();
         spawn_journal_sweep(bots.clone());
         start_channels(&bots);
+        fondation_bots::proactive::start(&bots);
     } else {
         tracing::warn!("bot_supervisor_not_started");
     }
@@ -1296,6 +1303,11 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
         ["", "api", "bots", _] => method == Method::PATCH || method == Method::DELETE,
         ["", "api", "bots", _, "inbox" | "resume"] => method == Method::POST,
         ["", "api", "bots", _, "memory"] => method == Method::PUT,
+        // Proactive (SPEC 13.6): the settings, USER.md and an accepted memory suggestion.
+        ["", "api", "bots", _, "proactive"] | ["", "api", "bots", _, "memory", "user"] => {
+            method == Method::PUT
+        }
+        ["", "api", "bots", _, "memory", "suggestions", _, "accept"] => method == Method::POST,
         ["", "api", "bots", "native", "keys", _] => {
             method == Method::PUT || method == Method::DELETE
         }

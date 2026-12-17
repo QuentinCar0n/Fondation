@@ -950,7 +950,21 @@ struct TimelineExtras: ViewModifier {
     let store: FondationStoreViewModel
     /// Hauteur du composer flottant posé sur le bas du fil : le bouton "Scroll to end" se pose au-dessus.
     var bottomInset: CGFloat = 0
+    /// AppKit timeline (TimelineAppKit.swift): its jumps and its "far from the end" state; nil for the
+    /// SwiftUI timeline, driven by `proxy`.
+    var controller: MacTimelineController? = nil
     @State private var atBottom = true
+
+    private var showsScrollToEnd: Bool { controller.map { $0.farFromEnd } ?? !atBottom }
+
+    private func jump(to id: String, anchor: UnitPoint, animated: Bool) {
+        if let controller {
+            controller.scroll(to: id, anchor: anchor == .top ? .top : .center, animated: animated)
+        } else {
+            TimelineTailWindow.shared.scroll(proxy, to: id, anchor: anchor, threadId: store.currentPage?.thread.id,
+                                             animation: animated ? .default : nil)
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -969,27 +983,32 @@ struct TimelineExtras: ViewModifier {
                 atBottom = v
             }
             .overlay(alignment: .bottom) {
-                if !atBottom {
-                    ScrollToEndButton { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                if showsScrollToEnd {
+                    ScrollToEndButton {
+                        if let controller { controller.scrollToEnd(animated: true) } else {
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
                         .padding(.bottom, 12 + bottomInset)
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .top) {
+            // Coin haut droit : hors de la colonne de texte du fil et loin du composer.
+            .overlay(alignment: .topTrailing) {
                 ProviderStatusBanner(store: store).padding(.top, 12)
             }
             // "Jump to current" (ReadAloudBar) : défile jusqu'au message lu.
             .onChange(of: VoiceController.active?.jumpRequest) { _, _ in
                 guard let text = VoiceController.active?.currentText,
                       let item = store.currentPage?.items.last(where: { $0.kind.text == text }) else { return }
-                withAnimation { proxy.scrollTo(item.id, anchor: .center) }
+                jump(to: item.id, anchor: .center, animated: true)
             }
             .task(id: store.baseURL) { MacActiveDaemon.track(store) }
             .task(id: store.currentPage?.thread.id) {
                 // Capture : remonte en haut du fil pour montrer "Scroll to end".
                 guard debugEnv["FONDATION_SCROLL_TOP"] == "1", let first = store.currentPage?.items.first?.id else { return }
                 try? await Task.sleep(for: .milliseconds(900))
-                proxy.scrollTo(first, anchor: .top)
+                jump(to: first, anchor: .top, animated: false)
             }
     }
 }
@@ -1016,21 +1035,42 @@ struct ScrollToEndButton: View {
     }
 }
 
-/// Bannière T3 de l'état du fournisseur du thread : "<Provider> is not set up on this computer"
-/// (Set up <provider>) ou "<Provider> provider status" (Open provider setup, Refresh).
+/// Carte flottante de l'état du fournisseur du thread : "<Provider> is not set up on this computer"
+/// (Set up, Not now) ou "<Provider> is unavailable" (Open provider setup, Refresh), puis
+/// "<Provider> is ready" quand il revient. Elle flotte en haut à droite du fil, hors de la colonne de
+/// texte, avec le logo du fournisseur. Ne s'affiche que si le démon ne trouve vraiment pas le
+/// fournisseur (binaire introuvable après la résolution du PATH). Fermée, elle ne revient pour ce
+/// fournisseur qu'après un changement de son état (version, disponibilité, connexion).
 struct ProviderStatusBanner: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
-    @State private var dismissed: Set<String> = []
     @State private var refreshing = false
     /// Fournisseurs vus indisponibles ; celui du thread qui redevient prêt montre "<Provider> is ready".
     @State private var wasUnavailable: Set<String> = []
     @State private var ready: ProviderInstanceStatus?
+    /// Bascule pour relire les fermetures mémorisées (UserDefaults) après un clic.
+    @State private var dismissTick = 0
+
+    static func dismissKey(_ id: String) -> String { "providerBannerDismissed.\(id)" }
+
+    /// Signature de l'état montré : une fermeture vaut pour cet état seulement.
+    static func signature(_ p: ProviderInstanceStatus) -> String {
+        "\(p.available)|\(p.version ?? "")|\(p.authRequired ?? "")|\(p.binary ?? "")"
+    }
+
+    private func isDismissed(_ p: ProviderInstanceStatus) -> Bool {
+        _ = dismissTick
+        return UserDefaults.standard.string(forKey: Self.dismissKey(p.instanceId)) == Self.signature(p)
+    }
+
+    private func dismiss(_ p: ProviderInstanceStatus) {
+        UserDefaults.standard.set(Self.signature(p), forKey: Self.dismissKey(p.instanceId))
+        withAnimation(.easeOut(duration: 0.18)) { dismissTick += 1 }
+    }
 
     private var provider: ProviderInstanceStatus? {
         let id = store.selectedThread?.providerInstanceId
-        if let forced = debugEnv["FONDATION_PROVIDER_BANNER"], let p = store.providers.first(where: { $0.instanceId == id }) ?? store.providers.first {
-            _ = forced
+        if debugEnv["FONDATION_PROVIDER_BANNER"] != nil, let p = store.providers.first(where: { $0.instanceId == id }) ?? store.providers.first {
             return p
         }
         guard let id, let p = store.providers.first(where: { $0.instanceId == id }), !p.available else { return nil }
@@ -1039,12 +1079,19 @@ struct ProviderStatusBanner: View {
 
     var body: some View {
         Group {
-            if let p = provider, !dismissed.contains(p.instanceId) {
-                errorBanner(p)
+            if let p = provider, debugEnv["FONDATION_PROVIDER_BANNER"] != nil || !isDismissed(p) {
+                errorCard(p).transition(.move(edge: .top).combined(with: .opacity))
             } else if let r = ready, r.instanceId == store.selectedThread?.providerInstanceId {
-                readyBanner(r)
+                readyCard(r)
+                    .transition(.opacity)
+                    // Annonce courte : se ferme seule.
+                    .task(id: r.instanceId) {
+                        try? await Task.sleep(for: .seconds(6))
+                        withAnimation(.easeOut(duration: 0.2)) { ready = nil }
+                    }
             }
         }
+        .animation(.snappy(duration: 0.25), value: provider?.instanceId)
         .onChange(of: store.providers) { _, list in
             for p in list {
                 if !p.available { wasUnavailable.insert(p.instanceId) }
@@ -1053,91 +1100,104 @@ struct ProviderStatusBanner: View {
         }
     }
 
-    /// T3 : bannière "provider ready" après une installation ou une connexion réussie.
-    private func readyBanner(_ p: ProviderInstanceStatus) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "checkmark.circle").font(.system(size: 14)).foregroundStyle(T3.done)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(p.label) is ready").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
-                Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
-                    .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-            }
-            Spacer(minLength: 0)
-            Button { ready = nil } label: {
-                T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss \(p.label) provider ready")
+    private func logo(_ p: ProviderInstanceStatus) -> some View {
+        ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 10) {
+            AgentLogo(id: p.logoKey, label: p.label, size: 22)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.08)))
-        .frame(maxWidth: 560)
-        .padding(.horizontal, 16)
+        .frame(width: 22, height: 22)
     }
 
-    private func errorBanner(_ p: ProviderInstanceStatus) -> some View {
-        Group {
-            let installed = debugEnv["FONDATION_PROVIDER_BANNER"].map { $0 == "error" } ?? (p.version != nil)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: installed ? "exclamationmark.circle" : "arrow.down.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(installed ? T3.removed : T3.fgMuted(scheme))
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(installed ? "\(p.label) provider status" : "\(p.label) is not set up on this computer")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme))
-                    if installed {
-                        Text("\(p.label) provider is unavailable.")
-                            .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(3)
-                        HStack(spacing: 12) {
-                            Spacer(minLength: 0)
-                            Button("Open provider setup") { ComposerCommands.post("settings") }
-                                .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .padding(14)
+            .frame(width: 340, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.16), radius: 18, y: 8)
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .padding(.trailing, 16)
+    }
+
+    private func closeButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            T3Icon(name: .x, size: 11, color: T3.fgMuted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Dismiss")
+        .accessibilityLabel(label)
+    }
+
+    /// T3 : carte "provider ready" après une installation ou une connexion réussie.
+    private func readyCard(_ p: ProviderInstanceStatus) -> some View {
+        card {
+            HStack(alignment: .top, spacing: 12) {
+                logo(p)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(T3.done)
+                        Text("\(p.label) is ready").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                    }
+                    Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
+                        .font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme))
+                }
+                Spacer(minLength: 0)
+                closeButton("Dismiss \(p.label) provider ready") { ready = nil }
+            }
+        }
+    }
+
+    private func errorCard(_ p: ProviderInstanceStatus) -> some View {
+        let installed = debugEnv["FONDATION_PROVIDER_BANNER"].map { $0 == "error" } ?? (p.version != nil)
+        return card {
+            HStack(alignment: .top, spacing: 12) {
+                logo(p)
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(installed ? "\(p.label) is unavailable" : "\(p.label) is not set up on this computer")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(T3.fg(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(installed ? "It stopped answering its status check. Open its settings to see why."
+                                       : "Install it and sign in. It takes about a minute.")
+                            .font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 8) {
+                        Button(installed ? "Open provider setup" : "Set up \(p.label)") { ComposerCommands.post("settings") }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(OnbColor.onAccent(scheme))
+                            .padding(.horizontal, 10).frame(height: 26)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(OnbColor.accent(scheme)))
+                        if installed {
                             Button {
                                 refreshing = true
                                 Task { await store.refreshProviders(); refreshing = false }
                             } label: {
                                 HStack(spacing: 4) {
-                                    T3Icon(name: .refresh, size: 12, color: T3.fgMuted(scheme))
-                                    Text(refreshing ? "Refreshing..." : "Refresh")
+                                    T3Icon(name: .refresh, size: 11, color: T3.fgMuted(scheme))
+                                    Text(refreshing ? "Refreshing…" : "Refresh")
                                 }
                                 .font(.system(size: 12, weight: .medium))
-                                .padding(.horizontal, 8).frame(height: 24)
-                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(T3.newComposerBorder(scheme)))
+                                .foregroundStyle(T3.fg(scheme))
+                                .padding(.horizontal, 10).frame(height: 26)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(T3.fg(scheme).opacity(0.07)))
                             }
                             .buttonStyle(.plain)
                             .disabled(refreshing)
                             .accessibilityLabel("Refresh \(p.label) provider status")
                         }
-                    } else {
-                        HStack(spacing: 12) {
-                            Text("Install it and sign in. It takes about a minute.")
-                                .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
-                            Button("Set up \(p.label)") { ComposerCommands.post("settings") }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(T3.canvas(scheme))
-                                .padding(.horizontal, 8).frame(height: 24)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(T3.fg(scheme)))
-                        }
+                        Button("Not now") { dismiss(p) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(T3.fgMuted(scheme))
+                            .padding(.horizontal, 6).frame(height: 26)
+                            .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
                     }
                 }
-                Button { dismissed.insert(p.instanceId) } label: {
-                    T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
+                Spacer(minLength: 0)
+                closeButton("Close \(p.label) notice") { dismiss(p) }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.08)))
-            .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 16)
         }
     }
 }
@@ -1834,6 +1894,8 @@ final class PendingQuestionModel {
     var collapsed = false
     /// Envoi en cours (boutons désactivés, comme `isResponding` de T3).
     var responding = false
+    /// Un champ "Other" du questionnaire a le focus : les chiffres y sont tapés, pas choisis.
+    var otherFocused = false
 
     /// Réponse des options : l'option choisie, ou les options cochées jointes par ", " (ordre des options).
     func optionAnswer(_ item: TurnItem) -> String? {
@@ -1853,21 +1915,51 @@ final class PendingQuestionModel {
         error = nil
         collapsed = false
         responding = false
+        otherFocused = false
+    }
+
+    /// Envoie les réponses du questionnaire (`respond_user_input.answers`).
+    func submitForm(_ store: FondationStoreViewModel, item: TurnItem, answers: [String: UserInputAnswerDTO]) {
+        guard let rid = item.kind.requestId, !responding else { return }
+        responding = true
+        error = nil
+        Task {
+            let err = await store.respondUserInput(threadId: item.threadId, requestId: rid, answers: answers)
+            if let err { self.error = err; self.responding = false }
+        }
+    }
+
+    /// "Skip" : ferme le questionnaire sans réponse (`dismiss_user_input`).
+    func dismissForm(_ store: FondationStoreViewModel, item: TurnItem) {
+        guard let rid = item.kind.requestId, !responding else { return }
+        responding = true
+        Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { self.error = e; self.responding = false } }
     }
 }
 
 /// Logique T3 de la question ouverte (ThreadRouteView : `pending-user-input`).
 @MainActor
 enum PendingQuestion {
-    /// Dernière question sans réponse du thread affiché.
+    /// Dernière question sans réponse du thread affiché, tant que son tour l'attend (une question
+    /// d'un tour arrêté ou perdu ne s'affiche plus dans le tiroir).
     static func current(_ store: FondationStoreViewModel) -> TurnItem? {
-        store.currentPage?.items.last { $0.kind.type == "user_input_request" && $0.kind.answer == nil && $0.kind.requestId != nil }
+        guard let page = store.currentPage else { return nil }
+        let q = page.items.last { $0.kind.type == "user_input_request" && $0.kind.answer == nil && $0.kind.requestId != nil }
+        guard let q else { return nil }
+        if page.thread.id == q.threadId, !(page.thread.runState.isAwaitingInput && page.thread.runState.runId == q.runId) {
+            return nil
+        }
+        return q
     }
 
     /// Placeholder T3 du composer pendant une question.
     static func placeholder(_ store: FondationStoreViewModel, fallback: String) -> String {
         guard let q = current(store) else { return fallback }
         if let mq = PendingQuestionModel.shared.question(q) {
+            let name = mq.header.isEmpty ? "this question" : mq.header
+            if (q.kind.questions ?? []).count > 1 || !mq.header.isEmpty {
+                return mq.options.isEmpty ? "Type your answer for \(name)" : "Type another answer for \(name), or press Return to submit"
+            }
             if mq.options.isEmpty { return "Type your answer" }
             return mq.multiSelect
                 ? "Type your own answer, or leave this blank to use the selected options"
@@ -1909,32 +2001,24 @@ enum PendingQuestion {
         Task { await store.respondUserInput(requestId: requestId, answer: value) }
     }
 
-    /// Question suivante si la courante est répondue ; à la dernière, envoi des réponses (T3 `onAdvance`).
+    /// Questionnaire affiché en entier : Return envoie quand tout est répondu, sinon passe à la
+    /// prochaine question sans réponse (qui devient la question active).
     static func advance(_ store: FondationStoreViewModel, item: TurnItem) {
         let m = PendingQuestionModel.shared
-        guard let qs = item.kind.questions, !qs.isEmpty, let rid = item.kind.requestId, !m.responding else { return }
-        let cur = qs[min(m.index, qs.count - 1)]
-        if PendingUserInput.answer(cur, m.drafts[cur.id]) == nil && cur.required != false { return }
-        if m.index < qs.count - 1 { m.index += 1; return }
-        guard let answers = PendingUserInput.answers(qs, m.drafts) else {
-            // Une question plus haut attend encore : on y revient.
-            if let i = qs.firstIndex(where: { PendingUserInput.answer($0, m.drafts[$0.id]) == nil && $0.required != false }) { m.index = i }
+        guard let qs = item.kind.questions, !qs.isEmpty, !m.responding else { return }
+        if let answers = PendingUserInput.answers(qs, m.drafts) {
+            m.submitForm(store, item: item, answers: answers)
             return
         }
-        m.responding = true
-        m.error = nil
-        Task {
-            let err = await store.respondUserInput(threadId: item.threadId, requestId: rid, answers: answers)
-            if let err { m.error = err; m.responding = false }
-        }
+        if let next = QuestionFormCard.nextUnanswered(qs, m.drafts, after: min(m.index, qs.count - 1)) { m.index = next }
     }
 
     static func canSubmit(_ store: FondationStoreViewModel, text: String) -> Bool {
         guard let q = current(store) else { return false }
         let m = PendingQuestionModel.shared
-        if let mq = m.question(q) {
+        if m.question(q) != nil, let qs = q.kind.questions {
             return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || PendingUserInput.answer(mq, m.drafts[mq.id]) != nil || mq.required == false)
+                || PendingUserInput.answers(qs, m.drafts) != nil)
         }
         return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.optionAnswer(q) != nil)
     }
@@ -2022,126 +2106,33 @@ struct ComposerPendingQuestionPanel: View {
 
     @ViewBuilder private var questionBody: some View {
         if let qs = item.kind.questions, !qs.isEmpty {
-            multiQuestionBody(qs)
+            formBody(qs)
         } else {
             singleQuestionBody
         }
     }
 
-    /// Demande à plusieurs volets : en-tête de la question, "i of n", options avec description,
-    /// "Previous question" ; choix unique : passe à la suivante (ou envoie) 200 ms après le choix.
-    private func multiQuestionBody(_ qs: [UserInputQuestionDTO]) -> some View {
-        let i = min(model.index, qs.count - 1)
-        let q = qs[i]
-        let draft = model.drafts[q.id]
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                if !q.header.isEmpty {
-                    Text(q.header).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                }
-                if qs.count > 1 {
-                    Text("\(i + 1) of \(qs.count)").font(.system(size: 12).monospacedDigit())
-                        .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                }
-                Spacer(minLength: 0)
-                if i > 0 {
-                    Button { model.index = i - 1 } label: {
-                        Label("Previous question", systemImage: "chevron.left").font(.system(size: 12))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                    .disabled(model.responding)
-                }
-            }
-            .padding(.top, 2)
-            Text(q.question)
-                .font(.system(size: 14))
-                .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(0.85))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
-            if q.multiSelect && !q.options.isEmpty {
-                Text("Select all that apply")
-                    .font(.system(size: 12))
-                    .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                    .padding(.top, 4)
-            }
-            if !q.options.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(q.options.enumerated()), id: \.offset) { n, opt in
-                        multiOptionRow(n, opt, q: q, on: PendingUserInput.isSelected(q, draft, opt.answerValue), last: i == qs.count - 1)
-                    }
-                }
-                .padding(.top, 6)
-                .padding(.leading, -8)
-            }
-            if let e = model.error {
-                Text(e).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed).padding(.top, 4)
-            }
+    /// Questionnaire en entier (Claude `AskUserQuestion`, Codex `requestUserInput`) : une section par
+    /// question, options avec description et aperçu, champ "Other", Skip et Submit. Défile au-delà
+    /// de 440 pt pour laisser le composer visible.
+    private func formBody(_ qs: [UserInputQuestionDTO]) -> some View {
+        @Bindable var m = model
+        let card = QuestionFormCard(
+            questions: qs, drafts: $m.drafts, active: $m.index, layout: .mac,
+            responding: model.responding, error: model.error,
+            dismissible: item.kind.dismissible == true,
+            otherFocused: $m.otherFocused,
+            onSubmit: { model.submitForm(store, item: item, answers: $0) },
+            onDismiss: { model.dismissForm(store, item: item) })
+            .padding(.leading, 24)
+            .padding(.trailing, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+        return ViewThatFits(in: .vertical) {
+            card
+            ScrollView { card }.scrollIndicators(.automatic)
         }
-        .padding(.leading, 24)
-        .padding(.trailing, 16)
-        .padding(.bottom, 4)
-    }
-
-    private func multiOptionRow(_ n: Int, _ opt: UserInputOptionDTO, q: UserInputQuestionDTO, on: Bool, last: Bool) -> some View {
-        Button {
-            guard !model.responding, let rid = item.kind.requestId else { return }
-            model.drafts[q.id] = PendingUserInput.toggle(q, model.drafts[q.id], opt.answerValue)
-            guard !q.multiSelect else { return }
-            let idx = model.index
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                guard model.requestId == rid, model.index == idx, !model.responding else { return }
-                PendingQuestion.advance(store, item: item)
-            }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                ZStack {
-                    if q.multiSelect {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(ComposerDrawerStyle.text(scheme).opacity(0.55), lineWidth: 1)
-                        if on {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerDrawerStyle.text(scheme))
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(T3.canvas(scheme))
-                        }
-                    } else {
-                        Circle().strokeBorder(ComposerDrawerStyle.text(scheme).opacity(0.55), lineWidth: 1)
-                        if on {
-                            Circle().fill(ComposerDrawerStyle.text(scheme))
-                            Circle().fill(T3.canvas(scheme)).frame(width: 6, height: 6)
-                        }
-                    }
-                }
-                .frame(width: 16, height: 16)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(opt.label)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(on ? 1 : 0.7))
-                    if let d = opt.shownDescription {
-                        Text(d).font(.system(size: 12)).foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if n < 9 {
-                    Text("\(n + 1)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(ComposerDrawerStyle.highlight(scheme)))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ComposerDrawerStyle.outline(scheme)))
-                        .frame(width: 28)
-                }
-            }
-            .padding(.vertical, 6)
-            .padding(.leading, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(model.responding)
-        .accessibilityLabel(opt.label)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .frame(maxHeight: 440)
     }
 
     private var singleQuestionBody: some View {
@@ -2245,6 +2236,20 @@ struct ComposerPendingQuestionPanel: View {
         let multiQs = item.kind.questions ?? []
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { ev in
             let mods = ev.modifierFlags.intersection([.command, .control, .option])
+            // Questionnaire : Tab / Maj+Tab et ← / → changent de question active quand le composer
+            // est vide (le texte tapé garde ses flèches) et qu'aucun champ "Other" n'a le focus.
+            if !multiQs.isEmpty, mods.isEmpty, [48, 123, 124].contains(ev.keyCode), ev.window?.attachedSheet == nil {
+                let composerEmpty = (ev.window?.firstResponder as? NSTextView)?.string.isEmpty ?? true
+                let moved: Bool = MainActor.assumeIsolated {
+                    let m = PendingQuestionModel.shared
+                    guard !m.collapsed, !m.responding, !m.otherFocused, composerEmpty else { return false }
+                    let back = ev.keyCode == 123 || (ev.keyCode == 48 && ev.modifierFlags.contains(.shift))
+                    let n = multiQs.count
+                    m.index = (min(m.index, n - 1) + (back ? n - 1 : 1)) % n
+                    return true
+                }
+                if moved { return nil }
+            }
             // T3 lit `event.key` : le caractère produit (AZERTY : Maj+2 donne "2").
             guard mods.isEmpty, let ch = ev.characters, ch.count == 1, let n = Int(ch),
                   (1...9).contains(n), ev.window?.attachedSheet == nil else { return ev }
@@ -2253,17 +2258,16 @@ struct ComposerPendingQuestionPanel: View {
                 let m = PendingQuestionModel.shared
                 guard !m.collapsed, !m.responding else { return false }
                 if !multiQs.isEmpty {
-                    // Plusieurs questions : le chiffre coche l'option de la question affichée.
-                    let q = multiQs[min(m.index, multiQs.count - 1)]
+                    // Questionnaire : le chiffre coche l'option de la question active (sauf dans un
+                    // champ "Other"), un choix unique passe à la prochaine question sans réponse.
+                    guard !m.otherFocused else { return false }
+                    let i = min(m.index, multiQs.count - 1)
+                    let q = multiQs[i]
                     guard n <= q.options.count else { return false }
                     if !repeatKey {
                         m.drafts[q.id] = PendingUserInput.toggle(q, m.drafts[q.id], q.options[n - 1].answerValue)
-                        if !q.multiSelect {
-                            let idx = m.index, rid = m.requestId
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                guard m.requestId == rid, m.index == idx, !m.responding else { return }
-                                PendingQuestion.advance(store, item: item)
-                            }
+                        if !q.multiSelect, let next = QuestionFormCard.nextUnanswered(multiQs, m.drafts, after: i) {
+                            m.index = next
                         }
                     }
                     return true

@@ -15,7 +15,8 @@ import UIKit
 /// messages and the failed runs' own steps between them. Only the last one of a streak is drawn;
 /// it carries the count.
 public struct TimelineFailureStreaks: Equatable, Sendable {
-    /// Earlier failures of a streak, left out of the feed.
+    /// Earlier failures of a streak, left out of the feed, and the copies of a message that the
+    /// old Retry sent again after a failure (same text and attachments as the failed message).
     public private(set) var hidden: Set<String> = []
     /// Runs of the hidden failures: their steps ("Worked for") leave the feed with them.
     public private(set) var hiddenRuns: Set<String> = []
@@ -28,6 +29,8 @@ public struct TimelineFailureStreaks: Equatable, Sendable {
     public init(_ items: [TurnItem]) {
         let failedRuns = Set(items.lazy.filter { $0.kind.type == "error" }.map(\.runId))
         var current: (id: String, run: String, key: String, count: Int)?
+        // Last message that started a turn: a copy of it sent right after its failure is a retry.
+        var lastPrompt: TurnItem?
         func close() {
             if let c = current, c.count > 1 { counts[c.id] = c.count }
             current = nil
@@ -44,6 +47,13 @@ public struct TimelineFailureStreaks: Equatable, Sendable {
                     close()
                     current = (item.id, item.runId, key, 1)
                 }
+            } else if type == "user_message" {
+                if current != nil, let p = lastPrompt, Self.isResend(item, of: p) {
+                    hidden.insert(item.id)
+                } else if item.kind.isSteer != true {
+                    lastPrompt = item
+                }
+                continue
             } else if Self.quietTypes.contains(type) || (failedRuns.contains(item.runId) && type != "assistant_message") {
                 continue
             } else {
@@ -65,6 +75,15 @@ public struct TimelineFailureStreaks: Equatable, Sendable {
             !streaks.hidden.contains($0.id)
                 && ($0.kind.type == "user_message" || !streaks.hiddenRuns.contains($0.runId))
         }
+    }
+
+    /// `item` is the same message as `prompt` sent again (Retry before the daemon's retry-turn).
+    static func isResend(_ item: TurnItem, of prompt: TurnItem) -> Bool {
+        item.kind.isSteer != true && prompt.kind.isSteer != true
+            && (item.kind.text ?? "") == (prompt.kind.text ?? "")
+            && !(item.kind.text ?? "").isEmpty
+            && (item.kind.attachments ?? []).map(\.hashBlake3) == (prompt.kind.attachments ?? []).map(\.hashBlake3)
+            && item.kind.sender == nil && prompt.kind.sender == nil
     }
 
     static func key(_ item: TurnItem, provider: String?) -> String {
@@ -104,11 +123,15 @@ public struct TimelineFailureItemRow: View {
         let providerId = TimelineFailureStreaks.failedProvider(item, in: items, current: current)
         let provider = providerId.flatMap { id in store?.providers.first { $0.instanceId == id } }
         let count = TimelineFailureStreaks(items).counts[item.id] ?? 1
-        // Retry sends the same text to the same account, while nothing newer was sent and nothing runs.
-        let prompt = items.last { $0.kind.type == "user_message" && $0.ordinal < item.ordinal }
-        let answeredSince = items.contains { $0.kind.type == "user_message" && $0.ordinal > item.ordinal }
+        // Retry runs the same message again on the same account, while nothing newer was sent
+        // and nothing runs. A retry adds no user message: a newer run (another run id after this
+        // row) also means it was already retried.
+        let prompt = items.last { $0.kind.type == "user_message" && $0.kind.isSteer != true && $0.ordinal < item.ordinal }
+        let answeredSince = Self.handledSince(item, in: items)
         let sameAccount = providerId == nil || current == nil || providerId == current
-        let canRetry = prompt?.kind.text?.isEmpty == false && !answeredSince && sameAccount
+        // A restart's row resumes the agent's session instead of sending the message again.
+        let restart = item.kind.code == RestartResume.code
+        let canRetry = (restart || (prompt?.kind.text?.isEmpty == false && sameAccount)) && !answeredSince
             && page?.thread.runState.isWorking != true && store != nil
         TimelineFailureRow(
             item: item,
@@ -116,11 +139,27 @@ public struct TimelineFailureItemRow: View {
             modelId: page?.thread.modelId,
             repeatCount: count,
             onRetry: canRetry ? {
+                if restart {
+                    Task { await store?.resumeAfterRestart(threadId: item.threadId) }
+                    return
+                }
                 guard let store, let prompt, let text = prompt.kind.text else { return }
-                Task { await store.sendTurn(text: text, threadId: item.threadId, attachments: prompt.kind.attachments ?? []) }
+                Task {
+                    await store.retryFailedTurn(threadId: item.threadId, fallbackText: text,
+                                                attachments: prompt.kind.attachments ?? [])
+                }
             } : nil,
             onSwitchAccount: onSwitchAccount
         )
+    }
+
+    /// Whether something happened after the failure `item`: a newer message, or a newer run (a
+    /// retry, which adds no message).
+    nonisolated static func handledSince(_ item: TurnItem, in items: [TurnItem]) -> Bool {
+        items.contains {
+            $0.ordinal > item.ordinal
+                && ($0.kind.type == "user_message" || (!$0.runId.isEmpty && $0.runId != item.runId))
+        }
     }
 
     static func fallbackName(_ id: String) -> String {
@@ -164,11 +203,16 @@ public struct TimelineFailureRow: View {
 
     private var code: String { item.kind.code ?? "" }
     private var isUsageLimit: Bool { code == "usage_limit" }
+    /// A daemon restart stopped the turn: not the agent's failure.
+    private var isRestart: Bool { code == RestartResume.code }
     private var name: String { providerName ?? "The agent" }
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
 
     /// "couldn't respond" or "usage limit reached".
-    var title: String { isUsageLimit ? "\(name) usage limit reached" : "\(name) couldn't respond" }
+    var title: String {
+        if isRestart { return "Interrupted by restart" }
+        return isUsageLimit ? "\(name) usage limit reached" : "\(name) couldn't respond"
+    }
 
     /// The reason after the title: the daemon's plain message, or when the limit resets.
     var reason: String {
@@ -249,7 +293,7 @@ public struct TimelineFailureRow: View {
 
     /// T3 WorkLogLine icon slot: 24 pt, glyph one point under the text size.
     private var glyph: some View {
-        Image(systemName: isUsageLimit ? "clock" : "exclamationmark.triangle")
+        Image(systemName: isRestart ? "arrow.clockwise" : isUsageLimit ? "clock" : "exclamationmark.triangle")
             .font(.system(size: textSize - 1, weight: .regular))
             .foregroundStyle(glyphTint)
             .frame(width: 24, height: 18)
@@ -287,7 +331,7 @@ public struct TimelineFailureRow: View {
         HStack(spacing: 12) {
             if let onRetry {
                 FailureRowAction(title: "Retry", size: textSize - 1, action: onRetry)
-                    .help("Send the same message again to \(name)")
+                    .help(isRestart ? "Resume \(name)'s session where it stopped" : "Send the same message again to \(name)")
             }
             if let onSwitchAccount, Self.suggestsSwitch(code: code) {
                 FailureRowAction(title: "Switch account", size: textSize - 1, action: onSwitchAccount)

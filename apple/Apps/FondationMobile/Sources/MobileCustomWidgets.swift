@@ -92,85 +92,174 @@ final class CustomWidgetsModel {
 
 // MARK: - Onboarding
 
-/// Claude's "Beta: Make your own widgets" sheet: a half-height sheet whose content scrolls, with the two
-/// buttons pinned at the bottom.
+/// Claude's "Beta: Make your own widgets" sheet. Layout, top to bottom: the collage (inset under the grabber,
+/// about 38 percent of the sheet), the Beta badge, title, subtitle and three rows, then the two buttons pinned
+/// at the bottom. The compact detent is sized from the measured text so everything shows without scrolling;
+/// when it cannot (very large Dynamic Type, small phones), the middle scrolls under a soft fade.
 struct MobileWidgetsOnboardingSheet: View {
     var onBrowse: () -> Void
     var onDismiss: () -> Void
     @State private var model = CustomWidgetsModel.shared
+    @State private var detailsHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+    @State private var bottomInset: CGFloat = 0
+    @State private var expanded = false
+    @ScaledMetric(relativeTo: .callout) private var iconWidth: CGFloat = 24
+
+    /// Share of the sheet taken by the hero collage, and its bounds.
+    private static let heroShare: CGFloat = 0.38
+    private static let heroRange: ClosedRange<CGFloat> = 150...340
+    /// Space above the collage so the grabber sits on the sheet, not on the widgets.
+    private static let heroTopInset: CGFloat = 18
+    private static let fadeHeight: CGFloat = 20
+    private static let fallbackHeight: CGFloat = 560
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                MobileWidgetsCollage(templates: model.templates)
-                    .frame(height: 216)
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Beta")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(T3M.primary)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(T3M.primary.opacity(0.16), in: Capsule())
-                        Text("Make your own widgets")
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(T3M.fg)
-                    }
-                    VStack(alignment: .leading, spacing: 16) {
-                        row("square.grid.2x2", "Put what you check every day on your Home Screen. Trip countdowns, tides, unread mail.")
-                        row("arrow.triangle.2.circlepath", "Updates from Gmail, Slack, and more.")
-                        row("paintpalette", "Any color or layout you ask for.")
-                    }
+        GeometryReader { geo in
+            // About 38 percent of the sheet; less when the detent hit its cap, so the text fits before it scrolls.
+            let room = geo.size.height + bottomInset - detailsHeight - footerHeight
+            let share = geo.size.height * Self.heroShare
+            let heroHeight = min(max(detailsHeight > 0 ? min(share, room) : share, Self.heroRange.lowerBound),
+                                 Self.heroRange.upperBound)
+            VStack(spacing: 0) {
+                hero.frame(height: heroHeight)
+                ScrollView {
+                    details
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailsHeight = $0 }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 16)
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .mask(VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fadeHeight)
+                })
+                footer
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
             }
+            .ignoresSafeArea(.container, edges: .bottom)
+            .onAppear { bottomInset = geo.safeAreaInsets.bottom }
+            .onChange(of: geo.safeAreaInsets.bottom) { _, v in bottomInset = v }
         }
-        .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 4) {
-                Button(action: onBrowse) {
-                    Text("Browse templates")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(T3M.screen)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(T3M.fg, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("widgets.onboarding.browse")
-                Button(action: onDismiss) {
-                    Text("Not now")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(T3M.fg)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("widgets.onboarding.notNow")
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-            .background { MWBottomScrim() }
-        }
+        .environment(\.mwInSheet, true)
         .mwScreenBackground()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .presentationDetents([compactDetent, .large], selection: detentSelection)
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
+        .presentationSizing(.form)
+        .modifier(MWOnboardingBackground())
+    }
+
+    /// Derived from `expanded` so the selection always names a detent of the current set, even while the
+    /// compact height follows the measured text.
+    private var detentSelection: Binding<PresentationDetent> {
+        Binding(get: { expanded ? .large : compactDetent }, set: { expanded = $0 == .large })
+    }
+
+    /// Height of the compact detent (the sheet above the home indicator inset): hero plus measured text and
+    /// buttons, the buttons reaching into the inset; capped so a sliver of the app stays visible above it.
+    private var compactHeight: CGFloat {
+        guard detailsHeight > 0, footerHeight > 0 else { return Self.fallbackHeight }
+        let content = (detailsHeight + footerHeight - bottomInset) / (1 - Self.heroShare)
+        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds.height ?? 874
+        return min(content.rounded(.up), (screen * 0.86).rounded())
+    }
+
+    private var compactDetent: PresentationDetent { .height(compactHeight) }
+
+    private var hero: some View {
+        MobileWidgetsCollage(templates: model.templates)
+            .background(T3M.fg.opacity(0.04))
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 0,
+                                              bottomTrailingRadius: 0, topTrailingRadius: 28, style: .continuous))
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.72),
+                                         .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .padding(.horizontal, 10)
+            .padding(.top, Self.heroTopInset)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Beta")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(T3M.primary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(T3M.primary.opacity(0.16), in: Capsule())
+            Text("Make your own widgets")
+                .font(.title.weight(.bold))
+                .foregroundStyle(T3M.fg)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .accessibilityAddTraits(.isHeader)
+            Text("Put what you check every day on your Home Screen.")
+                .font(.callout)
+                .foregroundStyle(T3M.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+            VStack(alignment: .leading, spacing: 12) {
+                row("calendar", "Trip countdowns, tides, GitHub inbox")
+                row("desktopcomputer", "Agent runs, limits, and PRs, live from your Mac")
+                row("paintpalette", "Any color or layout you ask for")
+            }
+            .padding(.top, 18)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 14)
+        .padding(.bottom, Self.fadeHeight)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 2) {
+            Button(action: onBrowse) {
+                Text("Browse templates")
+                    .font(.headline)
+                    .foregroundStyle(T3M.screen)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(T3M.fg, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("widgets.onboarding.browse")
+            Button(action: onDismiss) {
+                Text("Not now")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(T3M.fg)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("widgets.onboarding.notNow")
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        // The content ignores the bottom inset: "Not now" sits about 12 pt above the home indicator.
+        .padding(.bottom, bottomInset > 0 ? max(bottomInset - 22, 10) : 16)
     }
 
     private func row(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 19, weight: .medium))
+                .font(.callout.weight(.medium))
                 .foregroundStyle(T3M.fg)
-                .frame(width: 24)
+                .frame(width: iconWidth)
             Text(text)
-                .font(.system(size: 16))
-                .foregroundStyle(T3M.muted)
+                .font(.callout)
+                .foregroundStyle(T3M.fg.opacity(0.86))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Hero: a tilted grid of real template widgets, faded at the edges, like the Claude sheet's collage.
+/// Liquid Glass on iOS 26, the app background before.
+private struct MWOnboardingBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else { content.presentationBackground(T3M.screen) }
+    }
+}
+
+/// Hero: a tilted grid of real template widgets, like the Claude sheet's collage (the sheet clips and fades it).
 struct MobileWidgetsCollage: View {
     let templates: [CustomWidgetTemplate]
 
@@ -210,11 +299,6 @@ struct MobileWidgetsCollage: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .clipped()
-        .mask(
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
-                                   .init(color: .black, location: 0.78), .init(color: .clear, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        )
         .accessibilityHidden(true)
     }
 }
@@ -576,9 +660,9 @@ struct MobileWidgetsHost: ViewModifier {
             .sheet(item: $route) { r in
                 switch r {
                 case .onboarding:
+                    // Sets its own detents (sized to its text), so no mwSheetChrome here.
                     MobileWidgetsOnboardingSheet(onBrowse: { onboardingSeen = true; route = .gallery },
                                                  onDismiss: { onboardingSeen = true; route = nil })
-                        .mwSheetChrome()
                 case .gallery:
                     NavigationStack {
                         MobileWidgetGalleryScreen(store: store) { w in route = .mine(highlight: w.id) }
@@ -598,20 +682,23 @@ struct MobileWidgetsHost: ViewModifier {
                 if route == nil { route = next } else { route = nil; Task { try? await Task.sleep(for: .milliseconds(450)); route = next } }
             }
             .onReceive(NotificationCenter.default.publisher(for: CustomWidgetNotifications.dismiss)) { _ in route = nil }
-            .task(id: store.isConnected) {
-                if MobileWidgetRenders.requested {
+            .task(id: "\(store.isConnected)|\(MobileDockState.shared.atChatsHome)") {
+                #if DEBUG
+                if MobileWidgetRenders.requested { // design-check renders, Debug builds only
                     await CustomWidgetsModel.shared.load(store.baseURL, templates: true)
                     MobileWidgetRenders.run(templates: CustomWidgetsModel.shared.templates)
                 }
+                #endif
                 // Test hook: FONDATION_WIDGETS=onboarding|gallery|mine opens that screen at launch.
                 if let r = UserDefaults.standard.string(forKey: "FONDATION_WIDGETS") {
                     try? await Task.sleep(for: .milliseconds(1200))
                     route = MobileWidgetsRoute.from(path: r == "mine" ? "" : "/\(r)")
                     return
                 }
-                guard store.isConnected, !onboardingSeen else { return }
+                // Only on the Chats list: never over a thread opened or restored at launch.
+                guard store.isConnected, !onboardingSeen, MobileDockState.shared.atChatsHome else { return }
                 try? await Task.sleep(for: .seconds(2))
-                if route == nil, !onboardingSeen { route = .onboarding }
+                if route == nil, !onboardingSeen, MobileDockState.shared.atChatsHome { route = .onboarding }
             }
             .task(id: "\(store.baseURL.absoluteString)|\(scenePhase == .active)") {
                 // Keeps the App Group copy fresh while the app is open (the extension also pulls on its own).

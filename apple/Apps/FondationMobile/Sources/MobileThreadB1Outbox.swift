@@ -3,7 +3,7 @@ import SwiftUI
 
 // [threads-B1] T3 thread outbox (state/use-thread-outbox.ts, thread-outbox-storage.ts,
 // pending-thread-feed.ts): a message sent into an existing thread while the environment does not
-// answer stays on this device. The feed shows it as the user's message with "Pending" in place of
+// answer stays on this device. The feed shows it as the user's message with "Will send when connected" in place of
 // its time and a pencil "Edit pending message" (the text returns to the composer and leaves the
 // outbox). It sends as soon as the environment answers again. While a thread holds such a message,
 // "Continue on another machine" says "A message is still waiting to send from this device. Send or
@@ -18,6 +18,10 @@ struct MobileThreadOutboxMessage: Codable, Identifiable, Equatable {
     var provider: String?
     var model: String?
     var runtimeMode: String?
+    /// Same run id and idempotency key on every try: the daemon runs the message once even when
+    /// a send went through but its answer was lost (command receipts in fondation-store).
+    var runId: String?
+    var idempotencyKey: String?
 }
 
 @MainActor @Observable
@@ -25,6 +29,8 @@ final class MobileThreadOutbox {
     static let shared = MobileThreadOutbox()
     private(set) var messages: [MobileThreadOutboxMessage] = []
     private(set) var flushing = false
+    /// Message being sent right now (its row says "Sending…").
+    private(set) var sendingId: String?
     /// Text of a message the host refused, per thread: it returns to that thread's composer.
     var rejected: [String: (text: String, reason: String)] = [:]
     private let storeKey = "fondation.mobile.threadOutbox"
@@ -44,12 +50,19 @@ final class MobileThreadOutbox {
 
     func has(_ threadId: String) -> Bool { messages.contains { $0.threadId == threadId } }
 
-    func enqueue(threadId: String, text: String, provider: String?, model: String?, runtimeMode: String) {
+    /// `runId` and `idempotencyKey`: those of a send that got no answer, so its retry cannot run twice.
+    func enqueue(threadId: String, text: String, provider: String?, model: String?, runtimeMode: String,
+                 runId: String? = nil, idempotencyKey: String? = nil) {
         messages.append(MobileThreadOutboxMessage(id: "msg_\(UUID().uuidString.prefix(12))", threadId: threadId, text: text,
                                                   createdAtMs: Int64(Date().timeIntervalSince1970 * 1000),
-                                                  provider: provider, model: model, runtimeMode: runtimeMode))
+                                                  provider: provider, model: model, runtimeMode: runtimeMode,
+                                                  runId: runId ?? Self.newRunId(),
+                                                  idempotencyKey: idempotencyKey ?? Self.newIdempotencyKey()))
         persist()
     }
+
+    static func newRunId() -> String { "run_\(UUID().uuidString.prefix(8).lowercased())" }
+    static func newIdempotencyKey() -> String { "k_\(UUID().uuidString)" }
 
     /// "Edit pending message": the message leaves the outbox; the caller puts its text back in the composer.
     func take(_ id: String) -> MobileThreadOutboxMessage? {
@@ -74,8 +87,11 @@ final class MobileThreadOutbox {
         defer { flushing = false }
         for m in messages.sorted(by: { $0.createdAtMs < $1.createdAtMs }) {
             guard store.isConnected else { return }
+            guard messages.contains(where: { $0.id == m.id }) else { continue } // canceled meanwhile
+            sendingId = m.id
             await store.sendTurn(text: m.text, threadId: m.threadId, provider: m.provider, modelId: m.model,
-                                 runtimeMode: m.runtimeMode ?? "auto")
+                                 runtimeMode: m.runtimeMode ?? "auto", runId: m.runId, idempotencyKey: m.idempotencyKey)
+            sendingId = nil
             if store.lastSendTurnStatus == 0 { return } // still unreachable: keep it for the next try
             if let refusal = store.sendTurnFailure { rejected[m.threadId] = (m.text, refusal) }
             messages.removeAll { $0.id == m.id }
@@ -84,7 +100,7 @@ final class MobileThreadOutbox {
     }
 }
 
-/// The thread's waiting messages, as the user's own messages marked "Pending".
+/// The thread's waiting messages, as the user's own messages marked "Will send when connected" (cancelable).
 struct MobileThreadOutboxRows: View {
     let threadId: String
     let onEdit: (MobileThreadOutboxMessage) -> Void
@@ -107,21 +123,36 @@ struct MobileThreadOutboxRows: View {
     }
 
     private func row(_ m: MobileThreadOutboxMessage) -> some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        let sending = outbox.sendingId == m.id
+        return VStack(alignment: .trailing, spacing: 4) {
             Text(m.text)
                 .font(.system(size: 16)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(T3.hex(0x262626), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(T3M.muted.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .opacity(0.76)
-            HStack(spacing: 6) {
-                Text("Pending").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(T3M.muted)
-                Button { onEdit(m) } label: {
-                    Image(systemName: "pencil").font(.system(size: 14)).foregroundStyle(T3M.muted).frame(width: 28, height: 28)
+            HStack(spacing: 4) {
+                Image(systemName: sending ? "arrow.up.circle" : "clock")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                Text(sending ? "Sending…" : "Will send when connected")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
+                    .contentTransition(.opacity)
+                if !sending {
+                    Button { onEdit(m) } label: {
+                        Image(systemName: "pencil").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit pending message")
+                    Button { withAnimation(.easeOut(duration: 0.2)) { _ = outbox.take(m.id) } } label: {
+                        Image(systemName: "xmark.circle").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel pending message")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit pending message")
             }
         }
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
         .accessibilityElement(children: .contain)
     }
 }

@@ -28,7 +28,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -512,7 +512,11 @@ struct RunsQuery {
 }
 
 async fn list_runs(State(s): State<LabsState>, Query(q): Query<RunsQuery>) -> Json<Vec<WfRun>> {
-    let mut v = s.runs.lock().unwrap().clone();
+    let mut v = s
+        .runs
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     // Un run arrêté ou en échec ne reprend que si sa définition se charge encore.
     for r in v
         .iter_mut()
@@ -585,7 +589,10 @@ async fn start_run(
     Json(b): Json<StartBody>,
 ) -> Result<Json<WfRun>, ApiError> {
     let run = new_run(&s.dir, &b.file, None, b.subject.filter(|x| x.number > 0))?;
-    s.runs.lock().unwrap().push(run.clone());
+    s.runs
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(run.clone());
     spawn_driver(s.clone(), run.id.clone());
     Ok(Json(run))
 }
@@ -601,7 +608,7 @@ pub struct TickOut {
 /// branches parallèles).
 fn spawn_driver(s: LabsState, id: String) {
     let generation = {
-        let mut g = s.runs.lock().unwrap();
+        let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(r) = g.iter_mut().find(|r| r.id == id) else {
             return;
         };
@@ -611,7 +618,7 @@ fn spawn_driver(s: LabsState, id: String) {
     tokio::spawn(async move {
         loop {
             let out: Option<TickOut> = {
-                let mut g = s.runs.lock().unwrap();
+                let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
                 let Some(r) = g.iter_mut().find(|r| r.id == id) else {
                     return;
                 };
@@ -636,7 +643,7 @@ fn spawn_driver(s: LabsState, id: String) {
                     if r.status != "running" && r.status != "waiting" {
                         return;
                     }
-                    let mut agents = s.agent_runs.lock().unwrap();
+                    let mut agents = s.agent_runs.lock().unwrap_or_else(PoisonError::into_inner);
                     Some(tick(r, s.host.as_deref(), &mut agents, now_ms()))
                 }
             };
@@ -648,7 +655,7 @@ fn spawn_driver(s: LabsState, id: String) {
                 let child = match new_run(&s.dir, &file, Some(id.clone()), None) {
                     Ok(c) => c,
                     Err(e) => {
-                        let mut g = s.runs.lock().unwrap();
+                        let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
                         if let Some(r) = g.iter_mut().find(|r| r.id == id) {
                             fail_beat(r, &beat, &e.1, now_ms());
                         }
@@ -658,7 +665,7 @@ fn spawn_driver(s: LabsState, id: String) {
                 let cid = child.id.clone();
                 let title = child.workflow.clone();
                 {
-                    let mut g = s.runs.lock().unwrap();
+                    let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
                     g.push(child);
                     if let Some(r) = g.iter_mut().find(|r| r.id == id)
                         && let Some(b) = r.beats.iter_mut().rev().find(|b| b.name == beat)
@@ -671,7 +678,7 @@ fn spawn_driver(s: LabsState, id: String) {
             }
             // État des runs enfants : un beat `run` finit avec son enfant.
             {
-                let mut g = s.runs.lock().unwrap();
+                let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
                 let states: HashMap<String, (String, Option<String>)> = g
                     .iter()
                     .map(|r| (r.id.clone(), (r.status.clone(), r.detail.clone())))
@@ -1202,7 +1209,7 @@ async fn run_action(
 ) -> Result<Json<WfRun>, ApiError> {
     let b = body.map(|j| j.0).unwrap_or_default();
     let (out, restart, cancel_threads) = {
-        let mut g = s.runs.lock().unwrap();
+        let mut g = s.runs.lock().unwrap_or_else(PoisonError::into_inner);
         let r = g
             .iter_mut()
             .find(|r| r.id == id)

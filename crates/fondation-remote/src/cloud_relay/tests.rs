@@ -5,7 +5,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use std::sync::Arc;
 
-fn test_runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+pub(super) fn test_runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
     let identity =
         fondation_auth::HostIdentity::load_or_create(&dir.join("identity.json")).unwrap();
     let store = Arc::new(fondation_store::FondationStore::open(dir).unwrap());
@@ -33,6 +33,15 @@ impl TestDevice {
     }
     pub(super) fn id(&self) -> String {
         certs::device_id(&self.sign.verifying_key().to_bytes())
+    }
+    pub(super) fn sign_pub(&self) -> Vec<u8> {
+        self.sign.verifying_key().to_bytes().to_vec()
+    }
+    pub(super) fn noise_pub(&self) -> Vec<u8> {
+        self.noise_pub.clone()
+    }
+    pub(super) fn sign_msg(&self, msg: &[u8]) -> Vec<u8> {
+        self.sign.sign(msg).to_bytes().to_vec()
     }
     pub(super) fn account_device(&self, verified: bool) -> AccountDevice {
         let sign = self.sign.verifying_key().to_bytes().to_vec();

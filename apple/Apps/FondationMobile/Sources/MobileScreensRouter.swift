@@ -35,7 +35,14 @@ enum MobileScreensRoute: Hashable {
     /// [bots] List of the bots (MobileBotsList.swift); `newBot` opens the New bot sheet over it.
     case bots(newBot: Bool = false)
     /// [bots] Page of a bot, on one of its four tabs (MobileBotPage.swift).
-    case bot(id: String, tab: MobileBotTab = .conversation)
+    case bot(id: String, tab: MobileBotTab = .today)
+    /// [automations] List of the automations and an automation's page (MobileAutomations.swift).
+    case automations
+    case automation(id: String)
+    /// Health (MobileHealthScreen.swift), pushed from the heart button of the chats list header.
+    case health
+    /// Usage limits (MobileUsageRing.swift), pushed from the usage ring of the chats list header.
+    case usage
 
     /// Écrans présentés en feuille (les feuilles Git sont dans MobileThreadGit.swift).
     var isSheet: Bool {
@@ -82,17 +89,21 @@ enum MobileScreens {
         case "brandmark": return .brandMark
         case "repositories": return .repositories(projectId: UserDefaults.standard.string(forKey: "FONDATION_PROJECT") ?? "")
         case "bots": return .bots()
+        case "health": return .health
+        case "usage": return .usage
         case "bots-new": return .bots(newBot: true)
+        case "automations": return .automations
         case "workspace-folder": return .workspaceFolder(threadId: tid, changeProject: false)
         case "project-folder": return .workspaceFolder(threadId: tid, changeProject: true)
         default:
             if raw.hasPrefix("preview:") { return .localPreview(url: String(raw.dropFirst(8))) }
             if raw.hasPrefix("device:") { return .device(deviceId: String(raw.dropFirst(7))) }
-            // [bots] bot:<id> or bot:<id>/<conversation|screen|journal|settings>.
+            // [bots] bot:<id> or bot:<id>/<today|conversation|screen|journal|settings>.
             if raw.hasPrefix("bot:") {
                 let p = String(raw.dropFirst(4)).split(separator: "/", maxSplits: 1).map(String.init)
-                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .conversation : .conversation)
+                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .today : .today)
             }
+            if raw.hasPrefix("automation:") { return .automation(id: String(raw.dropFirst(11))) }
             // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.
             if raw.hasPrefix("mcp-app:") {
                 let p = String(raw.dropFirst(8)).split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -152,6 +163,14 @@ struct MobileScreensDestination: View {
             MobileBotsList(store: store, opensNewBot: newBot)
         case .bot(let id, let tab):
             MobileBotPage(store: store, botId: id, initialTab: tab)
+        case .automations:
+            MobileAutomationsList(store: store)
+        case .automation(let id):
+            MobileAutomationPage(store: store, automationId: id)
+        case .health:
+            MobileHealthScreen(store: store)
+        case .usage:
+            MobileUsagePage(store: store)
         case .threadAgents(let tid):
             MobileThreadBAgentsSheet(store: store, threadId: tid) { cid in // [threads-B] ThreadAgentsSheet
                 onReturnHome(); MobileSubagents.open(cid, store: store, embedded: true)

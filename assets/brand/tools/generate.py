@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Writes every Fondation brand SVG from one definition of the mark, then renders the PNGs.
 
-The mark is logo 5 "Glass": two indigo glass halves of a blade with a lit edge, drawn on a
-100x100 grid. Only the framing changes per format (tile, full-bleed iOS square, macOS squircle).
+The mark is a blade split into two neutral glass halves with a lit edge, drawn on a 100x100
+grid. Only the framing changes per format (tile, full-bleed iOS square, macOS squircle).
+
+On iOS 26 and macOS 26 and later the apps use AppIcon.icon (Icon Composer document): the two
+blade halves are Liquid Glass layers and the system renders light, dark, clear and tinted.
+Default (light) is a white tile, Dark a graphite tile. Older systems use the PNG asset
+catalogs, a flat render of the graphite version.
 
     python3 assets/brand/tools/generate.py      # from the repository root
 
@@ -18,6 +23,7 @@ BRAND = os.path.join(ROOT, "assets", "brand")
 TOOLS = os.path.join(BRAND, "tools")
 IOS_SET = os.path.join(ROOT, "apple/Apps/FondationMobile/Assets.xcassets/AppIcon.appiconset")
 MAC_SET = os.path.join(ROOT, "apple/Apps/FondationMac/Assets.xcassets/AppIcon.appiconset")
+MAC_MARK = os.path.join(ROOT, "apple/Apps/FondationMac/Assets.xcassets/FondationMark.imageset")
 README_LOGO = os.path.join(ROOT, ".github/readme/logo.png")
 ACCOUNT_BRAND = os.path.join(ROOT, "services/account/internal/app/brand")
 
@@ -28,14 +34,16 @@ EDGE = "M48.4 9 L44.5 26 L48.4 30 Z"
 # Left half minus the lit edge (the edge lies on the left outline), for single-ink versions.
 LEFT_CUT = "M44.5 26 L48.4 30 L48.4 91 L36.6 72.5 L35.5 65 Z"
 
-# Glass gradients (top to bottom).
-GL = ("#9aa6ff", "#3a3fd0")
-GR = ("#e3e7ff", "#7d82f5")
-# Navy tile: CSS linear-gradient(160deg, #141a3a, #05060f) expressed as SVG endpoints.
-TILE = ("#141a3a", "#05060f")
+# Neutral glass gradients (top to bottom), silver left half, white right half.
+GL = ("#d9dde3", "#6b717c")
+GR = ("#ffffff", "#a9afb9")
+# Graphite tile: CSS linear-gradient(160deg, #2c2e33, #0a0a0c) expressed as SVG endpoints.
+TILE = ("#2c2e33", "#0a0a0c")
 TILE_VEC = (0.2807, -0.1025, 0.7193, 1.1025)
-SMALL_BG = "#0b0e22"  # flat tile colour for the smallest sizes
-GLYPH = 124 / 150     # glyph size relative to its tile, as in the design board
+SMALL_BG = "#1a1b1e"  # flat tile colour for the smallest sizes
+INK = "#0a0a0c"       # single ink for light backgrounds
+# Glyph size relative to its tile: the blade (82 grid units tall) fills 80 % of the tile.
+GLYPH = 0.80 * 100 / 82
 RADIUS = 34 / 150     # tile corner radius relative to its side, as in the design board
 
 
@@ -56,7 +64,7 @@ def mark_paths(kind="color"):
     # Monochrome: one ink, three tones. Darker ink reads as the darker glass half on light
     # backgrounds; on dark backgrounds the lighter half and the lit edge take full white.
     if kind == "mono-dark-ink":
-        ink, left, right, edge = "#0b0e22", 1, .62, .3
+        ink, left, right, edge = INK, 1, .62, .3
     else:
         ink, left, right, edge = "#ffffff", .62, 1, 1
     return (f'<path fill="{ink}" fill-opacity="{left}" d="{LEFT_CUT}"/>'
@@ -114,6 +122,46 @@ def mac_icon(flat=False):
                color_defs() + lin("tile", *TILE, TILE_VEC) + rim)
 
 
+def icon_bundle(path):
+    """Icon Composer document: graphite or white fill, two Liquid Glass blade layers."""
+    s = 1024 * GLYPH / 100
+    o = 512 - 50 * s
+
+    def layer(d):
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+                f'<path transform="translate({o:.2f} {o:.2f}) scale({s:.4f})" fill="#ffffff" d="{d}"/></svg>\n')
+
+    def rgb(r, g, b):
+        return f"extended-srgb:{r:.5f},{g:.5f},{b:.5f},1.00000"
+
+    def per_mode(light, dark):
+        return [{"value": light}, {"appearance": "dark", "value": dark}]
+
+    write(os.path.join(path, "Assets", "blade-left.svg"), layer(LEFT))
+    write(os.path.join(path, "Assets", "blade-right.svg"), layer(RIGHT))
+    doc = {
+        "fill-specializations": per_mode(
+            {"linear-gradient": [rgb(.98, .98, .99), rgb(.86, .87, .89)]},
+            {"linear-gradient": [rgb(.20, .21, .23), rgb(.04, .04, .05)]}),
+        "groups": [{
+            "layers": [
+                {"image-name": "blade-left.svg", "name": "blade-left", "glass": True,
+                 "fill-specializations": per_mode({"solid": rgb(.55, .58, .63)}, {"solid": rgb(.85, .87, .90)}),
+                 "opacity-specializations": per_mode(.9, .55)},
+                {"image-name": "blade-right.svg", "name": "blade-right", "glass": True,
+                 "fill-specializations": per_mode({"solid": rgb(.80, .82, .86)}, {"solid": rgb(1, 1, 1)}),
+                 "opacity-specializations": per_mode(.9, .8)},
+            ],
+            "shadow": {"kind": "neutral", "opacity": 0.5},
+            "translucency": {"enabled": True, "value": 0.4},
+            "specular": True,
+            "lighting": "individual",
+        }],
+        "supported-platforms": {"squares": ["iOS", "macOS"]},
+    }
+    write(os.path.join(path, "icon.json"), json.dumps(doc, indent=2) + "\n")
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -126,6 +174,9 @@ def main():
 
     # Masters.
     write(os.path.join(BRAND, "fondation-mark.svg"), svg(100, mark_paths(), color_defs()))
+    write(os.path.join(MAC_MARK, "fondation-mark.svg"), svg(100, mark_paths(), color_defs()))
+    for app in (IOS_SET, MAC_SET):
+        icon_bundle(os.path.join(os.path.dirname(os.path.dirname(app)), "AppIcon.icon"))
     write(os.path.join(BRAND, "fondation-icon.svg"),
           svg(1024, tile(0, 0, 1024, 1024 * RADIUS), color_defs() + lin("tile", *TILE, TILE_VEC)))
     write(os.path.join(BRAND, "fondation-mark-mono-dark.svg"), svg(100, mark_paths("mono-dark-ink")))

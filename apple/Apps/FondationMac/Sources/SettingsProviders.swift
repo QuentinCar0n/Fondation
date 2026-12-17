@@ -37,7 +37,7 @@ enum ProviderRecipes {
     static func signOut(_ kind: String, binary: String) -> String? {
         let bin = binary.isEmpty ? kind : binary
         switch kind {
-        case "claude": return "\(bin) /logout"
+        case "claude": return "\(bin) auth logout"
         case "codex": return "\(bin) logout"
         default: return nil
         }
@@ -46,10 +46,19 @@ enum ProviderRecipes {
     static func signIn(_ kind: String, binary: String, method: String) -> String? {
         let bin = binary.isEmpty ? kind : binary
         switch kind {
-        case "claude": return method == "apiKey" ? "\(bin) setup-token" : "\(bin) /login"
+        case "claude": return method == "apiKey" ? "\(bin) setup-token" : "\(bin) auth login"
         case "codex": return method == "apiKey" ? "\(bin) login --with-api-key" : "\(bin) login"
         default: return nil
         }
+    }
+}
+
+extension ProviderRecipes {
+    /// Variables d'environnement de l'instance (`CLAUDE_CONFIG_DIR=~/.claude-ska`, …) placées
+    /// devant une commande, pour que connexion et déconnexion visent le bon compte.
+    static func withInstanceEnv(_ command: String, args: [String]) -> String {
+        let env = args.filter { $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*=\S*$"#, options: .regularExpression) != nil }
+        return env.isEmpty ? command : env.joined(separator: " ") + " " + command
     }
 }
 
@@ -77,6 +86,9 @@ struct ProvidersSettingsPage: View {
     @State private var modelMeta: [String: ProviderModelMetaW4] = [:]
     @State private var editingModel: String?
     @State private var updates = ProviderUpdateTracker.shared
+    /// « Refresh models » : sonde forcée en cours, et l'erreur du dernier essai.
+    @State private var refreshingModels = false
+    @State private var modelsRefreshError: String?
 
     struct EnvVar: Codable, Hashable, Identifiable {
         var id = UUID().uuidString
@@ -91,7 +103,7 @@ struct ProvidersSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: envName, on: true)
         HStack(spacing: 4) {
-            Text("Providers").font(SFont.ui(16, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
             SIconButton(icon: "plus", label: "Add provider") { addingProvider = true }
                 .sheet(isPresented: $addingProvider) {
                     AddProviderSheet(
@@ -120,8 +132,10 @@ struct ProvidersSettingsPage: View {
                 message: "Opens Terminal and runs the update command of every installed provider CLI on this Mac:\n\n" + updateAllCommand,
                 confirmLabel: "Run updates"
             ) { SettingsShell.runInTerminal(updateAllCommand) }
-            SGhostButton("Checked \(relative(lastChecked))", icon: "refresh-cw") { Task { await refresh() } }
-                .accessibilityLabel("Refresh provider status Checked \(relative(lastChecked))")
+            SGhostButton(refreshingModels ? "Refreshing models…" : "Checked \(relative(lastChecked))", icon: "refresh-cw") { Task { await refreshModels() } }
+                .disabled(refreshingModels)
+                .help("Refresh provider status and list each provider's models again")
+                .accessibilityLabel("Refresh provider status and models. Checked \(relative(lastChecked))")
         }
         .frame(height: 28)
         .padding(.leading, 16)
@@ -136,10 +150,30 @@ struct ProvidersSettingsPage: View {
                 .padding(.bottom, 32)
         } else {
         HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+            ScrollView(.vertical) {
             VStack(spacing: 0) {
-                ForEach(store.providers) { p in providerRow(p) }
+                // Ordre choisi par glisser-déposer (KV `provider-order`, partagé avec l'iPhone et repris
+                // par le sélecteur de modèle) ; un fournisseur ajouté arrive en tête.
+                ForEach(store.providers) { p in
+                    providerRow(p)
+                        .id(p.instanceId)
+                        .draggable(p.instanceId) {
+                            HStack(spacing: 8) {
+                                AgentLogo(id: p.logoKey, label: p.label, size: 16)
+                                Text(p.label).font(SFont.ui(13, .medium))
+                            }
+                            .padding(8)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let moved = items.first, moved != p.instanceId else { return false }
+                            moveProvider(moved, before: p.instanceId)
+                            return true
+                        }
+                }
                 // T3 : une config dont le driver manque à ce build reste listée, intacte.
-                ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay"].contains(c.driverKind) }, id: \.instanceId) { c in
+                ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay", "opencode", "gemini", "kiro"].contains(c.driverKind) }, id: \.instanceId) { c in
                     ProviderUnavailableDriverRow(config: c)
                 }
                 Button { addingProvider = true } label: {
@@ -155,6 +189,12 @@ struct ProvidersSettingsPage: View {
                 }
                 .buttonStyle(.plain)
                 Spacer(minLength: 0)
+            }
+            }
+            .scrollIndicators(.automatic)
+            // La ligne choisie reste visible (OpenCode sous la ligne de flottaison, fournisseur ajouté).
+            .onAppear { if let id = selected?.instanceId { proxy.scrollTo(id, anchor: .center) } }
+            .onChange(of: selectedId) { _, id in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } }
             }
             .frame(width: 271)
             .background(scheme == .dark ? Color.white.opacity(0.012) : Color.black.opacity(0.012))
@@ -192,7 +232,8 @@ struct ProvidersSettingsPage: View {
             }
             .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
         }
-        Color.clear.frame(height: 1).task { await refresh() }
+        // Ouverture des réglages : statut tout de suite, puis modèles relus chez chaque fournisseur.
+        Color.clear.frame(height: 1).task { await refresh(); await refreshModels() }
             .onReceive(NotificationCenter.default.publisher(for: ProviderUpdateTracker.finished)) { _ in Task { await refresh() } }
             .task(id: healthInterval) {
                 while !Task.isCancelled, healthInterval > 0 {
@@ -229,18 +270,18 @@ struct ProvidersSettingsPage: View {
                 Button { selectedId = p.instanceId } label: {
                 HStack(alignment: .top, spacing: 14) {
                 ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 10) {
-                    AgentLogo(id: p.driverKind, label: p.label, size: 16)
+                    AgentLogo(id: p.logoKey, label: p.label, size: 16)
                 }
                 .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(cfg.label.isEmpty ? p.label : cfg.label).font(p.appearance.fontDesign == nil && !p.appearance.isBold ? SFont.ui(14, .medium) : p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
-                        if let v = p.version?.split(separator: " ").first { Text("v\(v)").font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        if let v = p.versionTag { Text(v).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
-                        Text(p.available ? "Installed · \(p.models.count) models" : "Not found · Could not start \(p.label) CLI (`\(cfg.binaryPath ?? p.driverKind)`). Check the binary path below.")
+                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
                             .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
@@ -281,7 +322,7 @@ struct ProvidersSettingsPage: View {
     private func providerDetail(_ p: ProviderInstanceStatus) -> some View {
         let cfg = config(for: p)
         let binary = cfg.binaryPath ?? ""
-        SSection(cfg.label.isEmpty ? p.label : cfg.label, gap: 24, icon: AnyView(AgentLogo(id: p.driverKind, label: p.label, size: 16)), accessory: {
+        SSection(cfg.label.isEmpty ? p.label : cfg.label, gap: 24, icon: AnyView(AgentLogo(id: p.logoKey, label: p.label, size: 16)), accessory: {
             HStack(spacing: 4) {
             if !p.instanceId.hasSuffix("-default") {
                 SConfirmGhost(
@@ -320,11 +361,11 @@ struct ProvidersSettingsPage: View {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                 HStack(spacing: 6) {
                     Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6)
-                    Text(p.available ? "Installed\(p.version.map { " · v\($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .frame(height: 16)
                 if !p.available {
-                    SText(text: "· Could not start \(p.label) CLI (`\(binary.isEmpty ? p.driverKind : binary)`). Check Settings → Providers → \(p.label) → Binary path on the server. Installing a desktop app may not add it to PATH.", size: 12, lineHeight: 16)
+                    SText(text: "· `\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin). Set its full path in Binary path below.", size: 12, lineHeight: 16)
                         .foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
                     SSmallButton("Retry", icon: "refresh-cw") { Task { await refresh() } }
                         .padding(.top, 4)
@@ -336,14 +377,14 @@ struct ProvidersSettingsPage: View {
                 HStack(spacing: 8) {
                     SProviderAppearanceButton(
                         name: cfg.label.isEmpty ? p.label : cfg.label,
-                        driverKind: p.driverKind,
+                        driverKind: p.logoKey,
                         appearance: cfg.appearance
                     ) { a in
                         var c = cfg
                         c.appearance = a
                         Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
                     }
-                    SCommitField(placeholder: p.label, value: cfg.label, width: 222) { v in
+                    SCommitField(placeholder: p.label, value: cfg.label, width: 222, identity: p.instanceId, autosave: true) { v in
                         var c = cfg
                         c.label = v.isEmpty ? p.label : v
                         Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
@@ -374,7 +415,7 @@ struct ProvidersSettingsPage: View {
                         systemImage: p.available ? "arrow.down.circle" : "square.and.arrow.down",
                         prominent: !p.available,
                         confirmTitle: p.available ? "Update \(p.label)?" : "Install \(p.label) on this Mac?",
-                        message: "Opens Terminal and runs:\n\n\(cmd)\n\nThis changes software installed on this machine.",
+                        message: (p.available ? "Runs in the background:\n\n" : "Opens Terminal and runs:\n\n") + "\(cmd)\n\nThis changes software installed on this machine.",
                         confirmLabel: p.available ? "Update" : "Install"
                     ) { if p.available { _ = ProviderSettingsWriter.runUpdate(cmd, instanceId: p.instanceId) } else { SettingsShell.runInTerminal(cmd) } }
                     if p.available, let re = ProviderRecipes.install(p.driverKind, binary: binary) {
@@ -393,33 +434,11 @@ struct ProvidersSettingsPage: View {
                     SMuted("No installer known for this driver.")
                 }
             }
-            SRow("Account", "Sign in on \(envName).") {
-                HStack(spacing: 8) {
-                    AccountEmailToggle(driverKind: p.driverKind)
-                    SPicker(value: Binding(
-                        get: { UserDefaults.standard.string(forKey: Pref.providerSignIn(p.instanceId)) ?? ProviderRecipes.signInMethods(p.driverKind, binary: binary)[0].0 },
-                        set: { UserDefaults.standard.set($0, forKey: Pref.providerSignIn(p.instanceId)) }
-                    ), options: ProviderRecipes.signInMethods(p.driverKind, binary: binary), width: 200, label: "Sign-in method")
-                    if let cmd = ProviderRecipes.signIn(p.driverKind, binary: binary, method: UserDefaults.standard.string(forKey: Pref.providerSignIn(p.instanceId)) ?? "default") {
-                        SConfirmButton(
-                            title: "Sign in", confirmTitle: "Sign in to \(p.label)?",
-                            message: "Opens Terminal and runs:\n\n\(cmd)", confirmLabel: "Open Terminal"
-                        ) { SettingsShell.runInTerminal(cmd) }
-                        // T3 : Sign out / Change account / Copy sign-in link (ici la commande du CLI).
-                        if let out = ProviderRecipes.signOut(p.driverKind, binary: binary) {
-                            SConfirmButton(title: "Sign out", confirmTitle: "Sign out of \(p.label)?",
-                                           message: "Opens Terminal and runs:\n\n\(out)", confirmLabel: "Sign out") { SettingsShell.runInTerminal(out) }
-                            SConfirmButton(title: "Change account", confirmTitle: "Change the \(p.label) account?",
-                                           message: "Opens Terminal and runs:\n\n\(out) && \(cmd)", confirmLabel: "Open Terminal") { SettingsShell.runInTerminal("\(out) && \(cmd)") }
-                        }
-                        SSmallButton("Copy sign-in command", icon: "copy") { SettingsShell.copy(cmd) }
-                    }
-                }
-            }
+            ProviderAccountRow(provider: p, binary: binary, environmentName: envName)
         }
         SSection("Runtime", gap: 24) {
             SRow("Binary path", "Path to the \(p.label) binary used by this instance.") {
-                SCommitField(placeholder: p.driverKind, value: binary, width: 260, mono: true) { v in
+                SCommitField(placeholder: p.binary ?? p.driverKind, value: binary, width: 260, mono: true) { v in
                     var c = cfg
                     c.binaryPath = v.isEmpty ? nil : v
                     Task { await ProviderSettingsWriter.upsert(store, c, environment: envName); await refresh() }
@@ -473,9 +492,13 @@ struct ProvidersSettingsPage: View {
             }
         }
         .task(id: p.instanceId) { await loadExtras(p) }
-        SSection("Models", subtitle: "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
-            EmptyView()
+        SSection("Models", subtitle: p.modelsListedText().map { "\($0). Model preferences and custom models are saved on the selected environment and shared across connected devices." } ?? "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
+            SSmallButton(refreshingModels ? "Refreshing…" : "Refresh models", icon: "refresh-cw") { Task { await refreshModels() } }
+                .disabled(refreshingModels)
+                .accessibilityLabel("Refresh models")
         }) {
+            if let err = modelsRefreshError { SRow("Could not refresh models", err) }
+            if let help = p.modelStatusHelp { SRow(p.modelStatusText, help) }
             // Les modèles personnalisés arrivent aussi dans p.models (daemon, provider-models.<id>) : comptés une fois.
             let builtIn = p.models.filter { !customModels.contains($0.id) }
             let shown = builtIn.filter { ProviderModelFilterField.matches($0, modelQuery) }
@@ -484,7 +507,7 @@ struct ProvidersSettingsPage: View {
             if builtIn.count > 6 { ProviderModelFilterField(query: $modelQuery) }
             if shown.isEmpty && !modelQuery.isEmpty { SRow("No models match.") }
             ForEach(shown) { m in
-                SRow(m.label, "\(m.id) · \(m.contextWindow / 1000)k context\(m.supportsReasoning ? " · reasoning" : "")") {
+                SRow(m.label, p.driverKind == "acp" ? (m.routeSubtitle ?? m.id) : "\(m.id) · \(m.contextWindow / 1000)k context\(m.supportsReasoning ? " · reasoning" : "")") {
                     ModelPickerVisibilityButton(model: m.label, hidden: modelMeta[m.id]?.hidden == true) { toggleHidden(m.id, p) }
                     if m.id == cfg.defaultModel { SMuted("Default") } else {
                         SButton("Make default") {
@@ -592,6 +615,25 @@ struct ProvidersSettingsPage: View {
         }
         if registry.isEmpty { registry = await store.fetchAcpRegistry() }
         registryFetched = true
+        lastChecked = Date()
+    }
+
+    /// Glisser-déposer d'une ligne : `moved` passe juste avant `target`, ordre enregistré chez le démon.
+    private func moveProvider(_ moved: String, before target: String) {
+        var ids = store.providers.map(\.instanceId)
+        guard let from = ids.firstIndex(of: moved) else { return }
+        ids.remove(at: from)
+        let to = ids.firstIndex(of: target) ?? ids.count
+        ids.insert(moved, at: to)
+        Task { await store.saveProviderOrder(ids) }
+    }
+
+    /// Relit les modèles chez chaque fournisseur (démon : sonde ACP, `codex debug models`), sans cache.
+    private func refreshModels() async {
+        guard !refreshingModels else { return }
+        refreshingModels = true
+        modelsRefreshError = await store.refreshModels()
+        refreshingModels = false
         lastChecked = Date()
     }
 

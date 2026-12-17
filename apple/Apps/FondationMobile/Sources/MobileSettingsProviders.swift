@@ -157,6 +157,8 @@ struct MobileSettingsProviders: View {
         if cfg?.enabled == false { return "Turned off" }
         if !p.available { return "Not installed" }
         // T3 : needsExternalSetup passe avant usesCredentials.
+        // Agents ACP : ce que la sonde de modèles a trouvé (liste en direct, connexion demandée...).
+        if p.driverKind == "acp", p.authRequired != "credentials", p.modelSource != nil { return p.modelStatusText }
         if p.models.isEmpty {
             // [w4] T3 SettingsProviderAccountsRouteScreen : external, credentials, sinon « Not signed in ».
             switch p.authRequired {
@@ -192,7 +194,7 @@ struct MobileSettingsProviders: View {
             if separated { MSSeparator(icon: true) }
             HStack(spacing: MSMetrics.rowIconGap) {
                 ProviderAccountMark(name: p.label, appearance: p.appearance, badgeSize: 12) {
-                    MobileProviderLogo(provider: p.driverKind, size: 21)
+                    MobileProviderLogo(provider: p.logoKey, size: 21, hint: p.label)
                 }
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 MSProviderSummary(name: p.label, status: status(p, cfg: cfg), email: email(p, cfg: cfg), note: nil)
@@ -241,7 +243,7 @@ struct MobileSettingsProviders: View {
         VStack(spacing: 0) {
             if separated { MSSeparator(icon: true) }
             HStack(spacing: MSMetrics.rowIconGap) {
-                MobileProviderLogo(provider: cfg.driverKind, size: 21).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                MobileProviderLogo(provider: cfg.driverKind == "acp" ? (cfg.binaryPath ?? cfg.instanceId) : cfg.driverKind, size: 21, hint: cfg.label).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cfg.label).font(MSType.body).lineLimit(1)
                     Text("Turned off").font(MSType.footnote).foregroundStyle(T3M.muted)

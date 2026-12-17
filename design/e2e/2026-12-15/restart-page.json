@@ -1,0 +1,497 @@
+{
+  "thread": {
+    "id": "thr_93a0c5354e47",
+    "project_id": "prj_e2e",
+    "parent_thread_id": null,
+    "link_origin": null,
+    "title": "E2E pilot",
+    "branch": "fondation/thr_93a0",
+    "worktree_path": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+    "provider_instance_id": "claude-default",
+    "model_id": null,
+    "provider_session_id": "b0221adb-6d13-4647-be71-71bd250bbd7f",
+    "runtime_mode": "auto",
+    "interaction_mode": "default",
+    "run_state": {
+      "kind": "completed",
+      "run_id": "run_01a27c2294c971f08e7efa1bc82c281a",
+      "duration_ms": 39916
+    },
+    "settled_at_ms": null,
+    "snoozed_until_ms": null,
+    "pinned": false,
+    "group_name": null,
+    "is_side_chat": false,
+    "queued_turns": 0,
+    "last_seq": 110,
+    "pending_approvals": 0,
+    "diff_added": 0,
+    "diff_removed": 0,
+    "updated_at_ms": 1797379010808
+  },
+  "items": [
+    {
+      "id": "itm_01a27c165021705fb881dd016e925de5",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "init",
+      "ordinal": 1,
+      "created_at_ms": 1797378166817,
+      "updated_at_ms": 1797378166817,
+      "kind": {
+        "type": "thread_created",
+        "initial_branch": "main"
+      }
+    },
+    {
+      "id": "itm_01a27c165fd771f89907d64216ab92de",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 2,
+      "created_at_ms": 1797378170839,
+      "updated_at_ms": 1797378170839,
+      "kind": {
+        "type": "user_message",
+        "text": "In this repo, add a function mul(a, b) to calc.py that returns a * b, add a test_mul test to test_calc.py, and create a new file CHANGES.md with the single line '- add mul'. Then run `python3 -m unittest -q` and tell me the result in one short sentence.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c167e8b77418ce01daef99ce091",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 3,
+      "created_at_ms": 1797378178699,
+      "updated_at_ms": 1797378178999,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_01HgmTedqKoMP4RpufS1acnh",
+        "command": "ls; cat calc.py test_calc.py; ls BOARD.md 2>/dev/null",
+        "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "exit_code": 1,
+        "duration_ms": 300
+      }
+    },
+    {
+      "id": "itm_01a27c1688db70cda82e16c4d78dce7b",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 5,
+      "created_at_ms": 1797378181339,
+      "updated_at_ms": 1797378183006,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_01Ma7tbe6hdDGxPZJsZutN7i",
+        "command": "cat >> calc.py <<'EOF'\n\n\ndef mul(a, b):\n    return a * b\nEOF\nsed -i '' 's/^from calc import add, sub$/from calc import add, mul, sub/' test_calc.py\npython3 - <<'EOF'\np='test_calc.py'\ns=open(p).read()\ns=s.replace(\"        self.assertEqual(sub(5, 3), 2)\\n\",\"        self.assertEqual(sub(5, 3), 2)\\n\\n    def test_mul(self):\\n        self.assertEqual(mul(4, 3), 12)\\n\",1)\nopen(p,'w').write(s)\nEOF\nprintf -- '- add mul\\n' > CHANGES.md\npython3 -m unittest -q",
+        "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "exit_code": 0,
+        "duration_ms": 1667
+      }
+    },
+    {
+      "id": "itm_01a27c169430758f8b9df64e42be7ac4",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 7,
+      "created_at_ms": 1797378184240,
+      "updated_at_ms": 1797378184240,
+      "kind": {
+        "type": "reasoning",
+        "text": "",
+        "duration_ms": null,
+        "collapsed": true
+      }
+    },
+    {
+      "id": "itm_01a27c16602473ffa48d13b8389be0d8",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 8,
+      "created_at_ms": 1797378196000,
+      "updated_at_ms": 1797378196000,
+      "kind": {
+        "type": "assistant_message",
+        "text": "`mul` ajouté, `test_mul` ajouté, `CHANGES.md` créé ; `python3 -m unittest -q` passe : 3 tests, tous OK.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c16c3cc7655baa1a8737d24ff42",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bb6ee7ae5ce2",
+      "ordinal": 9,
+      "created_at_ms": 1797378196428,
+      "updated_at_ms": 1797378196428,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_93a0c5354e47_1797378196365",
+        "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797378196365",
+        "added": 9,
+        "removed": 1
+      }
+    },
+    {
+      "id": "itm_01a27c17f594745585be72111a8dfc72",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_cc6c92a7017a",
+      "ordinal": 10,
+      "created_at_ms": 1797378274708,
+      "updated_at_ms": 1797378274708,
+      "kind": {
+        "type": "handoff",
+        "from_provider": "claude-default",
+        "to_provider": "codex-default",
+        "summary": "Portable context handoff from claude-default to codex-default on thread 'E2E pilot'"
+      }
+    },
+    {
+      "id": "itm_01a27c17f594745585be721201760c60",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_cc6c92a7017a",
+      "ordinal": 11,
+      "created_at_ms": 1797378274708,
+      "updated_at_ms": 1797378274708,
+      "kind": {
+        "type": "user_message",
+        "text": "Reply with the single word: pong.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c1804ae76f98d6626359e951c4a",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_cc6c92a7017a",
+      "ordinal": 12,
+      "created_at_ms": 1797378278574,
+      "updated_at_ms": 1797378278574,
+      "kind": {
+        "type": "error",
+        "code": "model_not_found",
+        "message": "Codex: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+        "detail": "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+        "provider_instance_id": "codex-default"
+      }
+    },
+    {
+      "id": "itm_01a27c1806d070e0b31e3d1b2536893d",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_b7c08f79e291",
+      "ordinal": 13,
+      "created_at_ms": 1797378279120,
+      "updated_at_ms": 1797378279120,
+      "kind": {
+        "type": "handoff",
+        "from_provider": "codex-default",
+        "to_provider": "claude-default",
+        "summary": "Portable context handoff from codex-default to claude-default on thread 'E2E pilot'"
+      }
+    },
+    {
+      "id": "itm_01a27c1806d070e0b31e3d1c311cc604",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_b7c08f79e291",
+      "ordinal": 14,
+      "created_at_ms": 1797378279120,
+      "updated_at_ms": 1797378279120,
+      "kind": {
+        "type": "user_message",
+        "text": "Which function did you add to calc.py earlier in this thread? Answer with just its name.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c18156d73f2b6a3869aea3cd1fb",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_b7c08f79e291",
+      "ordinal": 15,
+      "created_at_ms": 1797378282861,
+      "updated_at_ms": 1797378282861,
+      "kind": {
+        "type": "reasoning",
+        "text": "",
+        "duration_ms": null,
+        "collapsed": true
+      }
+    },
+    {
+      "id": "itm_01a27c1806d276249f047485cba6994f",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_b7c08f79e291",
+      "ordinal": 16,
+      "created_at_ms": 1797378293918,
+      "updated_at_ms": 1797378293918,
+      "kind": {
+        "type": "assistant_message",
+        "text": "mul",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c18430d70ee840a7ec1c96284e8",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_b7c08f79e291",
+      "ordinal": 17,
+      "created_at_ms": 1797378294541,
+      "updated_at_ms": 1797378294541,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_93a0c5354e47_1797378294481",
+        "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797378294481",
+        "added": 0,
+        "removed": 0
+      }
+    },
+    {
+      "id": "itm_01a27c195ce1709a9fe5049b783d6f98",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_c5aa953d",
+      "ordinal": 18,
+      "created_at_ms": 1797378366689,
+      "updated_at_ms": 1797378366689,
+      "kind": {
+        "type": "handoff",
+        "from_provider": "claude-default",
+        "to_provider": "codex-default",
+        "summary": "Portable context handoff from claude-default to codex-default on thread 'E2E pilot'"
+      }
+    },
+    {
+      "id": "itm_01a27c195ce1709a9fe5049c779d8a0c",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_c5aa953d",
+      "ordinal": 19,
+      "created_at_ms": 1797378366689,
+      "updated_at_ms": 1797378366689,
+      "kind": {
+        "type": "user_message",
+        "text": "Reply with the single word pong (cold).",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c196ada71009486c8562fab19fc",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_c5aa953d",
+      "ordinal": 20,
+      "created_at_ms": 1797378370266,
+      "updated_at_ms": 1797378370266,
+      "kind": {
+        "type": "error",
+        "code": "model_not_found",
+        "message": "Codex: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+        "detail": "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.",
+        "provider_instance_id": "codex-default"
+      }
+    },
+    {
+      "id": "itm_01a27c19dabf76e3b9a3ac7c2cf000bf",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bc39ba06",
+      "ordinal": 21,
+      "created_at_ms": 1797378398911,
+      "updated_at_ms": 1797378398911,
+      "kind": {
+        "type": "user_message",
+        "text": "Reply with the single word pong (warm).",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c19db047793a931ac2d93644eba",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bc39ba06",
+      "ordinal": 22,
+      "created_at_ms": 1797378403660,
+      "updated_at_ms": 1797378403660,
+      "kind": {
+        "type": "assistant_message",
+        "text": "pong",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c19edd07041ab7ee4dc31e003ba",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_bc39ba06",
+      "ordinal": 23,
+      "created_at_ms": 1797378403792,
+      "updated_at_ms": 1797378403792,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_93a0c5354e47_1797378403726",
+        "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797378403726",
+        "added": 0,
+        "removed": 0
+      }
+    },
+    {
+      "id": "itm_01a27c1aa237713e826539d368df194d",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_2d9494b2aec8",
+      "ordinal": 24,
+      "created_at_ms": 1797378449975,
+      "updated_at_ms": 1797378449975,
+      "kind": {
+        "type": "user_message",
+        "text": "Run the shell command `sleep 25 && echo slept` and then tell me what it printed.",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c1aa28c73b3868ddffae90028f1",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_2d9494b2aec8",
+      "ordinal": 25,
+      "created_at_ms": 1797378485991,
+      "updated_at_ms": 1797378485991,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Je lance la commande et relève sa sortie.Elle a affiché `slept`.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c1b2f6a75dba3ef1c81caf290ac",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_2d9494b2aec8",
+      "ordinal": 26,
+      "created_at_ms": 1797378486122,
+      "updated_at_ms": 1797378486122,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_93a0c5354e47_1797378486059",
+        "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797378486059",
+        "added": 0,
+        "removed": 0
+      }
+    },
+    {
+      "id": "itm_01a27c2270da73cb9d78562a644037e1",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_6eae73d0cbe5",
+      "ordinal": 27,
+      "created_at_ms": 1797378961626,
+      "updated_at_ms": 1797378961626,
+      "kind": {
+        "type": "handoff",
+        "from_provider": "codex-default",
+        "to_provider": "claude-default",
+        "summary": "Portable context handoff from codex-default to claude-default on thread 'E2E pilot'"
+      }
+    },
+    {
+      "id": "itm_01a27c2270da73cb9d78562b6d74a840",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_6eae73d0cbe5",
+      "ordinal": 28,
+      "created_at_ms": 1797378961626,
+      "updated_at_ms": 1797378961626,
+      "kind": {
+        "type": "user_message",
+        "text": "Run the shell command `sleep 25 && echo slept` and then tell me what it printed. (19d9)",
+        "attachments": [],
+        "is_steer": false
+      }
+    },
+    {
+      "id": "itm_01a27c2287c773d5b7ba480566ce6603",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_6eae73d0cbe5",
+      "ordinal": 29,
+      "created_at_ms": 1797378967495,
+      "updated_at_ms": 1797378967495,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_01K5x4GACETU41PakPDtQapM",
+        "command": "sleep 25 && echo slept",
+        "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "exit_code": null,
+        "duration_ms": null
+      }
+    },
+    {
+      "id": "itm_01a27c2294c87783bc02e1e3586a5601",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_6eae73d0cbe5",
+      "ordinal": 30,
+      "created_at_ms": 1797378970824,
+      "updated_at_ms": 1797378970824,
+      "kind": {
+        "type": "error",
+        "code": "daemon_restarted",
+        "message": "Fondation restarted while this turn was running.",
+        "provider_instance_id": "claude-default"
+      }
+    },
+    {
+      "id": "itm_01a27c2294c971f08e7efa1ce8900bee",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_01a27c2294c971f08e7efa1bc82c281a",
+      "ordinal": 31,
+      "created_at_ms": 1797378970825,
+      "updated_at_ms": 1797378970825,
+      "kind": {
+        "type": "user_message",
+        "text": "Continue where you left off. Fondation restarted while you were working.",
+        "attachments": [],
+        "is_steer": false,
+        "sender": {
+          "attribution": "app",
+          "label": "Resumed after restart"
+        }
+      }
+    },
+    {
+      "id": "itm_01a27c2294ca75d69433fc0e12dd1554",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_01a27c2294c971f08e7efa1bc82c281a",
+      "ordinal": 32,
+      "created_at_ms": 1797379010391,
+      "updated_at_ms": 1797379010391,
+      "kind": {
+        "type": "assistant_message",
+        "text": "Commande sans effet de bord, relance sûre.La commande a affiché `slept`. Le premier essai avait été coupé par le redémarrage de Fondation, je l'ai donc relancée.",
+        "streaming": false
+      }
+    },
+    {
+      "id": "itm_01a27c22a4bb75aa992b00c550a436dd",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_01a27c2294c971f08e7efa1bc82c281a",
+      "ordinal": 33,
+      "created_at_ms": 1797378974907,
+      "updated_at_ms": 1797379000231,
+      "kind": {
+        "type": "command_execution",
+        "command_id": "toolu_016qwBXWc5ggpbdqQUqq8j3F",
+        "command": "sleep 25 && echo slept",
+        "cwd": "/tmp/fondation-e2e-pilot/data/worktrees/notes-app-8bae3c40/thr_93a0c5354e47",
+        "exit_code": 0,
+        "duration_ms": 25324
+      }
+    },
+    {
+      "id": "itm_01a27c2330f871ca98c24d486e91406d",
+      "thread_id": "thr_93a0c5354e47",
+      "run_id": "run_01a27c2294c971f08e7efa1bc82c281a",
+      "ordinal": 34,
+      "created_at_ms": 1797379010808,
+      "updated_at_ms": 1797379010808,
+      "kind": {
+        "type": "checkpoint",
+        "checkpoint_id": "cp_thr_93a0c5354e47_1797379010742",
+        "git_ref": "refs/fondation/checkpoints/thr_93a0c5354e47/1797379010742",
+        "added": 0,
+        "removed": 0
+      }
+    }
+  ],
+  "has_earlier": false,
+  "gap_before_ordinal": null,
+  "total_items": 32
+}

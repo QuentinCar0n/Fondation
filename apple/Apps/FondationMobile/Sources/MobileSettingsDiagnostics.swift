@@ -1,11 +1,10 @@
 import SwiftUI
 import UIKit
-import MetricKit
 import FondationKit
 
 // « Diagnostics » de T3 iOS (diagnostics/SettingsDiagnosticsRouteScreen.tsx, crash-log-model.ts,
 // observability/ConnectionTracesSwitch.tsx). Les plantages au démarrage viennent de MetricKit
-// (MXMetricManager.pastDiagnosticPayloads, 7 derniers jours) au lieu du journal expo-updates.
+// (CrashDiagnosticsCollector, gardés sur l'appareil) au lieu du journal expo-updates.
 // « Send crash reports » et « Send connection traces » envoient à l'environnement connecté
 // (KV "diagnostics.*"), pas à une équipe externe : Fondation n'a pas de service cloud.
 
@@ -14,28 +13,21 @@ struct MSCrashRecord: Identifiable, Equatable {
     let description: String
     let frames: [String]
     let detail: String
-    var id: Date { timestamp }
+    /// Several crashes can share a payload's timestamp: the id must not be the date.
+    var key = UUID().uuidString
+    var id: String { key }
 }
 
 enum MSCrashLog {
     enum State: Equatable { case loading, unavailable, ready([MSCrashRecord]) }
 
-    /// Plantages MetricKit des 7 derniers jours, hors thread principal.
+    /// Crashes kept on this device by CrashDiagnosticsCollector (MetricKit, started at launch), read
+    /// off the main thread. Kept until there are more than `CrashDiagnosticsLog.maxRecords`.
     static func read() async -> State {
         await Task.detached(priority: .utility) { () -> State in
-            let cutoff = Date().addingTimeInterval(-7 * 86_400)
-            let payloads = MXMetricManager.shared.pastDiagnosticPayloads
-            var out: [MSCrashRecord] = []
-            for p in payloads where p.timeStampEnd >= cutoff {
-                for c in p.crashDiagnostics ?? [] {
-                    let reason = c.terminationReason ?? c.exceptionType.map { "Exception \($0)" } ?? "Crash"
-                    let json = String(decoding: c.jsonRepresentation(), as: UTF8.self)
-                    out.append(MSCrashRecord(timestamp: p.timeStampEnd, description: reason,
-                                             frames: [c.signal.map { "Signal \($0)" }, c.virtualMemoryRegionInfo].compactMap { $0 },
-                                             detail: json))
-                }
-            }
-            return .ready(out.sorted { $0.timestamp > $1.timestamp })
+            .ready(CrashDiagnosticsLog.allRecords().map {
+                MSCrashRecord(timestamp: $0.timestamp, description: $0.reason, frames: $0.frames, detail: $0.detail, key: $0.id)
+            })
         }.value
     }
 

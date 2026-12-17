@@ -7,6 +7,10 @@
 //   - GET api/threads/<long> (first page, older pages): latency p50/p95, payload bytes, gzip;
 //   - one streamed reply on the short thread: event_delta frames per second, bytes per frame,
 //     and the cost of the old client path (one page GET per streamed event).
+//
+// `--deltas 1`: the socket asks for appended text (`/ws-json?stream_deltas=1`, `stream_append`
+// frames); the text rebuilt from the appends is checked against the final reply.
+// `--only stream`: skip the page timings.
 
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -64,15 +68,28 @@ async function dispatch(command) {
 
 async function stream() {
   const threadId = seed.short_thread_id;
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws-json`);
+  const deltas = args.deltas === "1";
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws-json${deltas ? "?stream_deltas=1" : ""}`);
+  const texts = new Map();
+  let gapsSeen = 0;
   await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
   const frames = [];
   let done;
   const finished = new Promise((ok) => (done = ok));
   ws.onmessage = (m) => {
     const text = typeof m.data === "string" ? m.data : Buffer.from(m.data).toString();
-    const ev = JSON.parse(text)?.payload?.event;
+    const payload = JSON.parse(text)?.payload;
+    if (payload?.frame === "stream_append") {
+      const have = texts.get(payload.item_id) ?? "";
+      if (Buffer.byteLength(have) !== payload.offset) gapsSeen++;
+      const next = have + payload.text;
+      texts.set(payload.item_id, next);
+      frames.push({ t: performance.now(), bytes: text.length, type: "turn_item_upserted", thread: payload.thread_id, streaming: true, len: next.length, append: true });
+      return;
+    }
+    const ev = payload?.event;
     if (!ev) return;
+    if (ev.type === "turn_item_upserted" && ev.kind?.type === "assistant_message") texts.set(ev.id, ev.kind.text);
     frames.push({ t: performance.now(), bytes: text.length, type: ev.type, thread: ev.thread_id ?? ev.id, streaming: ev.kind?.streaming, len: ev.kind?.text?.length });
     if (ev.type === "thread_upserted" && ev.id === threadId && ["completed", "failed", "idle"].includes(ev.run_state?.kind) && frames.some((f) => f.streaming)) done();
   };
@@ -105,12 +122,20 @@ async function stream() {
     gap_p95_ms: fmt(pct(gaps, 95) ?? 0),
     bytes_per_streamed_frame_p50: pct(streamed.map((f) => f.bytes), 50),
     bytes_per_streamed_frame_max: Math.max(...streamed.map((f) => f.bytes)),
+    streamed_bytes_total: streamed.reduce((a, f) => a + f.bytes, 0),
+    append_frames: streamed.filter((f) => f.append).length,
+    append_gaps: gapsSeen,
+    rebuilt_text_matches: [...texts.values()].some((t) => t.trim() === body.trim()),
     old_client_refetch_short_p50_ms: fmt(pct(refetch, 50)),
     old_client_refetch_long_p50_ms: fmt(pct(longRefetch, 50)),
   };
 }
 
 const long = seed.long_thread_id;
+if (args.only === "stream") {
+  console.log(JSON.stringify({ stream: await stream() }, null, 2));
+  process.exit(0);
+}
 const first = await page("long thread, first page (default limit)", `/api/threads/${long}`);
 const firstJson = JSON.parse((await timedGet(`/api/threads/${long}`)).body.toString());
 const before = firstJson.gap_before_ordinal;

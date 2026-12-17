@@ -20,6 +20,10 @@ pub enum InboxSource {
     Bot,
     Imessage,
     Telegram,
+    /// A proactive check (SPEC 13.2).
+    Heartbeat,
+    /// A morning or evening briefing (SPEC 13.3); `source_ref` is the slot.
+    Briefing,
 }
 
 /// Where an entry was triggered from. A turn on a `Webhook` entry runs its computer tools in

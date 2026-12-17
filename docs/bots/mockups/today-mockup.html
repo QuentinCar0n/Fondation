@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--w-bg:#141416;--w-side:#1b1b1e;--w-card:#202024;--w-line:#2c2c31;--w-fg:#ececf0;--w-mut:#8d8d96;--acc:#db2777;--ok:#22c55e;--warn:#f59e0b;--info:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",var(--font-sans),sans-serif}
+.cap{font-size:12px;color:var(--muted-foreground,#888);margin:4px 2px 8px}
+.win{background:var(--w-bg);color:var(--w-fg);border-radius:12px;overflow:hidden;border:1px solid #2a2a2e;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;font-size:12.5px}
+.side{width:178px;background:var(--w-side);border-right:1px solid var(--w-line);padding:10px 8px}
+.dots{display:flex;gap:6px;margin:2px 4px 14px}.dots i{width:10px;height:10px;border-radius:50%;display:block}
+.sec{font-size:10.5px;color:var(--w-mut);text-transform:uppercase;letter-spacing:.06em;margin:10px 6px 4px}
+.row{display:flex;align-items:center;gap:8px;padding:6px;border-radius:7px}
+.row.sel{background:#2a2a30}
+.av{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:12px;flex:none}
+.nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{background:var(--acc);color:#fff;border-radius:9px;font-size:10px;padding:1px 6px;font-weight:600}
+.spark{color:#f0abfc;font-size:10px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.main{flex:1;min-width:0}
+.head{display:flex;align-items:center;gap:10px;padding:14px 18px 10px}
+.head .av{width:34px;height:34px;font-size:18px;border-radius:9px}
+.t1{font-size:15px;font-weight:650}.t2{color:var(--w-mut);font-size:11.5px;margin-top:2px}
+.pill{margin-left:auto;display:flex;align-items:center;gap:6px;background:rgba(219,39,119,.14);color:#f9a8d4;border:1px solid rgba(219,39,119,.35);padding:4px 10px;border-radius:20px;font-size:11.5px;font-weight:550}
+.tabs{display:flex;gap:4px;padding:0 18px;border-bottom:1px solid var(--w-line)}
+.tab{padding:7px 10px;color:var(--w-mut);border-bottom:2px solid transparent}
+.tab.on{color:var(--w-fg);border-color:var(--acc);font-weight:600}
+.tab.more{margin-left:auto}
+.body{padding:14px 18px 18px;display:grid;gap:14px}
+.h{display:flex;align-items:center;gap:8px;font-weight:650;font-size:12.5px;margin-bottom:7px}
+.h .n{color:var(--w-mut);font-weight:500}
+.card{background:var(--w-card);border:1px solid var(--w-line);border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;margin-bottom:6px}
+.ic{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:13px}
+.ct{flex:1;min-width:0}.ct b{font-weight:600}.ct p{margin:2px 0 0;color:var(--w-mut);font-size:11.5px;line-height:1.4}
+.acts{display:flex;gap:6px;flex:none;align-self:center}
+.btn{padding:4px 10px;border-radius:6px;font-size:11.5px;border:1px solid var(--w-line);color:var(--w-fg);background:#2a2a30}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.tm{color:var(--w-mut);font-size:11px;flex:none}
+.up{display:flex;gap:8px}
+.upc{flex:1;background:var(--w-card);border:1px solid var(--w-line);border-radius:10px;padding:9px 11px}
+.upc .k{color:var(--w-mut);font-size:10.5px}.upc .v{font-weight:600;margin-top:3px}
+/* phone */
+.phwrap{display:flex;gap:22px;align-items:flex-start;margin-top:22px}
+.phone{width:300px;flex:none;background:#000;border-radius:44px;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.scr{background:#000;color:#fff;border-radius:36px;overflow:hidden;font-size:13px;padding-bottom:14px}
+.sb{display:flex;justify-content:space-between;padding:12px 26px 4px;font-weight:600;font-size:13px}
+.isl{width:96px;height:28px;background:#111;border-radius:20px;margin:-26px auto 6px;position:relative}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:6px 16px}
+.nav .bk{color:#ff4fa3;font-size:15px}
+.ttl{padding:2px 16px 8px;display:flex;align-items:center;gap:10px}
+.ttl .av{width:40px;height:40px;font-size:21px;border-radius:11px}
+.seg{margin:0 16px 12px;background:#1c1c1e;border-radius:9px;display:flex;padding:2px}
+.seg span{flex:1;text-align:center;padding:5px 0;font-size:12px;color:#aaa;border-radius:7px}
+.seg .on{background:#3a3a3c;color:#fff;font-weight:600}
+.ios-h{padding:0 28px 6px;font-size:11.5px;color:#8e8e93;text-transform:uppercase;letter-spacing:.03em}
+.grp{margin:0 16px 14px;background:#1c1c1e;border-radius:12px;overflow:hidden}
+.cell{display:flex;gap:10px;padding:10px 12px;align-items:center;border-bottom:.5px solid #333}
+.cell:last-child{border-bottom:0}
+.cell .ct p{color:#8e8e93}
+.swipe{display:flex}.swipe .cell{flex:1}
+.sa{width:62px;display:grid;place-items:center;font-size:11px;font-weight:600;color:#fff}
+.notes{flex:1;font-size:12.5px;line-height:1.55;color:var(--foreground)}
+.notes b{display:block;margin-top:8px}
+</style></head><body>
+
+<div class="cap">Mac — page du bot, onglet Today</div>
+<div class="win">
+  <div class="side">
+    <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="sec">Bots</div>
+    <div class="row sel"><div class="av" style="background:#4c1d95">🦉</div><div class="nm">Assistant perso</div><span class="spark">✦</span><span class="badge">3</span></div>
+    <div class="row"><div class="av" style="background:#064e3b">🛠</div><div class="nm">Ops la nuit</div><span class="spark">✦</span><span class="dot" style="background:var(--ok)"></span></div>
+    <div class="row"><div class="av" style="background:#3f3f46">🎛</div><div class="nm" style="color:var(--w-mut)">Opérateur CAD</div><span class="dot" style="background:#555"></span></div>
+    <div class="sec">Projets</div>
+    <div class="row"><div class="nm" style="color:var(--w-mut)">fondation-ultra</div></div>
+    <div class="row"><div class="nm" style="color:var(--w-mut)">augura-app</div></div>
+    <div class="row"><div class="nm" style="color:var(--w-mut)">ska-robotics</div></div>
+  </div>
+  <div class="main">
+    <div class="head">
+      <div class="av" style="background:#4c1d95">🦉</div>
+      <div><div class="t1">Assistant perso</div><div class="t2"><span class="dot" style="background:var(--ok)"></span>&nbsp; Idle · Claude · Auto</div></div>
+      <div class="pill">✦ Proactive · next check in 12 min</div>
+    </div>
+    <div class="tabs"><div class="tab on">Today</div><div class="tab">Conversation</div><div class="tab more">Screen · Journal · Settings ▾</div></div>
+    <div class="body">
+      <div>
+        <div class="h">Needs you <span class="n">3</span></div>
+        <div class="card"><div class="ic" style="background:rgba(245,158,11,.15);color:var(--warn)">✉︎</div>
+          <div class="ct"><b>Send reply to Marc (Augura)?</b><p>"Thursday 14:00 works, I'll bring the updated deck." — drafted from his mail of 09:12</p></div>
+          <div class="acts"><span class="btn">Edit</span><span class="btn">Deny</span><span class="btn p">Send</span></div></div>
+        <div class="card"><div class="ic" style="background:rgba(240,171,252,.14);color:#f0abfc">✦</div>
+          <div class="ct"><b>Remember this?</b><p>You prefer meetings after 10:00 and never on Friday afternoon. <i>Reason: you declined 3 invites like this.</i></p></div>
+          <div class="acts"><span class="btn">Dismiss</span><span class="btn p">Remember</span></div></div>
+        <div class="card"><div class="ic" style="background:rgba(96,165,250,.14);color:var(--info)">↺</div>
+          <div class="ct"><b>Follow up with the landlord — Mora Dr</b><p>No answer since Dec 11 · due today</p></div>
+          <div class="acts"><span class="btn">Snooze</span><span class="btn">Done</span></div></div>
+      </div>
+      <div>
+        <div class="h">Done today <span class="n">4</span></div>
+        <div class="card"><div class="ic" style="background:rgba(34,197,94,.13);color:var(--ok)">☀︎</div>
+          <div class="ct"><b>Morning briefing</b><p>3 meetings, 1 conflict at 15:00 (SKA sync ↔ dentist). 2 mails need a reply. Package arrives today.</p></div><div class="tm">08:00</div></div>
+        <div class="card"><div class="ic" style="background:rgba(240,171,252,.14);color:#f0abfc">✦</div>
+          <div class="ct"><b>"Ops la nuit finished the iOS build — 2 tests flaky, nothing blocking."</b><p>Proactive · sent on iMessage</p></div><div class="tm">10:42</div></div>
+        <div class="card" style="opacity:.75"><div class="ic" style="background:#2a2a30;color:var(--w-mut)">✓</div>
+          <div class="ct"><b>6 quiet checks</b><p>Nothing worth bothering you</p></div><div class="tm">since 08:30</div></div>
+      </div>
+      <div>
+        <div class="h">Coming up</div>
+        <div class="up">
+          <div class="upc"><div class="k">Next check</div><div class="v">14:30</div></div>
+          <div class="upc"><div class="k">Evening briefing</div><div class="v">18:00</div></div>
+          <div class="upc"><div class="k">Follow-ups</div><div class="v">2 tomorrow</div></div>
+          <div class="upc"><div class="k">Quiet hours</div><div class="v">22:00 – 08:00</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="phwrap">
+  <div class="phone"><div class="scr">
+    <div class="sb"><span>14:18</span><span style="letter-spacing:2px">•••• 100%</span></div><div class="isl"></div>
+    <div class="nav"><span class="bk">‹ Bots</span><span style="color:#ff4fa3">•••</span></div>
+    <div class="ttl"><div class="av" style="background:#4c1d95">🦉</div><div><div style="font-size:20px;font-weight:700">Assistant perso</div><div style="color:#f9a8d4;font-size:12px">✦ Proactive · next check 12 min</div></div></div>
+    <div class="seg"><span class="on">Today</span><span>Chat</span><span>Screen</span><span>Journal</span></div>
+    <div class="ios-h">Needs you</div>
+    <div class="grp">
+      <div class="cell"><div class="ic" style="background:rgba(245,158,11,.2);color:var(--warn)">✉︎</div><div class="ct"><b>Reply to Marc?</b><p>Thursday 14:00 works…</p></div><span class="btn p" style="font-size:12px">Send</span></div>
+      <div class="cell"><div class="ic" style="background:rgba(240,171,252,.18);color:#f0abfc">✦</div><div class="ct"><b>Remember this?</b><p>Meetings after 10:00</p></div><span class="btn" style="font-size:12px">Keep</span></div>
+      <div class="swipe"><div class="cell"><div class="ic" style="background:rgba(96,165,250,.18);color:var(--info)">↺</div><div class="ct"><b>Landlord follow-up</b><p>due today</p></div></div><div class="sa" style="background:#ff9f0a">Snooze</div><div class="sa" style="background:#30d158">Done</div></div>
+    </div>
+    <div class="ios-h">Done today</div>
+    <div class="grp">
+      <div class="cell"><div class="ic" style="background:rgba(34,197,94,.18);color:var(--ok)">☀︎</div><div class="ct"><b>Morning briefing</b><p>3 meetings · 1 conflict</p></div><span style="color:#8e8e93;font-size:11px">08:00</span></div>
+      <div class="cell"><div class="ic" style="background:#2c2c2e;color:#8e8e93">✓</div><div class="ct"><b>6 quiet checks</b><p>Nothing to report</p></div></div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <b>Needs you</b>tout ce qui attend ta décision, avec les boutons directement sur la carte : messages à envoyer, mémoire proposée, relances.
+    <b>Done today</b>ce que le bot a fait ou dit de lui-même (✦ = il a parlé en premier). Les vérifications sans rien à signaler sont regroupées en une seule ligne.
+    <b>Coming up</b>prochaine vérification, briefings, relances, heures calmes.
+    <b>iPhone</b>même contenu en liste iOS native ; glisse une relance vers la gauche pour Snooze / Done.
+    <b>Barre latérale</b>✦ = bot proactif, pastille rose = nombre de « Needs you ».
+  </div>
+</div>
+</body></html>

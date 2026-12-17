@@ -213,6 +213,33 @@ public struct ProjectUsage: Codable, Sendable, Equatable, Identifiable {
     enum CodingKeys: String, CodingKey { case projectId = "project_id", name, threads, messages }
 }
 
+/// Conversation (fil Fondation) de la période, lue dans le registre d'usage du daemon. Un fil
+/// supprimé garde ses chiffres : `deleted` vaut vrai et le titre est "Deleted conversation".
+public struct ThreadUsage: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { threadId }
+    public let threadId: String
+    public let title: String
+    public var deleted: Bool? = nil
+    public var projectId: String? = nil
+    public let runs: UInt64
+    public let messages: UInt64
+    public var lastActiveMs: Int64? = nil
+    public let inputTokens: UInt64
+    public let outputTokens: UInt64
+    public let cacheReadTokens: UInt64
+    public let cacheWriteTokens: UInt64
+    public let costUsd: Double
+    enum CodingKeys: String, CodingKey {
+        case threadId = "thread_id", title, deleted, projectId = "project_id", runs, messages
+        case lastActiveMs = "last_active_ms"
+        case inputTokens = "input_tokens", outputTokens = "output_tokens"
+        case cacheReadTokens = "cache_read_tokens", cacheWriteTokens = "cache_write_tokens"
+        case costUsd = "cost_usd"
+    }
+    public var totalTokens: UInt64 { inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens }
+    public var isDeleted: Bool { deleted ?? false }
+}
+
 public struct AgentScanInfo: Codable, Sendable, Equatable {
     public let filesScanned: UInt64
     public let filesCached: UInt64
@@ -230,6 +257,8 @@ public struct UsageReport: Codable, Sendable, Equatable {
     public var byHour: [HourUsage]? = nil
     public let byModel: [ModelUsage]
     public let byProject: [ProjectUsage]
+    /// Conversations de la période (registre d'usage), fils supprimés compris.
+    public var byThread: [ThreadUsage]? = nil
     public let agentScan: AgentScanInfo?
     /// Rapport servi depuis le cache du daemon : heure de calcul (ms epoch).
     public var generatedAtMs: Int64? = nil
@@ -241,6 +270,7 @@ public struct UsageReport: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case sinceMs = "since_ms", sinceDay = "since_day", totals
         case byDay = "by_day", byHour = "by_hour", byModel = "by_model", byProject = "by_project", agentScan = "agent_scan"
+        case byThread = "by_thread"
         case generatedAtMs = "generated_at_ms", refreshing, pending, progress
     }
 }

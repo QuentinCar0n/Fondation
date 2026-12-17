@@ -234,6 +234,11 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "logout_failed")
 		return
 	}
+	// Signed out: this install stops receiving notifications until it signs in again.
+	if err := s.clearPushTokens(r.Context(), p.DeviceID); err != nil {
+		s.internalErr(w, r, err, "logout_failed")
+		return
+	}
 	s.audit(r.Context(), s.db, p.AccountID, p.DeviceID, "signed_out", p.SessionID, s.clientIP(r), nil)
 	w.WriteHeader(http.StatusNoContent)
 }

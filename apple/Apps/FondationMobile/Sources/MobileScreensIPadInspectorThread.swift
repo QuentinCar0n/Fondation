@@ -127,7 +127,7 @@ struct MobileScreensInspectorThreadView: View {
         case "user_message":
             HStack {
                 Spacer(minLength: 32)
-                Text(item.kind.text ?? "").font(.system(size: 15)).foregroundStyle(T3M.fg)
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.system(size: 15)).foregroundStyle(T3M.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }

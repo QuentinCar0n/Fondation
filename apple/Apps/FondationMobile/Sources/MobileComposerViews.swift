@@ -178,6 +178,8 @@ struct MobileModelOption: Identifiable, Hashable {
     var defaultEffort: String? = nil
     /// [w4] Modèle du fil absent du catalogue du fournisseur (T3 isUnavailable) : affiché « Unavailable ».
     var unavailable = false
+    /// Fournisseur amont d'un modèle d'agent (OpenCode `azure/...` : « Azure »), affiché à côté du nom court.
+    var upstream: String? = nil
 
     /// Groupe du sélecteur : un groupe par compte (« Claude », « Claude Augura »...).
     var groupName: String { group.isEmpty ? provider : group }
@@ -231,8 +233,8 @@ struct MobileModelOption: Identifiable, Hashable {
         let isClaude = { (p: ProviderInstanceStatus) in p.driverKind == "claude" || p.label.lowercased().contains("claude") }
         var out: [MobileModelOption] = []
         var seen = Set<String>()
-        let primaryFirst = { (l: [ProviderInstanceStatus]) in l.filter { $0.instanceId.hasSuffix("-default") } + l.filter { !$0.instanceId.hasSuffix("-default") } }
-        for p in primaryFirst(usable.filter(isClaude)) + primaryFirst(usable.filter({ !isClaude($0) })) {
+        // Ordre de la liste des fournisseurs choisi dans les réglages (le démon renvoie la liste triée).
+        for p in usable {
             let claude = isClaude(p)
             let provider = claude ? "Claude" : p.label
             // Plusieurs comptes Claude : chacun garde ses modèles, clé qualifiée hors compte principal.
@@ -247,7 +249,8 @@ struct MobileModelOption: Identifiable, Hashable {
                                  chatGptSharing: p.subscriptionSharing == true,
                                  authEmail: p.authEmail,
                                  instanceId: p.instanceId, group: group, appearance: p.appearance,
-                                 efforts: m.efforts ?? [], defaultEffort: m.defaultEffort))
+                                 efforts: m.efforts ?? [], defaultEffort: m.defaultEffort,
+                                 upstream: m.upstream))
             }
         }
         return out
@@ -281,6 +284,8 @@ struct MobileModelPicker: View {
     let onClose: () -> Void
 
     @AppStorage("fondation.mobile.favoriteModels") private var favoritesRaw = ""
+    /// Settings › Chat › Model picker : "minimal" = sans rail, une liste (favoris d'abord, puis le reste).
+    @AppStorage(MobileModelPickerPrefs.style) private var pickerStyle = "full"
     @State private var query = ""
     @State private var providerFilter: String?
     @State private var favoritesOnly = false
@@ -307,14 +312,22 @@ struct MobileModelPicker: View {
     private var filtered: [MobileModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty { return models.filter { $0.label.localizedCaseInsensitiveContains(q) } }
+        // Favoris lus une fois (et non une fois par modèle : `favorites` relit la préférence).
+        let favorites = favorites
         if favoritesOnly { return models.filter { favorites.contains($0.id) } }
+        if pickerStyle == "minimal" {
+            let currentId = current?.id
+            let first = models.filter { $0.id == currentId || favorites.contains($0.id) }
+            let firstIds = Set(first.map(\.id))
+            return first + models.filter { !firstIds.contains($0.id) }
+        }
         return models.filter { $0.groupName == selectedProvider }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                rail
+                if pickerStyle != "minimal" { rail }
                 list
             }
             .frame(height: 224)
@@ -385,16 +398,19 @@ struct MobileModelPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     let all = filtered
-                    let visible = (query.isEmpty && !showMore) ? Array(all.prefix(1)) : all
+                    let head = pickerStyle == "minimal" ? 4 : 1
+                    let visible = (query.isEmpty && !showMore) ? Array(all.prefix(head)) : all
+                    let favs = favorites
+                    let currentId = current?.id
                     if all.isEmpty {
                         Text(favoritesOnly ? "No favorite models" : "No models found.")
                             .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
                             .padding(8)
                     }
-                    ForEach(visible) { m in modelRow(m) }
-                    if query.isEmpty && all.count > 1 {
+                    ForEach(visible) { m in modelRow(m, currentId: currentId, favorites: favs) }
+                    if query.isEmpty && all.count > head {
                         Button { showMore.toggle() } label: {
-                            Text(showMore ? "Show less" : "Show more")
+                            Text(showMore ? "Show less" : pickerStyle == "minimal" ? "More models" : "Show more")
                                 .font(.system(size: 14))
                                 .foregroundStyle(T3.fgMuted(scheme))
                                 .padding(.horizontal, 8)
@@ -411,8 +427,8 @@ struct MobileModelPicker: View {
         }
     }
 
-    private func modelRow(_ m: MobileModelOption) -> some View {
-        let selected = m.id == current?.id
+    private func modelRow(_ m: MobileModelOption, currentId: String?, favorites: Set<String>) -> some View {
+        let selected = m.id == currentId
         let fav = favorites.contains(m.id)
         return HStack(spacing: 8) {
             Button {
@@ -429,6 +445,7 @@ struct MobileModelPicker: View {
                     MobileOptionLogo(option: m, size: 16)
                     Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    if let u = m.upstream { Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
                     if m.unavailable { Text("Unavailable").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)) } // [w4]
                     if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
                     Spacer(minLength: 0)
@@ -516,29 +533,32 @@ struct MobileModelPicker: View {
     }
 }
 
-/// Logo provider : Claude (étoile orange), OpenAI / Codex, Antigravity (arche T3), sinon monogramme.
+/// Logo provider : Claude (étoile orange), OpenAI / Codex, Antigravity (arche T3), marques officielles
+/// des agents ACP (OpenCode, Gemini, Kiro, Pi : FondationKit `ProviderBrandMark`), logo ACP pour un
+/// agent ACP sans marque connue, pastille d'initiales sinon. `hint` : nom de l'instance, indice de secours.
 struct MobileProviderLogo: View {
     @Environment(\.colorScheme) private var scheme
     let provider: String
     var size: CGFloat = 16
+    var hint: String? = nil
     var body: some View {
         let p = provider.lowercased()
-        if p.contains("claude") || p.contains("anthropic") {
+        switch ProviderBrand.resolve(provider, hint) ?? (p.contains("gpt") ? .codex : nil) {
+        case .claude?:
             T3Icon(name: .claude, size: size)
-        } else if p.contains("codex") || p.contains("openai") || p.contains("gpt") {
+        case .codex?:
             T3Icon(name: .openai, size: size, color: T3.fg(scheme))
-        } else if p.contains("antigravity") {
+        case .antigravity?:
             // Marque Antigravity de T3 (image du bundle T3, AntigravityMark).
             Image("AntigravityMark").resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
-        } else if MobileAcpLogo.matches(p) {
-            MobileAcpLogo(size: size)
-        } else {
-            Text(String(provider.prefix(1)).uppercased())
-                .font(.system(size: size * 0.6, weight: .bold))
-                .foregroundStyle(T3.fg(scheme))
-                .frame(width: size, height: size)
-                .background(T3.pill(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+        case let b? where b.hasVectorMark:
+            ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+        default:
+            if MobileAcpLogo.matches(p) {
+                MobileAcpLogo(size: size)
+            } else {
+                ProviderInitialsMark(label: hint ?? provider, size: size)
+            }
         }
     }
 }
@@ -566,6 +586,8 @@ struct MobileComposerModelChip: View {
     let effort: String
     var fast = false
     var showsDetail = false
+    /// Settings › Chat › Model label : "icon" = logo seul avec un point d'effort.
+    var iconOnly = false
 
     private var name: String { option?.shortLabel ?? MobileModelOption.short(ComposerSendTarget.split(fallback).model) }
 
@@ -580,10 +602,15 @@ struct MobileComposerModelChip: View {
         HStack(spacing: 6) {
             // Logo plus grand : la pastille du compte (« CA ») reste lisible et facile à viser.
             MobileOptionLogo(option: option, fallback: fallback, size: 20)
-            Text(name)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(T3M.fg)
-            if showsDetail {
+                .overlay(alignment: .topTrailing) {
+                    if iconOnly { MobileEffortDot(effort: option.map { $0.effortKeeping(effort) } ?? effort).offset(x: 2, y: -2) }
+                }
+            if !iconOnly {
+                Text(name)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(T3M.fg)
+            }
+            if showsDetail && !iconOnly {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(T3M.muted)
@@ -612,7 +639,7 @@ struct MobileInstanceLogo: View {
         let m = marks[instanceId]
         ProviderAccountMark(name: m?.name ?? instanceId, appearance: m?.appearance ?? ProviderAppearance(),
                             badgeSize: max(9, size * 0.62)) {
-            MobileProviderLogo(provider: m.map { $0.driverKind == "claude" ? "claude" : $0.name } ?? instanceId, size: size)
+            MobileProviderLogo(provider: m.map { $0.driverKind == "claude" ? "claude" : $0.name } ?? instanceId, size: size, hint: instanceId)
         }
     }
 }
@@ -876,6 +903,9 @@ struct MobileThreadSettingsSheet: View {
     @AppStorage("fondation.mobile.fastMode") private var fastMode = false
     @AppStorage("fondation.mobile.thinking") private var thinking = true
     @AppStorage("fondation.mobile.agent") private var agentPick = ""
+    /// Settings › Chat › Model picker : "minimal" = favoris et récents, autres modèles derrière "More models".
+    @AppStorage(MobileModelPickerPrefs.style) private var pickerStyle = "full"
+    @State private var showAllModels = false
     @State private var draftModel: String?
     @State private var draftEffort = "medium"
     @State private var draftPermission = "full_access"
@@ -928,6 +958,25 @@ struct MobileThreadSettingsSheet: View {
     }
 
     private var hasLegacyModels: Bool { !legacyIds.isEmpty }
+
+    private var minimal: Bool { pickerStyle == "minimal" }
+
+    /// Mode minimal : comptes visibles seulement après "More models" ou pendant une recherche.
+    private var showsProviderSections: Bool { !minimal || showAllModels || !isUnfiltered }
+
+    /// Mode minimal : modèle choisi, favoris, récents ; sans eux, les premiers modèles de son compte.
+    private var suggestedModels: [MobileModelOption] {
+        guard isUnfiltered else { return [] }
+        var out: [MobileModelOption] = []
+        func add(_ m: MobileModelOption) { if !out.contains(where: { $0.id == m.id }) { out.append(m) } }
+        if let s = selectedOption { add(s) }
+        favoriteModels.forEach(add)
+        recentModels.forEach(add)
+        if out.count < 2, let g = selectedOption?.groupName ?? models.first?.groupName {
+            for m in models where m.groupName == g && out.count < 4 && !hidden.contains(m.id) { add(m) }
+        }
+        return out
+    }
 
     private var isUnfiltered: Bool {
         !favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -1014,10 +1063,32 @@ struct MobileThreadSettingsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if !minimal {
                 Section { summaryCard }
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     .listRowBackground(Color.clear)
-                if !favoriteModels.isEmpty {
+                }
+                if minimal && isUnfiltered {
+                    Section {
+                        ForEach(suggestedModels) { m in modelRow(m, showProvider: true) }
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) { showAllModels.toggle() }
+                        } label: {
+                            HStack {
+                                Text(showAllModels ? "Fewer models" : "More models").foregroundStyle(T3M.fg)
+                                Spacer()
+                                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(T3M.muted)
+                                    .rotationEffect(.degrees(showAllModels ? 180 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .listRowBackground(T3M.groupedCard)
+                        .accessibilityLabel(showAllModels ? "Fewer models" : "More models")
+                    }
+                }
+                if !minimal && !favoriteModels.isEmpty {
                     Section {
                         if !collapsed.contains("__favorites") {
                             ForEach(favoriteModels) { m in modelRow(m, showProvider: true) }
@@ -1029,7 +1100,7 @@ struct MobileThreadSettingsSheet: View {
                         }
                     }
                 }
-                if !recentModels.isEmpty {
+                if !minimal && !recentModels.isEmpty {
                     Section {
                         if !collapsed.contains("__recent") {
                             ForEach(recentModels) { m in modelRow(m, showProvider: true) }
@@ -1042,7 +1113,7 @@ struct MobileThreadSettingsSheet: View {
                     }
                 }
                 // [threads-B2] T3 ThreadSettingsSheet.tsx 1259-1270 : liste vide.
-                if favoriteModels.isEmpty && providers.allSatisfy({ visible($0).isEmpty }) {
+                if favoriteModels.isEmpty && providers.allSatisfy({ visible($0).isEmpty }) && !(minimal && isUnfiltered) {
                     Section {
                         Text(favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
                              ? "No favorite models"
@@ -1052,7 +1123,7 @@ struct MobileThreadSettingsSheet: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                ForEach(providers, id: \.self) { p in
+                ForEach(showsProviderSections ? providers : [], id: \.self) { p in
                     let rows = visible(p)
                     if !rows.isEmpty {
                         Section {
@@ -1111,6 +1182,7 @@ struct MobileThreadSettingsSheet: View {
                     // [wave19] T3 ThreadSettingsSheet : descripteurs select génériques du modèle (écran de choix titré
                     // par le libellé, « Option » sans libellé).
                     MobileWave19ModelSelectRows(descriptors: selectedOption?.selects ?? [])
+                    if !minimal {
                     NavigationLink {
                         MobileSettingsChoiceList(title: "Runtime",
                                                  options: [("supervised", "Supervised"), ("auto_accept_edits", "Auto-accept edits"),
@@ -1119,13 +1191,16 @@ struct MobileThreadSettingsSheet: View {
                     } label: {
                         LabeledContent("Runtime", value: runtimeLabel)
                     }
+                    }
                 } header: {
                     Text("Options").textCase(nil)
                 }
+                if !minimal {
                 Section {
                     Toggle("Manage hidden models", isOn: $manageHidden).toggleStyle(.mobileRow)
                 } header: {
                     Text("Catalog").textCase(nil)
+                }
                 }
             }
             .listStyle(.insetGrouped)
@@ -1167,6 +1242,7 @@ struct MobileThreadSettingsSheet: View {
                 }
             }
         }
+        .presentationDetents(minimal ? [.medium, .large] : [.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -1278,6 +1354,7 @@ struct MobileThreadSettingsSheet: View {
                 HStack(spacing: 8) {
                     if showProvider { MobileOptionLogo(option: m, size: 16) }
                     Text(m.label).font(.system(size: 17)).foregroundStyle(T3M.fg)
+                    if let u = m.upstream { Text(u).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1) }
                     if hidden.contains(m.id) { Text("Hidden").font(.system(size: 12)).foregroundStyle(T3M.muted) }
                     if m.unavailable { Text("Unavailable").font(.system(size: 12)).foregroundStyle(T3M.fg) } // [w4]
                     if m.id == fallbackModel {

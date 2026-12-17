@@ -1,0 +1,22 @@
+{
+  "panics": [],
+  "counts": {
+    "WARN fondation_remote::local_guard http_request_refused": 13
+  },
+  "errors": [],
+  "warns": [
+    "2026-12-15T23:58:29.872046Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=POST path=\"/api/dispatch\" remote=false",
+    "2026-12-15T23:58:29.873951Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=POST path=\"/api/dispatch\" remote=false",
+    "2026-12-15T23:58:29.876363Z  WARN fondation_remote::local_guard: http_request_refused reason=\"token\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:58:29.879997Z  WARN fondation_remote::local_guard: http_request_refused reason=\"token\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:58:55.159439Z  WARN fondation_remote::local_guard: http_request_refused reason=\"host\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:58:55.166434Z  WARN fondation_remote::local_guard: http_request_refused reason=\"host\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:58:55.172419Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=GET path=\"/ws-json\" remote=false",
+    "2026-12-15T23:59:10.926604Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=POST path=\"/api/dispatch\" remote=false",
+    "2026-12-15T23:59:10.929723Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=POST path=\"/api/dispatch\" remote=false",
+    "2026-12-15T23:59:10.936992Z  WARN fondation_remote::local_guard: http_request_refused reason=\"host\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:59:10.939420Z  WARN fondation_remote::local_guard: http_request_refused reason=\"token\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:59:10.945643Z  WARN fondation_remote::local_guard: http_request_refused reason=\"token\" method=GET path=\"/api/shell\" remote=false",
+    "2026-12-15T23:59:10.954175Z  WARN fondation_remote::local_guard: http_request_refused reason=\"origin\" method=GET path=\"/ws-json\" remote=false"
+  ]
+}

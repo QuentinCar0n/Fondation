@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--acc:#db2777}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",var(--font-sans),sans-serif}
+.wrap{display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+.col{display:flex;flex-direction:column;align-items:center;gap:8px}
+.cap{font-size:12px;color:var(--muted-foreground,#888)}
+.phone{width:300px;height:640px;background:#000;border-radius:46px;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.scr{position:relative;height:100%;background:#0f0f10;color:#f2f2f4;border-radius:37px;overflow:hidden;font-size:13px;display:flex;flex-direction:column}
+.sb{display:flex;justify-content:space-between;padding:13px 26px 0;font-weight:600;font-size:13px}
+.isl{width:92px;height:27px;background:#000;border-radius:20px;position:absolute;left:50%;top:9px;transform:translateX(-50%)}
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 0}
+.ib{width:34px;height:34px;border-radius:17px;background:#1f1f22;display:grid;place-items:center;color:#d4d4d8;font-size:15px}
+.chip{display:flex;align-items:center;gap:5px;background:#1f1f22;border-radius:17px;padding:7px 11px;font-size:12.5px;font-weight:600}
+.chip .d{width:8px;height:8px;border-radius:4px;background:var(--acc)}
+.ring{width:34px;height:34px;border-radius:17px;background:conic-gradient(var(--acc) 0 62%,#2a2a2e 62% 100%);display:grid;place-items:center}
+.ring i{width:26px;height:26px;border-radius:13px;background:#0f0f10;display:grid;place-items:center;font-style:normal;font-size:9px;font-weight:700;color:#f9a8d4}
+.hero{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 22px;text-align:center}
+.mark{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#db2777,#7c3aed);display:grid;place-items:center;font-size:22px;margin-bottom:14px;box-shadow:0 6px 24px rgba(219,39,119,.35)}
+.greet{font-family:"New York",ui-serif,Georgia,serif;font-size:27px;line-height:1.15;font-weight:500;letter-spacing:-.3px}
+.sub{color:#8e8e93;font-size:13px;margin-top:8px}
+.sugs{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin-top:20px}
+.sug{background:#1a1a1d;border:.5px solid #2c2c30;border-radius:16px;padding:7px 11px;font-size:12px;color:#d4d4d8}
+.comp{margin:0 12px 12px;background:#1c1c1f;border:.5px solid #2f2f34;border-radius:24px;padding:12px 12px 10px}
+.ph{color:#77777e;font-size:14.5px;padding:2px 4px 12px}
+.cr{display:flex;align-items:center;gap:7px}
+.cb{width:30px;height:30px;border-radius:15px;border:.5px solid #34343a;display:grid;place-items:center;color:#c4c4c8;font-size:14px}
+.mp{white-space:nowrap;display:flex;align-items:center;gap:5px;border:.5px solid #34343a;border-radius:15px;padding:6px 10px;font-size:11.5px;color:#d4d4d8}
+.send{margin-left:auto;width:32px;height:32px;border-radius:16px;background:var(--acc);display:grid;place-items:center;color:#fff;font-weight:700}
+.mic{margin-left:auto;color:#c4c4c8;font-size:15px;width:30px;text-align:center}
+.home-ind{width:120px;height:4px;border-radius:2px;background:#f2f2f4;margin:0 auto 8px;opacity:.9}
+/* drawer */
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.drawer{position:absolute;top:0;bottom:0;left:0;width:83%;background:#141416;border-right:.5px solid #2a2a2e;padding:52px 0 0;display:flex;flex-direction:column}
+.search{margin:0 14px 12px;background:#1f1f22;border-radius:11px;padding:8px 11px;color:#77777e;font-size:13px}
+.nav{padding:0 8px}
+.ni{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:10px;font-size:14px;font-weight:500}
+.ni .g{width:20px;text-align:center;color:#a1a1aa}
+.ni .bd{margin-left:auto;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:9px}
+.sec{font-size:11.5px;color:#77777e;font-weight:600;padding:14px 18px 5px}
+.th{display:flex;align-items:center;gap:9px;padding:8px 18px;font-size:13.5px}
+.th .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .st{width:7px;height:7px;border-radius:4px;flex:none}
+.th.sel{background:#232327;margin:0 8px;padding:8px 10px;border-radius:10px}
+.acct{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 16px 26px;border-top:.5px solid #2a2a2e}
+.av{width:30px;height:30px;border-radius:15px;background:#3f3f46;display:grid;place-items:center;font-weight:700;font-size:12px}
+.notes{max-width:700px;margin:22px auto 0;font-size:12.5px;line-height:1.55;color:var(--foreground);display:grid;grid-template-columns:1fr 1fr;gap:6px 22px}
+.notes b{display:block}
+</style></head><body>
+<div class="wrap">
+  <div class="col"><div class="cap">Accueil</div>
+  <div class="phone"><div class="scr">
+    <div class="isl"></div><div class="sb"><span>21:04</span><span>5G 87%</span></div>
+    <div class="top"><div class="ib">☰</div><div class="chip"><span class="d"></span>Claude · Opus 5.5 ▾</div><div class="ring"><i>62%</i></div></div>
+    <div class="hero">
+      <div class="mark">✦</div>
+      <div class="greet">Bonsoir, Quentin</div>
+      <div class="sub">fondation-ultra · feat/bots</div>
+      <div class="sugs"><span class="sug">Continue « Bots proactifs »</span><span class="sug">Fix failing tests</span><span class="sug">Review today's diff</span><span class="sug">✦ 3 bot requests</span></div>
+    </div>
+    <div class="comp">
+      <div class="ph">Ask anything or start a task…</div>
+      <div class="cr"><div class="cb">＋</div><div class="mp">▤ fondation</div><div class="mp">⚡ Auto</div><div class="mic">🎙</div></div>
+    </div>
+    <div class="home-ind"></div>
+  </div></div></div>
+
+  <div class="col"><div class="cap">Tiroir ouvert (☰ ou glisser depuis le bord)</div>
+  <div class="phone"><div class="scr">
+    <div class="isl"></div><div class="sb"><span>21:04</span><span>5G 87%</span></div>
+    <div class="top"><div class="ib">☰</div><div class="chip"><span class="d"></span>Claude · Opus 5.5 ▾</div><div class="ring"><i>62%</i></div></div>
+    <div class="hero"><div class="mark">✦</div><div class="greet">Bonsoir, Quentin</div></div>
+    <div class="dim"></div>
+    <div class="drawer">
+      <div class="search">⌕ Search chats</div>
+      <div class="nav">
+        <div class="ni"><span class="g">✎</span>New chat</div>
+        <div class="ni"><span class="g">✦</span>Bots<span class="bd">3</span></div>
+        <div class="ni"><span class="g">▤</span>Projects</div>
+        <div class="ni"><span class="g">⏱</span>Scheduled</div>
+      </div>
+      <div class="sec">Today</div>
+      <div class="th sel"><span class="st" style="background:#22c55e"></span><span class="nm">Bots: proactive engine</span></div>
+      <div class="th"><span class="st" style="background:#f59e0b"></span><span class="nm">Health · Steps</span></div>
+      <div class="th"><span class="st" style="background:#3f3f46"></span><span class="nm">Fix Worked for duration</span></div>
+      <div class="sec">Yesterday</div>
+      <div class="th"><span class="st" style="background:#3f3f46"></span><span class="nm">iOS usage ring</span></div>
+      <div class="th"><span class="st" style="background:#3f3f46"></span><span class="nm">Swipe actions redesign</span></div>
+      <div class="th"><span class="st" style="background:#3f3f46"></span><span class="nm">Menus lag</span></div>
+      <div class="acct"><div class="av">QC</div><div style="flex:1"><div style="font-weight:600">Quentin</div><div style="color:#77777e;font-size:11.5px">Mac connecté</div></div><span style="color:#a1a1aa">⚙︎</span></div>
+    </div>
+  </div></div></div>
+</div>
+<div class="notes">
+  <div><b>Accueil vide et calme</b>Salutation au centre, suggestions tirées de tes vrais threads et des demandes des bots.</div>
+  <div><b>Composer en bas</b>＋ pour les pièces jointes, le projet et le mode d'accès ; micro ; bouton d'envoi rose quand tu écris.</div>
+  <div><b>En haut</b>☰ ouvre le tiroir ; le provider et le modèle au centre ; le cercle d'usage à droite.</div>
+  <div><b>Tiroir</b>Recherche, New chat, Bots (badge « Needs you »), Projects, Scheduled, puis les threads groupés par jour avec leur statut.</div>
+</div>
+</body></html>

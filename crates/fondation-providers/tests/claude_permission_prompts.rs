@@ -296,7 +296,12 @@ async fn supervised_turn_asks_and_runs_the_tool_once_allowed() {
     assert!(completed(&events), "{events:?}");
     // stdin was closed after the result, so the CLI could exit.
     assert!(log.iter().any(|(k, _)| k == "EXIT"));
-    assert_eq!(bash_exit(&events), Some(None), "allowed command not marked");
+    // The allowed command ran and succeeded: its row ends with exit code 0, not "running".
+    assert_eq!(
+        bash_exit(&events),
+        Some(Some(0)),
+        "allowed command ends with 0"
+    );
     // The write the CLI refused without a card shows on its row and in a notice.
     assert_eq!(write_status(&events).as_deref(), Some("denied"));
     let n = notices(&events);

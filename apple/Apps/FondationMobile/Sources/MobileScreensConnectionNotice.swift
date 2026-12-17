@@ -97,14 +97,17 @@ extension FondationStoreViewModel {
 /// disparaît dès que la connexion revient (la vue est retirée, son état repart de zéro).
 struct MobileAfterDisconnectDelay<Content: View>: View {
     var delay: Double = 3
+    var transition: AnyTransition = .opacity
     @ViewBuilder let content: () -> Content
     @State private var shown = false
 
     var body: some View {
-        Group { if shown { content().transition(.opacity) } }
+        // A real container: modifiers on an empty Group apply to no view, so `.task` never ran
+        // and the delayed content never appeared.
+        ZStack { if shown { content().transition(transition) } }
             .task {
                 try? await Task.sleep(for: .seconds(delay))
-                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
+                if !Task.isCancelled { withAnimation(.spring(duration: 0.35, bounce: 0.12)) { shown = true } }
             }
     }
 }
@@ -148,23 +151,20 @@ struct MobileWorkspaceConnectionTitle<Brand: View>: View {
 /// Pastille d'état compacte (12 pt) : point coloré + un mot.
 struct MobileConnectionPill: View {
     let phase: MobileConnectionPhase
-    @State private var pulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let offline = phase == .unavailable
-        let color = offline ? T3M.danger : Color(red: 0.96, green: 0.62, blue: 0.04)
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 6, height: 6)
-                .opacity(offline ? 1 : (pulse ? 0.35 : 1))
-                .animation(offline ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+        HStack(spacing: 4) {
+            // Same status mark as the capsule above the composer (StatusCapsule).
+            StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(offline ? "Offline" : "Reconnecting")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(T3M.muted)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 4).padding(.trailing, 8)
         .frame(height: 22)
         .background(Capsule().fill(T3M.muted.opacity(0.12)))
-        .onAppear { pulse = true }
     }
 }

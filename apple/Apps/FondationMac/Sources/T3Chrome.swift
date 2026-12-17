@@ -178,6 +178,7 @@ enum TrafficLights {
     static let band: CGFloat = 52
     static let firstCenterX: CGFloat = 26
     private static var observers: [ObjectIdentifier: [NSObjectProtocol]] = [:]
+    private static var appearanceObservers: [ObjectIdentifier: NSKeyValueObservation] = [:]
 
     static func install(on w: NSWindow) {
         layout(w)
@@ -185,11 +186,29 @@ enum TrafficLights {
         guard observers[id] == nil else { return }
         let names: [Notification.Name] = [NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
                                           NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification]
-        observers[id] = names.map { n in
+        var list = names.map { n in
             NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak w] _ in
                 MainActor.assumeIsolated { if let w { layout(w) } }
             }
         }
+        // AppKit relays out the title bar at 28 pt on its own (appearance switch when the daemon's
+        // theme differs from the system one at launch, title change...): the lights then jumped to
+        // the top-left corner. Put them back after AppKit's pass whenever the container moves.
+        if let container = w.standardWindowButton(.closeButton)?.superview?.superview {
+            container.postsFrameChangedNotifications = true
+            list.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: container, queue: .main) { [weak w] _ in
+                MainActor.assumeIsolated { if let w { relayoutSoon(w) } }
+            })
+        }
+        observers[id] = list
+        appearanceObservers[id] = w.observe(\.effectiveAppearance, options: [.new]) { [weak w] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { if let w { relayoutSoon(w) } } }
+        }
+    }
+
+    /// Re-applies the layout after AppKit's own title bar layout pass has finished.
+    private static func relayoutSoon(_ w: NSWindow) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { layout(w) } }
     }
 
     static func layout(_ w: NSWindow) {
@@ -236,6 +255,9 @@ enum TimelineBlock: Identifiable {
         let items = TimelineFailureStreaks.visible(items)
         var out: [TimelineBlock] = []
         var i = 0
+        // Run start = the user message that opened it: Claude may send its whole reply at once,
+        // so the run's own items can span only a few ms ("Worked for 368ms" after 30 s of work).
+        var runStart: [String: Int64] = [:]
         let standalone: Set<String> = [
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
@@ -252,6 +274,7 @@ enum TimelineBlock: Identifiable {
             let it = items[i]
             if (standalone.contains(it.kind.type) || it.isMcpCard) {
                 if it.kind.type != "thread_created" { out.append(.item(it)) }
+                if it.kind.type == "user_message", runStart[it.runId] == nil { runStart[it.runId] = it.createdAtMs }
                 i += 1
                 continue
             }
@@ -271,7 +294,9 @@ enum TimelineBlock: Identifiable {
                 work.remove(at: f)
             }
             if !work.isEmpty {
-                let start = run.map(\.createdAtMs).min() ?? 0
+                let itemsStart = run.map(\.createdAtMs).min() ?? 0
+                // Only the run's first fold counts from the user message; later folds keep their own span.
+                let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
                 let end = run.map(\.updatedAtMs).max() ?? start
                 let cp = work.first(where: { $0.kind.type == "checkpoint" })
                 let dur = max(end - start, Int64(cp?.kind.durationMs ?? 0))
@@ -1120,9 +1145,9 @@ struct SidebarDialogButton: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: 13, weight: .medium))
-                .foregroundStyle(primary || destructive ? Color.white : T3.fg(scheme))
+                .foregroundStyle(destructive ? Color.white : (primary ? T3.onAccent(scheme) : T3.fg(scheme)))
                 .padding(.horizontal, 12).frame(height: 28)
-                .background(destructive ? T3.removed : (primary ? T3.hex(0x4752A9) : T3.pill(scheme)))
+                .background(destructive ? T3.removed : (primary ? T3.accent(scheme) : T3.pill(scheme)))
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -1176,7 +1201,7 @@ struct CustomSnoozeDialog: View {
                                 Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
                             }
                             .padding(.horizontal, 10).frame(height: 32)
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.hex(0x303030)))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.fieldBorder(scheme)))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -1207,7 +1232,7 @@ struct CustomSnoozeDialog: View {
                             stepButton("plus", "Increase duration") { adjust(1) }
                         }
                         .frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.hex(0x303030)))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.fieldBorder(scheme)))
                     }
                     field("Unit") {
                         Picker("Unit", selection: $unit) {
@@ -1286,8 +1311,8 @@ struct ThreadGroupDialog: View {
             TextField("Group name", text: $name)
                 .textFieldStyle(.plain).font(.system(size: 14))
                 .padding(.horizontal, 10).frame(height: 32)
-                .background(T3.hex(0x161617), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? T3.hex(0x4752A9) : T3.hex(0x303030)))
+                .background(T3.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? T3.focusRing(scheme) : T3.fieldBorder(scheme)))
                 .focused($focused)
                 .onSubmit(save)
             HStack {
@@ -1333,7 +1358,7 @@ struct ProjectScopeMenu: View {
             }
             .frame(height: 26)
             .padding(.bottom, 6)
-            .overlay(alignment: .bottom) { Rectangle().fill(focused ? T3.hex(0x4752A9) : T3.hairline(scheme)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(focused ? T3.focusRing(scheme) : T3.hairline(scheme)).frame(height: 1) }
             .padding(.horizontal, 12).padding(.top, 10)
 
             VStack(spacing: 0) {
@@ -1483,6 +1508,15 @@ final class TimelineMinimapState {
 
     func reset() { frames = [:] }
 
+    /// AppKit timeline (TimelineAppKit.swift): the frames of the rows near the viewport, from its own layout
+    /// (rows never overlap there, so they share one measure number). Unchanged frames write nothing.
+    private let stackOwner = UUID()
+    func replaceFrames(_ ranges: [String: ClosedRange<CGFloat>]) {
+        if frames.count == ranges.count, ranges.allSatisfy({ frames[$0.key]?.range == $0.value }) { return }
+        seq += 1
+        frames = ranges.mapValues { ($0, seq, stackOwner) }
+    }
+
     /// Lignes qui montrent au moins 6 pt (ou toute leur hauteur) entre le haut du fil et le composer.
     var visibleIds: Set<String> {
         // Le retour élastique d'un bord (AppKit) n'est pas toujours renvoyé à SwiftUI : la dernière
@@ -1545,7 +1579,7 @@ struct TimelineMinimapOverlay: View {
                         driverKind: (String) -> String = { $0 }) -> [TimelineMinimapEntry] {
         // Compte de chaque réponse : celui d'avant le premier relais, puis celui de chaque relais.
         var provider = items.first { $0.kind.type == "handoff" }?.kind.fromProvider ?? threadProvider
-        return TimelineBlock.build(items, workingRunId: workingRunId).map { block in
+        return TimelineBlockCache.blocks(items, workingRunId: workingRunId).map { block in
             switch block {
             case .item(let it):
                 if it.kind.type == "handoff", let to = it.kind.toProvider { provider = to }
@@ -1573,14 +1607,80 @@ struct TimelineMinimapOverlay: View {
         }
     }
 
+    /// Perf: reads nothing that moves with the scroll position. The entries come from a cache and the
+    /// position lives in `TimelineMinimapLiveRail`, so a scroll tick never rebuilds the entries.
     var body: some View {
-        TimelineMinimapView(entries: Self.entries(items, workingRunId: workingRunId, threadProvider: threadProvider,
-                                                  driverKind: driverKind),
-                            visibleIds: state.visibleIds, maxHeight: maxHeight, onSelect: onSelect)
+        TimelineMinimapLiveRail(state: state,
+                                entries: TimelineMinimapEntryCache.entries(items, workingRunId: workingRunId,
+                                                                           threadProvider: threadProvider, driverKind: driverKind),
+                                maxHeight: maxHeight, onSelect: onSelect)
             // Marque du provider des réponses dans l'aperçu au survol.
             .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
                 AnyView(ProviderLogo(provider: driver, size: size))
             })
+    }
+}
+
+/// Perf: the minimap entries of the last build, kept while the items, the working run, the thread's
+/// provider and the provider marks used are the same (`==` on the same array storage is a pointer check).
+@MainActor
+private enum TimelineMinimapEntryCache {
+    private static var items: [TurnItem] = []
+    private static var workingRunId: String?
+    private static var threadProvider: String?
+    /// `driverKind` of each provider the last build asked for.
+    private static var drivers: [String: String] = [:]
+    private static var entries: [TimelineMinimapEntry] = []
+
+    static func entries(_ items: [TurnItem], workingRunId: String?, threadProvider: String?,
+                        driverKind: (String) -> String) -> [TimelineMinimapEntry] {
+        if !ChatPerfFlags.legacy, workingRunId == Self.workingRunId, threadProvider == Self.threadProvider,
+           items == Self.items, drivers.allSatisfy({ driverKind($0.key) == $0.value }) {
+            return entries
+        }
+        var used: [String: String] = [:]
+        let built = TimelineMinimapOverlay.entries(items, workingRunId: workingRunId, threadProvider: threadProvider) { id in
+            if let d = used[id] { return d }
+            let d = driverKind(id)
+            used[id] = d
+            return d
+        }
+        Self.items = items
+        Self.workingRunId = workingRunId
+        Self.threadProvider = threadProvider
+        Self.drivers = used
+        Self.entries = built
+        return built
+    }
+}
+
+/// The only minimap view that reads the scroll position (`visibleIds` follows `contentTop`).
+private struct TimelineMinimapLiveRail: View {
+    let state: TimelineMinimapState
+    let entries: [TimelineMinimapEntry]
+    let maxHeight: CGFloat
+    let onSelect: (String, TimelineMinimapJump) -> Void
+
+    var body: some View {
+        TimelineMinimapRail(entries: entries, visibleIds: state.visibleIds, maxHeight: maxHeight, onSelect: onSelect)
+            .equatable()
+    }
+}
+
+/// `TimelineMinimapView` behind an equality check on its data: a scroll tick that leaves the same rows
+/// on screen skips the marks. `onSelect` reads the current state when called, so it is left out.
+private struct TimelineMinimapRail: View, Equatable {
+    let entries: [TimelineMinimapEntry]
+    let visibleIds: Set<String>
+    let maxHeight: CGFloat
+    let onSelect: (String, TimelineMinimapJump) -> Void
+
+    nonisolated static func == (lhs: TimelineMinimapRail, rhs: TimelineMinimapRail) -> Bool {
+        lhs.maxHeight == rhs.maxHeight && lhs.visibleIds == rhs.visibleIds && lhs.entries == rhs.entries
+    }
+
+    var body: some View {
+        TimelineMinimapView(entries: entries, visibleIds: visibleIds, maxHeight: maxHeight, onSelect: onSelect)
     }
 }
 

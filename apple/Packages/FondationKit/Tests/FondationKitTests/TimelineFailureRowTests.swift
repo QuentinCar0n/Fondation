@@ -15,8 +15,9 @@ struct TimelineFailureRowTests {
         return try! JSONDecoder().decode(TurnItem.self, from: data)
     }
 
-    private func user(_ id: String, _ o: UInt64, _ text: String = "hi") -> TurnItem {
-        item(id, o, ["type": "user_message", "text": text, "attachments": [Any](), "is_steer": false])
+    /// Each message has its own text unless given one (the same text again is a re-sent copy).
+    private func user(_ id: String, _ o: UInt64, _ text: String? = nil) -> TurnItem {
+        item(id, o, ["type": "user_message", "text": text ?? "message \(id)", "attachments": [Any](), "is_steer": false])
     }
 
     private func failure(_ id: String, _ o: UInt64, message: String = "Claude Code rejected the option `--x`.",
@@ -32,6 +33,41 @@ struct TimelineFailureRowTests {
         #expect(streaks.hidden == ["e1", "e2"])
         #expect(streaks.counts == ["e3": 3])
         #expect(TimelineFailureStreaks.visible(items).map(\.id) == ["u1", "u2", "u3", "e3"])
+    }
+
+    /// The old Retry sent the failed message again: those copies leave the feed, so a chat whose
+    /// first turn failed twice shows the question once, then one failure row "2 times".
+    @Test func copiesOfTheFailedMessageSentByRetryLeaveTheFeed() {
+        let q = "Look at my steps over the last 30 days."
+        let items = [user("u1", 1, q), failure("e1", 2), user("u2", 3, q), failure("e2", 4)]
+        let streaks = TimelineFailureStreaks(items)
+        #expect(streaks.counts == ["e2": 2])
+        #expect(TimelineFailureStreaks.visible(items).map(\.id) == ["u1", "e2"])
+        // A retry that then worked: the question once, the failure, the answer.
+        let reply = item("a1", 5, ["type": "assistant_message", "text": "ok", "streaming": false])
+        let worked = [user("u1", 1, q), failure("e1", 2), user("u2", 3, q), reply]
+        #expect(TimelineFailureStreaks.visible(worked).map(\.id) == ["u1", "e1", "a1"])
+    }
+
+    @Test func theSameTextAskedAgainAfterAnAnswerStays() {
+        let reply = item("a1", 2, ["type": "assistant_message", "text": "ok", "streaming": false])
+        let items = [user("u1", 1, "again?"), reply, user("u2", 3, "again?"), failure("e2", 4)]
+        #expect(TimelineFailureStreaks.visible(items).map(\.id) == ["u1", "a1", "u2", "e2"])
+    }
+
+    /// The daemon's retry adds no message: the row's Retry goes away once a newer run exists.
+    @Test func aRetryRunCountsAsHandled() {
+        let e1 = failure("e1", 2)
+        let retried = item("e2", 3, ["type": "error", "code": "cli_option", "message": "again"])
+        #expect(!TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1]))
+        #expect(TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1, retried]))
+        #expect(TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1, user("u2", 3)]))
+    }
+
+    @Test func retryOutcomeFromStatus() {
+        #expect(FondationStoreViewModel.retryOutcome(status: 200) == .started)
+        #expect(FondationStoreViewModel.retryOutcome(status: 404) == .unsupported)
+        #expect(FondationStoreViewModel.retryOutcome(status: 409) == .refused)
     }
 
     @Test func stepsOfTheFailedRunsKeepTheStreakAndLeaveWithIt() {
@@ -92,6 +128,16 @@ struct TimelineFailureRowTests {
         #expect(row.details.contains("Provider: claude-augura"))
         #expect(TimelineFailureRow.suggestsSwitch(code: "auth"))
         #expect(!TimelineFailureRow.suggestsSwitch(code: "cli_option"))
+    }
+
+    /// A daemon restart is not the agent's failure: compact "Interrupted by restart" row.
+    @MainActor @Test func restartRowSaysInterruptedByRestart() {
+        let k: [String: Any] = ["type": "error", "code": RestartResume.code,
+                                "message": "Fondation restarted while this turn was running."]
+        let row = TimelineFailureRow(item: item("e2", 4, k), providerName: "Claude")
+        #expect(row.title == "Interrupted by restart")
+        #expect(row.reason == "Fondation restarted while this turn was running.")
+        #expect(!TimelineFailureRow.suggestsSwitch(code: RestartResume.code))
     }
 
     @Test func relativeTimeIsShort() {

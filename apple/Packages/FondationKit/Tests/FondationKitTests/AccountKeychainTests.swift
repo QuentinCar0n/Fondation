@@ -25,7 +25,7 @@ struct AccountKeychainTests {
         let service = "fondation.account.tests.\(UUID().uuidString)"
         #expect(AccountKeychain.load(service: service, account: "default") == .notFound)
         #expect(AccountKeychain.write(Data([1, 2, 3]), service: service, account: "default"))
-        #expect(AccountKeychain.read(service: service, account: "default") == Data([1, 2, 3]))
+        #expect(AccountKeychain.load(service: service, account: "default") == .found(Data([1, 2, 3])))
         #expect(AccountKeychain.status(service: service, account: "default") == errSecSuccess)
         AccountKeychain.delete(service: service, account: "default")
         #expect(AccountKeychain.status(service: service, account: "default") == errSecItemNotFound)

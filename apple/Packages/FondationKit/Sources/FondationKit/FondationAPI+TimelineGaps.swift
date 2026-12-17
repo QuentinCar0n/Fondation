@@ -88,6 +88,8 @@ public extension FondationStoreViewModel {
         guard worktreeSetupSnapshot?.phase == "failed", let page = currentPage,
               let last = page.items.last(where: { $0.kind.type == "user_message" }), let text = last.kind.text else { return nil }
         let tid = page.thread.id
-        return { [weak self] in Task { await self?.sendTurn(text: text, threadId: tid) } }
+        let attachments = last.kind.attachments ?? []
+        // Runs the message again without a second copy of it (daemon retry-turn; resend on an older daemon).
+        return { [weak self] in Task { await self?.retryFailedTurn(threadId: tid, fallbackText: text, attachments: attachments) } }
     }
 }

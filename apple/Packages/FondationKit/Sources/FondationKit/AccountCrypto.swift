@@ -121,46 +121,127 @@ public struct AccountDeviceKeys: Sendable {
 
     static let service = "fondation.account.device-keys"
 
-    /// Loads the keys from the Keychain or creates them once. FONDATION_ACCOUNT_KEYS_ACCOUNT
-    /// lets a test run use its own slot.
-    /// Échec de lecture de l'identité dans le trousseau (T3 « Could not load the mobile device identity »).
-    /// Les clés de ce lancement sont alors temporaires : l'identité enregistrée n'est pas écrasée.
-    nonisolated(unsafe) public static var loadError: String?
+    /// Outcome of reading this device's identity.
+    public enum Load: Sendable {
+        case ready(AccountDeviceKeys)
+        /// The identity may exist but cannot be read now. Nothing was created or written.
+        case unavailable(AccountUnavailableReason)
+    }
 
-    public static func loadOrCreate() -> AccountDeviceKeys {
-        let account = ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default"
+    /// Loads the keys from the Keychain, or creates and saves them when (and only when) the
+    /// Keychain says no identity exists. A read failure (locked, access denied, missing
+    /// entitlement, unreadable data, the one login keychain prompt refused) never creates,
+    /// writes or deletes anything: the stored identity stays as it is for the next try.
+    /// FONDATION_ACCOUNT_KEYS_ACCOUNT lets a test run use its own slot.
+    public static func load(secrets: any AccountSecretStore = AccountKeychain.system,
+                            account: String = AccountKeychain.currentAccount) -> Load {
         // macOS: data protection keychain, items left by an older version in the login keychain
-        // move once without UI (AccountKeychain). The identity is never replaced because a read
-        // failed: only when it is absent, or when the one login keychain prompt was refused.
-        switch AccountKeychain.load(service: service, account: account, allowOneTimePrompt: true) {
+        // move once (AccountKeychain), with at most one password prompt ever.
+        switch secrets.load(service: service, account: account, allowOneTimePrompt: true) {
         case .found(let raw):
-            if raw.count == 64,
-               let n = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw.prefix(32)),
-               let s = try? Curve25519.Signing.PrivateKey(rawRepresentation: raw.suffix(32)) {
-                return AccountDeviceKeys(noise: n, signing: s)
-            }
+            guard let keys = decode(raw) else { return .unavailable(.unreadableIdentity) }
+            return .ready(keys)
         case .failed(let status):
-            let cause = (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
-            #if os(iOS)
-            loadError = "Could not load the mobile device identity: \(cause)"
-            #else
-            loadError = "Could not load the device identity: \(cause)"
-            #endif
-            return AccountDeviceKeys(noise: .init(), signing: .init())
+            return .unavailable(AccountUnavailableReason(status: status))
         case .abandoned:
-            loadError = AccountKeychain.notice
+            return .unavailable(.loginKeychainPromptDenied)
         case .notFound:
-            break
+            let keys = AccountDeviceKeys(noise: .init(), signing: .init())
+            // Unsaved keys would sign this device in for one launch only, then lose the link.
+            guard secrets.write(encode(keys), service: service, account: account) else {
+                return .unavailable(.cannotSaveIdentity)
+            }
+            return .ready(keys)
         }
+    }
+
+    /// A new identity, saved over whatever the slot holds. Only for an explicit "Start over"
+    /// by the user (AccountStore.startOver), never as a fallback for a failed read.
+    static func replace(secrets: any AccountSecretStore, account: String) -> AccountDeviceKeys? {
         let keys = AccountDeviceKeys(noise: .init(), signing: .init())
-        if !AccountKeychain.write(keys.noise.rawRepresentation + keys.signing.rawRepresentation, service: service, account: account) {
-            loadError = "Could not save the device identity in the keychain: this device will need to sign in again next time."
-        }
-        return keys
+        return secrets.write(encode(keys), service: service, account: account) ? keys : nil
+    }
+
+    static func encode(_ keys: AccountDeviceKeys) -> Data { keys.noise.rawRepresentation + keys.signing.rawRepresentation }
+
+    static func decode(_ raw: Data) -> AccountDeviceKeys? {
+        guard raw.count == 64,
+              let n = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw.prefix(32)),
+              let s = try? Curve25519.Signing.PrivateKey(rawRepresentation: raw.suffix(32)) else { return nil }
+        return AccountDeviceKeys(noise: n, signing: s)
     }
 
     public static func reset() {
-        let account = ProcessInfo.processInfo.environment["FONDATION_ACCOUNT_KEYS_ACCOUNT"] ?? "default"
-        AccountKeychain.delete(service: service, account: account)
+        AccountKeychain.delete(service: service, account: AccountKeychain.currentAccount)
+    }
+}
+
+/// Why the account cannot be read right now. The stored session and identity are kept; the
+/// account comes back on its own when the cause goes away (unlock, a correctly signed build).
+public enum AccountUnavailableReason: Equatable, Sendable {
+    /// Keychain locked or not yet available (before the first unlock after a restart).
+    case locked(OSStatus)
+    /// The keychain refused this app (access control, authentication cancelled or failed).
+    case accessDenied(OSStatus)
+    /// This build is not signed with the keychain entitlement (Debug or ad-hoc signature).
+    case missingEntitlement
+    /// macOS: the identity is in the login keychain and the one password prompt was refused.
+    case loginKeychainPromptDenied
+    /// The stored identity is present but not valid key material.
+    case unreadableIdentity
+    /// No identity existed and the new one could not be saved.
+    case cannotSaveIdentity
+    case keychainError(OSStatus)
+
+    public init(status: OSStatus) {
+        switch status {
+        case errSecInteractionNotAllowed, errSecNotAvailable: self = .locked(status)
+        case errSecAuthFailed, errSecUserCanceled, errSecNoAccessForItem: self = .accessDenied(status)
+        case errSecMissingEntitlement: self = .missingEntitlement
+        default: self = .keychainError(status)
+        }
+    }
+
+    public var title: String { "Account unavailable" }
+
+    /// One or two sentences for the account bar menu and the account screens.
+    public var explanation: String {
+        switch self {
+        case .locked:
+            return "The keychain is locked. Your account comes back once this device is unlocked."
+        case .accessDenied:
+            return "The keychain refused access to your account. Your sign-in is kept: try again."
+        case .missingEntitlement:
+            return "This build cannot read the account keychain (its signature differs from the signed app). Your account is kept for the signed build."
+        case .loginKeychainPromptDenied:
+            return "Your account identity is in the login keychain and access was not allowed. Start over to sign in again on this device."
+        case .unreadableIdentity:
+            return "The saved device identity cannot be read. Start over to sign in again on this device."
+        case .cannotSaveIdentity:
+            return "The keychain did not accept a new device identity. Try again."
+        case .keychainError(let s):
+            let cause = (SecCopyErrorMessageString(s, nil) as String?) ?? "OSStatus \(s)"
+            return "The keychain could not be read (\(cause)). Your sign-in is kept: try again."
+        }
+    }
+
+    /// Short line under the name in the account bar.
+    public var shortLabel: String {
+        switch self {
+        case .locked: return "Keychain locked"
+        case .missingEntitlement: return "This build cannot read the keychain"
+        case .loginKeychainPromptDenied, .unreadableIdentity: return "Identity unreadable"
+        case .accessDenied: return "Keychain access denied"
+        case .cannotSaveIdentity, .keychainError: return "Keychain error"
+        }
+    }
+
+    /// The cause will not go away by itself: the user may choose to start over (new identity,
+    /// sign in again). Never offered when the stored items may still be readable later.
+    public var allowsStartOver: Bool {
+        switch self {
+        case .loginKeychainPromptDenied, .unreadableIdentity: return true
+        default: return false
+        }
     }
 }

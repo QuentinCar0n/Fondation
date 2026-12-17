@@ -233,8 +233,10 @@ final class MobileGitRouter {
 
 @MainActor
 enum MobileGitRunner {
-    private static func send(_ store: FondationStoreViewModel, _ method: String, _ path: String, _ body: [String: Any]?) async -> (Int, Data) {
-        var req = URLRequest(url: store.baseURL.appendingPathComponent(path))
+    /// `projectId` set: project git route scoped to the selected thread (its worktree, if any).
+    private static func send(_ store: FondationStoreViewModel, _ method: String, _ path: String, projectId: String? = nil, _ body: [String: Any]?) async -> (Int, Data) {
+        let url = projectId.map { store.gitURL(path, projectId: $0) } ?? store.baseURL.appendingPathComponent(path)
+        var req = URLRequest(url: url)
         req.httpMethod = method
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -258,7 +260,7 @@ enum MobileGitRunner {
     }
 
     static func changedFiles(_ store: FondationStoreViewModel, projectId: String) async -> [ChangedFile]? {
-        let r = await send(store, "GET", "api/projects/\(projectId)/git/changed-files", nil)
+        let r = await send(store, "GET", "api/projects/\(projectId)/git/changed-files", projectId: projectId, nil)
         guard (200..<300).contains(r.0) else { return nil }
         return try? JSONDecoder().decode([ChangedFile].self, from: r.1)
     }
@@ -266,29 +268,29 @@ enum MobileGitRunner {
     static func commit(_ store: FondationStoreViewModel, projectId: String, files: [String], message: String, newBranch: String?) async throws {
         var body: [String: Any] = ["files": files, "message": message]
         if let newBranch { body["new_branch"] = newBranch }
-        try ok(await send(store, "POST", "api/projects/\(projectId)/git/commit-selected", body))
+        try ok(await send(store, "POST", "api/projects/\(projectId)/git/commit-selected", projectId: projectId, body))
     }
 
     static func push(_ store: FondationStoreViewModel, projectId: String) async throws {
-        let r = await send(store, "POST", "api/projects/\(projectId)/git/push", [:])
+        let r = await send(store, "POST", "api/projects/\(projectId)/git/push", projectId: projectId, [:])
         if r.0 == 428 { await store.gitPush(projectId: projectId); return }
         try ok(r)
     }
 
     static func createPR(_ store: FondationStoreViewModel, projectId: String, title: String) async throws {
-        try ok(await send(store, "POST", "api/projects/\(projectId)/prs", ["title": title, "body": ""]))
+        try ok(await send(store, "POST", "api/projects/\(projectId)/prs", projectId: projectId, ["title": title, "body": ""]))
     }
 
     static func createBranch(_ store: FondationStoreViewModel, projectId: String, name: String) async throws {
-        try ok(await send(store, "POST", "api/projects/\(projectId)/git/branch", ["name": name]))
+        try ok(await send(store, "POST", "api/projects/\(projectId)/git/branch", projectId: projectId, ["name": name]))
     }
 
     static func switchBranch(_ store: FondationStoreViewModel, projectId: String, name: String) async throws {
-        try ok(await send(store, "POST", "api/projects/\(projectId)/git/switch", ["name": name]))
+        try ok(await send(store, "POST", "api/projects/\(projectId)/git/switch", projectId: projectId, ["name": name]))
     }
 
     static func pull(_ store: FondationStoreViewModel, projectId: String) async throws {
-        try ok(await send(store, "POST", "api/projects/\(projectId)/git/pull", [:]))
+        try ok(await send(store, "POST", "api/projects/\(projectId)/git/pull", projectId: projectId, [:]))
     }
 
     static func createWorktree(_ store: FondationStoreViewModel, threadId: String, base: String, branch: String) async throws {

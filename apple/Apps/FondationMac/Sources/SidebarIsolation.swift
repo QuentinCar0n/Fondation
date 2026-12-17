@@ -59,6 +59,38 @@ final class SidebarHoverModel {
     }
 }
 
+/// This Mac's name ("MacBook Pro"), read once. `Host.current().localizedName` is a system lookup
+/// (CFNetwork) that every sidebar card called on every render: a quarter of a card's build time.
+enum MacHostName {
+    static let current: String? = Host.current().localizedName
+}
+
+/// Open flags of the in-window popovers anchored in `FondationMacRootView` (Projects scope, editor,
+/// branch pickers). As root `@State`, opening one re-evaluated the whole window (sidebar rows,
+/// timeline, right panel) before the popover could appear. Read only inside `PopoverFlagHost`, a
+/// toggle re-evaluates the small host that draws the button and its popover; actions still set them.
+@MainActor
+@Observable
+final class ShellPopoverFlags {
+    var scope = false
+    var editor = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "editor"
+    var newBranch = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "branch"
+    var envBranch = false
+}
+
+/// Reads one `ShellPopoverFlags` flag in its own `body` and hands `content` a binding to it.
+struct PopoverFlagHost<Content: View>: View {
+    let flags: ShellPopoverFlags
+    let flag: ReferenceWritableKeyPath<ShellPopoverFlags, Bool>
+    @ViewBuilder let content: (Binding<Bool>) -> Content
+
+    var body: some View {
+        // Observed read: registers this body (only) on the flag.
+        let open = flags[keyPath: flag]
+        content(Binding(get: { open }, set: { [flags, flag] in flags[keyPath: flag] = $0 }))
+    }
+}
+
 /// Evaluates `content` in its own `body`, so `@Observable` reads made while building it (hover flag,
 /// sidebar clock, composer text) invalidate this host only. Used per sidebar row and for the draft row.
 struct IsolatedSubtree<Content: View>: View {

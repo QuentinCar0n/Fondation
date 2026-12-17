@@ -16,6 +16,7 @@ struct DiagnosticsPanels: View {
                 Text("Resource History").tag("history")
                 Text("Traces").tag("traces")
                 Text("OpenTelemetry").tag("otel")
+                Text("Crashes").tag("crashes")
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 600)
             if !store.isConnected {
@@ -26,6 +27,7 @@ struct DiagnosticsPanels: View {
             case "history": ResourceHistoryPanel(store: store)
             case "traces": ScrollView { TraceDiagnosticsPanel(store: store).padding(.trailing, 8) }.frame(height: 560)
             case "otel": OpenTelemetryExportPanel(store: store)
+            case "crashes": CrashReportsPanel()
             default: LiveProcessesPanel(store: store)
             }
         }
@@ -287,5 +289,63 @@ struct ResourceHistoryPanel: View {
             }
             .frame(height: 60).padding(6).sField()
         }
+    }
+}
+
+/// Crashes of this app on this Mac: MetricKit diagnostics kept locally (CrashDiagnosticsCollector)
+/// and the app's own reports in ~/Library/Logs/DiagnosticReports. Nothing is uploaded: "Copy report"
+/// puts a plain-text report on the clipboard for the user to read and share.
+struct CrashReportsPanel: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var records: [CrashDiagnosticRecord]?
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                SMuted("Kept on this Mac only. Never includes your messages or files.")
+                Spacer()
+                SButton(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    SettingsShell.copy(CrashDiagnosticsLog.report(records ?? []))
+                    copied = true
+                }
+                .disabled(records == nil)
+            }
+            if let records {
+                if records.isEmpty {
+                    SMuted("No crashes recorded in the last 30 days.")
+                        .frame(maxWidth: .infinity, minHeight: 120)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(records) { r in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(r.timestamp.formatted(date: .abbreviated, time: .shortened) + " · \(r.appVersion) (\(r.build))")
+                                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                                    Text(r.reason).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                        .lineLimit(2).textSelection(.enabled)
+                                    ForEach(Array(r.frames.prefix(4).enumerated()), id: \.offset) { _, f in
+                                        SMuted(f, mono: true).lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(8).sField()
+                            }
+                        }
+                        .padding(.trailing, 8)
+                    }
+                    .frame(height: 520)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .task { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: CrashDiagnosticsLog.changed)) { _ in Task { await reload() } }
+    }
+
+    private func reload() async {
+        // Files are read off the main thread.
+        records = await Task.detached(priority: .utility) { CrashDiagnosticsLog.allRecords() }.value
     }
 }

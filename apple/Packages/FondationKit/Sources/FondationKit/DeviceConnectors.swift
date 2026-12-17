@@ -891,13 +891,7 @@ public final class DeviceConnectorService {
         #endif
     }
 
-    static var deviceName: String {
-        #if os(iOS)
-        "iPhone"
-        #else
-        Host.current().localizedName ?? "Mac"
-        #endif
-    }
+    @MainActor static var deviceName: String { LocalDeviceName.current }
 }
 
 #if os(macOS)

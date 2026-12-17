@@ -2,7 +2,7 @@
 //! ThreadRepositoryRows.tsx).
 //!
 //! A worktree thread of a project whose root is not a repository works in a plain folder,
-//! `<root>/.fondation-worktrees/<thread>`, holding one worktree per chosen repository at the
+//! `<data>/worktrees/<project>/<thread>`, holding one worktree per chosen repository at the
 //! repository's relative path (`worktree_repositories.rs`). T3 calls that folder the thread's task
 //! folder: its Git sheet lists the folder's repository worktrees ("This thread has no repository
 //! worktrees yet." when none is left) and adds a worktree of another tracked repository ("Other
@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
 use crate::project_repositories::{ProjectRepository, discover};
-use crate::worktree_repositories::{base_for, thread_workspace};
+use crate::worktree_repositories::{base_for, legacy_thread_workspace, thread_workspace};
 
 type ApiError = (StatusCode, String);
 
@@ -87,10 +87,14 @@ fn place(rt: &FondationRuntime, thread_id: &str) -> Result<Option<ThreadPlace>, 
     else {
         return Ok(None);
     };
-    let workspace = thread_workspace(&root, thread_id);
-    let bound = t.worktree_path.as_deref().map(PathBuf::from);
-    // Only a worktree thread of a project whose root is not a repository has a task folder.
-    if root.join(".git").exists() || bound.as_deref() != Some(workspace.as_path()) {
+    let Some(workspace) = t.worktree_path.as_deref().map(PathBuf::from) else {
+        return Ok(None);
+    };
+    // Only a worktree thread of a project whose root is not a repository has a task folder,
+    // in the worktrees folder or, not migrated yet, in the project's legacy one.
+    let own = workspace == thread_workspace(&rt.worktrees_root(), &root, thread_id)
+        || workspace == legacy_thread_workspace(&root, thread_id);
+    if root.join(".git").exists() || !own {
         return Ok(None);
     }
     Ok(Some(ThreadPlace {

@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS components/BrandMark.tsx : icône de l'app (rayon 10 compact, 14 sinon), nom en gras,
+// [ios-screens] T3 iOS components/BrandMark.tsx : wordmark « Fondation Ultra » (pas l'icône de l'app),
 // pastille d'étape (ex. BETA), et en mode non compact la ligne "Mobile control surface for your live coding
 // environments". T3 l'affiche compact sur l'écran de chargement (LoadingScreen.tsx) et en entier dans son
 // catalogue de composants (ComponentCatalogScreen) ; Fondation montre la forme entière sur la route
@@ -21,41 +21,20 @@ struct MobileScreensBrandMark: View {
         #endif
     }
 
-    private static let appIcon: UIImage? = {
-        guard let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
-              let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
-              let files = primary["CFBundleIconFiles"] as? [String], let name = files.last else { return nil }
-        return UIImage(named: name)
-    }()
-
     var body: some View {
-        let size: CGFloat = compact ? 40 : 52
-        HStack(spacing: 12) {
-            Group {
-                if let icon = Self.appIcon {
-                    Image(uiImage: icon).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "building.columns.fill").font(.system(size: size * 0.45)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(T3M.primary)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                FondationWordmark(size: compact ? 18 : 22)
+                if let stageLabel {
+                    Text(stageLabel.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1.1)
+                        .foregroundStyle(T3M.muted)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(T3M.fg.opacity(0.08), in: Capsule())
                 }
             }
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: compact ? 10 : 14, style: .continuous))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text("Fondation").font(.system(size: 18, weight: .bold)).tracking(-0.4).foregroundStyle(T3M.fg)
-                    if let stageLabel {
-                        Text(stageLabel.uppercased()).font(.system(size: 9, weight: .bold)).tracking(1.1)
-                            .foregroundStyle(T3M.muted)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(T3M.fg.opacity(0.08), in: Capsule())
-                    }
-                }
-                if !compact {
-                    Text("Mobile control surface for your live coding environments")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
-                }
+            if !compact {
+                Text("Mobile control surface for your live coding environments")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -80,50 +59,6 @@ struct MobileScreensBrandMarkCatalog: View {
 }
 
 // MARK: - New chat hero
-
-/// Fondation mark drawn as vectors, same geometry as FondationMark.svg (viewBox 100 x 100):
-/// two blades with vertical gradients and a light facet on the left blade.
-struct MobileFondationMark: View {
-    var size: CGFloat
-    /// Position of the light sweep, 0 (before the mark) to 1 (past it). nil hides it.
-    var shimmer: CGFloat? = nil
-
-    private struct Blade: Shape {
-        let points: [CGPoint]
-        func path(in rect: CGRect) -> Path {
-            let s = min(rect.width, rect.height) / 100
-            var p = Path()
-            p.addLines(points.map { CGPoint(x: rect.minX + $0.x * s, y: rect.minY + $0.y * s) })
-            p.closeSubpath()
-            return p
-        }
-    }
-
-    private static let left = Blade(points: [.init(x: 48.4, y: 9), .init(x: 35.5, y: 65), .init(x: 36.6, y: 72.5), .init(x: 48.4, y: 91)])
-    private static let right = Blade(points: [.init(x: 51.6, y: 9), .init(x: 64.5, y: 65), .init(x: 63.4, y: 72.5), .init(x: 51.6, y: 91)])
-    private static let facet = Blade(points: [.init(x: 48.4, y: 9), .init(x: 44.5, y: 26), .init(x: 48.4, y: 30)])
-
-    var body: some View {
-        ZStack {
-            Self.left.fill(LinearGradient(colors: [T3.hex(0x9AA6FF), T3.hex(0x3A3FD0)], startPoint: .top, endPoint: .bottom))
-            Self.right.fill(LinearGradient(colors: [T3.hex(0xE3E7FF), T3.hex(0x7D82F5)], startPoint: .top, endPoint: .bottom))
-            Self.facet.fill(Color.white.opacity(0.55))
-            if let shimmer {
-                // Diagonal light band masked by both blades.
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white.opacity(0.75), location: 0.5),
-                                       .init(color: .clear, location: 1)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .frame(width: size * 0.5, height: size * 1.6)
-                    .rotationEffect(.degrees(18))
-                    .offset(x: (shimmer * 2 - 1) * size * 0.9)
-                    .blendMode(.plusLighter)
-                    .mask { ZStack { Self.left.fill(.white); Self.right.fill(.white) } }
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
 
 /// Greeting of the new chat screen: "Good morning, Quentin".
 enum MobileGreeting {
@@ -151,58 +86,61 @@ enum MobileGreeting {
         return (w?.isEmpty ?? true) ? nil : w
     }
 
+    /// Short form without a name, Claude style: "Evening, how are things?".
+    static func casual(hour: Int) -> String {
+        switch hour {
+        case 5..<12: "Morning, how are things?"
+        case 12..<18: "Afternoon, how are things?"
+        default: "Evening, how are things?"
+        }
+    }
+
     @MainActor static func text(now: Date = .now) -> String {
-        let p = phrase(hour: Calendar.current.component(.hour, from: now))
-        return firstName.map { "\(p), \($0)" } ?? p
+        let hour = Calendar.current.component(.hour, from: now)
+        return firstName.map { "\(phrase(hour: hour)), \($0)" } ?? casual(hour: hour)
     }
 }
 
-/// Hero of the phone new chat screen: free floating mark that breathes, a light sweep when the
-/// screen appears, and a serif greeting. It shrinks while the keyboard is up.
+/// Hero of the home (new chat) screen, Claude style: small floating mark that breathes, a light sweep
+/// when the screen appears, and the greeting as one calm serif line. It shrinks while the keyboard is up.
 struct MobileNewChatHero: View {
+    /// Shows the hero at rest, without the entrance (still renders).
+    var still = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var breathe = false
-    @State private var shimmer: CGFloat = 0
     @State private var appeared = false
     @State private var keyboardUp = false
     @State private var greeting = MobileGreeting.text()
     @State private var account = AccountStore.shared
 
     var body: some View {
-        VStack(spacing: keyboardUp ? 12 : 22) {
-            ZStack {
-                // Soft halo, no tile.
-                Circle()
-                    .fill(RadialGradient(colors: [T3.hex(0x7D82F5, 0.28), .clear], center: .center, startRadius: 2, endRadius: 46))
-                    .frame(width: 110, height: 110)
-                    .scaleEffect(breathe ? 1.08 : 0.94)
-                    .opacity(keyboardUp ? 0 : 1)
-                MobileFondationMark(size: 64, shimmer: reduceMotion ? nil : shimmer)
-                    .scaleEffect(breathe ? 1.035 : 0.985)
-                    .rotationEffect(.degrees(breathe ? 2.5 : -2.5))
-            }
-            .frame(width: 110, height: keyboardUp ? 64 : 110)
-            .scaleEffect(keyboardUp ? 0.62 : 1)
+        VStack(spacing: keyboardUp ? 8 : 14) {
+            // Marque actuelle (wordmark deux tons), petite comme le logo de Claude, qui respire.
+            FondationWordmark(size: 22)
+                .scaleEffect(keyboardUp ? 0.8 : (breathe ? 1.02 : 0.99))
+                .frame(height: keyboardUp ? 22 : 30)
             Text(greeting)
-                .font(.system(size: keyboardUp ? 24 : 32, weight: .regular, design: .serif))
-                .kerning(-0.3)
-                .foregroundStyle(T3M.fg)
+                .font(.system(size: keyboardUp ? 22 : 27, weight: .regular, design: .serif))
+                .kerning(-0.4)
+                .foregroundStyle(T3M.fg.opacity(0.92))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .contentTransition(.opacity)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, 28)
                 .accessibilityAddTraits(.isHeader)
         }
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 8)
+        .background { glow }
+        // Optical centre: a touch above the geometric middle of the free space.
+        .padding(.bottom, keyboardUp ? 0 : 28)
+        .opacity(appeared || still ? 1 : 0)
+        .offset(y: appeared || still ? 0 : 8)
         .onAppear {
             greeting = MobileGreeting.text()
             if reduceMotion { appeared = true; return }
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
-            shimmer = 0
-            withAnimation(.easeInOut(duration: 1.4).delay(0.25)) { shimmer = 1 }
-            withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) { breathe = true }
+            withAnimation(.easeInOut(duration: 4).repeatForever(autoreverses: true)) { breathe = true }
         }
         .onChange(of: account.profile?.displayName) { _, _ in greeting = MobileGreeting.text() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -211,6 +149,18 @@ struct MobileNewChatHero: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.9)) { keyboardUp = false }
         }
+    }
+
+    /// Accent of the active theme (Claude coral, Codex, custom), very low and heavily blurred: a warm
+    /// light behind the name, not a shape. Hidden with the keyboard.
+    private var glow: some View {
+        Ellipse()
+            .fill(T3.accent(scheme).opacity(breathe ? 0.11 : 0.08))
+            .frame(width: 280, height: 140)
+            .blur(radius: 56)
+            .opacity(keyboardUp ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -233,7 +183,15 @@ struct MobileNewChatProjectChip: View {
             Picker("Project", selection: Binding(get: { project?.id }, set: { onPick($0) })) {
                 Label("Just chat", systemImage: "sparkle").tag(String?.none)
                 ForEach(projects) { p in
-                    Label(p.name, systemImage: "folder").tag(Optional(p.id))
+                    // Same icon as the project lists (favicon, app icon or logo found by the host,
+                    // else the generated tile), drawn as a bitmap: a native menu only shows images.
+                    Label {
+                        Text(p.name)
+                    } icon: {
+                        Image(uiImage: MobileProjectMenuIcon.image(projectId: p.id, name: p.name))
+                            .renderingMode(.original)
+                    }
+                    .tag(Optional(p.id))
                 }
             }
         } label: {
@@ -262,5 +220,50 @@ struct MobileNewChatProjectChip: View {
         }
         .accessibilityLabel("Project: \(project?.name ?? "Just chat")")
         .accessibilityHint("Opens the project picker")
+        // Loads every project's icon (disk cache, then the host) before the menu opens.
+        .task(id: projects.map(\.id)) {
+            for p in projects { ProjectIconStore.shared.request(projectId: p.id, name: p.name) }
+        }
+    }
+}
+
+/// Project icon as a color bitmap for native menus (UIMenu shows images, not SwiftUI views): the
+/// icon the host found for the project, else the same generated tile as `ProjectIconView`.
+@MainActor
+enum MobileProjectMenuIcon {
+    /// Menu icon size, in points.
+    static let size: CGFloat = 22
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(projectId: String, name: String) -> UIImage {
+        let detected = ProjectIconStore.shared.image(projectId: projectId, name: name)
+        // A detected icon replaces the generated one as soon as it loads.
+        let key = "\(projectId)|\(name)|\(detected.map { "\(ObjectIdentifier($0))" } ?? "generated")"
+        if let hit = cache[key] { return hit }
+        let scale = UIScreen.main.scale
+        let image: UIImage
+        if let detected {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            let rect = CGRect(x: 0, y: 0, width: size, height: size)
+            image = UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
+                UIBezierPath(roundedRect: rect, cornerRadius: size * 0.22).addClip()
+                UIImage(cgImage: detected).draw(in: aspectFit(CGSize(width: detected.width, height: detected.height), in: rect))
+            }
+        } else {
+            let renderer = ImageRenderer(content: GeneratedProjectIcon(name: name, size: size))
+            renderer.scale = scale
+            image = renderer.uiImage ?? UIImage()
+        }
+        let original = image.withRenderingMode(.alwaysOriginal)
+        cache[key] = original
+        return original
+    }
+
+    private static func aspectFit(_ s: CGSize, in r: CGRect) -> CGRect {
+        guard s.width > 0, s.height > 0 else { return r }
+        let k = min(r.width / s.width, r.height / s.height)
+        let w = s.width * k, h = s.height * k
+        return CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
     }
 }

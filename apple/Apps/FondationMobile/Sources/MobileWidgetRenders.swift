@@ -6,6 +6,7 @@ import UIKit
 // every template in every family, in light, dark and tinted, into PNG files under
 // Documents/widget-renders (one file per widget and size, and one contact sheet per appearance).
 
+#if DEBUG
 @MainActor
 enum MobileWidgetRenders {
     static var requested: Bool { UserDefaults.standard.string(forKey: "FONDATION_WIDGETS_RENDER") != nil }
@@ -61,3 +62,4 @@ enum MobileWidgetRenders {
         if let data = r.uiImage?.pngData() { try? data.write(to: url) }
     }
 }
+#endif

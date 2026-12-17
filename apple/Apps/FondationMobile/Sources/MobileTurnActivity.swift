@@ -7,7 +7,9 @@ import Foundation
 // mobile notifications and Live Activities"). T3 updates it by push through T3 Connect; here the
 // app follows the threads it already receives over the tunnel or the LAN direct path, so it
 // needs no APNs key and no relay. While the app is suspended the activity keeps its last state
-// and its timer; it catches up as soon as the app runs again.
+// and its timer; it catches up as soon as the app runs again. [push] With push to mobile on, the
+// activity also has a push token (account service push.go): the machine moves it to "Needs your
+// answer" and ends it while the app is closed (daemon mobile_push.rs).
 
 @MainActor
 final class MSTurnActivity {
@@ -18,6 +20,8 @@ final class MSTurnActivity {
     private var threadID: String?
     private var lastPhase: String?
     private var task: Task<Void, Never>?
+    /// [push] Follows the activity's push token and registers it with the account.
+    private var tokenTask: Task<Void, Never>?
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
 
@@ -26,6 +30,18 @@ final class MSTurnActivity {
 
     func start(_ store: FondationStoreViewModel) {
         task?.cancel()
+        // Activities left by an earlier launch (app killed mid-turn) are not tracked here, so
+        // they would never update again and go stale on the Lock Screen and in the Dynamic
+        // Island. End them now; a turn still running gets a fresh activity on the next sync.
+        let tracked = current?.id
+        let orphans = Activity<FondationTurnAttributes>.activities.map(\.id).filter { $0 != tracked }
+        if !orphans.isEmpty {
+            Task.detached {
+                for id in orphans {
+                    await Self.find(id)?.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+        }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 self?.sync(store)
@@ -59,7 +75,14 @@ final class MSTurnActivity {
             let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled thread" : t.title,
                                                 environment: msHostLabel(store))
             do {
-                current = try Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: .now.addingTimeInterval(30 * 60)))
+                let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(30 * 60))
+                // [push] With push to mobile, the machine moves the activity while the app is closed.
+                if MSPush.shared.reachable, let a = try? Activity.request(attributes: attrs, content: content, pushType: .token) {
+                    current = a
+                    followPushToken(a, threadID: t.id)
+                } else {
+                    current = try Activity.request(attributes: attrs, content: content)
+                }
                 threadID = t.id
                 lastPhase = t.runState.kind
             } catch {
@@ -71,8 +94,28 @@ final class MSTurnActivity {
         }
     }
 
+    private func followPushToken(_ a: Activity<FondationTurnAttributes>, threadID: String) {
+        tokenTask?.cancel()
+        let sandbox = APSEnvironment.currentIsSandbox
+        let updates = a.pushTokenUpdates
+        tokenTask = Task {
+            for await token in updates {
+                let account = await AccountStore.loadShared()
+                _ = await account.registerActivityToken(threadID: threadID, hex: PushToken.hex(token), sandbox: sandbox)
+            }
+        }
+    }
+
     private func endCurrent(phase: String, startedAt: Date) {
         guard let a = current else { return }
+        if tokenTask != nil, let tid = threadID {
+            tokenTask?.cancel()
+            tokenTask = nil
+            Task {
+                let account = await AccountStore.loadShared()
+                _ = await account.registerActivityToken(threadID: tid, hex: nil, sandbox: APSEnvironment.currentIsSandbox)
+            }
+        }
         current = nil
         threadID = nil
         lastPhase = nil

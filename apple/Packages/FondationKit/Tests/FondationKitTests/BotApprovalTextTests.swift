@@ -4,7 +4,12 @@ import Testing
 @Suite struct BotApprovalTextTests {
     @Test func bundleIdBecomesAppName() {
         #expect(BotApprovalText.humanize("Open com.apple.TextEdit") == "Open TextEdit")
-        #expect(BotApprovalText.humanize("Quit com.google.Chrome now") == "Quit Chrome now")
+        #expect(BotApprovalText.humanize("Quit com.apple.Safari now") == "Quit Safari now")
+    }
+
+    @Test func otherBundleIdsStayWhole() {
+        #expect(BotApprovalText.humanize("Open com.evil.TextEdit") == "Open com.evil.TextEdit")
+        #expect(BotApprovalText.humanize("Quit com.google.Chrome") == "Quit com.google.Chrome")
     }
 
     @Test func ordinaryTextIsKept() {

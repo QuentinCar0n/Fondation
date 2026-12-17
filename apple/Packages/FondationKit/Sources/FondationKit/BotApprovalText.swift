@@ -2,14 +2,15 @@ import Foundation
 
 /// Plain words for a bot's approval card: "Open com.apple.TextEdit" reads "Open TextEdit".
 public enum BotApprovalText {
-    /// Replaces each reverse-DNS bundle id (`com.apple.TextEdit`) with its last part (`TextEdit`).
+    /// Replaces each Apple bundle id (`com.apple.TextEdit`) with its last part (`TextEdit`).
+    /// Any other bundle id stays whole: "com.evil.TextEdit" must never read as "TextEdit" on a card.
     public static func humanize(_ text: String) -> String {
         text.split(separator: " ", omittingEmptySubsequences: false)
             .map { word -> String in
                 let parts = word.split(separator: ".", omittingEmptySubsequences: false)
                 guard parts.count >= 3,
                       parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" } }),
-                      parts[0].allSatisfy(\.isLowercase)
+                      parts[0] == "com", parts[1] == "apple"
                 else { return String(word) }
                 return String(parts[parts.count - 1])
             }

@@ -74,16 +74,6 @@ pub fn session(tab_id: &str) -> Option<Arc<Session>> {
     registry().lock().tabs.get(tab_id).cloned()
 }
 
-pub fn sessions_for(thread_id: &str) -> Vec<Arc<Session>> {
-    registry()
-        .lock()
-        .tabs
-        .values()
-        .filter(|s| s.thread_id == thread_id)
-        .cloned()
-        .collect()
-}
-
 fn thread_of(rt: &FondationRuntime, args: &Value) -> Result<String, String> {
     args.get("thread_id")
         .or_else(|| args.get("threadId"))

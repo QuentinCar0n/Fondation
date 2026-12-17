@@ -12,6 +12,7 @@ struct MobileBotProactiveSection: View {
     @State private var instructions = ""
     @State private var saving: Task<Void, Never>?
     @State private var notices = MobileBotNotices.shared
+    @Environment(\.mobileBotQuietFooters) private var quiet
 
     static let intervals: [(Int, String)] = [(15, "Every 15 min"), (30, "Every 30 min"), (60, "Every hour"),
                                              (120, "Every 2 hours"), (240, "Every 4 hours")]
@@ -40,10 +41,10 @@ struct MobileBotProactiveSection: View {
 
     @ViewBuilder
     private func content(_ s: BotProactiveSettings) -> some View {
-        MSSection("Proactive", footer: s.enabled
+        MSSection(quiet ? nil : "Proactive", footer: quiet ? nil : s.enabled
                   ? "\(bot.name) checks in on its own and writes only when something deserves you. Checks with nothing to say stay quiet."
                   : "Off: the bot only answers what it receives.") {
-            MSSwitch(icon: "sparkle", label: "Proactive", isOn: bind(\.enabled))
+            MSSwitch(icon: quiet ? "clock.arrow.circlepath" : "sparkle", label: quiet ? "Check in on its own" : "Proactive", isOn: bind(\.enabled))
             if s.enabled {
                 MSSeparator(icon: true)
                 MSMenuRow(icon: "clock", label: "Check in",
@@ -71,7 +72,7 @@ struct MobileBotProactiveSection: View {
             }
         }
         // Outside the switch: Mail & Calendar is also what lets the bot read them when asked (13.9).
-        MSSection("Looks at", footer: "What the bot may read, and reviews at each check.") {
+        MSSection("Looks at", footer: quiet ? nil : "What the bot may read, and reviews at each check.") {
             ForEach(Array(BotProactiveSource.allCases.enumerated()), id: \.element) { i, src in
                 MSSwitch(icon: src.symbol, label: src.label, subtitle: src.detail, isOn: sourceBinding(src), separated: i > 0)
                 if src == .mailCalendar && s.sources.contains(.mailCalendar) {
@@ -80,7 +81,7 @@ struct MobileBotProactiveSection: View {
             }
         }
         if s.enabled {
-            MSSection("Standing instructions", footer: "Read at every check: what matters to you, what never to bother you with.") {
+            MSSection("Standing instructions", footer: quiet ? nil : "Read at every check: what matters to you, what never to bother you with.") {
                 VStack(alignment: .leading, spacing: 10) {
                     TextEditor(text: $instructions)
                         .font(.system(size: 15))
@@ -204,9 +205,10 @@ struct MobileBotUserFileSection: View {
     @State private var failed = false
     @State private var conflict = false
     @State private var notices = MobileBotNotices.shared
+    @Environment(\.mobileBotQuietFooters) private var quiet
 
     var body: some View {
-        MSSection("About you", footer: "USER.md: preferences, people, habits. Read at every turn. Accepted suggestions from Today go to MEMORY.md.") {
+        MSSection("About you", footer: quiet ? nil : "USER.md: preferences, people, habits. Read at every turn. Accepted suggestions from Today go to MEMORY.md.") {
             VStack(alignment: .leading, spacing: 10) {
                 if failed {
                     HStack(spacing: 8) {

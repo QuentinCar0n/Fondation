@@ -642,7 +642,21 @@ struct MobileProactiveLine: View {
 
 /// "✦ Proactive" above a reply the bot wrote on its own, in its home thread.
 struct MobileProactiveBadge: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
+        if sizeClass == .compact {
+            // iPhone: a plain gray caption, no pink and no sparkle (bot page redesign).
+            Text("On its own")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(T3M.muted)
+                .accessibilityLabel("Written by the bot on its own initiative")
+        } else {
+            badge
+        }
+    }
+
+    private var badge: some View {
         HStack(spacing: 4) {
             Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 10, weight: .bold))
             Text("Proactive").font(.system(size: 12, weight: .semibold))

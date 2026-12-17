@@ -6,7 +6,7 @@ import SwiftUI
 //   with the token count; label "Next send compacts <n> tokens of history first" (hint "Keeps the
 //   full history") or "Next send keeps all <n> tokens of history" (hint "Compacts first"). The
 //   send compacts first (same rule as the Mac, ComposerTimelineExtras.compactionTokens);
-// - "Model unavailable. Open model settings." over the composer when the thread's model is gone;
+// - "Model unavailable" in the pill over the composer when the thread's model is gone (MobileScreensThreadPreviewControls);
 // - "This connection cannot control this task. You can still edit your draft." under the composer
 //   when the connection lacks orchestration:operate (MobileThreadB2Scopes);
 // - prompt suggestion: the empty composer shows the suggestion as its placeholder, hint "Space to
@@ -137,24 +137,6 @@ struct MobileThreadB1CompactControl: View {
             .accessibilityLabel(keep ? "Next send keeps all \(t) tokens of history" : "Next send compacts \(t) tokens of history first")
             .accessibilityHint(keep ? "Compacts first" : "Keeps the full history")
             .accessibilityAddTraits(keep ? [] : .isSelected)
-        }
-    }
-}
-
-/// "Model unavailable. Open model settings." above the composer.
-struct MobileThreadB1ModelUnavailable: View {
-    let store: FondationStoreViewModel
-    let thread: ThreadSummary?
-    let openSettings: () -> Void
-
-    var body: some View {
-        if MobileThreadB1ComposerState.modelUnavailable(store, thread: thread) {
-            Button(action: openSettings) {
-                Text("Model unavailable. Open model settings.")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.primary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.plain)
         }
     }
 }

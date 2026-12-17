@@ -120,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/account/avatar", s.authed(true, s.deleteAvatar))
 
 	mux.HandleFunc("GET /v1/devices", s.authed(false, s.listDevices))
+	mux.HandleFunc("POST /v1/devices/name", s.authed(false, s.renameOwnDevice))
 	mux.HandleFunc("POST /v1/devices/{id}/approve", s.authed(true, s.approveDevice))
 	mux.HandleFunc("POST /v1/devices/{id}/deny", s.authed(true, s.denyDevice))
 	mux.HandleFunc("POST /v1/devices/{id}/revoke", s.authed(true, s.revokeDevice))

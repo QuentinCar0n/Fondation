@@ -5,6 +5,8 @@
 // access to macOS (ScreenCaptureKit, accessibility, CGEvent, NSWorkspace).
 // `FondationComputerMessages` serves the iMessage channel (P3): it reads `chat.db` read-only
 // (Full Disk Access is granted to the helper) and sends through Messages with AppleScript.
+// `FondationVM` runs the bots' macOS VMs (P4): life cycle and storage, testable through the
+// `VirtualizationBackend` protocol without Virtualization.framework.
 // `ComputerHelperFixture` is the AppKit test app driven by the gated system tests.
 import PackageDescription
 
@@ -14,6 +16,7 @@ let package = Package(
     products: [
         .library(name: "ComputerHelperCore", targets: ["ComputerHelperCore"]),
         .library(name: "FondationComputerMessages", targets: ["FondationComputerMessages"]),
+        .library(name: "FondationVM", targets: ["FondationVM"]),
         .executable(name: "FondationComputerHelper", targets: ["FondationComputerHelper"]),
         .executable(name: "ComputerHelperFixture", targets: ["ComputerHelperFixture"]),
     ],
@@ -23,14 +26,16 @@ let package = Package(
             name: "FondationComputerMessages",
             dependencies: ["ComputerHelperCore"],
             linkerSettings: [.linkedLibrary("sqlite3")]),
+        .target(name: "FondationVM"),
         .executableTarget(
             name: "FondationComputerHelper",
-            dependencies: ["ComputerHelperCore", "FondationComputerMessages"]),
+            dependencies: ["ComputerHelperCore", "FondationComputerMessages", "FondationVM"]),
         .executableTarget(name: "ComputerHelperFixture", path: "TestFixture"),
         .testTarget(name: "ComputerHelperCoreTests", dependencies: ["ComputerHelperCore"]),
         .testTarget(
             name: "FondationComputerMessagesTests",
             dependencies: ["FondationComputerMessages", "ComputerHelperCore"]),
+        .testTarget(name: "FondationVMTests", dependencies: ["FondationVM"]),
         // The fixture is a dependency so `swift test --filter` always builds it.
         .testTarget(
             name: "ComputerHelperSystemTests",

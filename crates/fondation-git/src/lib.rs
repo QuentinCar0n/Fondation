@@ -1,13 +1,15 @@
 pub mod conflicts;
 pub mod forge;
 mod network;
+mod paths;
 pub mod sources;
 
 pub use network::bound_network;
+pub use paths::resolve_safe_path;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -135,25 +137,6 @@ impl Default for GitService {
             file_list_cache: Mutex::new(HashMap::new()),
         }
     }
-}
-
-/// Safely resolves a relative path inside `root` preventing `..` escapes.
-pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf, GitError> {
-    let clean_rel = rel.trim_start_matches('/');
-    let rel_path = Path::new(clean_rel);
-    for c in rel_path.components() {
-        if matches!(
-            c,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ) {
-            return Err(GitError::PathEscape(rel.to_string()));
-        }
-    }
-    Ok(if clean_rel.is_empty() {
-        root.to_path_buf()
-    } else {
-        root.join(rel_path)
-    })
 }
 
 /// Parcours disque de secours (hors dépôt git) pour `search_files`.

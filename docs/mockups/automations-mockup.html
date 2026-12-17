@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--w-bg:#141416;--w-side:#1b1b1e;--w-card:#1f1f23;--w-line:#2b2b30;--w-fg:#ececf0;--w-mut:#8d8d96;--acc:#db2777;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",var(--font-sans),sans-serif}
+.cap{font-size:12px;color:var(--muted-foreground,#888);margin:4px 2px 8px}
+.win{background:var(--w-bg);color:var(--w-fg);border-radius:12px;overflow:hidden;border:1px solid #2a2a2e;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;font-size:12.5px}
+.side{width:160px;background:var(--w-side);border-right:1px solid var(--w-line);padding:10px 8px;flex:none}
+.dots{display:flex;gap:6px;margin:2px 4px 14px}.dots i{width:10px;height:10px;border-radius:50%;display:block}
+.sec{display:flex;justify-content:space-between;font-size:10.5px;color:var(--w-mut);text-transform:uppercase;letter-spacing:.06em;margin:12px 6px 4px}
+.row{display:flex;align-items:center;gap:8px;padding:6px;border-radius:7px}
+.row.sel{background:#2a2a30}
+.gl{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:11px;flex:none}
+.nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mut{color:var(--w-mut)}
+.badge{background:var(--acc);color:#fff;border-radius:9px;font-size:10px;padding:1px 6px;font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.main{flex:1;min-width:0;overflow:hidden}
+.head{display:flex;align-items:center;gap:10px;padding:14px 18px 10px}
+.hg{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-size:17px;background:linear-gradient(135deg,#1e3a8a,#7c3aed)}
+.t1{font-size:15px;font-weight:650}.t2{color:var(--w-mut);font-size:11.5px;margin-top:2px}
+.pill{margin-left:auto;display:flex;align-items:center;gap:6px;background:rgba(219,39,119,.14);color:#f9a8d4;border:1px solid rgba(219,39,119,.35);padding:4px 10px;border-radius:20px;font-size:11.5px;font-weight:550}
+.btn{padding:4px 10px;border-radius:6px;font-size:11.5px;border:1px solid var(--w-line);color:var(--w-fg);background:#2a2a30;white-space:nowrap}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.tabs{display:flex;gap:4px;padding:0 18px;border-bottom:1px solid var(--w-line)}
+.tab{padding:7px 10px;color:var(--w-mut);border-bottom:2px solid transparent}
+.tab.on{color:var(--w-fg);border-color:var(--acc);font-weight:600}
+.body{padding:14px 18px 18px;display:grid;gap:14px}
+.h{display:flex;align-items:center;gap:8px;font-weight:650;margin-bottom:7px}.h .n{color:var(--w-mut);font-weight:500}.h .r{margin-left:auto;font-weight:400;color:var(--w-mut);font-size:11.5px}
+.pipe{display:flex;flex-wrap:wrap;align-items:center;gap:5px;background:var(--w-card);border:1px solid var(--w-line);border-radius:10px;padding:10px 12px;font-size:11.5px}
+.st{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:7px;background:#26262b;white-space:nowrap}
+.ar{color:var(--w-mut)}
+.card{background:var(--w-card);border:1px solid var(--w-line);border-radius:10px}
+.li{display:flex;align-items:center;gap:7px;padding:9px 12px;border-bottom:1px solid var(--w-line)}
+.li:last-child{border-bottom:0}
+.num{font-family:ui-monospace,Menlo,monospace;color:var(--w-mut);font-size:11px;width:38px;flex:none}
+.ttl{flex:1;min-width:0}.ttl b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ttl p{margin:2px 0 0;color:var(--w-mut);font-size:11px}
+.tag{font-size:10.5px;padding:2px 7px;border-radius:10px;white-space:nowrap}
+.tm{color:var(--w-mut);font-size:11px;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sc{background:var(--w-card);border:1px solid var(--w-line);border-radius:10px;padding:9px 11px}
+.sc .k{color:var(--w-mut);font-size:10.5px}.sc .v{font-weight:650;font-size:16px;margin-top:3px}
+/* gallery */
+.gal{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:22px}
+.tpl{background:var(--card,#1c1c1f);border:1px solid var(--border,#2b2b30);border-radius:var(--radius,12px);padding:14px}
+.tpl .ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:15px;margin-bottom:9px}
+.tpl b{font-size:13px;display:block}.tpl p{margin:4px 0 9px;font-size:11.5px;color:var(--muted-foreground,#999);line-height:1.4}
+.tpl .meta{font-size:10.5px;color:var(--muted-foreground,#999)}
+/* pdf */
+.pdfwrap{display:flex;gap:16px;margin-top:22px;align-items:flex-start}
+.pdf{width:420px;flex:none;background:#fff;color:#1a1a1e;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:26px 28px;font-size:10.5px;line-height:1.45}
+.pdf .brand{display:flex;justify-content:space-between;color:#888;font-size:9px;text-transform:uppercase;letter-spacing:.08em}
+.pdf h1{font-size:17px;margin:10px 0 2px;letter-spacing:-.2px}
+.pdf .sub{color:#666;font-size:10px}
+.pdf .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+.pdf .kv div{background:#f4f4f6;border-radius:5px;padding:6px 7px}.pdf .kv span{display:block;color:#888;font-size:8.5px}
+.pdf h2{font-size:11.5px;margin:12px 0 4px;color:#db2777}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.shot{border:1px solid #e4e4e8;border-radius:5px;overflow:hidden}
+.shot .img{height:82px;background:#111;position:relative}
+.shot .lab{font-size:8.5px;color:#666;padding:3px 6px}
+.bar{position:absolute;left:10px;right:10px;height:8px;border-radius:3px;background:#2a2a30}
+.diag{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px;font-size:9px}
+.diag .n{border:1.5px solid #c7c7cf;border-radius:6px;padding:5px 7px;text-align:center;flex:1}
+.diag .n.hl{border-color:#db2777;background:#fdf2f8}
+.diag .a{color:#999}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:8.5px;background:#f6f6f8;border-radius:5px;padding:6px 8px;margin-top:4px}
+.code .m{color:#b91c1c}.code .p{color:#15803d}
+.notes{flex:1;font-size:12.5px;line-height:1.55;color:var(--foreground)}
+.notes b{display:block;margin-top:8px}
+</style></head><body>
+
+<div class="cap">Mac — section Automations dans la barre latérale</div>
+<div class="win">
+  <div class="side">
+    <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="sec"><span>Automations</span><span>＋</span></div>
+    <div class="row sel"><div class="gl" style="background:linear-gradient(135deg,#1e3a8a,#7c3aed)">🌙</div><div class="nm">Nightly issue fixer</div><span class="badge">2</span></div>
+    <div class="row"><div class="gl" style="background:#064e3b">☀︎</div><div class="nm">Morning PR digest</div><span class="dot" style="background:var(--ok)"></span></div>
+    <div class="row"><div class="gl" style="background:#7c2d12">⚠︎</div><div class="nm">CI failure triage</div><span class="dot" style="background:#555"></span></div>
+    <div class="row"><div class="gl" style="background:#3f3f46">⟳</div><div class="nm mut">Weekly deps update</div><span class="dot" style="background:#555"></span></div>
+    <div class="sec"><span>Bots</span></div>
+    <div class="row"><div class="gl" style="background:#4c1d95">🦉</div><div class="nm">Assistant perso</div></div>
+    <div class="sec"><span>Projets</span></div>
+    <div class="row"><div class="nm mut">fondation-ultra</div></div>
+    <div class="row"><div class="nm mut">augura-app</div></div>
+  </div>
+  <div class="main">
+    <div class="head">
+      <div class="hg">🌙</div>
+      <div><div class="t1">Nightly issue fixer</div><div class="t2">fondation · label <code>fondation:auto</code></div></div>
+      <div class="pill">🌙 Tonight 01:00 · 3 queued</div>
+    </div>
+    <div class="tabs"><div class="tab on">Overview</div><div class="tab">Queue</div><div class="tab">Runs</div><div class="tab">Reports</div><div class="tab">Settings</div></div>
+    <div class="body">
+      <div class="pipe">
+        <span class="st">◉ Watch issues</span><span class="ar">→</span>
+        <span class="st">⑂ Worktree</span><span class="ar">→</span>
+        <span class="st">✦ Fix</span><span class="ar">→</span>
+        <span class="st">✓ Tests</span><span class="ar">→</span>
+        <span class="st">▣ Screens + diagram</span><span class="ar">→</span>
+        <span class="st">⎙ PDF</span><span class="ar">→</span>
+        <span class="st">⇪ Draft PR</span>
+      </div>
+      <div>
+        <div class="h">Needs your review <span class="n">2</span><span class="r">from last night</span></div>
+        <div class="card">
+          <div class="li"><span class="num">#212</span><div class="ttl"><b>Usage ring shows 0% after reconnect</b><p>Fixed · 4 files · tests 312/312 · 3 screenshots</p></div><span class="tag" style="background:rgba(34,197,94,.14);color:#86efac">Fixed</span><span class="btn">PDF</span><span class="btn p">PR</span></div>
+          <div class="li"><span class="num">#207</span><div class="ttl"><b>Crash when closing last side-panel tab</b><p>Fixed · 2 files · tests 9/9 · 2 screenshots</p></div><span class="tag" style="background:rgba(34,197,94,.14);color:#86efac">Fixed</span><span class="btn">PDF</span><span class="btn p">PR</span></div>
+          <div class="li"><span class="num">#199</span><div class="ttl"><b>Telegram channel drops long messages</b><p>Gave up after 2 tries · needs a Telegram test token</p></div><span class="tag" style="background:rgba(245,158,11,.14);color:#fcd34d">Blocked</span><span class="btn">Retry</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="h">Tonight's queue <span class="n">3</span><span class="r">drag to reorder</span></div>
+        <div class="card">
+          <div class="li"><span class="num">#218</span><div class="ttl"><b>Settings switch invisible in Codex theme</b></div><span class="tm">~20 min</span></div>
+          <div class="li"><span class="num">#215</span><div class="ttl"><b>Worked-for shows ms on long replies</b></div><span class="tm">~15 min</span></div>
+          <div class="li"><span class="num">#214</span><div class="ttl"><b>iPad: bot Today empty after rotation</b></div><span class="tm">~30 min</span></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="sc"><div class="k">Fixed this week</div><div class="v">9</div></div>
+        <div class="sc"><div class="k">Success rate</div><div class="v">75%</div></div>
+        <div class="sc"><div class="k">Avg time / issue</div><div class="v">22 min</div></div>
+        <div class="sc"><div class="k">Cost last night</div><div class="v">$3.40</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="cap" style="margin-top:22px">« ＋ » → galerie de modèles</div>
+<div class="gal" style="margin-top:0">
+  <div class="tpl"><div class="ic" style="background:linear-gradient(135deg,#1e3a8a,#7c3aed)">🌙</div><b>Nightly issue fixer</b><p>Tagged GitHub issues fixed one by one at night, draft PR + PDF report each.</p><div class="meta">GitHub · schedule · PDF</div></div>
+  <div class="tpl"><div class="ic" style="background:#7c2d12">⚠︎</div><b>CI failure triage</b><p>When CI goes red, find the cause, propose a fix, post a short report on the PR.</p><div class="meta">GitHub webhook · PR comment</div></div>
+  <div class="tpl"><div class="ic" style="background:#064e3b">☀︎</div><b>Morning PR digest</b><p>Every morning: open PRs, reviews waiting on you, stale branches.</p><div class="meta">Schedule · Today / iMessage</div></div>
+  <div class="tpl"><div class="ic" style="background:#3f3f46">⟳</div><b>Weekly deps update</b><p>Bump dependencies, run tests, open one PR with a changelog.</p><div class="meta">Weekly · PR</div></div>
+  <div class="tpl"><div class="ic" style="background:#831843">◎</div><b>Release notes</b><p>On a tag, write notes from merged PRs with screenshots.</p><div class="meta">Git tag · PDF / Markdown</div></div>
+  <div class="tpl"><div class="ic" style="background:#27272a;border:1px dashed #555">＋</div><b>Blank automation</b><p>Trigger → steps → output, built with the same blocks.</p><div class="meta">Custom</div></div>
+</div>
+
+<div class="pdfwrap">
+  <div class="pdf">
+    <div class="brand"><span>Fondation · Fix report</span><span>17 Dec 2026 · 02:14</span></div>
+    <h1>#212 Usage ring shows 0% after reconnect</h1>
+    <div class="sub">QuentinCar0n/fondation · branch <b>auto/212-usage-ring</b> · draft PR #231</div>
+    <div class="kv"><div><span>Status</span>Fixed</div><div><span>Files</span>4 (+38 −11)</div><div><span>Tests</span>312 / 312</div><div><span>Duration</span>18 min</div></div>
+    <h2>1. Cause</h2>
+    The ring read the cached limits before the relay tunnel finished reconnecting, so the first value was an empty response decoded as 0%.
+    <h2>2. What changed</h2>
+    <div class="diag"><div class="n">Relay tunnel</div><span class="a">→</span><div class="n hl">UsageStore<br><small>waits for “connected”</small></div><span class="a">→</span><div class="n">/api/usage/limits</div><span class="a">→</span><div class="n">Usage ring</div></div>
+    <div class="code"><span class="m">- let limits = cache.limits ?? .empty</span><br><span class="p">+ guard tunnel.isConnected else { return keepLastValue() }</span></div>
+    <h2>3. Before / after</h2>
+    <div class="shots">
+      <div class="shot"><div class="img"><div style="position:absolute;left:50%;top:50%;width:46px;height:46px;transform:translate(-50%,-50%);border-radius:50%;border:5px solid #2a2a30;display:grid;place-items:center;color:#aaa;font-size:10px">0%</div></div><div class="lab">Before · iPhone 17 Pro</div></div>
+      <div class="shot"><div class="img"><div style="position:absolute;left:50%;top:50%;width:46px;height:46px;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(#db2777 0 62%,#2a2a30 0);display:grid;place-items:center"><div style="width:36px;height:36px;border-radius:50%;background:#111;display:grid;place-items:center;color:#f9a8d4;font-size:10px">62%</div></div></div><div class="lab">After · same steps</div></div>
+    </div>
+    <h2>4. Verification</h2>
+    cargo test ✓ · swift test ✓ · reconnect replayed 20× on the simulator ✓
+  </div>
+  <div class="notes">
+    <b>Barre latérale</b>Une section « Automations » au-dessus des bots : une ligne par automatisation, une pastille rose pour ce qui attend ta revue.
+    <b>Page</b>Le pipeline en une ligne, ce qui attend ta revue, la file de la nuit (réordonnable), quelques chiffres.
+    <b>Modèles</b>« ＋ » ouvre une galerie ; chaque modèle préremplit déclencheur, étapes et sortie, et tout reste modifiable.
+    <b>Rapport PDF</b>Une page par correctif : cause, schéma de ce qui a changé, extrait du diff, captures avant/après, tests. Joint à la PR brouillon et à l'issue.
+    <b>Garde-fous</b>Seulement les issues avec le label, une copie de travail par issue, jamais de merge, budget max par nuit.
+  </div>
+</div>
+</body></html>

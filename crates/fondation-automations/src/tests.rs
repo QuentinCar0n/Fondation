@@ -1,0 +1,891 @@
+//! End-to-end tests of the runner with a fake of every seam: two fake projects, a scripted
+//! agent, a fake git workspace, a fake GitHub writer that records what it would have sent, a
+//! fake PDF renderer and a settable clock. Nothing here touches GitHub, git or a provider.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::{NaiveDate, NaiveDateTime};
+use fondation_store::FondationStore;
+use parking_lot::Mutex;
+use tower::ServiceExt;
+
+use crate::api::{ApiState, automations_router};
+use crate::host::*;
+use crate::model::*;
+use crate::runner::{AutomationsRuntime, RunOptions};
+use crate::store::{AutomationStore, FoundIssue};
+
+// ── Fakes ──
+
+pub struct FakeIssues {
+    pub projects: Vec<ProjectInfo>,
+    pub labeled: Mutex<HashMap<String, Vec<FoundIssue>>>,
+}
+
+impl IssueSource for FakeIssues {
+    fn projects(&self) -> Vec<ProjectInfo> {
+        self.projects.clone()
+    }
+    fn labeled_issues(&self, p: &ProjectInfo, label: &str) -> Result<Vec<FoundIssue>, String> {
+        // Issues carry the default label only.
+        if label != "fondation:auto" {
+            return Ok(vec![]);
+        }
+        Ok(self.labeled.lock().get(&p.id).cloned().unwrap_or_default())
+    }
+}
+
+/// What the agent does on one try.
+#[derive(Clone)]
+pub enum Try {
+    /// Finishes with this summary JSON in its last message.
+    Says(&'static str),
+    /// The turn fails.
+    Fails,
+    /// Never finishes (stop / timeout tests).
+    Hangs,
+}
+
+pub const FIXED: &str = r#"{"status":"fixed","cause":"The ring read cached limits before the tunnel reconnected.","changes":[{"file":"Sources/UsageStore.swift","what":"wait for connected"}],"tests":{"command":"swift test","passed":312,"failed":0,"total":312},"risk":"low","risk_notes":"reconnect path only","flow":[{"label":"Relay tunnel"},{"label":"UsageStore","changed":true,"note":"waits for connected"},{"label":"/api/usage/limits"},{"label":"Usage ring"}],"pr_title":"Keep the last usage value while reconnecting"}"#;
+pub const FAILED_TESTS: &str = r#"{"status":"fixed","cause":"x","tests":{"command":"cargo test","passed":8,"failed":2,"total":10}}"#;
+pub const BLOCKED: &str = r#"{"status":"blocked","blocked_reason":"needs a Telegram test token"}"#;
+
+pub struct FakeAgent {
+    /// Tries per issue number, in order.
+    pub scripts: Mutex<HashMap<u64, Vec<Try>>>,
+    /// thread_id -> (issue number, try index)
+    pub threads: Mutex<HashMap<String, (u64, usize)>>,
+    pub polls: Mutex<HashMap<String, u32>>,
+    pub starts: Mutex<Vec<FixRequest>>,
+    pub follow_ups: Mutex<Vec<String>>,
+    pub cancels: Mutex<Vec<String>>,
+    pub worktree: PathBuf,
+    /// Cost of each issue's thread (provider usage).
+    pub cost: Option<f64>,
+    /// Advances the clock by this much on every poll.
+    pub clock: Option<(Arc<FakeClock>, chrono::Duration)>,
+}
+
+impl FakeAgent {
+    fn current(&self, h: &AgentHandle) -> Try {
+        let (n, i) = self.threads.lock()[&h.run_id];
+        self.scripts
+            .lock()
+            .get(&n)
+            .and_then(|s| s.get(i).cloned())
+            .unwrap_or(Try::Fails)
+    }
+}
+
+impl AgentRunner for FakeAgent {
+    fn start(&self, req: &FixRequest) -> Result<AgentHandle, String> {
+        self.starts.lock().push(req.clone());
+        let tid = format!("thr_{}", req.number);
+        let run = format!("{tid}_0");
+        self.threads.lock().insert(run.clone(), (req.number, 0));
+        Ok(AgentHandle {
+            thread_id: tid,
+            run_id: run,
+        })
+    }
+    fn follow_up(&self, h: &AgentHandle, prompt: &str) -> Result<AgentHandle, String> {
+        self.follow_ups.lock().push(prompt.to_string());
+        let (n, i) = self.threads.lock()[&h.run_id];
+        let run = format!("{}_{}", h.thread_id, i + 1);
+        self.threads.lock().insert(run.clone(), (n, i + 1));
+        Ok(AgentHandle {
+            thread_id: h.thread_id.clone(),
+            run_id: run,
+        })
+    }
+    fn poll(&self, h: &AgentHandle) -> AgentPoll {
+        if let Some((c, step)) = &self.clock {
+            c.advance(*step);
+        }
+        let mut polls = self.polls.lock();
+        let n = polls.entry(h.run_id.clone()).or_default();
+        *n += 1;
+        if *n == 1 {
+            return AgentPoll::Running;
+        }
+        match self.current(h) {
+            Try::Says(json) => AgentPoll::Done(format!("Done.\n```json\n{json}\n```")),
+            Try::Fails => AgentPoll::Failed("provider_error".into()),
+            Try::Hangs => AgentPoll::Running,
+        }
+    }
+    fn cancel(&self, h: &AgentHandle) {
+        self.cancels.lock().push(h.thread_id.clone());
+    }
+    fn worktree(&self, _h: &AgentHandle) -> Option<PathBuf> {
+        Some(self.worktree.clone())
+    }
+    fn usage(&self, _h: &AgentHandle) -> TurnUsage {
+        TurnUsage {
+            cost_usd: self.cost,
+            approx_tokens: 40_000,
+        }
+    }
+}
+
+pub struct FakeWorkspace;
+
+impl Workspace for FakeWorkspace {
+    fn finalize(&self, _wt: &Path, base: Option<&str>, message: &str) -> Result<DiffInfo, String> {
+        assert!(message.starts_with("Fix #"));
+        Ok(DiffInfo {
+            files: vec![
+                "Sources/UsageStore.swift".into(),
+                "Tests/UsageStoreTests.swift".into(),
+            ],
+            added: 38,
+            removed: 11,
+            stat: " 2 files changed".into(),
+            excerpt: "--- a/Sources/UsageStore.swift\n+++ b/Sources/UsageStore.swift\n@@ -10,3 +10,3 @@\n-    let limits = cache.limits ?? .empty\n+    guard tunnel.isConnected else { return keepLastValue() }\n".into(),
+            base: base.unwrap_or("main").into(),
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct FakeGithub {
+    pub prs: Mutex<Vec<PrRequest>>,
+    pub comments: Mutex<Vec<(String, u64, String)>>,
+}
+
+impl GithubWriter for FakeGithub {
+    fn open_pull_request(&self, req: &PrRequest) -> Result<String, String> {
+        let mut prs = self.prs.lock();
+        prs.push(req.clone());
+        Ok(format!(
+            "https://github.com/{}/pull/{}",
+            req.project.repo.clone().unwrap_or_default(),
+            230 + prs.len()
+        ))
+    }
+    fn comment_issue(&self, p: &ProjectInfo, n: u64, body: &str) -> Result<(), String> {
+        self.comments
+            .lock()
+            .push((p.id.clone(), n, body.to_string()));
+        Ok(())
+    }
+}
+
+pub struct FakeEvidence;
+
+impl Evidence for FakeEvidence {
+    fn capture_url(&self, _url: &str, out: &Path) -> Result<(), String> {
+        std::fs::write(out, b"png").map_err(|e| e.to_string())
+    }
+    fn render_pdf(&self, html: &Path, pdf: &Path) -> Result<String, String> {
+        let h = std::fs::read_to_string(html).map_err(|e| e.to_string())?;
+        assert!(h.contains("4. Verification"));
+        std::fs::write(pdf, b"%PDF-1.4 fake").map_err(|e| e.to_string())?;
+        Ok("fake".into())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeHooks {
+    pub digests: Mutex<Vec<Digest>>,
+}
+
+impl Hooks for FakeHooks {
+    fn notify(&self, d: &Digest) {
+        self.digests.lock().push(d.clone());
+    }
+}
+
+pub struct FakeClock {
+    pub now: Mutex<NaiveDateTime>,
+}
+
+impl FakeClock {
+    pub fn at(d: u32, h: u32, m: u32) -> Arc<Self> {
+        Arc::new(Self {
+            now: Mutex::new(local(d, h, m)),
+        })
+    }
+    pub fn set(&self, t: NaiveDateTime) {
+        *self.now.lock() = t;
+    }
+    pub fn advance(&self, d: chrono::Duration) {
+        let mut n = self.now.lock();
+        *n += d;
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_ms(&self) -> i64 {
+        self.now.lock().and_utc().timestamp_millis()
+    }
+    fn now_local(&self) -> NaiveDateTime {
+        *self.now.lock()
+    }
+    fn local_to_ms(&self, t: NaiveDateTime) -> i64 {
+        t.and_utc().timestamp_millis()
+    }
+}
+
+pub fn local(d: u32, h: u32, m: u32) -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(2026, 12, d)
+        .unwrap()
+        .and_hms_opt(h, m, 0)
+        .unwrap()
+}
+
+fn project(id: &str) -> ProjectInfo {
+    ProjectInfo {
+        id: id.into(),
+        name: id.into(),
+        root: PathBuf::from(format!("/fake/{id}")),
+        repo: Some(format!("owner/{id}")),
+        default_branch: Some("main".into()),
+        kind: ProjectKind::Other,
+    }
+}
+
+fn issue(p: &str, n: u64) -> FoundIssue {
+    FoundIssue {
+        project_id: p.into(),
+        project_name: p.into(),
+        number: n,
+        title: format!("Issue {n} in {p}"),
+        url: format!("https://github.com/owner/{p}/issues/{n}"),
+    }
+}
+
+pub struct Harness {
+    pub _dir: tempfile::TempDir,
+    pub rt: Arc<AutomationsRuntime>,
+    pub issues: Arc<FakeIssues>,
+    pub agent: Arc<FakeAgent>,
+    pub github: Arc<FakeGithub>,
+    pub hooks: Arc<FakeHooks>,
+    pub clock: Arc<FakeClock>,
+}
+
+pub fn harness(
+    scripts: Vec<(u64, Vec<Try>)>,
+    cost: Option<f64>,
+    step: Option<chrono::Duration>,
+) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+    let clock = FakeClock::at(17, 1, 0);
+    let issues = Arc::new(FakeIssues {
+        projects: vec![project("alpha"), project("beta")],
+        labeled: Mutex::new(HashMap::new()),
+    });
+    let agent = Arc::new(FakeAgent {
+        scripts: Mutex::new(scripts.into_iter().collect()),
+        threads: Mutex::new(HashMap::new()),
+        polls: Mutex::new(HashMap::new()),
+        starts: Mutex::new(vec![]),
+        follow_ups: Mutex::new(vec![]),
+        cancels: Mutex::new(vec![]),
+        worktree: dir.path().join("wt"),
+        cost,
+        clock: step.map(|s| (Arc::clone(&clock), s)),
+    });
+    let github = Arc::new(FakeGithub::default());
+    let hooks = Arc::new(FakeHooks::default());
+    let deps = Deps {
+        issues: issues.clone(),
+        agent: agent.clone(),
+        workspace: Arc::new(FakeWorkspace),
+        github: github.clone(),
+        evidence: Arc::new(FakeEvidence),
+        hooks: hooks.clone(),
+        clock: clock.clone(),
+        data_root: dir.path().join("automations"),
+        poll_interval: Duration::from_millis(1),
+        watch_interval: Duration::from_secs(600),
+    };
+    let rt = AutomationsRuntime::new(AutomationStore::new(store), deps);
+    Harness {
+        _dir: dir,
+        rt,
+        issues,
+        agent,
+        github,
+        hooks,
+        clock,
+    }
+}
+
+impl Harness {
+    fn label(&self, p: &str, numbers: &[u64]) {
+        self.issues
+            .labeled
+            .lock()
+            .insert(p.into(), numbers.iter().map(|n| issue(p, *n)).collect());
+    }
+    fn nightly(&self) -> Automation {
+        self.rt
+            .create(
+                AutomationTemplate::NightlyIssueFixer,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+    }
+    fn queue_keys(&self, id: &str) -> Vec<String> {
+        self.rt
+            .store
+            .queue(id, true)
+            .unwrap()
+            .iter()
+            .map(|q| q.key())
+            .collect()
+    }
+}
+
+const NEVER: &dyn Fn(&Trigger, Option<i64>) -> bool = &|_, _| false;
+
+// ── Tests ──
+
+#[tokio::test]
+async fn queue_collects_labeled_issues_across_two_projects_and_honours_the_scope() {
+    let h = harness(vec![], None, None);
+    h.label("alpha", &[12, 7]);
+    h.label("beta", &[3]);
+    let a = h.nightly();
+    let (added, _) = h.rt.collect(&a.id).await.unwrap();
+    assert_eq!(added, 3);
+    assert_eq!(h.queue_keys(&a.id), ["alpha:12", "alpha:7", "beta:3"]);
+
+    // Scope narrowed to beta: alpha's queued issues leave.
+    let mut a2 = a.clone();
+    a2.scope = Scope::Projects {
+        project_ids: vec!["beta".into()],
+    };
+    h.rt.store.update(&a2).unwrap();
+    h.rt.collect(&a.id).await.unwrap();
+    assert_eq!(h.queue_keys(&a.id), ["beta:3"]);
+
+    // The label comes off beta#3: it leaves the queue on the next pass.
+    h.label("beta", &[]);
+    let (_, dropped) = h.rt.collect(&a.id).await.unwrap();
+    assert_eq!(dropped, 1);
+    assert!(h.queue_keys(&a.id).is_empty());
+}
+
+#[tokio::test]
+async fn issues_tab_refresh_feeds_the_queue_without_dropping() {
+    let h = harness(vec![], None, None);
+    let a = h.nightly();
+    let listed = |n: u64, labels: &[&str]| ListedIssue {
+        project_id: "alpha".into(),
+        project_name: "alpha".into(),
+        number: n,
+        title: "t".into(),
+        url: "u".into(),
+        labels: labels.iter().map(|s| s.to_string()).collect(),
+        open: true,
+    };
+    let added =
+        h.rt.ingest_listed(&[listed(1, &["bug", "fondation:auto"]), listed(2, &["bug"])])
+            .unwrap();
+    assert_eq!(added, 1);
+    assert_eq!(h.queue_keys(&a.id), ["alpha:1"]);
+}
+
+#[tokio::test]
+async fn a_fix_opens_a_draft_pr_comments_the_issue_and_writes_the_report() {
+    let h = harness(
+        vec![(12, vec![Try::Says(super::tests::FIXED)])],
+        Some(1.25),
+        None,
+    );
+    h.label("alpha", &[12]);
+    let a = h.nightly();
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::QueueEmpty));
+    assert!((run.spent_usd - 1.25).abs() < 1e-9);
+
+    let prs = h.github.prs.lock().clone();
+    assert_eq!(prs.len(), 1, "one pull request");
+    let pr = &prs[0];
+    assert!(pr.draft, "always a draft");
+    assert_eq!(pr.head_branch, "auto/12-issue-12-in-alpha");
+    assert_eq!(pr.base.as_deref(), Some("main"));
+    assert_eq!(pr.title, "Keep the last usage value while reconnecting");
+    assert!(pr.body.contains("Fixes #12"));
+    assert!(pr.body.contains("```mermaid"));
+    let comments = h.github.comments.lock().clone();
+    assert_eq!(comments.len(), 1);
+    assert_eq!((comments[0].0.as_str(), comments[0].1), ("alpha", 12));
+    assert!(
+        comments[0]
+            .2
+            .contains("https://github.com/owner/alpha/pull/231")
+    );
+
+    let items = h.rt.store.run_items(&run.id).unwrap();
+    assert_eq!(items.len(), 1);
+    let item = &items[0];
+    assert_eq!(item.status, ItemStatus::Fixed);
+    assert_eq!(item.tries, 1);
+    assert_eq!(item.cost_source, CostSource::Provider);
+    assert_eq!(
+        item.pr_url.as_deref(),
+        Some("https://github.com/owner/alpha/pull/231")
+    );
+    let pdf = PathBuf::from(item.report_path.as_deref().unwrap());
+    assert!(pdf.ends_with("alpha-12.pdf"), "{}", pdf.display());
+    assert!(pdf.starts_with(h.rt.run_dir(&a.id, &run.id)));
+    let html = std::fs::read_to_string(pdf.with_extension("html")).unwrap();
+    for section in [
+        "1. Cause",
+        "2. What changed",
+        "<svg",
+        "3. Before / after",
+        "4. Verification",
+        "draft PR <b>#231</b>",
+    ] {
+        assert!(html.contains(section), "report misses {section}");
+    }
+    // Done: the issue does not come back on the next pass, and the digest went out.
+    h.rt.collect(&a.id).await.unwrap();
+    assert!(h.queue_keys(&a.id).is_empty());
+    let d = h.hooks.digests.lock();
+    assert_eq!((d.len(), d[0].fixed), (1, 1));
+    assert_eq!(h.rt.store.needs_review(&a.id).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn two_tries_then_failed_without_any_github_write() {
+    let h = harness(
+        vec![
+            (1, vec![Try::Says(super::tests::FAILED_TESTS), Try::Fails]),
+            (2, vec![Try::Says(super::tests::BLOCKED)]),
+        ],
+        None,
+        None,
+    );
+    h.label("alpha", &[1, 2]);
+    let a = h.nightly();
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    let items = h.rt.store.run_items(&run.id).unwrap();
+    let one = items.iter().find(|i| i.number == 1).unwrap();
+    assert_eq!(one.status, ItemStatus::Failed);
+    assert_eq!(one.tries, 2, "max tries = 2");
+    assert!(one.log.contains("2 of 10 tests still fail"));
+    // The second try is a follow-up in the same thread, told why.
+    let fu = h.agent.follow_ups.lock();
+    assert_eq!(fu.len(), 1);
+    assert!(fu[0].contains("2 of 10 tests still fail"));
+    // Blocked: no second try.
+    let two = items.iter().find(|i| i.number == 2).unwrap();
+    assert_eq!(two.status, ItemStatus::Blocked);
+    assert_eq!(two.tries, 1);
+    assert!(h.github.prs.lock().is_empty());
+    assert!(h.github.comments.lock().is_empty());
+    // Both have a report (HTML kept next to the fake PDF) and need review.
+    assert!(one.report_path.is_some() && two.report_path.is_some());
+    assert_eq!(h.rt.store.needs_review(&a.id).unwrap().len(), 2);
+    // Estimated cost: no provider usage.
+    assert_eq!(one.cost_source, CostSource::Estimate);
+    assert!(one.cost_usd > 0.0);
+}
+
+#[tokio::test]
+async fn budget_stops_starting_new_issues() {
+    let h = harness(
+        vec![
+            (1, vec![Try::Says(super::tests::FIXED)]),
+            (2, vec![Try::Says(super::tests::FIXED)]),
+            (3, vec![Try::Says(super::tests::FIXED)]),
+        ],
+        Some(6.0),
+        None,
+    );
+    h.label("alpha", &[1, 2, 3]);
+    let a = h.nightly();
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::Budget));
+    assert_eq!(h.rt.store.run_items(&run.id).unwrap().len(), 2);
+    assert_eq!(h.queue_keys(&a.id), ["alpha:3"]);
+    // A second night in the same window starts with tonight's spend: nothing more.
+    let run2 = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert_eq!(run2.stop_reason, Some(StopReason::Budget));
+    assert!(h.rt.store.run_items(&run2.id).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn window_end_finishes_the_current_issue_and_starts_no_new_one() {
+    // Every poll moves the clock 50 minutes: the first issue ends after 06:00.
+    let h = harness(
+        vec![
+            (1, vec![Try::Says(super::tests::FIXED)]),
+            (2, vec![Try::Says(super::tests::FIXED)]),
+        ],
+        Some(0.1),
+        Some(chrono::Duration::minutes(50)),
+    );
+    h.label("alpha", &[1, 2]);
+    let a = h.nightly();
+    let mut a2 = a.clone();
+    a2.settings.issue_timeout_minutes = 600;
+    h.rt.store.update(&a2).unwrap();
+    h.clock.set(local(17, 5, 0));
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::WindowEnd));
+    let items = h.rt.store.run_items(&run.id).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].status,
+        ItemStatus::Fixed,
+        "the current issue finished"
+    );
+    assert_eq!(h.queue_keys(&a.id), ["alpha:2"]);
+}
+
+#[tokio::test]
+async fn tick_starts_a_night_inside_the_window_once() {
+    let h = harness(
+        vec![(1, vec![Try::Says(super::tests::FIXED)])],
+        Some(0.1),
+        None,
+    );
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    h.rt.collect(&a.id).await.unwrap();
+    // 23:00: outside the window.
+    h.clock.set(local(16, 23, 0));
+    assert!(!h.rt.should_start(&a, NEVER));
+    // 01:20 and nothing ran since 01:00 (Mac asleep at 01:00): catch-up.
+    h.clock.set(local(17, 1, 20));
+    assert!(h.rt.should_start(&a, NEVER));
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::QueueEmpty));
+    // Queue empty: nothing to start.
+    assert!(!h.rt.should_start(&a, NEVER));
+    // A new labeled issue later that night: the night picks up again.
+    h.label("alpha", &[1, 5]);
+    h.rt.collect(&a.id).await.unwrap();
+    assert!(h.rt.should_start(&a, NEVER));
+    // Disabled or globally stopped: never.
+    h.rt.stop_all().unwrap();
+    assert!(!h.rt.should_start(&a, NEVER));
+    h.rt.resume_all().unwrap();
+    // The scheduler's fixed-time rule is honoured inside the window.
+    let always: &dyn Fn(&Trigger, Option<i64>) -> bool = &|t, _| t.time_of_day == "01:00";
+    assert!(h.rt.should_start(&a, always));
+}
+
+#[tokio::test]
+async fn restart_marks_the_night_interrupted_and_requeues_the_issue_first() {
+    let h = harness(vec![], None, None);
+    h.label("alpha", &[1, 2]);
+    let a = h.nightly();
+    h.rt.collect(&a.id).await.unwrap();
+    // A previous daemon was working on alpha#2 (one try spent) when it died.
+    let run = Run {
+        id: "arun_old".into(),
+        automation_id: a.id.clone(),
+        started_at: h.rt.now_ms() - 60_000,
+        ended_at: None,
+        status: RunStatus::Running,
+        stop_reason: None,
+        manual: false,
+        spent_usd: 0.5,
+        digest_seen: false,
+    };
+    h.rt.store.insert_run(&run).unwrap();
+    h.rt.store.add_attempts(&a.id, "alpha", 2, 1).unwrap();
+    h.rt.store
+        .insert_item(&RunItem {
+            id: "aitem_old".into(),
+            run_id: run.id.clone(),
+            automation_id: a.id.clone(),
+            project_id: "alpha".into(),
+            project_name: "alpha".into(),
+            number: 2,
+            title: "t".into(),
+            url: "u".into(),
+            status: ItemStatus::Running,
+            tries: 1,
+            started_at: Some(run.started_at),
+            ended_at: None,
+            duration_ms: None,
+            cost_usd: 0.0,
+            cost_source: CostSource::Estimate,
+            branch: None,
+            pr_url: None,
+            report_path: None,
+            thread_id: Some("thr_x".into()),
+            summary: None,
+            log: String::new(),
+            reviewed: false,
+        })
+        .unwrap();
+    assert_eq!(h.rt.recover().unwrap(), 1);
+    let r = h.rt.store.get_run("arun_old").unwrap().unwrap();
+    assert_eq!(r.status, RunStatus::Interrupted);
+    assert_eq!(r.stop_reason, Some(StopReason::Interrupted));
+    let it = h.rt.store.get_item("aitem_old").unwrap().unwrap();
+    assert_eq!(it.status, ItemStatus::Failed);
+    assert!(it.log.contains("daemon restart"));
+    assert_eq!(h.queue_keys(&a.id), ["alpha:2", "alpha:1"]);
+    // Still inside the window: the next tick resumes.
+    assert!(h.rt.should_start(&a, NEVER));
+    // The resumed night has one try left for alpha#2.
+    h.agent
+        .scripts
+        .lock()
+        .insert(2, vec![Try::Fails, Try::Says(super::tests::FIXED)]);
+    let run2 =
+        h.rt.run_to_end(
+            &a.id,
+            RunOptions {
+                limit: Some(1),
+                ..RunOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let items = h.rt.store.run_items(&run2.id).unwrap();
+    assert_eq!(items[0].number, 2);
+    assert_eq!(items[0].tries, 1);
+    assert_eq!(items[0].status, ItemStatus::Failed);
+}
+
+#[tokio::test]
+async fn global_stop_cancels_the_running_turn_and_keeps_the_issue_queued() {
+    let h = harness(vec![(1, vec![Try::Hangs])], None, None);
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    let rt = Arc::clone(&h.rt);
+    let id = a.id.clone();
+    let task = tokio::spawn(async move { rt.run_to_end(&id, RunOptions::default()).await });
+    // Wait for the turn to start, then stop everything.
+    for _ in 0..200 {
+        if !h.agent.starts.lock().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    h.rt.stop_all().unwrap();
+    let run = task.await.unwrap().unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::Stopped));
+    assert_eq!(h.agent.cancels.lock().as_slice(), ["thr_1"]);
+    assert_eq!(h.queue_keys(&a.id), ["alpha:1"]);
+    assert!(h.github.prs.lock().is_empty());
+    // A stopped daemon refuses a new night until resumed.
+    assert!(h.rt.run_to_end(&a.id, RunOptions::default()).await.is_err());
+}
+
+#[tokio::test]
+async fn a_try_that_runs_too_long_is_stopped_and_counted() {
+    let h = harness(
+        vec![(1, vec![Try::Hangs, Try::Hangs])],
+        None,
+        Some(chrono::Duration::minutes(30)),
+    );
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    let run =
+        h.rt.run_to_end(
+            &a.id,
+            RunOptions {
+                ignore_window: true,
+                ..RunOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let it = &h.rt.store.run_items(&run.id).unwrap()[0];
+    assert_eq!(it.status, ItemStatus::Failed);
+    assert_eq!(it.tries, 2);
+    assert!(it.log.contains("ran past 90 minutes"));
+    assert_eq!(h.agent.cancels.lock().len(), 2);
+}
+
+// ── API ──
+
+fn api(h: &Harness, can_write: fn() -> bool) -> axum::Router {
+    automations_router(ApiState {
+        rt: Arc::clone(&h.rt),
+        can_write,
+    })
+}
+
+async fn call(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, serde_json::Value) {
+    let mut req = Request::builder().method(method).uri(uri);
+    if body.is_some() {
+        req = req.header("content-type", "application/json");
+    }
+    let req = req
+        .body(match body {
+            Some(b) => Body::from(b.to_string()),
+            None => Body::empty(),
+        })
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 10 << 20)
+        .await
+        .unwrap();
+    let v = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| serde_json::Value::String(String::from_utf8_lossy(&bytes).into()));
+    (status, v)
+}
+
+#[tokio::test]
+async fn api_creates_from_template_lists_and_guards_writes() {
+    let h = harness(
+        vec![(4, vec![Try::Says(super::tests::FIXED)])],
+        Some(0.3),
+        None,
+    );
+    h.label("beta", &[4]);
+    let app = api(&h, || true);
+
+    let (s, v) = call(&app, "GET", "/api/automations/templates", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v.as_array().unwrap().len(), 6);
+
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/automations",
+        Some(serde_json::json!({"template": "ci_failure_triage"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(v.as_str().unwrap().contains("coming soon"));
+
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/automations",
+        Some(
+            serde_json::json!({"template": "nightly_issue_fixer", "settings": {"budget_usd": 4.0}}),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    assert_eq!(v["settings"]["budget_usd"], 4.0);
+    assert_eq!(v["settings"]["label"], "fondation:auto");
+    assert_eq!(v["glyph"], "🌙");
+
+    let (s, v) = call(
+        &app,
+        "POST",
+        &format!("/api/automations/{id}/queue/refresh"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["queue"][0]["number"], 4);
+
+    let (s, v) = call(
+        &app,
+        "PATCH",
+        &format!("/api/automations/{id}"),
+        Some(serde_json::json!({"trigger": {"timeOfDay": "02:00"}, "settings": {"max_tries": 3}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["trigger"]["timeOfDay"], "02:00");
+    assert_eq!(v["trigger"]["endTime"], "06:00");
+    assert_eq!(v["settings"]["max_tries"], 3);
+    assert_eq!(v["settings"]["label"], "fondation:auto");
+    let (s, _) = call(
+        &app,
+        "PATCH",
+        &format!("/api/automations/{id}"),
+        Some(serde_json::json!({"trigger": {"timeOfDay": "25:00"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (s, v) = call(&app, "GET", "/api/automations", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["automations"][0]["queued"], 1);
+    assert_eq!(v["stopped"], false);
+
+    // Run now, wait for the night, then read the report and the detail.
+    let (s, v) = call(
+        &app,
+        "POST",
+        &format!("/api/automations/{id}/run-now"),
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    for _ in 0..400 {
+        if !h.rt.is_active(&id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (s, v) = call(&app, "GET", &format!("/api/automations/{id}"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["review"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["stats"]["fixed_this_week"], 1);
+    assert_eq!(v["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(v["automation"]["unseen_digest"]["fixed"], 1);
+    let item = v["review"][0]["id"].as_str().unwrap().to_string();
+    let run = v["last_run"]["id"].as_str().unwrap().to_string();
+
+    let req = Request::builder()
+        .uri(format!("/api/automations/{id}/items/{item}/report.pdf"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "application/pdf");
+
+    let (s, _) = call(
+        &app,
+        "POST",
+        &format!("/api/automations/{id}/runs/{run}/seen"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = call(
+        &app,
+        "POST",
+        &format!("/api/automations/{id}/review/{item}/retry"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, v) = call(&app, "GET", &format!("/api/automations/{id}"), None).await;
+    assert!(v["automation"]["unseen_digest"].is_null());
+    assert_eq!(v["review"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        v["queue"][0]["number"], 4,
+        "Retry puts it back in the queue"
+    );
+
+    // A read-only connection cannot change anything.
+    let ro = api(&h, || false);
+    let (s, v) = call(&ro, "POST", &format!("/api/automations/{id}/run-now"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(v, crate::api::SCOPE_REFUSAL);
+    let (s, _) = call(&ro, "GET", "/api/automations", None).await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (s, _) = call(&app, "DELETE", &format!("/api/automations/{id}"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = call(&app, "GET", &format!("/api/automations/{id}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

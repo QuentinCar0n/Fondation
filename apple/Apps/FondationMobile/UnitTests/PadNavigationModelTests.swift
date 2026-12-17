@@ -72,6 +72,16 @@ final class PadNavigationModelTests: XCTestCase {
         XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: "PRs,Issues"), [.chats, .bots, .usage, .settings])
     }
 
+    func test_setTab_hiddenTab_fallsBackToChats() {
+        let m = PadNavigationModel()
+        m.setTab(.usage, hiddenTabsRaw: "Usage")
+        XCTAssertEqual(m.tab, .chats)
+        m.setTab(.pullRequests, hiddenTabsRaw: "Usage")
+        XCTAssertEqual(m.tab, .pullRequests)
+        m.setTab(.bots, hiddenTabsRaw: "Chats,PRs,Issues,Usage")
+        XCTAssertEqual(m.tab, .bots)
+    }
+
     func test_pendingInsert_onlyForTargetThread() {
         let m = PadNavigationModel()
         m.route(.prStartThread(projectId: "p", threadId: "t9", text: "hello"))

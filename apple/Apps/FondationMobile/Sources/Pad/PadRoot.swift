@@ -78,8 +78,11 @@ struct PadRoot: View {
 
     private var tabs: some View {
         let visible = nav.visibleTabs(hiddenTabsRaw: hiddenTabsRaw)
-        return TabView(selection: $nav.tab) {
-            // Chats reste présent même masqué : les liens et notifications y ouvrent les fils.
+        // Sélection bornée : un onglet qui vient d'être masqué n'est jamais sélectionné (SIGABRT UIKit).
+        let selection = Binding(get: { visible.contains(nav.tab) ? nav.tab : .chats },
+                                set: { nav.setTab($0, hiddenTabsRaw: hiddenTabsRaw) })
+        return TabView(selection: selection) {
+            // Chats reste toujours visible, sauf si toutes les sections sont masquées (il montre alors NoTabs).
             Tab("Chats", systemImage: "text.bubble", value: PadTab.chats) { chatsTab }
             Tab("Bots", systemImage: "sparkles", value: PadTab.bots) {
                 NavigationStack { MobileBotsList(store: store) }
@@ -95,7 +98,7 @@ struct PadRoot: View {
                 Tab("Usage", systemImage: "chart.bar", value: PadTab.usage) { MobileUsageScreen(store: store) }
             }
             Tab("Settings", systemImage: "gearshape", value: PadTab.settings) {
-                MobileSettingsTab(store: store, onClose: { nav.tab = .chats })
+                MobileSettingsTab(store: store, onClose: { nav.setTab(.chats, hiddenTabsRaw: hiddenTabsRaw) })
             }
             .tabPlacement(.pinned)
         }
@@ -119,6 +122,8 @@ struct PadRoot: View {
             .navigationDestination(for: MobileRoute.self) { route in
                 if case .screen(let r) = route {
                     MobileScreensDestination(store: store, route: r) { nav.route(.compose) }
+                } else {
+                    let _ = assertionFailure("chatsPath only holds .screen routes: \(route)")
                 }
             }
         }
@@ -138,7 +143,7 @@ struct PadRoot: View {
         case .compose: nav.route(.compose)
         case .newThread(let pid): nav.route(.draft(projectId: pid))
         case .addProject: nav.route(.screen(.addProject))
-        case .tab(let t): if t == "usage" { nav.tab = .usage } else { nav.route(.openSettings) }
+        case .tab(let t): if t == "usage" { nav.setTab(.usage, hiddenTabsRaw: hiddenTabsRaw) } else { nav.route(.openSettings) }
         case .settings(let title): paletteSheet = .settings(title)
         case .openThread(let id): nav.route(.openThread(id))
         case .triage: Task { await MobileScreensTriage.start(store: store) }
@@ -167,8 +172,8 @@ struct PadRoot: View {
         }
         MobileScreensA11yDump.scheduleIfRequested() // [ios-screens] réglage de test FONDATION_A11Y_DUMP
         switch d.string(forKey: "FONDATION_TAB") {
-        case "prs": nav.tab = .pullRequests
-        case "usage": nav.tab = .usage
+        case "prs": nav.setTab(.pullRequests, hiddenTabsRaw: hiddenTabsRaw)
+        case "usage": nav.setTab(.usage, hiddenTabsRaw: hiddenTabsRaw)
         case "settings": nav.route(.openSettings)
         case "new": nav.route(.compose)
         default: break

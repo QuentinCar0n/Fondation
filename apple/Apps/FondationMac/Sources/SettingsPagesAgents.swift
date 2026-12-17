@@ -23,13 +23,15 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
     @State private var titleSettingLoaded = false
     @AppStorage(Pref.responseStreaming) private var responseStreaming = "paragraph"
+    @UIModeSetting private var uiMode
 
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
-        SDeviceScopeNote(scopeProject: scopeProject)
+        // [ui-mode] Simple: Default model and Permissions. Everything else is advanced.
+        SDeviceScopeNote(scopeProject: scopeProject).advancedOnly()
         SSection("New projects") {
             SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
                 STextField(placeholder: "~/", text: $baseDir, width: 286)
@@ -41,8 +43,9 @@ struct ThreadsSettingsPage: View {
             }
         }
         .disabled(!scopeProject.isEmpty)
-        SSection("New threads") {
-            SRow("Model", defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
+        .advancedOnly()
+        SSection(uiMode == .advanced ? "New threads" : "New chats") {
+            SRow(uiMode == .advanced ? "Model" : "Default model", defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
                 HStack(spacing: 6) {
                     modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
                         store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
@@ -69,6 +72,7 @@ struct ThreadsSettingsPage: View {
                     SettingSave.put(store, "settings.fallbackModel", fallbackModel, failure: "Fallback model not saved")
                 }
             }
+            .advancedOnly()
             SRow("Permissions", "Default permissions for new threads. Projects can override them.") {
                 SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
                         icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
@@ -81,7 +85,9 @@ struct ThreadsSettingsPage: View {
             SRow("Workspace", "Where new threads start. Projects and their t3.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
             }
+            .advancedOnly()
         }
+        Group {
         SSection("Snooze") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -205,6 +211,8 @@ struct ThreadsSettingsPage: View {
                 }
             }
         }
+        }
+        .advancedOnly()
     }
 
     static let runtimeModes: [(String, String)] = [
@@ -898,6 +906,7 @@ struct ProjectsSettingsPage: View {
     @State private var actionsReadOnly = false
     @State private var workspaceTick = 0
     @State private var pinnedProjects: [String] = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
+    @UIModeSetting private var uiMode
 
     /// Appliquée par FondationMacApp (`sb.toggleProjectPin`) : la clé de la sidebar n'est pas écrite ici.
     static let togglePinNotification = Notification.Name("fondation.settings.toggleProjectPin")
@@ -905,11 +914,19 @@ struct ProjectsSettingsPage: View {
     private var project: Project? { store.shell?.projects.first { $0.id == scopeProject } }
 
     var body: some View {
+        // [ui-mode] Simple: Add project, the project list, and per project Name, Pin and Remove project.
         SSection("Import", gap: 28) {
             SRow("Import projects and their threads", store.shell?.environment.name ?? "") {
                 SButton("Open") { importProject() }
             }
         }
+        .advancedOnly()
+        SSection("Projects", gap: 28) {
+            SRow("Add project", "Choose a folder on this Mac.") {
+                SButton("Choose folder") { importProject() }
+            }
+        }
+        .simpleOnly()
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .padding(.bottom, -8)
         if let p = project {
@@ -917,6 +934,7 @@ struct ProjectsSettingsPage: View {
                 .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 16)
+                .advancedOnly()
             SSection("Project") {
                 SRow("Name", "The shared name for this project group in the sidebar and thread lists.") {
                     SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
@@ -930,14 +948,14 @@ struct ProjectsSettingsPage: View {
                     }
                     .accessibilityLabel("Project name")
                 }
-                ProjectIconRow(project: p)
+                ProjectIconRow(project: p).advancedOnly()
                 SRow("Pin", "Pinned projects come first in project pickers.") {
                     // Lu sans écrire la clé de la sidebar ; la bascule passe par SidebarState (notification).
                     SSwitch(isOn: Binding(get: { pinnedProjects.contains(p.id) }, set: { _ in
                         NotificationCenter.default.post(name: Self.togglePinNotification, object: p.id)
                     }), label: "Pin project")
                 }
-                ProjectArchiveRow(project: p)
+                ProjectArchiveRow(project: p).advancedOnly()
                 SAdvanced {
                     SRow("Default branch") {
                         SCommitField(placeholder: "main", value: p.defaultBranch ?? "", width: 240, mono: true) { v in
@@ -953,7 +971,9 @@ struct ProjectsSettingsPage: View {
                         }
                     }
                 }
+                .advancedOnly()
             }
+            Group {
             SSection("New threads") {
                 SRow("Model", "Model for new threads in this project.") {
                     SPicker(value: Binding(get: { p.defaultProviderInstanceId }, set: { v in Task { await store.updateProject(p.id, defaultProviderInstanceId: v) } }),
@@ -971,10 +991,13 @@ struct ProjectsSettingsPage: View {
                                        canBrowse: ["127.0.0.1", "localhost", "::1"].contains(store.baseURL.host ?? ""))
             ProjectCheckoutsSection(project: p, environmentName: store.shell?.environment.name ?? "This Mac", environmentId: store.shell?.environment.environmentId ?? "local")
             ProjectWorktreeLayoutSection(store: store, project: p)
+            }
+            .advancedOnly()
             SSection("Danger") {
                 SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.") {
                     SButton("Remove checkout", destructive: true) { deleting = true }
                 }
+                .advancedOnly()
                 SRow("Remove project", "Deletes the project entry and its threads. Files on disk are not touched.") {
                     SButton("Remove project", destructive: true) { deleting = true }
                 }
@@ -990,6 +1013,7 @@ struct ProjectsSettingsPage: View {
                 }
             } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
         }
+        Group {
         SSection("Actions", subtitle: "Actions are project-scoped commands you can run from the top bar or keybindings.") {
             if actionsReadOnly {
                 Text("This connection cannot change project actions.")
@@ -1059,7 +1083,11 @@ struct ProjectsSettingsPage: View {
                 deletingAction = nil
             }
         } message: { Text("This action cannot be undone.") }
-        Text((store.shell?.projects ?? []).isEmpty ? "Add a project from the sidebar to configure it here." : "Choose a project to manage its name, icon, checkouts and actions.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+        }
+        .advancedOnly()
+        Text((store.shell?.projects ?? []).isEmpty
+             ? (uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
+             : (uiMode == .advanced ? "Choose a project to manage its name, icon, checkouts and actions." : "Choose a project to rename, pin or remove it.")).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
             .frame(height: 20)
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -1097,6 +1125,7 @@ struct ProjectsSettingsPage: View {
                 ], label: "Favorite editor")
             }
         }
+        .advancedOnly()
     }
 
     private func importProject() {

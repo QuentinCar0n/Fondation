@@ -485,7 +485,9 @@ final class ComposerTriggerController {
             pullRequestsLoaded = false
         }
         lastText = text
-        sources.showSkillsInSlashMenu = UserDefaults.standard.object(forKey: ComposerTriggerPrefs.showSkillsInSlashMenu) as? Bool ?? true
+        // Simple mode (PLAN 2.3): no skills in the / menu; the setting applies again in advanced mode.
+        sources.showSkillsInSlashMenu = UIMode.isAdvanced
+            && UserDefaults.standard.object(forKey: ComposerTriggerPrefs.showSkillsInSlashMenu) as? Bool ?? true
 
         guard let t = ComposerTrigger.detect(in: text), t.key(in: text) != dismissedKey else {
             close()

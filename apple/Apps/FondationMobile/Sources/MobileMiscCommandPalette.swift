@@ -39,6 +39,12 @@ struct MobileCommandPalette: View {
     @FocusState private var focused: Bool
     @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = true
     static let boringSidebarId = "toggleBoringSidebar"
+    @UIModeSetting private var uiMode // [ui-mode]
+    /// [ui-mode] Commands shown only in advanced mode (PLAN.md 2.5: the palette stays, advanced commands hide).
+    static let advancedIds: Set<String> = [
+        "threadRows", "environments", "scheduledTasks", "workflows", boringSidebarId, "triage",
+        "agents", "copyThreadReference", "shareWithGuest", "continueElsewhere",
+    ]
 
     struct Item: Identifiable, Equatable {
         enum Kind { case action, project, thread }
@@ -63,7 +69,7 @@ struct MobileCommandPalette: View {
 
     private var items: [Item] {
         var actions: [Item] = [
-            Item(id: "newTask", kind: .action, title: "New thread in…", icon: "square.and.pencil", terms: ["new task", "chat", "create", "project"], action: .compose),
+            Item(id: "newTask", kind: .action, title: uiMode == .advanced ? "New thread in…" : "New chat in…", icon: "square.and.pencil", terms: ["new task", "chat", "create", "project"], action: .compose),
             Item(id: "addProject", kind: .action, title: "Add project", icon: "folder.badge.plus", terms: ["folder", "clone", "repository", "git"], action: .addProject),
             Item(id: "settings", kind: .action, title: "Open settings", icon: "gearshape", terms: ["preferences", "configuration"], action: .tab("settings")),
             Item(id: "appearance", kind: .action, title: "Appearance", icon: "paintbrush.pointed", terms: ["theme", "colors", "dark", "light"], action: .settings("Appearance")),
@@ -71,7 +77,7 @@ struct MobileCommandPalette: View {
             Item(id: "environments", kind: .action, title: "Manage environments", icon: "desktopcomputer", terms: ["connections", "server", "remote"], action: .settings("Environments")),
             Item(id: "scheduledTasks", kind: .action, title: "Scheduled tasks", icon: "clock", terms: ["schedule", "automations", "recurring"], action: .settings("Scheduled tasks")),
             Item(id: "usage", kind: .action, title: "Usage", icon: "chart.bar.xaxis", terms: ["limits", "accounts", "quota"], action: .tab("usage")),
-            Item(id: "archive", kind: .action, title: "Archived threads", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
+            Item(id: "archive", kind: .action, title: uiMode == .advanced ? "Archived threads" : "Archived chats", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
             Item(id: "workflows", kind: .action, title: "Workflows", icon: "point.3.connected.trianglepath.dotted", terms: ["runs", "questions", "needs you"], action: .settings("Workflows")),
         ]
         // [w4] T3 toggleBoringSidebar : bascule le réglage Labs « Boring sidebar (group by project) ».
@@ -114,7 +120,8 @@ struct MobileCommandPalette: View {
                         detail: [pname, envLabel].compactMap { $0 }.joined(separator: " · "), icon: "text.bubble",
                         action: .openThread(t.id))
         }
-        return actions + projectItems + threadItems
+        let all = actions + projectItems + threadItems
+        return uiMode == .advanced ? all : all.filter { !Self.advancedIds.contains($0.id) }
     }
 
     private var results: [Item] {

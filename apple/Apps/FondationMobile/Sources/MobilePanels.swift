@@ -93,7 +93,7 @@ struct MobileSidebar: View {
                 T3Icon(name: .newThread, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("New thread")
+            .accessibilityLabel("New chat")
         }
         .frame(height: 32)
     }
@@ -257,6 +257,7 @@ struct MobileThreadStatus: View {
 
 struct MobileRightPanel: View {
     @Environment(\.colorScheme) private var scheme
+    @UIModeSetting private var uiMode
     @Bindable var store: FondationStoreViewModel
     @Binding var surface: MobileSurface
     @Binding var maximized: Bool
@@ -274,19 +275,24 @@ struct MobileRightPanel: View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     T3Icon(name: surface.icon, size: 13, color: T3.fg(scheme))
-                    Text(surface.t3Label).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text(surface.displayTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)
                 .background(T3.pill(scheme))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(surface.t3Label)
+                .accessibilityLabel(surface.displayTitle)
                 .accessibilityAddTraits(.isSelected)
                 Menu {
-                    ForEach(MobileSurface.allCases) { s in
-                        Button { withAnimation(MobileMotion.fade) { surface = s } } label: { Label(s.t3Label, systemImage: "square") } // [motion]
+                    // Picker inline : coche sur la surface ouverte, icône lucide de chaque surface (comme la pastille).
+                    Picker("Panel surface", selection: Binding(get: { surface }, set: { s in withAnimation(MobileMotion.fade) { surface = s } })) { // [motion]
+                        // Simple mode: Changes, Files, Terminal, Preview. Advanced adds the other surfaces (PLAN 2.4).
+                        ForEach(MobileSurface.ordered(advanced: uiMode == .advanced)) { s in
+                            Label { Text(s.displayTitle) } icon: { s.menuImage }.tag(s)
+                        }
                     }
+                    .pickerStyle(.inline)
                 } label: {
                     T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
                 }
@@ -508,5 +514,47 @@ struct MobileSettingsSheet: View {
             .sheet(isPresented: $showQRScanner) {
                 QRScannerSheet { uri in _ = store.applyPairingURI(uri) }
             }
+    }
+}
+
+extension MobileSurface {
+    @MainActor private static var menuImages: [MobileSurface: Image] = [:]
+
+    /// Icône lucide de la surface figée en image modèle : un `Menu` iOS n'affiche que des `Image`.
+    @MainActor var menuImage: Image {
+        if let i = Self.menuImages[self] { return i }
+        let renderer = ImageRenderer(content: T3Icon(name: icon, size: 20, color: .black).frame(width: 22, height: 22))
+        renderer.scale = 3
+        let img = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysTemplate)) } ?? Image(systemName: "square")
+        Self.menuImages[self] = img
+        return img
+    }
+}
+
+// MARK: - Simple mode (docs/ui-simplification/PLAN.md, 2.4)
+
+extension MobileSurface {
+    /// Hidden from the surface menu in simple mode: Pull request, Devices, Side chat.
+    var isAdvanced: Bool {
+        switch self {
+        case .diff, .files, .terminal, .browser: return false
+        case .pr, .devices, .sideChat: return true
+        }
+    }
+
+    /// Name shown to the user, the same as on the Mac: Diff is "Changes", Browser is "Preview".
+    var displayTitle: String {
+        switch self {
+        case .diff: return "Changes"
+        case .browser: return "Preview"
+        default: return t3Label
+        }
+    }
+
+    /// Same order as the Mac panel: Changes, Files, Terminal, Preview, then the advanced surfaces.
+    static let displayOrder: [MobileSurface] = [.diff, .files, .terminal, .browser, .pr, .devices, .sideChat]
+
+    static func ordered(advanced: Bool) -> [MobileSurface] {
+        advanced ? displayOrder : displayOrder.filter { !$0.isAdvanced }
     }
 }

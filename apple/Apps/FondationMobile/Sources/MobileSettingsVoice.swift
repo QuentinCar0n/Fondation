@@ -45,6 +45,8 @@ struct MobileSettingsVoice: View {
     @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
     @AppStorage("fondation.mobile.voiceGrantedEnv") private var grantedEnv = ""
     @AppStorage("fondation.mobile.forgottenMics") private var forgottenRaw = ""
+    @AppStorage("pref.readAloud.provider") private var readAloudProvider = "system"
+    @UIModeSetting private var uiMode
     @State private var permission = AVAudioApplication.shared.recordPermission
     @State private var consent = false
     @State private var envState: MSSpeechModels = .loading
@@ -59,8 +61,12 @@ struct MobileSettingsVoice: View {
         MSPage(spacing: 21) {
             MSSection { MSSwitch(label: "Enable dictation", isOn: $dictation) }
             if dictation {
-                MobileDictationSettings(store: store)
-                W4RawAudioSection() // [w4] T3 « Raw audio »
+                // Plan, 3.3 : Dictation (accès micro) et Read aloud en mode simple ; moteur, modèles,
+                // micros et réglages de lecture en mode avancé, sur cette même page.
+                if uiMode == .advanced {
+                    MobileDictationSettings(store: store)
+                    W4RawAudioSection() // [w4] T3 « Raw audio »
+                }
                 MSSection("Microphone access", footer: permission == .denied
                           ? "Turn on microphone access for Fondation in Settings to use voice input."
                           : nil) {
@@ -79,9 +85,13 @@ struct MobileSettingsVoice: View {
                     }
                 }
             }
-            MSSection {
-                MSLinkRow(icon: "slider.horizontal.3", label: "Advanced", hint: "Models, cloud providers, microphones, and read aloud") {
-                    MobileSettingsVoiceAdvanced(store: store)
+            if uiMode == .advanced {
+                MobileSettingsVoiceAdvanced(store: store, embedded: true)
+            } else {
+                MSSection {
+                    MSSwitch(icon: "speaker.wave.2", label: "Read aloud", hint: "Play replies with the system voice.",
+                             isOn: Binding(get: { readAloudProvider != "off" },
+                                           set: { readAloudProvider = $0 ? (readAloudProvider == "off" ? "system" : readAloudProvider) : "off" }))
                 }
             }
         }
@@ -103,9 +113,11 @@ struct MobileSettingsVoice: View {
     }
 }
 
-/// « Advanced » : environnement (modèles, cloud), micros, lecture à voix haute.
+/// Réglages avancés de la voix : environnement (modèles, cloud), micros, lecture à voix haute.
+/// `embedded` : affichés dans la page Voice en mode avancé (plus de sous-page « Advanced »).
 struct MobileSettingsVoiceAdvanced: View {
     @Bindable var store: FondationStoreViewModel
+    var embedded = false
     @AppStorage("fondation.mobile.cloudVoice") private var cloudChoice = ""
     @AppStorage("fondation.mobile.micOrder") private var micOrderRaw = ""
     @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
@@ -121,7 +133,7 @@ struct MobileSettingsVoiceAdvanced: View {
         let named = (inputs.filter { !forgotten.contains($0.portName) }.map { ($0.portName, kind($0.portType), $0.portType != .builtInMic) } + extra + [("Other", "Wired or Bluetooth", false)])
             .enumerated().sorted { (order.firstIndex(of: $0.element.0) ?? Int.max, $0.offset) < (order.firstIndex(of: $1.element.0) ?? Int.max, $1.offset) }.map(\.element)
         let rows = named
-        MSPage(spacing: 21) {
+        let content = VStack(alignment: .leading, spacing: 21) {
             if transcribeOn != "device" {
                 MSSection("Models") {
                     MSLocalModelChoice(store: store, selected: cloudChoice.isEmpty) { cloudChoice = "" }
@@ -159,7 +171,9 @@ struct MobileSettingsVoiceAdvanced: View {
             }
             MobileSettingsReadAloudSection(store: store)
         }
-        .msPageChrome("Advanced")
+        Group {
+            if embedded { content } else { MSPage(spacing: 21) { content }.msPageChrome("Voice") }
+        }
         .task { inputs = await Task.detached(priority: .utility) { AVAudioSession.sharedInstance().availableInputs ?? [] }.value }
     }
 

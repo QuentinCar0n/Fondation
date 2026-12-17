@@ -12,10 +12,12 @@ struct WelcomeConnectSection: View {
     @State private var account: AccountStore?
     @State private var email = ""
     @State private var code = ""
+    /// Left column title: "Account" (T3 welcome) or "1  Sign in" (simple welcome).
+    var label = "Account"
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("Account").font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
+            Text(label).font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
                 .frame(height: 40, alignment: .center).offset(y: -1)
                 .padding(.top, 16)
                 .frame(width: 136, alignment: .topLeading)

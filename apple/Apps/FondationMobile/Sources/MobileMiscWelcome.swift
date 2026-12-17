@@ -12,6 +12,7 @@ struct MobileWelcomeScreen: View {
     let onDone: () -> Void
     @State private var addEnvironment = false
     @State private var signIn = false
+    @UIModeSetting private var uiMode // [ui-mode] simple: three steps, the same as on the Mac
 
     var body: some View {
         ScrollView {
@@ -27,6 +28,7 @@ struct MobileWelcomeScreen: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 246)
                     .padding(.top, 12)
+                if uiMode == .simple { steps.padding(.top, 28) }
                 Button { signIn = true } label: {
                     Text("Sign in to Fondation Connect")
                         .font(.system(size: 17, weight: .semibold)).foregroundStyle(.black)
@@ -36,13 +38,13 @@ struct MobileWelcomeScreen: View {
                 .buttonStyle(.plain)
                 .padding(.top, 36)
                 Button { addEnvironment = true } label: {
-                    Text("Connect locally instead")
+                    Text(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
                         .font(.system(size: 15)).underline(color: Color(red: 0x62 / 255, green: 0x61 / 255, blue: 0x68 / 255))
                         .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
                         .frame(maxWidth: .infinity, minHeight: 54)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Connect locally instead")
+                .accessibilityLabel(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
                 .accessibilityHint("Pair with a QR code or address")
                 .padding(.top, 8)
             }
@@ -51,6 +53,7 @@ struct MobileWelcomeScreen: View {
             .frame(maxWidth: .infinity, minHeight: UIScreen.main.bounds.height - 120)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .tint(.white)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
@@ -62,6 +65,33 @@ struct MobileWelcomeScreen: View {
         .onChange(of: AccountStore.shared.isApproved) { _, approved in
             if approved && !MobileWelcomeGate.forced { signIn = false; onDone() }
         }
+    }
+}
+
+extension MobileWelcomeScreen {
+    /// [ui-mode] PLAN.md 2.5: 1 Sign in, 2 Connect an AI provider, 3 Pair this iPhone.
+    fileprivate var steps: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            step(1, "Sign in", "One account for all your computers.")
+            step(2, "Connect an AI provider", "Claude or Codex, on your computer.")
+            step(3, "Pair this iPhone", "Scan the code shown on your computer.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .fondationGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)").font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(.black).frame(width: 24, height: 24).background(Color.white, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                Text(detail).font(.system(size: 14)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(n), \(title). \(detail)")
     }
 }
 

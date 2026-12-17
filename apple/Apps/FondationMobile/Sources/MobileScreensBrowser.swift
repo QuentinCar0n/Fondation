@@ -67,18 +67,45 @@ struct MobileScreensThreadPreviewControls: View {
     /// Calm bottom stack: "Model unavailable" joins the same pill, so one quiet capsule sits over the composer.
     var modelUnavailable = false
     var onModel: () -> Void = {}
+    /// `true`: devices and browser tabs as quiet glyphs inside the composer's accessory row (iPhone feedback
+    /// 2026-12-17: the floating "2 devices" pill covered the messages). `false`: the bottom stack keeps only
+    /// the floating browser preview and "Model unavailable", and refreshes both lists.
+    var inline = false
     private let registry = MobileScreensPreviewRegistry.shared
     @Environment(\.mobileBotChrome) private var botChrome
 
     private var bootedDevices: [DeviceInfo] { store.devices.filter { $0.state == "Booted" } }
 
     var body: some View {
+        if inline { inlineBody } else { stackBody }
+    }
+
+    /// Glyph and count of each open surface, sized like the other 44 pt accessory controls.
+    @ViewBuilder private var inlineBody: some View {
         let tabs = registry.tabs
         // [bots] simulators booted on the Mac say nothing about a bot's conversation.
         let devices = botChrome == nil ? bootedDevices : []
-        let segments = (devices.isEmpty ? 0 : 1) + (tabs.isEmpty ? 0 : 1) + (modelUnavailable ? 1 : 0)
-        // Alone, a segment says what it is; side by side, counts keep the pill short.
-        let compact = segments > 1
+        HStack(spacing: 0) {
+            if !devices.isEmpty {
+                segment(icon: "iphone", tint: T3M.muted, text: "\(devices.count)",
+                        label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
+                        hint: "Watch and control devices open in this thread", height: 44) {
+                    if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }
+                }
+            }
+            if !tabs.isEmpty {
+                segment(icon: "globe", tint: T3M.muted, text: "\(tabs.count)",
+                        label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
+                        hint: "Watch and control browser tabs open in this thread", height: 44) {
+                    MobileScreens.push(.browser(tabId: nil))
+                }
+            }
+        }
+        .animation(.snappy, value: devices.count + tabs.count)
+    }
+
+    @ViewBuilder private var stackBody: some View {
+        let tabs = registry.tabs
         VStack(spacing: 8) {
             if let fid = registry.floatingTabId, let tab = tabs.first(where: { $0.tabId == fid }) {
                 MobileScreensBrowserFloat(tab: tab, daemon: store.baseURL,
@@ -88,39 +115,20 @@ struct MobileScreensThreadPreviewControls: View {
                                               registry.floatingTabId = nil
                                           })
             }
-            if segments > 0 {
+            if modelUnavailable {
                 HStack(spacing: 0) {
-                    if !devices.isEmpty {
-                        segment(icon: "iphone", tint: T3M.fg.opacity(0.8),
-                                text: compact ? "\(devices.count)" : (devices.count == 1 ? "1 device" : "\(devices.count) devices"),
-                                label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
-                                hint: "Watch and control devices open in this thread") {
-                            if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }
-                        }
-                    }
-                    if !tabs.isEmpty {
-                        if !devices.isEmpty { divider }
-                        segment(icon: "globe", tint: T3M.fg.opacity(0.8),
-                                text: compact ? "\(tabs.count)" : (tabs.count == 1 ? "1 tab" : "\(tabs.count) tabs"),
-                                label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
-                                hint: "Watch and control browser tabs open in this thread") {
-                            MobileScreens.push(.browser(tabId: nil))
-                        }
-                    }
-                    if modelUnavailable {
-                        if !devices.isEmpty || !tabs.isEmpty { divider }
-                        segment(icon: "exclamationmark.circle", tint: T3M.warning, text: "Model unavailable",
-                                label: "Model unavailable", hint: "Opens the model picker", action: onModel)
-                    }
+                    segment(icon: "exclamationmark.circle", tint: T3M.warning, text: "Model unavailable",
+                            label: "Model unavailable", hint: "Opens the model picker", action: onModel)
                 }
                 .padding(.horizontal, 4)
                 .frame(height: 32)
                 // Même Liquid Glass que le composer, capsule basse : la pilule reste secondaire.
                 .mobileComposerGlass(Capsule(), fallback: T3.hex(0x1A1B1B, 0.9), border: T3M.border)
+                .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .animation(.snappy, value: segments)
+        .animation(.snappy, value: modelUnavailable)
         .task(id: store.baseURL) {
             while !Task.isCancelled {
                 await registry.refresh(base: store.baseURL)
@@ -130,9 +138,8 @@ struct MobileScreensThreadPreviewControls: View {
         }
     }
 
-    private var divider: some View { Rectangle().fill(T3M.border).frame(width: 1, height: 12) }
-
-    private func segment(icon: String, tint: Color, text: String, label: String, hint: String, action: @escaping () -> Void) -> some View {
+    private func segment(icon: String, tint: Color, text: String, label: String, hint: String, height: CGFloat = 32,
+                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 12, weight: .medium))
@@ -143,7 +150,7 @@ struct MobileScreensThreadPreviewControls: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(height: 32)
+        .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityHint(hint)
@@ -1079,8 +1086,6 @@ struct MobileDevicesSurface: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // Bureau à distance du Mac (MobileRemoteDesktop.swift), quand il est activé.
-                MobileRemoteDesktopEntry(store: store)
                 if let t = toolchain, !t.input {
                     notice(icon: "hand.tap", text: t.agentDevice.reason ?? "Touch input needs agent-device on the host.",
                            action: installing ? "Installing…" : "Install") {

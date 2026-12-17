@@ -88,14 +88,11 @@ struct MobileThreadSearchEmptyState: View {
         case .failed: ("Search failed", "Couldn't search messages for \"\(query)\". Change the search to try again.")
         case .done: ("No results", "No threads matching \"\(query)\".")
         }
-        VStack(spacing: 8) {
-            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-            Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 80)
-        .accessibilityElement(children: .combine)
+        // [ui-mode] Shared empty state (FondationUI).
+        FEmptyState(title, systemImage: phase == .failed ? "exclamationmark.triangle" : "magnifyingglass", message: detail)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 40)
+            .accessibilityElement(children: .combine)
     }
 }
 

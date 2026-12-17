@@ -362,6 +362,9 @@ struct ModelPickerButton: View {
     /// Settings › Chat › Model picker (Full / Minimal) et Model label in composer (Full / Compact / Icon only).
     @AppStorage(Pref.modelPickerStyle) private var pickerStyle = ModelPickerStyle.full.rawValue
     @AppStorage(Pref.modelChipLabel) private var chipLabel = ModelChipLabelStyle.full.rawValue
+    /// Simple mode (PLAN 2.3): minimal picker and a chip without effort. The stored preferences stay as set.
+    @UIModeSetting private var uiMode
+    private var simple: Bool { uiMode == .simple }
 
     /// Modèles du daemon plus ceux simulés par FONDATION_EXTRA_MODELS (capture de parité).
     private var allModels: [ModelOption] { models + ModelOption.extraFromEnvironment }
@@ -390,8 +393,8 @@ struct ModelPickerButton: View {
             ModelPickerLabel(provider: current?.provider ?? "Claude", account: current?.groupName ?? "Claude",
                              appearance: current?.appearance ?? ProviderAppearance(),
                              name: multiIds.count > 1 ? MultiModelLabel.text(multiIds, models: models) : (current?.shortLabel ?? model ?? "Choose model"),
-                             effort: multiIds.count > 1 ? "" : effortValue.title, active: open, fast: fastShown,
-                             style: ModelChipLabelStyle(rawValue: chipLabel) ?? .full, effortLevel: effortValue)
+                             effort: multiIds.count > 1 || simple ? "" : effortValue.title, active: open, fast: fastShown,
+                             style: simple ? .compact : ModelChipLabelStyle(rawValue: chipLabel) ?? .full, effortLevel: effortValue)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -402,7 +405,7 @@ struct ModelPickerButton: View {
         // T3 composer.effort (⌘⇧E) : ouvre le sélecteur de modèle et d'effort.
         .background(Button("") { open.toggle() }.keyboardShortcut("e", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true))
         .t3Popover(isPresented: $open, id: "model", placement: .aboveTrailing) {
-            if pickerStyle == ModelPickerStyle.minimal.rawValue {
+            if simple || pickerStyle == ModelPickerStyle.minimal.rawValue {
                 ModelMenuMinimalPanel(model: $model, effort: $effort, fast: $fast, models: allModels,
                                       ultracode: ultracode, current: current, multi: multi,
                                       onClose: { open = false })
@@ -1264,7 +1267,10 @@ struct PermissionsMenuButton: View {
     @Binding var mode: PermissionMode
     @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "permissions"
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): the permission mode stays as set, the control is advanced.
+    var body: some View { advancedBody.advancedOnly() }
+
+    @ViewBuilder private var advancedBody: some View {
         Button { open.toggle() } label: {
             ComposerFooterLabel(icon: mode.t3Icon, text: mode.title, active: open)
         }
@@ -1290,7 +1296,10 @@ struct WorkspaceMenuButton: View {
 
     private var title: String { choice.picked?.label ?? (useWorktree ? "New worktree" : "Current checkout") }
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): workspace or worktree choice is advanced; the stored choice stays active.
+    var body: some View { advancedBody.advancedOnly() }
+
+    @ViewBuilder private var advancedBody: some View {
         Button { open.toggle() } label: {
             ComposerFooterLabel(icon: useWorktree ? .folderGit : .folder, text: title, active: open)
         }
@@ -1853,7 +1862,25 @@ final class DictationController {
     /// Préparation (autorisations) ou fin de transcription après l'arrêt.
     var isBusy: Bool { session.isBusy }
     var transcript: String { session.text }
-    var levels: [Float] { session.levels }
+    var levels: [Float] { simulated ? Self.simulatedLevels() : session.levels }
+    /// État visuel de la pastille : écoute, préparation (autorisations, moteur) ou transcription du dernier segment.
+    var voiceState: DictationVoiceState {
+        if isRecording { return .listening }
+        switch session.phase {
+        case .preparing: return .preparing
+        case .finishing: return .transcribing
+        default: return .idle
+        }
+    }
+    /// Dictée simulée (FONDATION_VOICE_SIMULATE) : niveau de voix synthétique, pour voir l'onde sans micro.
+    private static func simulatedLevels() -> [Float] {
+        let t = Date().timeIntervalSinceReferenceDate
+        return (0..<32).map { i in
+            let x = t * 7 - Double(31 - i) * 0.35
+            let syllable = max(0, sin(x)) * (0.55 + 0.45 * sin(t * 1.3 + Double(i) * 0.2))
+            return Float(min(1, 0.08 + syllable * 0.85))
+        }
+    }
     private(set) var errorMessage: String?
     /// Code d'erreur T3 (`microphone-blocked`, `start-failed`, `transcription-failed`, `no-speech`).
     private(set) var errorCode: String?
@@ -2013,19 +2040,46 @@ struct DictationMicButton: View {
         if controller.errorCode != nil {
             errorPill
         } else {
-            HStack(spacing: 2) {
-                if controller.isRecording {
+            let state = controller.voiceState
+            let active = state != .idle
+            // Repos : micro sobre. Dictée : pastille en verre, ✕ à gauche, onde au vrai niveau du micro.
+            HStack(spacing: 0) {
+                if active {
                     Button { controller.discard() } label: {
                         T3Icon(name: .x, size: 11, color: T3.fgMuted(scheme))
-                            .frame(width: 20, height: 28).contentShape(Rectangle())
+                            .frame(width: 22, height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Cancel dictation (Esc)")
                     .accessibilityLabel("Cancel dictation")
+                    .transition(.scale(scale: 0.5, anchor: .trailing).combined(with: .opacity))
                 }
                 micButton
             }
-            .animation(.snappy(duration: 0.18), value: controller.isRecording)
+            .padding(.leading, active ? 3 : 0)
+            .background {
+                if active {
+                    DictationPillBackground(state: state, levels: { controller.levels }, tint: T3.accent(scheme))
+                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+                }
+            }
+            .animation(.dictationMorph, value: state)
+        }
+    }
+
+    /// Glyphe du bouton : `mic` au repos, onde, respiration ou points pendant la dictée.
+    @ViewBuilder private var micFace: some View {
+        let state = controller.voiceState
+        if state == .idle {
+            Image(systemName: "mic")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(hover ? T3.fg(scheme) : T3.fgMuted(scheme))
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        } else {
+            // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran.
+            DictationVoiceGlyph(state: state, levels: { controller.levels }, tint: T3.accent(scheme),
+                                bars: 7, barWidth: 2.5, spacing: 2.5, maxHeight: 16)
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
     }
 
@@ -2036,23 +2090,29 @@ struct DictationMicButton: View {
             if !controller.isRecording && !controller.isBusy { onWillStart?() }
             controller.toggle(onText: onText)
         } label: {
-            ZStack {
-                if controller.isBusy && !controller.isRecording {
-                    ProgressView().controlSize(.small)
-                } else if controller.isRecording {
-                    DictationWaveform(levels: controller.levels, color: T3.stop).frame(width: 18, height: 14)
-                } else {
-                    T3Icon(name: .mic, size: 16, color: T3.fgMuted(scheme))
-                }
-            }
-            .frame(width: controller.isRecording ? 34 : 28, height: 28)
-            .background(controller.isRecording ? T3.stop.opacity(0.12) : hover ? T3.fg(scheme).opacity(0.06) : .clear)
+            ZStack { micFace }
+            .frame(width: controller.voiceState == .idle ? 28 : 44, height: 28)
+            .background(controller.voiceState == .idle && hover ? T3.fg(scheme).opacity(0.06) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
             .onHover { hover = $0 }
+            .animation(.easeOut(duration: 0.12), value: hover)
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
+        .simultaneousGesture(pressGesture)
+        .contextMenu {
+            Picker("Dictation language", selection: $language) {
+                ForEach(DictationLanguage.allCases, id: \.rawValue) { Text($0.label).tag(MacDictation.localeId($0)) }
+            }
+            .pickerStyle(.inline)
+        }
+        .onChange(of: language) { _, v in controller.setLanguage(MacDictation.language(v)) }
+        .modifier(MicButtonAccessibility(recording: controller.isRecording, value: controller.voiceState.accessibilityValue))
+    }
+
+    /// Appui souris sur le micro : démarre à l'appui, s'arrête au relâchement selon le mode.
+    private var pressGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
             .onChanged { _ in
                 guard pressStart == nil else { return }
                 pressStart = Date()
@@ -2073,16 +2133,7 @@ struct DictationMicButton: View {
                 } else if controller.isRecording {
                     controller.stop()
                 }
-            })
-        .contextMenu {
-            Picker("Dictation language", selection: $language) {
-                ForEach(DictationLanguage.allCases, id: \.rawValue) { Text($0.label).tag(MacDictation.localeId($0)) }
             }
-            .pickerStyle(.inline)
-        }
-        .onChange(of: language) { _, v in controller.setLanguage(MacDictation.language(v)) }
-        .help(controller.isRecording ? "Finish dictation (\u{2318}\u{21E7}D) \u{00B7} Esc cancels" : "Dictate (\u{2318}\u{21E7}D) \u{00B7} click to toggle, hold to talk \u{00B7} right-click for language")
-        .accessibilityLabel(controller.isRecording ? "Stop voice input" : "Start voice input")
     }
 
     private var errorPill: some View {
@@ -2189,5 +2240,20 @@ private struct RailItemButton<Icon: View>: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover)
+    }
+}
+
+/// Aide et accessibilité du bouton micro (séparées : la chaîne entière faisait planter le
+/// vérificateur de types en Release).
+private struct MicButtonAccessibility: ViewModifier {
+    let recording: Bool
+    let value: String
+
+    func body(content: Content) -> some View {
+        content
+            .help(recording ? "Finish dictation (\u{2318}\u{21E7}D) \u{00B7} Esc cancels" : "Dictate (\u{2318}\u{21E7}D) \u{00B7} click to toggle, hold to talk \u{00B7} right-click for language")
+            .accessibilityLabel(recording ? "Stop voice input" : "Start voice input")
+            .accessibilityValue(value)
+            .accessibilityHint(recording ? "Press Escape to cancel" : "Hold to talk, or click to toggle")
     }
 }

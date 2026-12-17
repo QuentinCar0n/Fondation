@@ -95,6 +95,7 @@ struct MobileEnvironmentsScreen: View {
     @State private var expandedId: String?
     @State private var adding = false
     @State private var removing: MobileSavedEnvironment?
+    @UIModeSetting private var uiMode
 
     /// [ios-screens] Server name only while connected: a cached shell from another daemon must not rename this row.
     private var liveName: String? { store.isConnected ? store.shell?.environment.name : nil }
@@ -104,6 +105,8 @@ struct MobileEnvironmentsScreen: View {
         let others = envs.saved.filter { !$0.pinned }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // Bureau à distance de l'hôte connecté (MobileRemoteDesktop.swift), quand il est activé.
+                MobileRemoteDesktopEntry(store: store)
                 if let err = envs.catalogError {
                     Text(err).font(.system(size: 13)).foregroundStyle(T3M.danger).padding(.horizontal, 7)
                 }
@@ -119,19 +122,23 @@ struct MobileEnvironmentsScreen: View {
                         list(others)
                     }
                 }
-                if store.isConnected || store.hasAttemptedConnection {
+                // Plan, 3.3 : Computers (liste, état, ajout) en mode simple ; relance, liens et partage
+                // des pull requests en mode avancé.
+                if uiMode == .advanced && (store.isConnected || store.hasAttemptedConnection) {
                     MobileHostControlSection(store: store) // Relaunch Mac app / Restart Fondation service, MobileHostRelaunch.swift
                 }
                 MobileAccountEnvironmentsSection(store: store) // [account] CloudEnvironmentRows, MobileAccountScreens.swift
-                MobileScreensEnvironmentLinks(store: store) // [ios-screens] LinkedEnvironmentsSection + LinkSeveralEnvironmentsAction
-                MobilePRRoutingSettings(environments: envs.saved) // [ios-pr] PullRequestRoutingSettings
+                if uiMode == .advanced {
+                    MobileScreensEnvironmentLinks(store: store) // [ios-screens] LinkedEnvironmentsSection + LinkSeveralEnvironmentsAction
+                    MobilePRRoutingSettings(environments: envs.saved) // [ios-pr] PullRequestRoutingSettings
+                }
             }
             .padding(.horizontal, MSMetrics.hig.hPad)
             .padding(.top, 12)
             .padding(.bottom, 36)
         }
         .background(T3M.screen.ignoresSafeArea())
-        .navigationTitle("Environments")
+        .navigationTitle("Computers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if AccountStore.shared.isSignedIn {

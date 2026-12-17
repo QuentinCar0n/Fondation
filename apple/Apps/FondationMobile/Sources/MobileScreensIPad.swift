@@ -73,6 +73,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
     let tab: Tab
     var onNewThread: (() -> Void)?
     var onAddConnection: (() -> Void)?
+    @UIModeSetting private var uiMode // [ui-mode] simple wording: chat, not thread
 
     var body: some View {
         VStack {
@@ -98,7 +99,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
                     Text(detail).font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     if let onNewThread, tab == .chats {
                         Button(action: onNewThread) {
-                            Text("New thread").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                            Text("New chat").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                                 .padding(.horizontal, 20).padding(.vertical, 12)
                                 .background(T3M.primary, in: Capsule())
                         }
@@ -113,7 +114,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         // [w4] T3 WorkspaceListEmptyDetail : barre de titre « Threads » au-dessus du détail vide des fils.
         .overlay(alignment: .topLeading) {
             if tab == .chats {
-                Text("Threads").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(uiMode == .simple ? "Chats" : "Threads").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 64).padding(.top, 14)
             }
@@ -126,7 +127,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         case .settings: return "Select a setting"
         case .pullRequests: return "Select a pull request"
         case .issues: return "Select an issue"
-        case .chats: return "Select a thread"
+        case .chats: return uiMode == .simple ? "Select a chat" : "Select a thread"
         }
     }
 
@@ -135,12 +136,12 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         case .settings: return "Choose a page from the sidebar."
         case .pullRequests: return "Choose a pull request from the sidebar to review it."
         case .issues: return "Choose an issue from the sidebar to read it."
-        case .chats: return "Choose a thread from the sidebar or start a new task."
+        case .chats: return uiMode == .simple ? "Choose a chat from the sidebar or start a new one." : "Choose a thread from the sidebar or start a new task."
         }
     }
 }
 
-/// Barre latérale + détail d'un onglet à colonnes sur iPad (Chats, PRs / Issues, Settings). Sur iPhone, `detail` seul.
+/// Barre latérale + détail d'un onglet à colonnes sur iPad (Chats, Pull requests / Issues, Settings). Sur iPhone, `detail` seul.
 /// T3 useSidebarToggle.ts : le bouton est un élément de l'en-tête du volet de contenu. Sur le détail vide il flotte
 /// en haut à gauche ; sur un écran poussé il entre dans la barre de navigation après le bouton Back
 /// (`MobileScreensSidebarToggleItem`), pour ne jamais recouvrir le titre.

@@ -438,72 +438,43 @@ struct SHighlightedText: View {
     }
 }
 
-/// Petit badge gris arrondi après un titre de ligne (« On this Mac », « Beta »...).
+/// Petit badge après un titre de ligne (« On this Mac », « Beta »...) : `FPill` neutre.
 struct SBadge: View {
-    @Environment(\.colorScheme) private var scheme
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-            .padding(.horizontal, 6)
-            .frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(SettingsColors.fill(scheme)))
-            .fixedSize()
-    }
+    var body: some View { FPill(text) }
 }
 
-/// Contrôle segmenté : piste grise arrondie, segment choisi plus clair.
+/// Contrôle segmenté natif (2 ou 3 options courtes).
 struct SSegmented: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
     @Binding var value: String
     let options: [(String, String)]
     var label: String = ""
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options, id: \.0) { o in
-                let sel = o.0 == value
-                Button {
-                    withAnimation(.easeOut(duration: 0.12)) { value = o.0 }
-                } label: {
-                    Text(o.1).font(SFont.ui(13.5, sel ? .medium : .regular))
-                        .foregroundStyle(SettingsColors.strong(scheme).opacity(sel ? 1 : 0.78))
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background {
-                            if sel {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(SettingsColors.segmentSelected(scheme))
-                                    .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.12), radius: 1, y: 0.5)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(o.1)
-                .accessibilityAddTraits(sel ? [.isButton, .isSelected] : .isButton)
-            }
+        Picker(label, selection: $value) {
+            ForEach(options, id: \.0) { o in Text(o.1).tag(o.0) }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsColors.fill(scheme)))
-        .opacity(enabled ? 1 : 0.5)
+        .pickerStyle(.segmented)
+        .labelsHidden()
         .fixedSize()
-        .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
 }
 
+/// Groupe de réglages façon Réglages système : titre de groupe (`FSectionHeader`, casse normale,
+/// secondaire), puis lignes dans un groupe arrondi (`FMetrics.cornerRadius`), séparées par des filets
+/// alignés sur le texte. À plat (`sSectionFlush`) : sans groupe, filets bord à bord.
 struct SSection<Content: View, Accessory: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSectionFlush) private var flush
     let title: String
     var subtitle: String = ""
-    var gap: CGFloat = 32
+    var gap: CGFloat = FMetrics.gap
     var icon: AnyView? = nil
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
 
-    init(_ title: String, subtitle: String = "", gap: CGFloat = 32, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
         self.gap = gap
@@ -516,32 +487,33 @@ struct SSection<Content: View, Accessory: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
             // title HStack (next to a Spacer) was measured one line short and slid under the rows.
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .center, spacing: 8) {
-                    if let icon { icon.frame(width: 16, height: 16) }
-                    Text(title).font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .center, spacing: 6) {
+                    if let icon { icon.frame(width: 14, height: 14).foregroundStyle(.secondary) }
+                    Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     accessory()
                 }
-                .frame(minHeight: 26)
+                .frame(minHeight: 22)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(subtitle).font(FSectionHeader.footerFont).foregroundStyle(.tertiary)
                         .lineLimit(nil)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, 4)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, FMetrics.hPadding)
+            .padding(.bottom, FMetrics.headerSpacing)
             VStack(spacing: 0) {
                 Group(subviews: content()) { subs in
                     ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                         sub
                         if i < subs.count - 1 {
                             // Filet fin entre deux lignes, aligné sur la colonne de texte ; bord à bord à plat.
-                            Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: 1)
-                                .padding(.horizontal, flush ? 0 : 16)
+                            Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: flush ? 1 : 0.5)
+                                .padding(.horizontal, flush ? 0 : FMetrics.hPadding)
                         }
                     }
                 }
@@ -552,14 +524,16 @@ struct SSection<Content: View, Accessory: View>: View {
     }
 }
 
-/// Sections sans carte : les lignes reposent sur le fond de la fenêtre (le nom reste pour les appels).
+/// Groupe arrondi des lignes d'une section (`fGroupBackground`), absent à plat.
 struct SCardChrome: ViewModifier {
     let flush: Bool
-    func body(content: Content) -> some View { content }
+    func body(content: Content) -> some View {
+        if flush { content } else { content.fGroupBackground() }
+    }
 }
 
 extension SSection where Accessory == EmptyView {
-    init(_ title: String, subtitle: String = "", gap: CGFloat = 32, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, @ViewBuilder content: @escaping () -> Content) {
         self.init(title, subtitle: subtitle, gap: gap, accessory: { EmptyView() }, content: content)
     }
 }
@@ -656,8 +630,8 @@ struct SRow<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 32) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .center, spacing: 24) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     if let titleIconName { LucideIcon(name: titleIconName, size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
                     SRowTitle(text: title, query: query)
@@ -674,8 +648,9 @@ struct SRow<Trailing: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing().environment(\.sInRow, true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.horizontal, FMetrics.hPadding)
+        .padding(.vertical, FMetrics.rowVPadding)
+        .frame(minHeight: FMetrics.rowMinHeight)
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }
@@ -703,19 +678,30 @@ extension SRow where Trailing == EmptyView {
     }
 }
 
-/// Ligne libre (contenu arbitraire, mêmes marges).
-/// Ligne T3 dont le contrôle passe sous le texte (liste, champ pleine largeur).
+/// Ligne dont le contenu passe sous le texte (liste, champ pleine largeur). `collapsible` : le titre
+/// devient un bouton qui déplie le contenu (remplace `SDetailsRow` et `SDisclosureRow`).
+/// `insetContent` : marges de ligne autour du contenu (faux quand il est fait de lignes complètes).
 struct SStackRow<Accessory: View, Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSearchQuery) private var query
     let title: String
     var detail: String = ""
+    var collapsible = false
+    var insetContent = true
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 32) {
-                VStack(alignment: .leading, spacing: 3) {
+        if collapsible {
+            SCollapsibleRow(title: title, detail: detail, query: query, insetContent: insetContent, accessory: accessory, content: content)
+        } else {
+            stacked
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 24) {
+                VStack(alignment: .leading, spacing: 2) {
                     SRowTitle(text: title, query: query)
                     if !detail.isEmpty {
                         SText(text: detail, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme)).frame(maxWidth: 640, alignment: .leading)
@@ -727,8 +713,9 @@ struct SStackRow<Accessory: View, Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
+        .padding(.horizontal, FMetrics.hPadding)
+        .padding(.vertical, FMetrics.rowVPadding + 2)
+        .frame(minHeight: FMetrics.rowMinHeight)
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }
@@ -736,6 +723,51 @@ struct SStackRow<Accessory: View, Content: View>: View {
 extension SStackRow where Accessory == EmptyView {
     init(_ title: String, _ detail: String = "", @ViewBuilder content: @escaping () -> Content) {
         self.init(title: title, detail: detail, accessory: { EmptyView() }, content: content)
+    }
+}
+
+/// Corps d'une `SStackRow` repliable : titre, valeur atténuée, accessoire, chevron natif à droite.
+private struct SCollapsibleRow<Accessory: View, Content: View>: View {
+    let title: String
+    let detail: String
+    let query: String
+    let insetContent: Bool
+    let accessory: () -> Accessory
+    let content: () -> Content
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
+                HStack(spacing: 8) {
+                    SRowTitle(text: title, query: query)
+                    if !detail.isEmpty {
+                        Text(detail).font(SFont.ui(13)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .padding(.horizontal, FMetrics.hPadding)
+                .frame(minHeight: FMetrics.rowMinHeight + 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .overlay(alignment: .trailing) {
+                accessory().environment(\.sInRow, true).padding(.trailing, FMetrics.hPadding + 20)
+            }
+            if open {
+                VStack(alignment: .leading, spacing: insetContent ? 8 : 0) { content() }
+                    .padding(.horizontal, insetContent ? FMetrics.hPadding : 0)
+                    .padding(.bottom, insetContent ? 12 : 4)
+                    .transition(.opacity)
+            }
+        }
+        .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }
 
@@ -748,11 +780,16 @@ struct SBlock<Content: View>: View {
     }
 }
 
+/// Interrupteur natif (`Toggle` `.switch`, petite taille des Réglages système), teinte = accent du thème.
 struct SSwitch: View {
     @Binding var isOn: Bool
     var label: String = ""
     var body: some View {
-        Toggle(label, isOn: $isOn).toggleStyle(T3SwitchStyle()).labelsHidden()
+        Toggle(label, isOn: $isOn)
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .labelsHidden()
+            .tint(SettingsColors.switchOn)
             .accessibilityLabel(label)
     }
 }
@@ -828,10 +865,13 @@ struct STimeField: View {
     }
 }
 
-/// Sélecteur (combobox T3) sur une liste (valeur, libellé).
+/// Sélecteur natif (`Picker` menu) sur une liste (valeur, libellé). Choix court dans une ligne
+/// (2 ou 3 libellés brefs) : segmenté natif. Options à deux lignes, icône ou pastilles de couleur :
+/// menu natif dont les entrées gardent leur sous-titre.
 struct SPicker: View {
     @Binding var value: String
     let options: [(String, String)]
+    /// Gardé pour les appels existants : le menu natif prend la largeur de son contenu.
     var width: CGFloat = 200
     var label: String = ""
     var icon: String? = nil
@@ -842,24 +882,38 @@ struct SPicker: View {
     var segmented: Bool? = nil
     @Environment(\.sInRow) private var inRow
 
-    /// Choix court (2 à 4 libellés brefs, valeur connue) : contrôle segmenté, comme les réglages système.
+    /// Choix court (2 ou 3 libellés brefs, valeur connue) : contrôle segmenté, comme les Réglages système.
     private var useSegments: Bool {
         if let segmented { return segmented }
-        guard inRow, details.isEmpty, icon == nil, dots.isEmpty, (2...4).contains(options.count),
+        guard inRow, details.isEmpty, icon == nil, dots.isEmpty, (2...3).contains(options.count),
               options.contains(where: { $0.0 == value }) else { return false }
         let lengths = options.map(\.1.count)
-        return lengths.allSatisfy { $0 <= 12 } && lengths.reduce(0, +) <= (options.count == 4 ? 30 : 28)
+        return lengths.allSatisfy { $0 <= 12 } && lengths.reduce(0, +) <= 28
+    }
+
+    /// Une valeur hors liste (ancienne préférence) reste affichée telle quelle au lieu d'un menu vide.
+    private var shownOptions: [(String, String)] {
+        options.contains(where: { $0.0 == value }) ? options : [(value, value)] + options
     }
 
     var body: some View {
         if useSegments {
             SSegmented(value: $value, options: options, label: label)
+        } else if details.isEmpty, icon == nil, dots.isEmpty {
+            Picker(label, selection: $value) {
+                ForEach(shownOptions, id: \.0) { o in Text(o.1).tag(o.0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel(label)
         } else {
-            menu
+            richMenu
         }
     }
 
-    private var menu: some View {
+    /// Menu natif pour les choix décrits (sous-titre par entrée) ou marqués d'une icône.
+    private var richMenu: some View {
         Menu {
             ForEach(options, id: \.0) { o in
                 Button {
@@ -871,11 +925,15 @@ struct SPicker: View {
                 }
             }
         } label: {
-            SDropdownLabel(text: options.first(where: { $0.0 == value })?.1 ?? value, width: width, icon: icon, dots: dots)
+            HStack(spacing: 6) {
+                if let icon { SIcon.view(icon, size: 14) }
+                if !dots.isEmpty {
+                    HStack(spacing: 2) { ForEach(Array(dots.enumerated()), id: \.offset) { _, c in Circle().fill(c).frame(width: 6, height: 6) } }
+                }
+                Text(options.first(where: { $0.0 == value })?.1 ?? value).lineLimit(1)
+            }
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(label)
     }
@@ -940,9 +998,9 @@ extension View {
     func sButtonFill(radius: CGFloat = 7) -> some View { modifier(SFieldChrome(radius: radius, strong: true)) }
 }
 
-/// Bouton T3 (`variant=outline`, 28 px, texte 14/500).
+/// Bouton natif : `.bordered`, ou `.borderedProminent` teinté de l'accent du thème. `height` choisit la
+/// taille de contrôle (24 et moins : petite, 32 et plus : grande). `destructive` : rôle et texte rouges.
 struct SButton: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     var systemImage: String? = nil
     var prominent = false
@@ -961,38 +1019,46 @@ struct SButton: View {
         self.action = action
     }
 
+    private var size: ControlSize { height <= 24 ? .small : height >= 32 ? .large : .regular }
+    private var iconSize: CGFloat { height <= 24 ? 12 : 14 }
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: height >= 32 ? 8 : 6) {
-                if let systemImage { SIcon.view(systemImage, size: 16).opacity(0.8) }
-                if !title.isEmpty { Text(title).font(SFont.ui(13.5, .medium)) }
-                if let trailingIcon { SIcon.view(trailingIcon, size: 14).opacity(0.7) }
-            }
-            .foregroundStyle(prominent ? SettingsColors.switchThumbOn : destructive ? T3.hex(0xF87171) : SettingsColors.strong(scheme))
-            .padding(.horizontal, title.isEmpty ? 0 : (height >= 32 ? 12 : 10))
-            .frame(minWidth: title.isEmpty ? height : nil)
-            .frame(height: height)
-            .modifier(SButtonChrome(prominent: prominent))
-            .contentShape(Rectangle())
+        Button(role: destructive ? .destructive : nil, action: action) {
+            if destructive && !prominent { label.foregroundStyle(.red) } else { label }
         }
-        .buttonStyle(.plain)
+        .modifier(SNativeButtonStyle(prominent: prominent))
+        .controlSize(size)
+        .tint(prominent ? (destructive ? Color.red : SettingsColors.switchOn) : nil)
+        .fixedSize()
+    }
+
+    private var label: some View {
+        HStack(spacing: 5) {
+            if let systemImage { SIcon.view(systemImage, size: iconSize) }
+            if !title.isEmpty { Text(title) }
+            if let trailingIcon { SIcon.view(trailingIcon, size: iconSize - 2).opacity(0.7) }
+        }
     }
 }
 
+/// `.borderedProminent` ou `.bordered`.
+struct SNativeButtonStyle: ViewModifier {
+    let prominent: Bool
+    func body(content: Content) -> some View {
+        if prominent { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
+    }
+}
+
+/// Ancien habillage des boutons T3 ; gardé pour les appels hors de ce fichier (style natif désormais).
 struct SButtonChrome: ViewModifier {
     var prominent: Bool
     func body(content: Content) -> some View {
-        if prominent {
-            content.background(SettingsColors.switchOn).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        } else {
-            content.sButtonFill()
-        }
+        content.modifier(SNativeButtonStyle(prominent: prominent))
     }
 }
 
-/// Bouton discret T3 (`variant=ghost size=xs`) : texte 12/500 atténué, sans cadre.
+/// Bouton discret natif (`.borderless`, petit, texte secondaire).
 struct SGhostButton: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     var icon: String? = nil
     let action: () -> Void
@@ -1004,21 +1070,19 @@ struct SGhostButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if let icon { SIcon.view(icon, size: 14) }
-                Text(title).font(SFont.ui(12, .medium))
+                if let icon { SIcon.view(icon, size: 12) }
+                Text(title)
             }
-            .foregroundStyle(SettingsColors.muted(scheme))
-            .padding(.horizontal, 7)
-            .frame(height: 24)
-            .contentShape(Rectangle())
+            .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .fixedSize()
     }
 }
 
-/// Petit bouton cadré T3 (`size=xs`, 24 px, texte 12/500) des en-têtes de section.
+/// Petit bouton des en-têtes de section : `SButton` en petite taille (même habillage natif).
 struct SSmallButton: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     var icon: String? = nil
     var prominent = false
@@ -1034,30 +1098,15 @@ struct SSmallButton: View {
         self.action = action
     }
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let icon { SIcon.view(icon, size: 14).opacity(0.8) }
-                Text(title).font(SFont.ui(12, .medium))
-                if let trailingIcon { SIcon.view(trailingIcon, size: 14).opacity(0.7) }
-            }
-            .foregroundStyle(prominent ? SettingsColors.switchThumbOn : destructive ? T3.hex(0xFF6467) : SettingsColors.strong(scheme))
-            .padding(.horizontal, 7)
-            .frame(height: 24)
-            .modifier(SSmallChrome(prominent: prominent))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        SButton(title, systemImage: icon, prominent: prominent, destructive: destructive, height: 24, trailingIcon: trailingIcon, action: action)
     }
 }
 
+/// Ancien habillage des petits boutons ; gardé pour les appels hors de ce fichier.
 struct SSmallChrome: ViewModifier {
     let prominent: Bool
     func body(content: Content) -> some View {
-        if prominent {
-            content.background(SettingsColors.switchOn).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        } else {
-            content.sButtonFill(radius: 6)
-        }
+        content.modifier(SNativeButtonStyle(prominent: prominent)).controlSize(.small)
     }
 }
 
@@ -1177,7 +1226,7 @@ struct SStepper: View {
     }
 }
 
-/// Bouton discret qui demande confirmation (Update all, Reset...).
+/// Bouton discret qui demande confirmation (Update all, Reset...) : `SConfirmButton` style `.ghost`.
 struct SConfirmGhost: View {
     var title: String
     var icon: String? = nil
@@ -1187,36 +1236,22 @@ struct SConfirmGhost: View {
     /// Libellé AX du bouton icône (par défaut le titre de la confirmation).
     var axLabel: String? = nil
     let action: () -> Void
-    @State private var asking = false
     var body: some View {
-        Group {
-            if title.isEmpty, let icon {
-                SIconButton(icon: icon, size: 20, iconSize: 12, label: axLabel ?? confirmTitle) { asking = true }
-            } else {
-                SGhostButton(title, icon: icon) { asking = true }
-            }
-        }
-        .confirmationDialog(confirmTitle, isPresented: $asking, titleVisibility: .visible) {
-            Button(confirmLabel, action: action)
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(message) }
+        SConfirmButton(title: title, systemImage: icon, confirmTitle: confirmTitle, message: message,
+                       confirmLabel: confirmLabel, style: .ghost, axLabel: axLabel, action: action)
     }
 }
 
-/// Petit bouton rouge (24 px) avec confirmation.
+/// Petit bouton rouge avec confirmation : `SConfirmButton` style `.small`, destructif.
 struct SConfirmSmall: View {
     let title: String
     let confirmTitle: String
     let message: String
     var confirmLabel = "Continue"
     let action: () -> Void
-    @State private var asking = false
     var body: some View {
-        SSmallButton(title, destructive: true) { asking = true }
-            .confirmationDialog(confirmTitle, isPresented: $asking, titleVisibility: .visible) {
-                Button(confirmLabel, role: .destructive, action: action)
-                Button("Cancel", role: .cancel) {}
-            } message: { Text(message) }
+        SConfirmButton(title: title, destructive: true, confirmTitle: confirmTitle, message: message,
+                       confirmLabel: confirmLabel, style: .small, action: action)
     }
 }
 
@@ -1308,61 +1343,22 @@ struct SHover<Content: View>: View {
     }
 }
 
-/// Ligne repliable T3 : chevron, titre 14/500 et valeur atténuée (ex. "Last run 0 removed, 0 kept").
-/// Ligne `<details>` T3 : titre 14/500 puis chevron à droite du texte.
+/// Ligne repliable dont le contenu est fait de lignes complètes : `SStackRow` repliable, sans marge.
 struct SDetailsRow<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     @ViewBuilder var content: () -> Content
-    @State private var open = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text(title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    LucideIcon(name: "chevron-right", size: 14).foregroundStyle(SettingsColors.muted(scheme))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 0) { content() }
-                    .padding(.bottom, 4)
-            }
-        }
+        SStackRow(title: title, collapsible: true, insetContent: false, accessory: { EmptyView() }, content: content)
     }
 }
 
+/// Ligne repliable avec une valeur atténuée (ex. « Last run 0 removed, 0 kept ») : `SStackRow` repliable.
 struct SDisclosureRow<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
     let title: String
     var value: String = ""
     @ViewBuilder var content: () -> Content
-    @State private var open = false
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
-                HStack(spacing: 8) {
-                    LucideIcon(name: open ? "chevron-down" : "chevron-right", size: 14).foregroundStyle(SettingsColors.muted(scheme))
-                    Text(title).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(value).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 8) { content() }
-                    .padding(.horizontal, 16).padding(.bottom, 12)
-            }
-        }
+        SStackRow(title: title, detail: value, collapsible: true, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -1472,21 +1468,19 @@ struct SScopeChip: View {
 
 /// Chip pour les listes de valeurs (dictionnaire, profils, sources).
 struct SChip: View {
-    @Environment(\.colorScheme) private var scheme
     let text: String
     let onRemove: () -> Void
     var body: some View {
-        HStack(spacing: 6) {
-            Text(text).font(.system(size: 12.5)).foregroundStyle(T3.textStrong(scheme))
-            Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 9)) }
+        HStack(spacing: 5) {
+            Text(text).font(.system(size: 12)).foregroundStyle(.primary).lineLimit(1)
+            Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
                 .buttonStyle(.plain)
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(.secondary)
                 .accessibilityLabel("Remove \(text)")
         }
-        .padding(.horizontal, 8)
-        .frame(height: 24)
-        .background(T3.pill(scheme))
-        .clipShape(Capsule())
+        .frame(minHeight: 22)
+        .fPillChrome(tone: .neutral)
+        .fixedSize()
     }
 }
 
@@ -1537,8 +1531,12 @@ struct FlowChips: View {
     }
 }
 
-/// Bouton qui exige une confirmation explicite avant une action sur la machine.
+/// Bouton qui exige une confirmation explicite avant une action sur la machine. Un seul composant pour
+/// les trois habillages : `.standard` (SButton), `.small` (SButton petit), `.ghost` (SGhostButton, ou
+/// bouton icône quand le titre est vide).
 struct SConfirmButton: View {
+    enum Style { case standard, small, ghost }
+
     let title: String
     var systemImage: String? = nil
     var prominent = false
@@ -1546,11 +1544,29 @@ struct SConfirmButton: View {
     let confirmTitle: String
     let message: String
     var confirmLabel: String = "Continue"
+    var style: Style = .standard
+    /// Libellé AX du bouton icône seul (par défaut le titre de la confirmation).
+    var axLabel: String? = nil
     let action: () -> Void
     @State private var asking = false
 
+    @ViewBuilder private var trigger: some View {
+        switch style {
+        case .standard:
+            SButton(title, systemImage: systemImage, prominent: prominent, destructive: destructive) { asking = true }
+        case .small:
+            SButton(title, systemImage: systemImage, prominent: prominent, destructive: destructive, height: 24) { asking = true }
+        case .ghost:
+            if title.isEmpty, let systemImage {
+                SIconButton(icon: systemImage, size: 20, iconSize: 12, label: axLabel ?? confirmTitle) { asking = true }
+            } else {
+                SGhostButton(title, icon: systemImage) { asking = true }
+            }
+        }
+    }
+
     var body: some View {
-        SButton(title, systemImage: systemImage, prominent: prominent, destructive: destructive) { asking = true }
+        trigger
             .confirmationDialog(confirmTitle, isPresented: $asking, titleVisibility: .visible) {
                 Button(confirmLabel, role: destructive ? .destructive : nil, action: action)
                 Button("Cancel", role: .cancel) {}

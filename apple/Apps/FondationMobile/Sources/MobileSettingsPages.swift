@@ -14,7 +14,14 @@ struct MobileSettingsDetail: View {
 
     var body: some View {
         switch title {
-        case "General": MobileGeneralSettings()
+        // Les 6 sections et les 4 sections avancées (MobileSettingsHome.swift, plan section 3).
+        case "Account": MobileSettingsAccountSection(store: store)
+        case "General": MobileGeneralSettings(store: store)
+        case "Agents": MobileSettingsAgentsSection(store: store)
+        case "Projects": MobileSettingsProjectsSection(store: store)
+        case "Git & pull requests", "Browser & devices", "Automations & bots", "Data & storage":
+            MobileSettingsAdvancedSection(store: store, title: title)
+        // Pages existantes, joignables par leur titre (recherche, palette, liens profonds).
         case "Appearance": MobileAppearanceSettings(store: store)
         case "Thread rows": MobileThreadRowsSettings()
         case "Chat": MobileChatSettings()
@@ -23,17 +30,16 @@ struct MobileSettingsDetail: View {
         case "Voice": MobileSettingsVoice(store: store)
         case "Notifications": MobileSettingsNotifications(store: store)
         case "Providers": MobileSettingsProviders(store: store)
-        case "Threads": MobileThreadsSettings(store: store).msPageChrome("Threads", store: store)
+        case "Threads": MobileThreadsSettings(store: store).msPageChrome("Chat defaults", store: store)
         case "Scheduled tasks": MobileScheduledTasksSettings(store: store)
-        case "Projects": MobileProjectsSettings(store: store).msPageChrome("Projects", store: store)
+        case "Project settings": MobileProjectsSettings(store: store).msPageChrome("Project settings", store: store)
         case "Source control & issues": MobileSourceControlSettings(store: store).msPageChrome("Source control & issues", store: store)
         case "Worktrees": MobileWorktreesSettings(store: store).msPageChrome("Worktrees", store: store)
         case "Maintenance": MobileMaintenanceSettings(store: store).msPageChrome("Maintenance", store: store)
         case "Labs": MobileLabsSettings(store: store)
         case "About": MobileAboutSettings(store: store)
-        case "Archive": MobileArchivedThreadsScreen(store: store).navigationTitle("Archived threads")
-        // Accueil façon ChatGPT (MobileSettingsHome.swift) : Customize et pages de groupe.
-        case "Customize": MobileCustomizeScreen(store: store)
+        case "Archive": MobileArchivedThreadsScreen(store: store).navigationTitle("Archived chats")
+        case "Customize": MobileSettingsAgentsSection(store: store)
         case "Skills": MobileSkillsPage(store: store)
         case "MCP servers": MobileMcpServersPage(store: store)
         case "Connectors": MobileConnectorsScreen(store: store)
@@ -43,8 +49,8 @@ struct MobileSettingsDetail: View {
         case "Database Storage": MobileDatabaseStoragePage(store: store)
         case "Crash Reports": MobileSettingsDiagnostics(store: store)
         default:
-            if let sections = MobileSettingsHubs.sections(title, store: store) {
-                MSHubPage(store: store, sections: sections)
+            if let section = MSLegacyRoutes.section(for: title) {
+                MobileSettingsPage(store: store, title: section)
             } else {
                 MSPage { MSNote("Nothing to configure here yet.") }
             }
@@ -61,10 +67,13 @@ func msHostLabel(_ store: FondationStoreViewModel) -> String {
 // MARK: - General (SettingsProjectGroupingRouteScreen.tsx)
 
 struct MobileGeneralSettings: View {
+    var store: FondationStoreViewModel? = nil
     @AppStorage("fondation.mobile.language") private var language = "system"
     @AppStorage("fondation.mobile.projectGrouping") private var grouping = "repository"
     @AppStorage("fondation.mobile.workingSection") private var workingSection = true
     @AppStorage("fondation.mobile.useLastProject") private var useLastProject = true
+    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+    @UIModeSetting private var uiMode
 
     static let languages: [(String, String, String?)] = [
         ("system", "System default", nil), ("en", "English", nil), ("fr", "Français", nil),
@@ -76,24 +85,45 @@ struct MobileGeneralSettings: View {
         ("separate", "Keep separate", "Show every workspace as its own project."),
     ]
 
+    /// Section 2 General (plan, 3.1) : Language, Appearance, Voice, Send with. Le reste : avancé.
     var body: some View {
         MSPage {
             MSSection {
                 MSLinkRow(icon: "globe", label: "Language", value: Self.languages.first { $0.0 == language }?.1 ?? "System default") {
                     MSChoicePage(title: "Language", options: Self.languages, selection: $language)
                 }
+                MSLinkRow(icon: "paintbrush", label: "Appearance", separated: true) {
+                    MobileAppearanceSettings(store: store).msPageChrome("Appearance")
+                }
+                if let store {
+                    MSLinkRow(icon: "mic", label: "Voice", separated: true) { MobileSettingsVoice(store: store) }
+                }
             }
-            MSSection("Project grouping") {
-                MSChoiceGroup(options: groupings, selection: grouping) { grouping = $0 }
+            // Plan, 3.3 : « Send with » (iOS Return key, Mac Send shortcut), même réglage que Keyboard.
+            MSSection("Send with", footer: "With a hardware keyboard.") {
+                MSChoiceGroup(options: [(true, "Return", "Return sends the message. Shift-Return inserts a new line."),
+                                        (false, "Command-Return", "Return inserts a new line. Command-Return sends the message.")],
+                              selection: enterSends) { enterSends = $0 }
             }
-            MSSection("Sidebar", footer: "Groups running threads at the top of the list.") {
-                MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.", isOn: $workingSection)
+            if uiMode == .advanced {
+                MSSection("Project grouping") {
+                    MSChoiceGroup(options: groupings, selection: grouping) { grouping = $0 }
+                }
+                MSSection("Sidebar", footer: "Groups running threads at the top of the list.") {
+                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.", isOn: $workingSection)
+                }
+                MSSection("New threads") {
+                    MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
+                }
+                MobileOpenOnLaunchSection()
+                MSSection {
+                    MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Chat") { MobileChatSettings().msPageChrome("Chat") }
+                    MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Thread rows") }
+                    MSLinkRow(icon: "line.3.horizontal", label: "Navigation tabs", separated: true) { MobileNavigationTabsSettings().msPageChrome("Navigation tabs") }
+                }
             }
-            MSSection("New threads") {
-                MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
-            }
-            MobileOpenOnLaunchSection()
         }
+        .msPageChrome("General")
     }
 }
 
@@ -117,6 +147,7 @@ struct MobileAppearanceSettings: View {
     @AppStorage("fondation.mobile.wordBreak") private var wordBreak = false
     @AppStorage("fondation.mobile.toolCalls") private var toolCalls = "show-all"
     @AppStorage("fondation.mobile.usageShowUsed") private var showUsed = false
+    @UIModeSetting private var uiMode
 
     /// Palettes d'accent : source unique `AccentPalette.all` (FondationKit), la même que sur le Mac.
     /// Les anciens identifiants (fondation, chat, grove, ocean, ember, iris) restent valides par alias.
@@ -125,7 +156,8 @@ struct MobileAppearanceSettings: View {
     var body: some View {
         MSPage(spacing: 21) {
             MobileThemePicker(store: store)
-            MobileWorkingIndicatorPicker(store: store)
+            // Plan, 3.3 : Color scheme, Theme et Text size en mode simple, le reste en mode avancé.
+            if uiMode == .advanced { MobileWorkingIndicatorPicker(store: store) }
             VStack(alignment: .leading, spacing: 8) {
                 MSHeader("Color scheme")
                 HStack(spacing: 8) {
@@ -134,6 +166,7 @@ struct MobileAppearanceSettings: View {
                     }
                 }
             }
+            if uiMode == .advanced {
             VStack(alignment: .leading, spacing: 12) {
                 MSHeader("Accent palettes")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -151,6 +184,7 @@ struct MobileAppearanceSettings: View {
                     }
                 }
             }
+            }
             MSSection("Text") {
                 Text("The quick brown fox jumps over the lazy dog.").font(.system(size: baseFontSize)).foregroundStyle(T3M.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,13 +192,16 @@ struct MobileAppearanceSettings: View {
                 .accessibilityElement(children: .combine)
                 MSSeparator()
                 MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: 11...22, step: 1, valueLabel: "\(Int(baseFontSize)) pt")
+                if uiMode == .advanced {
                 MSSeparator(icon: true)
                 MSMenuRow(icon: "textformat", label: "Font", options: [("system", "System", "SF Pro"), ("dm-sans", "DM Sans", nil)], selection: $font)
                 MSSeparator(icon: true)
                 MSMenuRow(icon: "chevron.left.forwardslash.chevron.right", label: "Monospace font",
                           options: [("system", "System", "SF Mono"), ("meslo", "MesloLGS NF", "Includes Nerd Font symbols")], selection: $monoFont)
                 MSSwitch(icon: "plusminus", label: "Render math", isOn: $renderMath, separated: true)
+                }
             }
+            if uiMode == .advanced {
             MSSection("Terminal") {
                 MSCodePreview(lines: ["$ fondation --version", "fondation 1.0.0"], size: terminalSize)
                 MSSeparator()
@@ -192,6 +229,7 @@ struct MobileAppearanceSettings: View {
             MSSection {
                 MSSwitch(icon: "chart.bar", label: "Show usage consumed", hint: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)
                 MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Thread rows").navigationBarTitleDisplayMode(.inline) }
+            }
             }
         }
     }
@@ -1376,6 +1414,7 @@ struct MobileLabsSettings: View {
 
 struct MobileAboutSettings: View {
     @Bindable var store: FondationStoreViewModel
+    @UIModeSetting private var uiMode // [ui-mode]
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
@@ -1383,10 +1422,19 @@ struct MobileAboutSettings: View {
     }
     var body: some View {
         MSPage(spacing: 21) {
+            // [ui-mode] Simple by default; on: the full T3-parity interface (FondationKit UIMode).
+            MSSection("Interface", footer: UIMode.toggleDetail) {
+                MSSwitch(icon: "slider.horizontal.3", label: UIMode.toggleTitle, isOn: $uiMode)
+            }
             MSSection("App") {
-                MSLinkRow(icon: "internaldrive", label: "Client Storage") { MobileClientStorage(store: store) }
-                MSLinkRow(icon: "stethoscope", label: "Diagnostics", separated: true) { MobileSettingsDiagnostics(store: store) }
-                MSLinkRow(icon: "doc.on.doc", label: "Open source licenses", separated: true) { MobileLicensesPage() }
+                // Plan, 3.3 : Licenses, Privacy policy, Version en mode simple ; stockage, diagnostics et
+                // Labs en mode avancé (Data & storage les reprend aussi).
+                if uiMode == .advanced {
+                    MSLinkRow(icon: "internaldrive", label: "Client Storage") { MobileClientStorage(store: store) }
+                    MSLinkRow(icon: "stethoscope", label: "Diagnostics", separated: true) { MobileSettingsDiagnostics(store: store) }
+                    MSLinkRow(icon: "flask", label: "Labs", separated: true) { MobileLabsSettings(store: store).msPageChrome("Labs") }
+                }
+                MSLinkRow(icon: "doc.on.doc", label: "Open source licenses", separated: uiMode == .advanced) { MobileLicensesPage() }
                 MSSeparator(icon: true)
                 MSLegalRow(store: store)
                 MSSeparator(icon: true)

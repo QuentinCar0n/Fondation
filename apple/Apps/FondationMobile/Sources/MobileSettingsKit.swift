@@ -48,9 +48,11 @@ struct MSMetrics: Equatable, Sendable {
     /// Début du texte d'une ligne à symbole.
     var rowIconTextInset: CGFloat { hPad + Self.rowIcon + Self.rowIconGap }
 
-    static let hig = MSMetrics(hPad: 16, vPad: 11, minRow: 44, minRowDescribed: 58,
-                               radius: innerRadius + innerPad,
-                               textInset: 16, footerInset: 16, separatorTrailing: 16)
+    /// Valeurs communes Mac / iOS : `FMetrics` (FondationUI). Le rayon reste concentrique avec l'icône
+    /// d'app (innerRadius + innerPad = 19 = FMetrics.cornerRadius sur iOS).
+    static let hig = MSMetrics(hPad: FMetrics.hPadding, vPad: FMetrics.rowVPadding, minRow: FMetrics.rowMinHeight, minRowDescribed: 58,
+                               radius: FMetrics.cornerRadius,
+                               textInset: FMetrics.hPadding, footerInset: FMetrics.hPadding, separatorTrailing: FMetrics.hPadding)
 }
 
 extension EnvironmentValues {
@@ -91,13 +93,13 @@ struct MSPage<Content: View>: View {
 /// Ancien nom gardé pour les vues d'autres zones qui l'emploient encore.
 typealias MSList<Content: View> = MSPage<Content>
 
-/// En-tête de section T3 (footnote, medium, gris, px-2).
+/// En-tête de groupe, style `FSectionHeader` : casse normale, secondaire, 15 pt.
 struct MSHeader: View {
     let text: String
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+        Text(text).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
             .padding(.horizontal, m.textInset)
             .accessibilityAddTraits(.isHeader)
     }
@@ -116,7 +118,8 @@ struct MSNote: View {
     }
 }
 
-/// ListSection : titre (optionnel, avec élément de fin), carte arrondie 24 pt, pied (optionnel).
+/// Groupe de réglages : titre (optionnel, style `FSectionHeader`, avec élément de fin), carte arrondie
+/// (`FMetrics.cornerRadius`), pied (optionnel). Même structure que `SSection` sur Mac.
 struct MSSection<Content: View, Trailing: View>: View {
     var title: String?
     var titleIcon: String?
@@ -138,12 +141,12 @@ struct MSSection<Content: View, Trailing: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
             if let title {
                 HStack(spacing: 12) {
-                    HStack(spacing: 8) {
-                        if let titleIcon { Image(systemName: titleIcon).font(.system(size: 13)).foregroundStyle(T3M.muted) }
-                        Text(title).font(MSType.footnoteMedium).foregroundStyle(T3M.muted).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let titleIcon { Image(systemName: titleIcon).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary) }
+                        Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
@@ -326,7 +329,7 @@ struct MSChoiceGroup<ID: Hashable>: View {
     }
 }
 
-/// ListToggleRow / SettingsSwitchRow.
+/// ListToggleRow / SettingsSwitchRow : `Toggle` natif `.switch`, teinte = accent du thème (comme `SSwitch`).
 struct MSSwitch: View {
     var icon: String? = nil
     let label: String
@@ -353,6 +356,7 @@ struct MSSwitch: View {
             if separated { MSSeparator.row(icon: icon) }
             MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                 Toggle(label, isOn: $isOn)
+                    .toggleStyle(.switch)
                     .labelsHidden()
                     .tint(T3M.primary)
                     .disabled(disabled)
@@ -447,7 +451,7 @@ struct MSTextButton: View {
 struct MSPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.06) : Color.clear)
+            .background(configuration.isPressed ? Color.primary.opacity(0.08) : Color.clear)
     }
 }
 

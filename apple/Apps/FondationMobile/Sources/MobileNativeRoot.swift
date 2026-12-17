@@ -123,6 +123,11 @@ struct MobileNativeRoot: View {
     /// Automations, Usage, Environments…). Jamais sur l'accueil, un fil, un brouillon ou un détail.
     private var showsTabBarInChats: Bool {
         if path.isEmpty { return chatsOpen }
+        return topLevelScreenOnTop
+    }
+
+    /// Page de premier niveau en haut de la pile Chats (Bots, Health, Automations, Usage…) : la barre reste.
+    private var topLevelScreenOnTop: Bool {
         guard case .screen(let r)? = path.last else { return false }
         switch r {
         // [bots] Not a bot's page: on iPhone it is a chat, with its composer where the bar would be.
@@ -138,7 +143,8 @@ struct MobileNativeRoot: View {
     private var tabs: some View {
         TabView(selection: tabBinding) {
             Tab(value: MobileTab.chats) {
-                MobileHomeChatsPage(isOpen: phone ? $chatsOpen : .constant(false), edgeSwipeEnabled: phone && tab == .chats && path.isEmpty) {
+                // AnyView : casse la profondeur du type (sinon débordement de pile au lancement sur appareil).
+                AnyView(MobileHomeChatsPage(isOpen: phone ? $chatsOpen : .constant(false), edgeSwipeEnabled: phone && tab == .chats && path.isEmpty) {
                     chatsColumn // [ios-screens] vue partagée iPad (MobileScreensIPad.swift)
                 } page: {
                     if phone {
@@ -196,21 +202,21 @@ struct MobileNativeRoot: View {
                         MobilePRRouter.shared.pending = pr
                         tab = .pullRequests
                     }
-                }
+                })
             } label: {
-                if phone { Label("Chats", systemImage: "bubble.left") }
+                if phone { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
                 else { (tab == .chats ? Image(systemName: "text.bubble.fill") : MobileTabGlyph.symbol("text.bubble")).accessibilityLabel("Chats") }
             }
             Tab(value: MobileTab.pullRequests) {
                 MobilePullRequestsTab(store: store).toolbar(phone ? .visible : .hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible && !phone))
             } label: {
                 if phone { Label("Pull requests", systemImage: "arrow.triangle.pull") }
-                else { MobileTabGlyph.pullRequest.accessibilityLabel("PRs") }
+                else { MobileTabGlyph.pullRequest.accessibilityLabel("Pull requests") }
             }
             Tab(value: MobileTab.usage) {
                 MobileUsageScreen(store: store).toolbar(phone ? .visible : .hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible && !phone))
             } label: {
-                if phone { Label("Usage", systemImage: "gauge.with.needle") }
+                if phone { Label("Usage", systemImage: "chart.bar") }
                 else { MobileTabGlyph.symbol("chart.bar.xaxis").accessibilityLabel("Usage") }
             }
             Tab(value: MobileTab.settings) {
@@ -222,6 +228,7 @@ struct MobileNativeRoot: View {
         }
         // Barre système masquée (sur chaque onglet) : iPhone, barre d'onglets de l'accueil (MobileHomeTabBar) ;
         // iPad, MobileTabDock (onglets + pastille "New chat").
+        .modifier(MobileStandardTabBar(enabled: phone)) // iPhone : barre Liquid Glass standard, réduite au défilement
         .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
         .overlay(alignment: .bottom) {
             if phone {
@@ -338,7 +345,7 @@ struct MobileNativeRoot: View {
     /// T3 cache la barre d'onglets sur les écrans poussés de Chats (thread, Choose project, brouillon).
     // T3 : le dock disparaît sur un écran poussé (thread, page de réglages).
     private var dockVisible: Bool {
-        tab != .settings && !(tab == .chats && !path.isEmpty) && MobileDockState.shared.pushed == 0
+        tab != .settings && !(tab == .chats && !path.isEmpty && !topLevelScreenOnTop) && MobileDockState.shared.pushed == 0
     }
 
     /// Le faux onglet "New chat" ne se sélectionne jamais : il ouvre le brouillon New chat dans Chats.
@@ -1129,7 +1136,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         addSubview(composeButton)
         let items: [(MobileTab, String, UIImage?, UIImage?)] = [
             (.chats, "Chats", UIImage(systemName: "text.bubble"), UIImage(systemName: "text.bubble.fill")),
-            (.pullRequests, "PRs", Self.pullRequestImage, nil),
+            (.pullRequests, "Pull requests", Self.pullRequestImage, nil),
             (.usage, "Usage", UIImage(systemName: "chart.bar.xaxis"), nil),
         ]
         tabBar.items = items.enumerated().map { i, t in
@@ -1293,5 +1300,17 @@ struct MobileThreadHeaderTitle: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(working ? "Working" : (connected ? "" : "Reconnecting"))
+    }
+}
+
+/// iPhone : comportement standard de la barre d'onglets Liquid Glass (iOS 26), réduite quand on fait défiler vers le bas.
+struct MobileStandardTabBar: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), enabled {
+            content.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
+        }
     }
 }

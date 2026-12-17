@@ -100,7 +100,10 @@ struct EnvGitActionsT3: View {
 
     private var pid: String? { store.activeProject?.id }
 
-    var body: some View {
+    // The Git menu of the thread is advanced (PLAN 2.3).
+    var body: some View { gitActions.advancedOnly() }
+
+    @ViewBuilder private var gitActions: some View {
         let st = T3GitState(store: store)
         let p = st.primary
         HStack(spacing: 0) {

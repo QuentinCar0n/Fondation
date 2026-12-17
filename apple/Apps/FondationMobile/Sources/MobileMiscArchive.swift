@@ -74,13 +74,10 @@ struct MobileArchivedThreadsScreen: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 64)
                 } else {
-                    VStack(spacing: 6) {
-                        Text(isFiltered ? "No matching threads" : "No archived threads").font(.system(size: 18, weight: .semibold))
-                        Text(isFiltered ? "Try another search or environment." : "Threads you archive will appear here.")
-                            .font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 64)
-                    .accessibilityElement(children: .combine)
+                    // [ui-mode] Shared empty state (FondationUI).
+                    FEmptyState(isFiltered ? "No matching chats" : "No archived chats", systemImage: "archivebox",
+                                message: isFiltered ? "Try another search or environment." : "Chats you archive will appear here.")
+                        .frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
             } else {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { gi, g in

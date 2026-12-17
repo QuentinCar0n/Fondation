@@ -35,12 +35,14 @@ public enum ConnectionPhase: Equatable, Sendable {
     }
 }
 
-/// Pastille d'état compacte : point ambre qui pulse + "Reconnecting", ou point rouge + "Offline".
+/// Compact status pill: pulsing amber dot and "Reconnecting", or red dot and "Offline".
+/// Same mark as `StatusCapsule` and the capsule chrome of `FPill`. No caller left in the apps:
+/// prefer `StatusCapsule` (kept so the public API does not break).
 public struct ConnectionStatusPill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let offline: Bool
     let muted: Color
     let danger: Color
-    @State private var pulse = false
 
     public static let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
 
@@ -50,18 +52,15 @@ public struct ConnectionStatusPill: View {
 
     public var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(offline ? danger : Self.amber).frame(width: 6, height: 6)
-                .opacity(offline ? 1 : (pulse ? 0.35 : 1))
-                .animation(offline ? nil : .easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+            StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(offline ? "Offline" : "Reconnecting")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(muted)
                 .lineLimit(1)
         }
-        .padding(.horizontal, 8)
-        .frame(height: 20)
-        .background(Capsule().fill(muted.opacity(0.12)))
-        .onAppear { pulse = true }
+        .fPillChrome(tone: .neutral)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }
 

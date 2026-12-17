@@ -396,8 +396,16 @@ struct MobileThreadGitMenuItems: View {
     var isDraft: Bool = false
     /// [threads-A] Projet du brouillon : DraftThreadHeader.tsx `onPull` tire son dossier.
     var draftProjectId: String? = nil
+    /// Simple mode (PLAN 2.3): the Git menu of the thread is advanced; "Review changes" stays.
+    @UIModeSetting private var uiMode
 
     var body: some View {
+        if uiMode == .advanced { gitItems }
+        reviewItem
+        if uiMode == .advanced { moreItems }
+    }
+
+    @ViewBuilder private var gitItems: some View {
         let s = store.mobileGitState
         // [threads-B2] T3 ThreadGitControls.tsx 123-130 : sans source-control:write, pull et actions grisés.
         let q = MobileThreadB2Git.scoped(MobileGitLogic.quick(s, busy: MobileGitRouter.shared.busy != nil))
@@ -442,12 +450,21 @@ struct MobileThreadGitMenuItems: View {
         }
         .disabled(q.disabled)
         }
-        Button(action: onReview) {
+    }
+
+    private var reviewItem: some View {
+        let s = store.mobileGitState
+        let shape = store.mobileRepositoryShape
+        return Button(action: onReview) {
             Label("Review changes", systemImage: "text.bubble")
             Text(isDraft ? "Available after the first message"
                  : s.isRepo && !shape.repositoriesOnly ? "Turn diffs and worktree changes" : "Turn diffs")
         }
         .disabled(!(s.isRepo || shape.repositoriesOnly) || isDraft)
+    }
+
+    @ViewBuilder private var moreItems: some View {
+        let shape = store.mobileRepositoryShape
         MobileThreadMergeBackMenuItem(store: store)
         MobileScreensLinkedPRsMenuItem(store: store) // [ios-screens] ThreadPullRequestsSheet
         Button { MobileGitRouter.shared.sheet = .overview } label: {

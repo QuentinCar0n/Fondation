@@ -116,7 +116,10 @@ struct MobileThreadB1CompactControl: View {
         self.threadId = threadId
     }
 
-    var body: some View {
+    // Simple mode (PLAN 2.3): advanced; the next send compacts as set.
+    var body: some View { control.advancedOnly() }
+
+    @ViewBuilder private var control: some View {
         if let n = state.compactionTokens(store, threadId: threadId) {
             let t = MobileThreadB1ComposerState.formatTokens(n)
             let keep = state.keepFullHistory.contains(threadId)

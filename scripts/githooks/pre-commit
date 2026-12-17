@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Every commit must build on its own (no "fixed in the next commit").
+# Install once per clone: git config core.hooksPath scripts/githooks
+# Skip in an emergency: git commit --no-verify
+#
+# Checks only what the staged files touch, on the staged content (a temporary copy of the index):
+#   Rust files            -> cargo check --workspace
+#   FondationKit Swift    -> swift build in apple/Packages/FondationKit
+#   Any source file       -> scripts/check-file-size.sh
+# The iOS and Mac apps are left to CI: an xcodebuild per commit takes minutes.
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -n "$staged" ] || exit 0
+
+# Build the staged content. With no unstaged edits the working tree is that content, so build
+# in place (warm caches); otherwise build a temporary copy of the index.
+src=$root
+if ! git diff --quiet; then
+  src=$(mktemp -d "${TMPDIR:-/tmp}/precommit.XXXXXX")
+  trap 'rm -rf "$src"' EXIT
+  git checkout-index --all --prefix="$src/"
+fi
+
+if printf '%s\n' "$staged" | grep -qE '(\.rs|Cargo\.toml|Cargo\.lock)$'; then
+  echo "pre-commit: cargo check"
+  (cd "$src" && CARGO_TARGET_DIR="$root/target" cargo check -q --workspace --all-targets)
+fi
+if printf '%s\n' "$staged" | grep -q '^apple/Packages/FondationKit/'; then
+  echo "pre-commit: swift build (FondationKit)"
+  (cd "$src/apple/Packages/FondationKit" && swift build -q --scratch-path "$root/apple/Packages/FondationKit/.build")
+fi
+if printf '%s\n' "$staged" | grep -qE '\.(rs|swift)$'; then
+  "$root/scripts/check-file-size.sh"
+fi

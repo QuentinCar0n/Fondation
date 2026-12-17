@@ -266,3 +266,23 @@ public actor GuestLink {
         if wasReady { GuestProtocol.log.notice("guest_disconnected") }
     }
 }
+
+/// The `FileHandle` of one guest connection whose fd belongs to `owner` (on the host, the
+/// `VZVirtioSocketConnection`, which closes its fd when it is deallocated).
+///
+/// The handle keeps `owner` alive and never closes the fd itself. So the fd stays open for as
+/// long as anything still uses the handle (the link, its reader thread, its writer queue) and
+/// is closed once the last of them lets go, shortly after the link closes: `GuestLink.close`
+/// shuts the socket down at once, the reader thread then sees the end of file and ends. Closing
+/// the fd any sooner could let a still running `read(2)` reach a reused fd number.
+public enum GuestConnection {
+    nonisolated(unsafe) private static var ownerKey: UInt8 = 0
+
+    public static func handle(fileDescriptor fd: Int32, owner: AnyObject) -> FileHandle {
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        withUnsafeMutablePointer(to: &ownerKey) { key in
+            objc_setAssociatedObject(handle, key, owner, .OBJC_ASSOCIATION_RETAIN)
+        }
+        return handle
+    }
+}

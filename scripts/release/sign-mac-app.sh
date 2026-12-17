@@ -57,6 +57,11 @@ sign --identifier "$DAEMON_ID" "$APP/Contents/Helpers/fondationd"
 COMPUTER_HELPER="$APP/Contents/Helpers/FondationComputerHelper.app"
 if [ -d "$COMPUTER_HELPER" ]; then
   sign --entitlements "$HELPER_ENT" "$COMPUTER_HELPER"
+  # The bots' VMs (P4) run in the helper: Virtualization.framework needs this entitlement.
+  case "$(codesign -d --entitlements - "$COMPUTER_HELPER" 2>/dev/null)" in
+    *com.apple.security.virtualization*) ;;
+    *) echo "FondationComputerHelper.app lacks com.apple.security.virtualization" >&2; exit 1 ;;
+  esac
 fi
 sign --entitlements "$ENT" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

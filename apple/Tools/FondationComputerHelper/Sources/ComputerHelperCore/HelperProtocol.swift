@@ -393,4 +393,11 @@ public enum HelperTools {
     public static let vmRelayed: Set<String> = Set(all).union([inspect, status, setBanner, resetBanners])
 
     public static func isAction(_ tool: String) -> Bool { !reads.contains(tool) }
+
+    /// VM control requests (P4), served by the host helper's `VMControl` with the token like
+    /// the other control requests; never relayed to a guest, never tools a model can call.
+    public static let vmControl: Set<String> = [
+        "vm_host", "vm_list", "vm_status", "vm_create", "vm_update", "vm_install", "vm_start",
+        "vm_stop", "vm_delete", "vm_show",
+    ]
 }

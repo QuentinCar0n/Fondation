@@ -40,7 +40,14 @@ final class FakeHandle: VMHandle {
 
     func setOnStop(_ f: @escaping @Sendable ((any Error)?) -> Void) { onStop.withLock { $0 = f } }
 
-    func listen(port: UInt32, accept: @escaping @Sendable (FileHandle) -> Void) {}
+    /// Ports `listen` was called with, and the last acceptor.
+    let listens = Mutex<[UInt32]>([])
+    let acceptor = Mutex<(@Sendable (FileHandle) -> Void)?>(nil)
+
+    func listen(port: UInt32, accept: @escaping @Sendable (FileHandle) -> Void) {
+        listens.withLock { $0.append(port) }
+        acceptor.withLock { $0 = accept }
+    }
 
     /// The VM stops by itself (guest shutdown or crash).
     func fireStop(_ error: (any Error)?) { onStop.withLock { $0 }?(error) }

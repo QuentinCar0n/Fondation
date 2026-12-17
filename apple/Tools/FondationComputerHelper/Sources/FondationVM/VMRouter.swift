@@ -21,6 +21,10 @@ import Foundation
 /// later hello updates, disconnection) and attaches the link. One handshake per VM at a time:
 /// a new connection closes the pending one (the newest wins), and a handshake that finishes
 /// after a newer connection arrived is dropped. A new link replaces and closes the old one.
+///
+/// `never_capture`: the welcome carries the list; later changes are pushed to every attached
+/// guest as a P1 `never_capture` request (`pushNeverCapture`), and a link whose welcome went out
+/// with an older list gets the new one as soon as it is attached.
 public actor VMRouter {
     public typealias NeverCaptureSource = @Sendable () async -> [String]
 
@@ -31,6 +35,10 @@ public actor VMRouter {
     /// The pending handshake of each VM, with the connection number that started it.
     private var handshakes: [String: (generation: UInt64, link: GuestLink)] = [:]
     private var generation: UInt64 = 0
+    /// The VM handle each VM's guest connections are accepted from (one listener per run).
+    /// Held weakly: a stopped run's handle goes away, and a new one may reuse its address.
+    private var listening: [String: WeakHandle] = [:]
+    private var pushCount: UInt64 = 0
 
     public init(
         manager: VMManager, hostHelperVersion: String = "", neverCapture: @escaping NeverCaptureSource = { [] }
@@ -70,9 +78,10 @@ public actor VMRouter {
             await previous.link.close()
         }
         let hello: GuestHello
+        let sentList = await neverCapture()
         do {
             hello = try await link.handshake(
-                vmId: vmId, neverCapture: await neverCapture(), hostHelperVersion: hostHelperVersion)
+                vmId: vmId, neverCapture: sentList, hostHelperVersion: hostHelperVersion)
         } catch let error as VMError {
             if handshakes[vmId]?.generation == mine { handshakes[vmId] = nil }
             if error == .guestOutdated {
@@ -99,12 +108,47 @@ public actor VMRouter {
             }
         }
         attach(vmId: vmId, link: link)
+        // The list changed during the handshake: this link missed the push.
+        let current = await neverCapture()
+        if current != sentList { send(neverCapture: current, to: link) }
     }
 
-    /// Accepts the guest connections of a started VM on `GuestProtocol.port`.
+    /// Accepts the guest connections of a started VM on `GuestProtocol.port`. Called after
+    /// each `vm_start`; a second call for the same run (same handle) changes nothing.
     public func listen(vmId: String, handle: any VMHandle) {
+        guard listening[vmId]?.value !== handle else { return }
+        listening[vmId] = WeakHandle(handle)
         handle.listen(port: GuestProtocol.port) { [weak self] connection in
             Task { try? await self?.accept(vmId: vmId, read: connection, write: connection) }
+        }
+    }
+
+    /// The VM stopped or was deleted: closes its link and forgets its listener.
+    public func forget(_ vmId: String) {
+        listening[vmId] = nil
+        if let pending = handshakes.removeValue(forKey: vmId) { Task { await pending.link.close() } }
+        if let link = links[vmId] { Task { await link.close() } }
+    }
+
+    /// Sends the current `never_capture` list to every attached guest (the daemon changed it).
+    /// Never waits on a guest: each push runs in its own task, a silent guest times out alone.
+    public func pushNeverCapture() async {
+        let list = await neverCapture()
+        for link in links.values { send(neverCapture: list, to: link) }
+    }
+
+    private func send(neverCapture list: [String], to link: GuestLink) {
+        pushCount &+= 1
+        let line = LineIO.encode(
+            HelperRequest(
+                id: "host-never-capture-\(pushCount)", token: nil, tool: HelperTools.neverCapture,
+                args: .object(["bundleIds": .array(list.map(JSONValue.string))])))
+        Task {
+            do {
+                _ = try await link.forward(line)
+            } catch {
+                GuestProtocol.log.notice("guest_never_capture_push_failed")
+            }
         }
     }
 
@@ -157,6 +201,11 @@ public actor VMRouter {
     static func errorLine(id: String, _ error: VMError) -> Data {
         LineIO.encode(HelperResponse.failure(id: id, rawCode: error.code, error.message))
     }
+}
+
+private final class WeakHandle {
+    weak var value: (any VMHandle)?
+    init(_ value: any VMHandle) { self.value = value }
 }
 
 /// Filters what a guest helper answers before it reaches the daemon.

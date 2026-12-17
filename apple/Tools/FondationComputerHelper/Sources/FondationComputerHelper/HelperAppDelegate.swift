@@ -64,13 +64,13 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             : DaemonPeerCheck.refuseAll
         let registrar =
             mode == .socket ? AppChildRegistrar.system(registry: registry) : AppChildRegistrar.refuseAll
-        // `vm` workspace requests: Task 10 creates the `VMManager` (`VZBackend`) and passes
-        // `VMRouter.forward` here; until then they get `vm_not_found`. Never in guest mode.
-        let vmForward: RequestRouter.VMForward? = nil
+        // `vm` workspace and `vm_*` control requests (P4): socket mode only (`HostVMs`).
+        let vms = mode == .socket ? HostVMs.make(state: state) : nil
         let router = RequestRouter(
             backend: backend, state: state, auth: auth,
             extra: mode == .guest ? nil : MessagesRequests().routerHandler,
-            peerCheck: peerCheck, registrar: registrar, vmForward: mode == .socket ? vmForward : nil)
+            peerCheck: peerCheck, registrar: registrar, vmForward: vms?.forward, vmControl: vms?.control,
+            neverCaptureChanged: vms?.neverCaptureChanged)
 
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }
@@ -89,6 +89,12 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             LoginItem.registerIfNeeded(log: log)
             startGuest(router: router)
         }
+    }
+
+    /// Opening the guest helper again (the install script on a second run) shows the setup.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if mode == .guest { GuestSetup.shared.show(log: log) }
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -140,9 +146,11 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
                 GuestHello(
                     protocolVersion: GuestProtocol.version, helperVersion: version,
                     accessibility: Permissions.accessibility, screenRecording: Permissions.screenRecording)
-            })
+            },
+            onLink: { up in Task { @MainActor in GuestSetup.shared.setConnected(up) } })
         serving = Task.detached { await client.run() }
         log.info("helper_guest_mode")
+        if CommandLine.arguments.contains(GuestSetup.argument) { GuestSetup.shared.show(log: log) }
     }
 
     private func reportMissingPermissions() {

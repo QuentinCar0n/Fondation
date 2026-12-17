@@ -108,8 +108,9 @@ public struct VMStatus: Codable, Equatable, Sendable {
     public var error: String?
 }
 
-/// What this Mac allows. `maxCPU` is `maxCpu` in the daemon's `VmHost`.
-public struct HostLimits: Sendable, Equatable {
+/// What this Mac allows. Wire keys of the daemon's `VmHost` (serde camelCase): `supported`,
+/// `reason`, `maxCpu`, `maxMemoryBytes`.
+public struct HostLimits: Codable, Sendable, Equatable {
     public static let unsupportedReason = "Virtual machines need a Mac with Apple silicon."
 
     public var isSupported: Bool
@@ -122,6 +123,38 @@ public struct HostLimits: Sendable, Equatable {
         self.reason = reason
         self.maxCPU = maxCPU
         self.maxMemoryBytes = maxMemoryBytes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isSupported = "supported"
+        case reason
+        case maxCPU = "maxCpu"
+        case maxMemoryBytes
+    }
+}
+
+/// Result of `vm_host`: the daemon's `VmHost`, the host limits plus the defaults the apps
+/// prefill (`defaultCpu`, `defaultMemoryBytes`, `defaultDiskBytes`, `minDiskBytes`).
+public struct VMHostInfo: Codable, Sendable, Equatable {
+    public var supported: Bool
+    public var reason: String?
+    public var maxCpu: Int
+    public var maxMemoryBytes: UInt64
+    public var defaultCpu: Int
+    public var defaultMemoryBytes: UInt64
+    public var defaultDiskBytes: UInt64
+    public var minDiskBytes: UInt64
+
+    public init(_ limits: HostLimits) {
+        supported = limits.isSupported
+        reason = limits.isSupported ? nil : (limits.reason ?? HostLimits.unsupportedReason)
+        maxCpu = limits.maxCPU
+        maxMemoryBytes = limits.maxMemoryBytes
+        // Defaults never above what this Mac allows.
+        defaultCpu = max(VMDefaults.minCPU, min(VMDefaults.cpu, limits.maxCPU))
+        defaultMemoryBytes = max(VMDefaults.minMemoryBytes, min(VMDefaults.memoryBytes, limits.maxMemoryBytes))
+        defaultDiskBytes = VMDefaults.diskBytes
+        minDiskBytes = VMDefaults.minDiskBytes
     }
 }
 

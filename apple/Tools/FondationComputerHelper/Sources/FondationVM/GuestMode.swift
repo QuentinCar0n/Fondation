@@ -45,14 +45,18 @@ public final class GuestClient: Sendable {
     private let port: UInt32
     private let handler: @Sendable (Data) async -> Data
     private let hello: @Sendable () -> GuestHello
+    private let onLink: @Sendable (Bool) -> Void
 
+    /// `onLink(true)` once the host's welcome arrived, `onLink(false)` when that connection
+    /// ends (the guest setup checklist shows "Connected to Fondation" live).
     public init(
         port: UInt32 = GuestProtocol.port, handler: @escaping @Sendable (Data) async -> Data,
-        hello: @escaping @Sendable () -> GuestHello
+        hello: @escaping @Sendable () -> GuestHello, onLink: @escaping @Sendable (Bool) -> Void = { _ in }
     ) {
         self.port = port
         self.handler = handler
         self.hello = hello
+        self.onLink = onLink
     }
 
     /// Runs until the task is cancelled.
@@ -80,8 +84,9 @@ public final class GuestClient: Sendable {
         var poll: Task<Void, Never>?
         defer { poll?.cancel() }
         let handler = self.handler
+        var welcomed = false
+        defer { if welcomed { onLink(false) } }
         do {
-            var welcomed = false
             for try await line in LineIO.lines(read) {
                 if welcomed {
                     Task {
@@ -96,6 +101,7 @@ public final class GuestClient: Sendable {
                 }
                 welcomed = true
                 _ = await handler(Self.neverCaptureLine(welcome.neverCapture))
+                onLink(true)
                 poll = pollHello(from: first, every: pollInterval, writer: writer)
             }
         } catch {

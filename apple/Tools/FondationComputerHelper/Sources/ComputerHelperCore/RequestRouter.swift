@@ -21,6 +21,10 @@ import Foundation
 /// own helper, armed by the relayed banner; the guest's `status` reports its takeover, with
 /// the host's global stop laid over it. Every other request (`set_stopped`, `never_capture`,
 /// `ack_user_events`, `imessage_*`, `app_register_child`) is always handled here.
+///
+/// VM control (P4): `vm_*` requests (`HelperTools.vmControl`) go to `vmControl` after the token,
+/// whatever their workspace; without it (stdio, guest) they are unknown tools. Each accepted
+/// `never_capture` also calls `neverCaptureChanged`, so the host pushes the list to the guests.
 public final class RequestRouter: Sendable {
     /// Reply of an extra request.
     public enum ExtraReply: Sendable, Equatable {
@@ -61,6 +65,10 @@ public final class RequestRouter: Sendable {
     /// (`VMRouter.forward`, which strips the token and rewrites the workspace).
     public typealias VMForward = @Sendable (_ requestLine: Data, _ vmId: String) async -> Data
 
+    /// Answers a `vm_*` control request (`VMControl.handle`), under the request's `id`.
+    public typealias VMControlHandler =
+        @Sendable (_ id: String, _ tool: String, _ args: JSONValue) async -> HelperResponse
+
     /// Code and text of a VM request on a helper without VMs (stdio, guest, no backend yet).
     public static let noVMCode = "vm_not_found"
     public static let noVMMessage = "No such virtual machine."
@@ -75,6 +83,8 @@ public final class RequestRouter: Sendable {
     private let peerCheck: DaemonPeerCheck
     private let registrar: AppChildRegistrar
     private let vmForward: VMForward?
+    private let vmControl: VMControlHandler?
+    private let neverCaptureChanged: (@Sendable () async -> Void)?
 
     /// Socket mode: `token` gives the expected token at each request (the file may be
     /// rewritten by a restarted daemon). `nil` or `""` refuses every request.
@@ -87,7 +97,8 @@ public final class RequestRouter: Sendable {
     public init(
         backend: any ToolBackend, state: HelperState, auth: HelperAuth, extra: ExtraHandler? = nil,
         peerCheck: DaemonPeerCheck = .refuseAll, registrar: AppChildRegistrar = .refuseAll,
-        vmForward: VMForward? = nil
+        vmForward: VMForward? = nil, vmControl: VMControlHandler? = nil,
+        neverCaptureChanged: (@Sendable () async -> Void)? = nil
     ) {
         self.backend = backend
         self.state = state
@@ -96,6 +107,8 @@ public final class RequestRouter: Sendable {
         self.peerCheck = peerCheck
         self.registrar = registrar
         self.vmForward = vmForward
+        self.vmControl = vmControl
+        self.neverCaptureChanged = neverCaptureChanged
     }
 
     /// `peer`: the socket connection's peer; `nil` on stdio (never the daemon for `extra`).
@@ -118,6 +131,11 @@ public final class RequestRouter: Sendable {
         }
         if case .vm(let vmId) = req.workspace, HelperTools.vmRelayed.contains(req.tool) {
             return await relayToVM(req, line: data, vmId: vmId)
+        }
+        if let vmControl, HelperTools.vmControl.contains(req.tool) {
+            var reply = await vmControl(req.id, req.tool, req.args)
+            reply.id = req.id
+            return reply
         }
         do {
             switch req.tool {
@@ -154,6 +172,7 @@ public final class RequestRouter: Sendable {
                     list = items.compactMap(\.stringValue)
                 }
                 await state.setNeverCapture(list)
+                await neverCaptureChanged?()
                 return .success(id: req.id)
             default:
                 return await runTool(req, peer: peer)

@@ -102,6 +102,43 @@ fn close_cut_rows(rt: &Arc<FondationRuntime>, thread_id: &str, run_id: &str) {
     }
 }
 
+/// After a Stop or a failure: closes the rows the thread's ended run left open (a reply still
+/// streaming, a command still running), as a restart does. A process that was stopped, crashed
+/// or never exits sends no closing row, and its typing cursor or spinner stayed forever
+/// (chat_chaos_e2e). Does nothing unless the thread's run is `Cancelled` or `Failed`.
+pub fn close_rows_of_ended_run(rt: &Arc<FondationRuntime>, thread_id: &str) {
+    let run_id = match rt
+        .store
+        .load_orchestrator_state()
+        .ok()
+        .and_then(|st| st.threads.get(thread_id).map(|t| t.run_state.clone()))
+    {
+        Some(RunState::Cancelled { run_id }) | Some(RunState::Failed { run_id, .. }) => run_id,
+        _ => return,
+    };
+    close_cut_rows(rt, thread_id, &run_id);
+}
+
+/// Once the process of `run_id` is gone and its events are handled: closes the rows of that run
+/// still open, unless the run is the thread's live or completed run. A stopped process can still
+/// report an unfinished row while the next turn already runs (the stale check only covers the
+/// thread's current run), and nothing would close it afterwards.
+pub fn close_rows_after_process_end(rt: &Arc<FondationRuntime>, thread_id: &str, run_id: &str) {
+    let state = rt
+        .store
+        .load_orchestrator_state()
+        .ok()
+        .and_then(|st| st.threads.get(thread_id).map(|t| t.run_state.clone()));
+    let Some(state) = state else {
+        return;
+    };
+    let ended_badly = matches!(&state, RunState::Cancelled { .. } | RunState::Failed { .. });
+    if current_run_id(&state) == Some(run_id) && !ended_badly {
+        return;
+    }
+    close_cut_rows(rt, thread_id, run_id);
+}
+
 /// The command that ends `state` after a restart, or `None` when the thread is not mid-run.
 pub fn recovery_command(thread_id: &str, state: &RunState) -> Option<OrchestrationCommand> {
     match state {

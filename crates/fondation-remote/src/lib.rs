@@ -744,6 +744,12 @@ impl FondationRuntime {
             OrchestrationCommand::CheckpointCaptured { .. }
                 | OrchestrationCommand::ProviderTurnFailed { .. }
         );
+        // A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
+        let closes_run = match &envelope.command {
+            OrchestrationCommand::CancelRun { thread_id, .. }
+            | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => Some(thread_id.clone()),
+            _ => None,
+        };
 
         let title_hook;
         let (receipt, effects) = {
@@ -867,6 +873,9 @@ impl FondationRuntime {
 
         if turn_ended {
             auto_settle::settle_merged_due(self, now_ms());
+        }
+        if let Some(thread_id) = closes_run {
+            boot_recovery::close_rows_of_ended_run(self, &thread_id);
         }
 
         match title_hook {
@@ -1393,6 +1402,8 @@ impl FondationRuntime {
                         "the agent returned without reporting the end of the turn",
                     )
                     .await;
+                    // Late rows of a stopped process close once it is gone (boot_recovery.rs).
+                    boot_recovery::close_rows_after_process_end(&self, &thread_id, &run_id);
                 }
                 drop(awake_guard);
             }

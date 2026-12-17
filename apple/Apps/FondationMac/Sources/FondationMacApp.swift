@@ -724,7 +724,7 @@ struct FondationMacRootView: View {
         }
         // FONDATION_BOT=<id> FONDATION_BOT_TAB=today|conversation|screen|journal|settings: a bot's page (captures).
         if let bid = env["FONDATION_BOT"] {
-            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .today
+            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .conversation
             openBot(bid, tab: tab)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openBot(bid, tab: tab) }
         }
@@ -1318,9 +1318,9 @@ struct FondationMacRootView: View {
         botHomeThreadIds.contains(id)
     }
 
-    /// Opens a bot's page on its Today tab, with its home thread ready behind the Conversation tab.
+    /// Opens a bot's page: its home thread, with the bot's name and status centered in the header.
     private func openBot(_ id: String, tab: BotTab? = nil) {
-        if let tab { botTab = tab } else if selectedBotId != id { botTab = .today }
+        if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
         selectedBotId = id
         page = .bot
         Task {
@@ -1970,7 +1970,10 @@ struct FondationMacRootView: View {
                         .foregroundStyle(T3.fgMuted(scheme))
                         .padding(.horizontal, 4)
                 }
-                if let t = store.selectedThread, columnPage == nil {
+                if page == .bot {
+                    // [bots] The bot's name and status are centered (overlay below); a back button on its profile.
+                    BotHeaderBack(tab: $botTab)
+                } else if let t = store.selectedThread, columnPage == nil {
                     // T3 : fil d'Ariane parent quand le thread est un sous-agent ou une branche.
                     if let pid = t.parentThreadId, let parent = store.shell?.activeThreads.first(where: { $0.id == pid }) {
                         Button { open(parent) } label: {
@@ -2037,6 +2040,9 @@ struct FondationMacRootView: View {
             }
             .padding(.leading, 20)
             .padding(.trailing, 12)
+            .overlay {
+                if page == .bot, let id = selectedBotId { BotHeaderPrincipal(store: store, botId: id, tab: $botTab) }
+            }
             // Issues / Pull requests : titre, recherche et contrôles dans la barre de 52 pt de la page.
             .frame(height: activityPageOwnsHeader ? 0 : 52)
             .opacity(activityPageOwnsHeader ? 0 : 1)
@@ -2045,7 +2051,7 @@ struct FondationMacRootView: View {
             .accessibilityHidden(activityPageOwnsHeader)
 
             if page == .bot, botTab == .conversation, let id = selectedBotId {
-                BotPageHeader(store: store, botId: id, tab: $botTab)
+                BotThreadIssueBar(store: store, botId: id)
             }
             ZStack(alignment: .topTrailing) {
                 if let page = columnPage {
@@ -2085,6 +2091,9 @@ struct FondationMacRootView: View {
                             ZStack(alignment: .bottom) {
                                 timeline(left: left, width: width)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    // [bots] The open cards the bottom panel asks for stay out of the thread.
+                                    .environment(\.timelineBotPanelRequestIds, page == .bot
+                                                 ? MacBotApprovalPanel.panelIds(store: store, botId: selectedBotId, page: shownPage) : nil)
                                 VStack(spacing: 0) {
                                     ThreadBannerStack(store: store, state: banners, children: childThreads,
                                                       onOpenItem: { id in scrollTarget = id },
@@ -2094,11 +2103,21 @@ struct FondationMacRootView: View {
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.bottom, 6)
+                                    if page == .bot, let bot = store.bots.first(where: { $0.id == selectedBotId }),
+                                       case let cards = BotApprovalQueue.openCards(bot, page: shownPage), !cards.isEmpty {
+                                        // [bots] An open approval card takes the composer's place (BotPage.swift).
+                                        MacBotApprovalPanel(store: store, bot: bot, cards: cards)
+                                            .frame(width: width)
+                                            .padding(.leading, left)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.bottom, 20)
+                                    } else {
                                     ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding) { composerCore() }
                                         .frame(width: width)
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.bottom, 20)
+                                    }
                                 }
                                 .background(alignment: .bottom) {
                                     // Fondu court, sous le composer seulement : au-dessus, le fil reste visible à
@@ -2393,6 +2412,8 @@ struct FondationMacRootView: View {
             .environment(\.colorScheme, scheme)
             .tint(T3.accent(scheme))
             .environment(\.timelineContext, TimelineContext(page: page))
+            .environment(\.timelineBotPanelRequestIds, page == nil || self.page != .bot ? nil
+                         : MacBotApprovalPanel.panelIds(store: store, botId: selectedBotId, page: page))
             .environment(\.markdownRunInTerminal, { cmd in TerminalRunQueue.run(cmd) })
             .environment(\.planSaveToWorkspace, { path, content in
                 guard let pid = store.currentPage?.thread.projectId else { return }
@@ -2432,6 +2453,7 @@ struct FondationMacRootView: View {
         key.combine(context.running)
         key.combine(context.checkpointOrdinals)
         key.combine(context.unreadSteerIds)
+        key.combine(self.page == .bot ? MacBotApprovalPanel.panelIds(store: store, botId: selectedBotId, page: page) : nil)
         key.combine(TimelineDebug.workingRunId(page))
         key.combine(store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
         model.contextKey = key.finalize()

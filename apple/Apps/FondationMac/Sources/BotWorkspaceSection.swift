@@ -22,6 +22,7 @@ private struct BotWorkspaceContent: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.botQuietFooters) private var quiet
     @State private var host: BotVMHost?
     @State private var vms: [BotVM] = []
     @State private var loaded = false
@@ -51,7 +52,8 @@ private struct BotWorkspaceContent: View {
     }
 
     var body: some View {
-        SSection("Workspace", subtitle: "Where the bot clicks and types: your session, or a macOS virtual machine of its own.", gap: 32) {
+        // The VM warnings are row details and stay on the profile's Advanced page (`botQuietFooters`).
+        SSection("Workspace", subtitle: quiet ? "" : "Where the bot clicks and types: your session, or a macOS virtual machine of its own.", gap: 32) {
             SRow("Works in", worksInDetail) {
                 BotWorkspaceSegments(inVM: inVM, vmEnabled: vmSupported || boundVMId != nil, busy: busy) { pickVM in
                     choose(vm: pickVM)

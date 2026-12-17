@@ -68,9 +68,10 @@ struct PadRoot: View {
             .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
             .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
             .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet))
+            .modifier(PadLaunchRouteTracker(nav: nav, store: store)) // écran d'ouverture (dernier fil)
             .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
             .task {
-                // [threads-B1] partage entrant au lancement ; « Choose project » vient avec la tâche 4.
+                // [threads-B1] partage entrant au lancement : l'accueil de Chats montre « Choose project ».
                 MobileThreadB1ShareInbox.shared.seedFromTestHook()
                 if MobileThreadB1ShareInbox.shared.current != nil { nav.route(.compose) }
             }
@@ -78,26 +79,33 @@ struct PadRoot: View {
 
     private var tabs: some View {
         let visible = nav.visibleTabs(hiddenTabsRaw: hiddenTabsRaw)
-        // Sélection bornée : un onglet qui vient d'être masqué n'est jamais sélectionné (SIGABRT UIKit).
-        let selection = Binding(get: { visible.contains(nav.tab) ? nav.tab : .chats },
-                                set: { nav.setTab($0, hiddenTabsRaw: hiddenTabsRaw) })
+        let projects = sidebarProjects
+        // Sélection bornée : un onglet masqué ou un projet absent de la barre n'est jamais sélectionné (SIGABRT UIKit).
+        let current = sidebarSelection(projects: projects)
+        let selection = Binding(get: { current }, set: { nav.select($0, hiddenTabsRaw: hiddenTabsRaw) })
         return TabView(selection: selection) {
-            // Chats reste toujours visible, sauf si toutes les sections sont masquées (il montre alors NoTabs).
-            Tab("Chats", systemImage: "text.bubble", value: PadTab.chats) { chatsTab }
-            Tab("Bots", systemImage: "sparkles", value: PadTab.bots) {
+            // Chats (tous les fils) reste dans la barre d'onglets ; les projets ne sont que dans la barre latérale.
+            Tab("Chats", systemImage: "text.bubble", value: PadSidebarItem.allChats) { chatsTab(.allChats, current) }
+            TabSection("Projects") {
+                ForEach(projects) { p in
+                    Tab(p.name, systemImage: "folder", value: PadSidebarItem.project(p.id)) { chatsTab(.project(p.id), current) }
+                        .defaultVisibility(.hidden, for: .tabBar)
+                }
+            }
+            Tab("Bots", systemImage: "sparkles", value: PadSidebarItem.tab(.bots)) {
                 NavigationStack { MobileBotsList(store: store) }
             }
             if visible.contains(.pullRequests) {
                 // Pile propre à l'écran : pas de NavigationStack autour.
-                Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadTab.pullRequests) { MobilePullRequestsTab(store: store) }
+                Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadSidebarItem.tab(.pullRequests)) { MobilePullRequestsTab(store: store) }
             }
             if visible.contains(.issues) {
-                Tab("Issues", systemImage: "exclamationmark.circle", value: PadTab.issues) { PadIssuesTab(store: store) }
+                Tab("Issues", systemImage: "exclamationmark.circle", value: PadSidebarItem.tab(.issues)) { PadIssuesTab(store: store) }
             }
             if visible.contains(.usage) {
-                Tab("Usage", systemImage: "chart.bar", value: PadTab.usage) { MobileUsageScreen(store: store) }
+                Tab("Usage", systemImage: "chart.bar", value: PadSidebarItem.tab(.usage)) { MobileUsageScreen(store: store) }
             }
-            Tab("Settings", systemImage: "gearshape", value: PadTab.settings) {
+            Tab("Settings", systemImage: "gearshape", value: PadSidebarItem.tab(.settings)) {
                 MobileSettingsTab(store: store, onClose: { nav.setTab(.chats, hiddenTabsRaw: hiddenTabsRaw) })
             }
             .tabPlacement(.pinned)
@@ -105,27 +113,35 @@ struct PadRoot: View {
         .tabViewStyle(.sidebarAdaptable)
     }
 
-    /// Contenu provisoire de Chats (tâche 4 : `NavigationSplitView`) : liste des fils, pages poussées
-    /// par les routes d'écran (`nav.chatsPath`).
-    private var chatsTab: some View {
-        NavigationStack(path: $nav.chatsPath) {
-            Group {
-                if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
-                    // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
-                    MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
-                        .navigationTitle("Navigation")
-                        .navigationBarTitleDisplayMode(.inline)
-                } else {
-                    MobileChatsListScreen(store: store, onOpen: { nav.route(.openThread($0)) }, onCompose: { nav.route(.compose) })
-                }
+    /// Projets de la barre latérale : les 8 plus récents, plus le projet filtré s'il n'en fait pas partie.
+    private var sidebarProjects: [Project] {
+        let all = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads)
+        var shown = Array(all.prefix(8))
+        if let f = nav.chatsProjectFilter, !shown.contains(where: { $0.id == f }), let p = all.first(where: { $0.id == f }) {
+            shown.append(p)
+        }
+        return shown
+    }
+
+    /// Entrée sélectionnée affichable : un filtre sans entrée dans la barre (« Chats » sans projet) donne Chats.
+    private func sidebarSelection(projects: [Project]) -> PadSidebarItem {
+        let item = nav.sidebarItem(hiddenTabsRaw: hiddenTabsRaw)
+        if case .project(let id) = item, !projects.contains(where: { $0.id == id }) { return .allChats }
+        return item
+    }
+
+    /// Chats : la liste et son détail (`PadChatsTab`), ou « All sections are hidden ». Seule l'entrée
+    /// affichée garde un détail en vie (une entrée par projet partage le même modèle de navigation).
+    @ViewBuilder private func chatsTab(_ item: PadSidebarItem, _ current: PadSidebarItem) -> some View {
+        if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
+            // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
+            NavigationStack {
+                MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
+                    .navigationTitle("Navigation")
+                    .navigationBarTitleDisplayMode(.inline)
             }
-            .navigationDestination(for: MobileRoute.self) { route in
-                if case .screen(let r) = route {
-                    MobileScreensDestination(store: store, route: r) { nav.route(.compose) }
-                } else {
-                    let _ = assertionFailure("chatsPath only holds .screen routes: \(route)")
-                }
-            }
+        } else {
+            PadChatsTab(store: store, voice: voice, active: item == current)
         }
     }
 

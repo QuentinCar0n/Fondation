@@ -90,7 +90,7 @@ struct PadEntryBridge: ViewModifier {
                     }
                     return
                 }
-                // [threads-B1] partage entrant ; le choix du projet (« Choose project ») vient avec la tâche 4.
+                // [threads-B1] partage entrant : l'accueil de Chats montre « Choose project » (PadChatsTab).
                 if MobileThreadB1ShareInbox.shared.handle(url: url) { nav.route(.compose) }
             }
     }

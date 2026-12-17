@@ -64,6 +64,13 @@ struct MobileChatsSections {
     }
 }
 
+/// Width of the chats list, measured on the list (`onGeometryChange`), not the screen. Observable:
+/// the row metrics read during the list body, so a new width rebuilds the rows. 390 until measured.
+@MainActor @Observable final class MobileChatsListWidth {
+    static let shared = MobileChatsListWidth()
+    var width: CGFloat = 390
+}
+
 /// Fixed row heights (constant list cell heights while scrolling): one title line by default,
 /// two only with Settings > Thread rows > Title "Wrap to two lines" and a title that does not fit.
 @MainActor
@@ -80,7 +87,7 @@ enum MobileChatRowMetrics {
         var lines = 1
         if wraps {
             // Padding 20 + 20, status column, spacing, provider mark 14 + 6, pin and host pressure marks.
-            var available = UIScreen.main.bounds.width - 40 - (context == .project ? 24 + 12 : 12 + 10) - 20
+            var available = MobileChatsListWidth.shared.width - 40 - (context == .project ? 24 + 12 : 12 + 10) - 20
             if r.thread.pinned == true && context != .flat { available -= 16 }
             if r.thread.runState.isWorking { available -= 22 }
             if width(r.thread.title) > available { lines = 2 }

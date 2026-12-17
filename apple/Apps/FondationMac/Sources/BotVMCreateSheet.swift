@@ -163,8 +163,10 @@ struct BotVMCreateSheet: View {
                 if vm.state == .downloading || vm.state == .installing || vm.state == .created {
                     if let p = vm.progress {
                         ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                            .accessibilityLabel("Install progress")
                     } else {
                         ProgressView().progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                            .accessibilityLabel("Install progress")
                     }
                 }
                 Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
@@ -184,8 +186,9 @@ struct BotVMCreateSheet: View {
                     }
                     .disabled(busy)
                 }
+                // Esc closes it; the install goes on.
                 SButton("Close", prominent: true) { onDone() }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(.cancelAction)
             }
         }
     }

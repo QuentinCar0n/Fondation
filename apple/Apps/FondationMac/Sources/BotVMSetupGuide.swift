@@ -13,6 +13,9 @@ struct BotVMSetupGuide: View {
     @State private var loaded = false
     @State private var busy = false
     @State private var error: String?
+    /// "Open the VM window" in flight (it may wait for the VM to boot): cancelled when the guide
+    /// closes, so no window opens after "Later".
+    @State private var openTask: Task<Void, Never>?
 
     static let steps = [
         "Finish Setup Assistant: create a user account. You can skip signing in with an Apple Account.",
@@ -56,7 +59,10 @@ struct BotVMSetupGuide: View {
             }
             HStack {
                 Spacer()
-                SButton("Later") { onDone() }
+                SButton("Later") {
+                    openTask?.cancel()
+                    onDone()
+                }
                     .keyboardShortcut(.cancelAction)
                 SButton("Done", prominent: vm?.guestReady == true) { onDone() }
                     .keyboardShortcut(.defaultAction)
@@ -64,6 +70,7 @@ struct BotVMSetupGuide: View {
             }
         }
         .task(id: vmId) { await poll() }
+        .onDisappear { openTask?.cancel() }
     }
 
     // MARK: Checks
@@ -103,7 +110,7 @@ struct BotVMSetupGuide: View {
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(T3.fg(scheme).opacity(0.08)))
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 4 }
-                .accessibilityHidden(true)
+                .accessibilityLabel("Step \(n)")
             content()
             Spacer(minLength: 0)
         }
@@ -116,7 +123,7 @@ struct BotVMSetupGuide: View {
         guard let vm, vm.allowsActions, !busy else { return }
         busy = true
         error = nil
-        Task {
+        openTask = Task {
             var failure: BotVMAPIError?
             if vm.state != .running {
                 if case .failure(let e) = await store.startBotVM(vm.id) { failure = e }
@@ -132,6 +139,7 @@ struct BotVMSetupGuide: View {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            if Task.isCancelled { busy = false; return }
             if failure == nil, case .failure(let e) = await store.showBotVM(vm.id) { failure = e }
             error = failure?.message
             busy = false

@@ -43,10 +43,16 @@ private struct BotWorkspaceContent: View {
     private var vmSupported: Bool { host?.supported == true }
     /// VMs this bot may pick: free, or already its own.
     private var choices: [BotVM] { vms.filter { $0.boundBotId == nil || $0.boundBotId == bot.id } }
+    /// Why "Virtual machine" is off: the host's reason, or a fixed line when the host was not read.
+    private var worksInDetail: String {
+        guard loaded else { return "" }
+        guard let host else { return BotWorkspaceTexts.unavailable }
+        return host.supported ? "" : (host.reason ?? "")
+    }
 
     var body: some View {
         SSection("Workspace", subtitle: "Where the bot clicks and types: your session, or a macOS virtual machine of its own.", gap: 32) {
-            SRow("Works in", vmSupported || host == nil ? "" : (host?.reason ?? "")) {
+            SRow("Works in", worksInDetail) {
                 BotWorkspaceSegments(inVM: inVM, vmEnabled: vmSupported || boundVMId != nil, busy: busy) { pickVM in
                     choose(vm: pickVM)
                 }
@@ -69,7 +75,7 @@ private struct BotWorkspaceContent: View {
         .task(id: "\(store.baseURL.absoluteString)|\(bot.id)") { await poll() }
         .sheet(isPresented: $creating) {
             if let host {
-                BotVMCreateSheet(store: store, host: host, onCreated: { vm in bind(vm.id) }, onDone: { creating = false; Task { await refresh() } })
+                BotVMCreateSheet(store: store, host: host, onCreated: { vm in bind(vm.id, queued: true) }, onDone: { creating = false; Task { await refresh() } })
             }
         }
         .sheet(item: Binding(get: { setupVMId.map(BotVMSheetID.init) }, set: { setupVMId = $0?.id })) { item in
@@ -123,6 +129,7 @@ private struct BotWorkspaceContent: View {
             .accessibilityElement(children: .contain)
             if let p = vm.progress, vm.state == .downloading || vm.state == .installing {
                 ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                    .accessibilityLabel("Install progress")
             }
             if vm.guestOutdated {
                 BotVMNotice(text: BotVMSetupGuide.outdatedText)
@@ -156,7 +163,8 @@ private struct BotWorkspaceContent: View {
             default:
                 EmptyView()
             }
-            if vm.state != .running, vm.state != .starting, vm.state != .stopping {
+            // The helper deletes a VM only when it is created, stopped or failed.
+            if vm.state == .created || vm.state == .stopped || vm.state == .failed {
                 SSmallButton("Delete", destructive: true) { confirmDelete = true }
             }
         }
@@ -175,9 +183,10 @@ private struct BotWorkspaceContent: View {
         }
     }
 
-    private func bind(_ vmId: String) {
+    private func bind(_ vmId: String, queued: Bool = false) {
         guard vmId != boundVMId else { return }
-        act { await store.setBotWorkspace(bot.id, .vm(vmId)) }
+        let work: @MainActor () async -> Result<Void, BotVMAPIError> = { await store.setBotWorkspace(bot.id, .vm(vmId)) }
+        if queued { actWhenFree(work) } else { act(work) }
     }
 
     /// The daemon refuses to delete a bot's workspace: the bot goes back to the session first.
@@ -185,13 +194,33 @@ private struct BotWorkspaceContent: View {
         guard let id = boundVMId else { return }
         act {
             if case .failure(let e) = await store.setBotWorkspace(bot.id, .session) { return .failure(e) }
-            wantsVM = true
-            return await store.deleteBotVM(id)
+            if case .failure(let e) = await store.deleteBotVM(id) {
+                // Never leave the bot in your session while its VM still exists.
+                _ = await store.setBotWorkspace(bot.id, .vm(id))
+                wantsVM = false
+                return .failure(e)
+            }
+            // The segment shows what the daemon stored: Session.
+            wantsVM = false
+            return .success(())
         }
     }
 
     private func act(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
         guard !busy else { return }
+        run(work)
+    }
+
+    /// `act` that waits for the action in flight instead of being dropped (the bind of a VM made
+    /// in the create sheet).
+    private func actWhenFree(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
+        Task {
+            while busy { try? await Task.sleep(for: .milliseconds(200)) }
+            run(work)
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
         busy = true
         error = nil
         Task {
@@ -221,6 +250,7 @@ private struct BotWorkspaceContent: View {
             let moving = vms.contains { BotVMLook.isMoving($0) }
             try? await Task.sleep(for: .seconds(moving ? 2 : 10))
             if Task.isCancelled { return }
+            if host == nil { host = await store.botVMHost() }
             if inVM && !busy { vms = await store.botVMs() }
         }
     }
@@ -234,6 +264,11 @@ private struct BotWorkspaceContent: View {
         Text(verbatim: text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+/// Fixed texts of the Workspace section.
+enum BotWorkspaceTexts {
+    static let unavailable = "Virtual machines are not available right now."
 }
 
 /// Identifiable wrapper for `.sheet(item:)`.
@@ -356,7 +391,8 @@ struct BotVMHeaderStatus: View {
             vm = nil
             guard let vmId else { return }
             while !Task.isCancelled {
-                vm = await store.botVM(vmId)
+                // A failed read keeps the last status shown.
+                if let fresh = await store.botVM(vmId) { vm = fresh }
                 let moving = vm.map(BotVMLook.isMoving) ?? false
                 try? await Task.sleep(for: .seconds(moving ? 2 : 5))
             }

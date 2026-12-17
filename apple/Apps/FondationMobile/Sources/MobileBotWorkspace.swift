@@ -44,6 +44,7 @@ private struct MobileBotWorkspaceContent: View {
     private var choices: [BotVM] { vms.filter { $0.boundBotId == nil || $0.boundBotId == bot.id } }
 
     private var footer: String {
+        if loaded, host == nil { return "Virtual machines are not available right now." }
         if let host, !host.supported, let reason = host.reason, !reason.isEmpty { return reason }
         return "Where the bot clicks and types: your Mac's session, or a macOS virtual machine of its own."
     }
@@ -68,7 +69,7 @@ private struct MobileBotWorkspaceContent: View {
         .task(id: "\(store.baseURL.absoluteString)|\(bot.id)") { await poll() }
         .sheet(isPresented: $creating) {
             if let host {
-                MobileBotVMCreateSheet(store: store, host: host, onCreated: { bind($0.id) }) {
+                MobileBotVMCreateSheet(store: store, host: host, onCreated: { bind($0.id, queued: true) }) {
                     creating = false
                     Task { await refresh() }
                 }
@@ -124,6 +125,7 @@ private struct MobileBotWorkspaceContent: View {
             .accessibilityElement(children: .combine)
             if let p = vm.progress, vm.state == .downloading || vm.state == .installing {
                 ProgressView(value: min(max(p, 0), 1)).tint(T3M.fg.opacity(0.7))
+                    .accessibilityLabel("Install progress")
             }
             if vm.guestOutdated {
                 MobileBotVMNotice(text: MobileBotWorkspaceSection.outdatedText)
@@ -161,10 +163,11 @@ private struct MobileBotWorkspaceContent: View {
                 EmptyView()
             }
             Spacer(minLength: 0)
-            if vm.state != .running, vm.state != .starting, vm.state != .stopping {
+            // The helper deletes a VM only when it is created, stopped or failed.
+            if vm.state == .created || vm.state == .stopped || vm.state == .failed {
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Text("Delete").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.danger)
-                        .padding(.horizontal, 6).frame(minHeight: 34)
+                        .padding(.horizontal, 6).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(busy)
@@ -184,9 +187,10 @@ private struct MobileBotWorkspaceContent: View {
         }
     }
 
-    private func bind(_ vmId: String) {
+    private func bind(_ vmId: String, queued: Bool = false) {
         guard vmId != boundVMId else { return }
-        act { await store.setBotWorkspace(bot.id, .vm(vmId)) }
+        let work: @MainActor () async -> Result<Void, BotVMAPIError> = { await store.setBotWorkspace(bot.id, .vm(vmId)) }
+        if queued { actWhenFree(work) } else { act(work) }
     }
 
     /// The daemon refuses to delete a bot's workspace: the bot goes back to the session first.
@@ -194,13 +198,33 @@ private struct MobileBotWorkspaceContent: View {
         guard let id = boundVMId else { return }
         act {
             if case .failure(let e) = await store.setBotWorkspace(bot.id, .session) { return .failure(e) }
-            wantsVM = true
-            return await store.deleteBotVM(id)
+            if case .failure(let e) = await store.deleteBotVM(id) {
+                // Never leave the bot in your session while its VM still exists.
+                _ = await store.setBotWorkspace(bot.id, .vm(id))
+                wantsVM = false
+                return .failure(e)
+            }
+            // The segment shows what the daemon stored: Session.
+            wantsVM = false
+            return .success(())
         }
     }
 
     private func act(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
         guard !busy else { return }
+        run(work)
+    }
+
+    /// `act` that waits for the action in flight instead of being dropped (the bind of a VM made
+    /// in the create sheet).
+    private func actWhenFree(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
+        Task {
+            while busy { try? await Task.sleep(for: .milliseconds(200)) }
+            run(work)
+        }
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Result<Void, BotVMAPIError>) {
         busy = true
         error = nil
         Task {
@@ -227,6 +251,7 @@ private struct MobileBotWorkspaceContent: View {
             let moving = vms.contains { MobileBotVMLook.isMoving($0) }
             try? await Task.sleep(for: .seconds(moving ? 2 : 10))
             if Task.isCancelled { return }
+            if host == nil { host = await store.botVMHost() }
             if inVM && !busy { vms = await store.botVMs() }
         }
     }
@@ -271,7 +296,7 @@ struct MobileBotWorkspaceSegments: View {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(selected ? T3M.fg : T3M.muted)
-                .frame(maxWidth: .infinity, minHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(selected ? T3M.fg.opacity(0.14) : .clear))
                 .contentShape(Capsule())
         }
@@ -476,8 +501,10 @@ struct MobileBotVMCreateSheet: View {
                 if !isInstalled, vm.state == .downloading || vm.state == .installing || vm.state == .created {
                     if let p = vm.progress {
                         ProgressView(value: min(max(p, 0), 1)).tint(T3M.fg.opacity(0.7))
+                            .accessibilityLabel("Install progress")
                     } else {
                         ProgressView().progressViewStyle(.linear).tint(T3M.fg.opacity(0.7))
+                            .accessibilityLabel("Install progress")
                     }
                 }
                 Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(T3M.muted)

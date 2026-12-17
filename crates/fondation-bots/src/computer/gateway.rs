@@ -303,6 +303,19 @@ impl ToolGate for SupervisorToolGate {
         stored_turn_bot(self.rt()?, turn).ok()
     }
 
+    async fn team(&self, turn: &NativeTurnRef, tool: &str, args: Value) -> (String, bool) {
+        let Some(rt) = self.rt() else {
+            return (HELPER_UNAVAILABLE_TEXT.to_string(), true);
+        };
+        let now = chrono::Utc::now().timestamp_millis();
+        let v = crate::team::call_team_tool(&rt.team, &turn.bot, tool, &args, now).await;
+        let text = v["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        (text, v["isError"].as_bool().unwrap_or(true))
+    }
+
     fn journal(&self, turn: &NativeTurnRef, entry: NativeJournal) {
         let Some(rt) = self.rt() else {
             tracing::warn!(bot_id = %turn.bot.id, "bot_journal_write_failed");

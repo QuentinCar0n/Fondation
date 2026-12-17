@@ -3,7 +3,8 @@
 //! OpenAI and xAI get the twelve `fondation-computer` tools as functions. Anthropic gets its
 //! `computer_toolset_20260801` (members like `left_click`, translated here to the P1 tools)
 //! plus the accessibility and app tools that have no member. Every vendor also gets the three
-//! local tools `shell`, `read_file` and `write_file`.
+//! local tools `shell`, `read_file` and `write_file`, then the team tools `bot_list` and
+//! `bot_send` (P4: not computer actions, no policy, card or journal row).
 
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use serde_json::{Map, Value, json};
 use super::wire::ToolCall;
 use crate::computer::{ToolSpec, computer_tool_specs};
 use crate::model::NativeVendor;
+use crate::team::{is_team_tool, team_tool_specs};
 
 /// Tools sent with every request of a turn.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,6 +151,7 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     };
     let mut custom = custom;
     custom.extend(local_tool_specs());
+    custom.extend(team_tool_specs());
     ToolCatalog {
         custom,
         anthropic_toolset,
@@ -209,6 +212,11 @@ pub enum Routed {
         path: String,
         content: String,
     },
+    /// `bot_list` or `bot_send` (P4), run by the team, not the computer chain.
+    Team {
+        tool: String,
+        args: Value,
+    },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
 }
@@ -242,6 +250,11 @@ impl std::fmt::Debug for Routed {
                 .debug_struct("WriteFile")
                 .field("path", &chars(path))
                 .field("content", &chars(content))
+                .finish(),
+            Routed::Team { tool, args } => f
+                .debug_struct("Team")
+                .field("tool", tool)
+                .field("arg_keys", &keys(args))
                 .finish(),
             Routed::Invalid(m) => f.debug_tuple("Invalid").field(&chars(m)).finish(),
         }
@@ -462,6 +475,13 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
             object(name, input)?;
             Ok(computer(n, input.clone()))
         }
+        n if is_team_tool(n) => {
+            object(name, input)?;
+            Ok(Routed::Team {
+                tool: n.to_string(),
+                args: input.clone(),
+            })
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }
@@ -572,8 +592,27 @@ mod tests {
                 "window_focus",
                 "shell",
                 "read_file",
-                "write_file"
+                "write_file",
+                "bot_list",
+                "bot_send"
             ]
+        );
+    }
+
+    #[test]
+    fn team_tools_route_to_the_team() {
+        let call = ToolCall {
+            id: "c1".into(),
+            name: "bot_send".into(),
+            toolset: None,
+            input: json!({"botId": "bot_b", "message": "hi"}),
+        };
+        assert_eq!(
+            route(&call),
+            Routed::Team {
+                tool: "bot_send".into(),
+                args: json!({"botId": "bot_b", "message": "hi"}),
+            }
         );
     }
 
@@ -582,7 +621,7 @@ mod tests {
         for v in [NativeVendor::Openai, NativeVendor::Xai] {
             let c = catalog_for(v);
             assert!(!c.anthropic_toolset);
-            assert_eq!(c.custom.len(), 15);
+            assert_eq!(c.custom.len(), 17);
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();
             for s in computer_tool_specs() {
                 assert!(names.contains(&s.name), "{}", s.name);

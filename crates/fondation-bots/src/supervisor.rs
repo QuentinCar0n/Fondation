@@ -333,6 +333,8 @@ pub struct BotSupervisor {
     /// Told about every finished turn (`set_reply_hook`): sends the report back on the
     /// channel the entry came from.
     reply_hook: OnceLock<Arc<dyn TurnReplyHook>>,
+    /// Bot team (`set_team`): told about a global stop.
+    team: OnceLock<Arc<crate::team::TeamService>>,
 }
 
 fn engine_kind(engine: &BotEngine) -> &'static str {
@@ -483,6 +485,7 @@ impl BotSupervisor {
             helper_probe_ms: Mutex::default(),
             overheads_us: Mutex::default(),
             reply_hook: OnceLock::new(),
+            team: OnceLock::new(),
         })
     }
 
@@ -492,6 +495,20 @@ impl BotSupervisor {
     pub fn set_reply_hook(&self, hook: Arc<dyn TurnReplyHook>) {
         if self.reply_hook.set(hook).is_err() {
             tracing::warn!("bot_reply_hook_already_set");
+        }
+    }
+
+    /// Sets the bot team: a `bot_send` wakes its recipient's loop here, and a global stop
+    /// fails every pending `bot` entry and halts every open chain. Set once.
+    pub fn set_team(&self, team: Arc<crate::team::TeamService>) {
+        let me = self.me.clone();
+        team.set_wake(Box::new(move |bot_id: &str| {
+            if let Some(s) = me.upgrade() {
+                s.notify(bot_id);
+            }
+        }));
+        if self.team.set(team).is_err() {
+            tracing::warn!("bot_team_already_set");
         }
     }
 
@@ -731,6 +748,13 @@ impl BotSupervisor {
                     result = Err(e);
                 }
             }
+        }
+        // Bot-to-bot chains stop with everything else (the stop-all route and the helper's
+        // Stop both land here): Resume relaunches none of them.
+        if let Some(team) = self.team.get()
+            && let Err(e) = team.on_global_stop(now).await
+        {
+            tracing::warn!(error = %e, "bot_team_stop_failed");
         }
         self.host.publish(BotEvent::Stopped { stopped: true });
         if let Some(me) = self.me.upgrade() {

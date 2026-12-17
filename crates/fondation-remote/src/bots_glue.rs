@@ -1072,6 +1072,14 @@ pub fn install_full(
         Arc::clone(&helper),
     );
     supervisor.set_reply_hook(channels.clone());
+    // Bot team (P4): the room and notices need the daemon's team host (Task 4); until then
+    // the detached host drops them (logged).
+    let team = Arc::new(fondation_bots::team::TeamService::new(
+        Arc::clone(&rt.store),
+        Arc::clone(&store),
+        Arc::new(fondation_bots::team::DetachedTeamHost),
+    ));
+    supervisor.set_team(Arc::clone(&team));
     let bots = BotsRuntime {
         store,
         helper,
@@ -1084,6 +1092,7 @@ pub fn install_full(
         screens: Arc::new(ScreenSlots::new()),
         ledger,
         channels,
+        team,
     };
     gate.install(bots.clone());
     if rt.bots.set(bots.clone()).is_err() {

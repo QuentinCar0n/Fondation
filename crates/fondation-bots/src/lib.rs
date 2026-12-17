@@ -73,4 +73,7 @@ pub struct BotsRuntime {
     /// Every channel of every bot (P3): settings, polls and replies. Also the supervisor's
     /// reply hook.
     pub channels: Arc<channels::hub::ChannelHub>,
+    /// Bot team (P4): `bot_list`, `bot_send` and the chain guard. Also set on the
+    /// supervisor (`set_team`), which wakes recipients and fails bot entries on a global stop.
+    pub team: Arc<team::TeamService>,
 }

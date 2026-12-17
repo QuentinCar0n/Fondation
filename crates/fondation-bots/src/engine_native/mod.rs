@@ -463,7 +463,14 @@ impl TurnEngine for NativeEngine {
             // `BotLimits` holds dollars; the loop compares in cents (`limit_cents`).
             max_cost_usd_per_day: ctx.bot.limits.max_cost_usd_per_day,
         };
-        let entry_text = first_user_message(&ctx.entry);
+        // A message from another bot (P4) starts with the team preamble: it is data.
+        let entry_text = match crate::team::entry_context(
+            &crate::store::BotStore::new(self.deps.store.clone()),
+            &ctx.entry,
+        ) {
+            Some(t) => format!("{}\n\n{}", t.preamble, first_user_message(&ctx.entry)),
+            None => first_user_message(&ctx.entry),
+        };
         tracing::info!(
             bot_id = %bot_id,
             vendor = vendor.slug(),

@@ -69,7 +69,9 @@ async fn sends_documented_request_shape() {
             "window_focus",
             "shell",
             "read_file",
-            "write_file"
+            "write_file",
+            "bot_list",
+            "bot_send"
         ]
     );
     assert!(tools[1]["input_schema"].is_object() && tools[1]["description"].is_string());

@@ -2,7 +2,8 @@
 //!
 //! `POST /mcp/computer/{thread_id}` with the bearer token. A `tools/call` runs through the
 //! gateway shared with the native engine ([`super::gateway`]): policy, card, helper call,
-//! journal and action counter.
+//! journal and action counter. The team tools `bot_list` and `bot_send` are served here too,
+//! but they are not computer actions: no policy, no card, no journal row ([`crate::team`]).
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use crate::BotsRuntime;
 use crate::computer::gateway::{NOT_HOME_THREAD, call_in_thread, text_result};
 use crate::computer::tools::{AX_FIRST_RULE, computer_tool_specs};
+use crate::team::{call_team_tool, is_team_tool, team_tool_specs};
 
 pub use crate::computer::gateway::{call_tool, sanitize_target};
 
@@ -50,6 +52,7 @@ fn instructions() -> String {
 fn tool_list() -> Value {
     computer_tool_specs()
         .into_iter()
+        .chain(team_tool_specs())
         .map(|s| {
             json!({
                 "name": s.name,
@@ -104,6 +107,10 @@ async fn tools_call(rt: &BotsRuntime, thread_id: &str, params: &Value) -> Value 
             return text_result("The bot store is not available.", true);
         }
     };
+    if is_team_tool(name) {
+        let now = chrono::Utc::now().timestamp_millis();
+        return call_team_tool(&rt.team, &bot, name, &args, now).await;
+    }
     call_in_thread(rt, &bot, thread_id, name, &args, None)
         .await
         .mcp
@@ -386,7 +393,8 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::OK);
         let tools = v["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 12);
+        // The twelve computer tools, then the two team tools.
+        assert_eq!(tools.len(), 14);
         assert_eq!(tools[0]["name"], "screenshot");
         assert_eq!(tools[11]["name"], "window_focus");
         assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
@@ -2717,5 +2725,141 @@ mod tests {
         assert!(t.host.answer_card(&card.request_id, false, None));
         call.await.unwrap();
         assert_eq!(turn.card_waits.load(Ordering::SeqCst), 0);
+    }
+
+    // Team tools (P4 Task 3).
+
+    /// A (Supervised) reaches B; A runs a turn for an app entry.
+    fn team_rig() -> (tempfile::TempDir, TestRuntime) {
+        let (d, t) = rig();
+        let mut b = test_bot(BOT_B, "thread_b");
+        b.name = "B".into();
+        t.rt.store.create_bot(&b).unwrap();
+        t.rt.team
+            .set_settings(
+                BOT,
+                crate::team::TeamSettings {
+                    reachable: vec![BOT_B.into()],
+                },
+            )
+            .unwrap();
+        let e =
+            t.rt.store
+                .push_inbox(
+                    NewInboxEntry {
+                        bot_id: BOT.into(),
+                        source: InboxSource::App,
+                        source_ref: None,
+                        coalesce_key: None,
+                        body: "ask B".into(),
+                        origin: crate::inbox::InboxOrigin::Local,
+                    },
+                    1,
+                )
+                .unwrap()
+                .entry()
+                .clone();
+        t.rt.store.mark_running(&e.id, 2).unwrap();
+        (d, t)
+    }
+
+    #[tokio::test]
+    async fn tools_list_on_home_thread_includes_team_tools() {
+        let (_d, t) = rig();
+        let (_, v) = post(
+            &t,
+            THREAD,
+            Some(&bearer()),
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        )
+        .await;
+        let names: Vec<&str> = v["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(names.contains(&"bot_list") && names.contains(&"bot_send"));
+        for s in computer_tool_specs() {
+            assert!(names.contains(&s.name), "{}", s.name);
+        }
+    }
+
+    #[tokio::test]
+    async fn bot_send_skips_computer_policy() {
+        let (_d, t) = team_rig();
+        assert_eq!(bot(&t).mode, crate::model::BotMode::Supervised);
+        let (s, v) = post(
+            &t,
+            THREAD,
+            Some(&bearer()),
+            call(
+                1,
+                "bot_send",
+                json!({"botId": BOT_B, "message": "check the build"}),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let r = &v["result"];
+        assert_eq!(r["isError"], false, "{r}");
+        let text = text_of(r);
+        assert!(
+            text.starts_with("Sent to B (message 1/10 of this chain). inboxId=inb_"),
+            "{text}"
+        );
+        assert!(t.host.cards.lock().is_empty());
+        assert!(journal(&t).is_empty());
+        assert!(
+            t.rt.store
+                .journal_page(BOT_B, None, 50, None)
+                .unwrap()
+                .is_empty()
+        );
+        let id = text.rsplit("inboxId=").next().unwrap();
+        let e = t.rt.store.get_inbox(id).unwrap().unwrap();
+        assert_eq!(e.bot_id, BOT_B);
+        assert_eq!(e.source, InboxSource::Bot);
+        assert_eq!(e.source_ref.as_deref(), Some(BOT));
+        assert_eq!(e.body, "check the build");
+    }
+
+    #[tokio::test]
+    async fn bot_send_error_is_mcp_error_text() {
+        let (_d, t) = team_rig();
+        let (_, v) = post(
+            &t,
+            THREAD,
+            Some(&bearer()),
+            call(1, "bot_send", json!({"botId": "bot_x", "message": "hi"})),
+        )
+        .await;
+        assert_eq!(v["result"]["isError"], true);
+        assert!(text_of(&v["result"]).starts_with("not_found:"), "{v}");
+    }
+
+    #[tokio::test]
+    async fn bot_list_shows_only_reachable_peers() {
+        let (_d, t) = team_rig();
+        t.rt.store
+            .create_bot(&test_bot("bot_c", "thread_c"))
+            .unwrap();
+        let (_, v) = post(&t, THREAD, Some(&bearer()), call(1, "bot_list", json!({}))).await;
+        assert_eq!(v["result"]["isError"], false);
+        let peers: Value = serde_json::from_str(&text_of(&v["result"])).unwrap();
+        let peers = peers.as_array().unwrap();
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0]["id"], BOT_B);
+        // B reaches nobody.
+        t.rt.mcp_tokens.preset("thread_b", TEST_MCP_TOKEN);
+        let (_, v) = post(
+            &t,
+            "thread_b",
+            Some(&bearer()),
+            call(2, "bot_list", json!({})),
+        )
+        .await;
+        assert_eq!(text_of(&v["result"]), crate::team::NO_PEERS_TEXT);
+        assert!(journal(&t).is_empty());
     }
 }

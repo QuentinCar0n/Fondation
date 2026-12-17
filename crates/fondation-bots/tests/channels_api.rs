@@ -157,6 +157,12 @@ impl Rig {
             imessage_supported,
         });
         supervisor.set_reply_hook(channels.clone());
+        let team = Arc::new(fondation_bots::team::TeamService::new(
+            fs.clone(),
+            store.clone(),
+            Arc::new(fondation_bots::team::DetachedTeamHost),
+        ));
+        supervisor.set_team(team.clone());
         let rt = BotsRuntime {
             store,
             helper,
@@ -169,6 +175,7 @@ impl Rig {
             screens: Arc::new(ScreenSlots::new()),
             ledger: Arc::new(CostLedger::new(fs.clone())),
             channels,
+            team,
         };
         Self {
             tg,

@@ -105,6 +105,8 @@ public struct VMStatus: Codable, Equatable, Sendable {
     public var guestOutdated: Bool
     public var accessibility: Bool?
     public var screenRecording: Bool?
+    /// Nil until a guest helper that reports it connects (older guests never do).
+    public var inputMonitoring: Bool?
     public var error: String?
 }
 

@@ -11,7 +11,7 @@ import os
 /// checklist follows them live, with "Connected to Fondation" for the host link. The helper
 /// keeps serving in guest mode meanwhile; closing the window changes nothing.
 @MainActor
-final class GuestSetup: NSObject {
+final class GuestSetup: NSObject, NSWindowDelegate {
     static let argument = "guest-setup"
     static let shared = GuestSetup()
 
@@ -40,11 +40,17 @@ final class GuestSetup: NSObject {
         refresh()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        if timer == nil {
+        if timer == nil, window != nil {
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated { GuestSetup.shared.refresh() }
             }
         }
+    }
+
+    /// No refresh while the window is closed; showing it again restarts the timer.
+    func windowWillClose(_ notification: Notification) {
+        timer?.invalidate()
+        timer = nil
     }
 
     private func refresh() {
@@ -61,7 +67,10 @@ final class GuestSetup: NSObject {
         let intro = NSTextField(
             wrappingLabelWithString:
                 "Allow the Fondation helper in System Settings > Privacy & Security. This list updates by itself.")
-        let stack = NSStackView(views: [intro] + rows.map(\.box))
+        let hint = NSTextField(
+            wrappingLabelWithString: "If Screen Recording stays unchecked, choose Quit & Reopen when macOS asks.")
+        hint.textColor = .secondaryLabelColor
+        let stack = NSStackView(views: [intro] + rows.map(\.box) + [hint])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
@@ -72,6 +81,7 @@ final class GuestSetup: NSObject {
         window.title = "Fondation guest"
         window.contentView = stack
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.center()
         return window
     }

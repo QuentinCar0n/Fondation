@@ -29,18 +29,25 @@ public enum GuestProtocol {
     static let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "guest")
 }
 
-/// First line of the guest, and its later updates.
+/// First line of the guest, and its later updates. `inputMonitoring` is optional: a guest
+/// helper installed before it existed sends none (nil, the two-permission rule applies), so
+/// the protocol version stays 1.
 public struct GuestHello: Codable, Equatable, Sendable {
     public var protocolVersion: Int
     public var helperVersion: String
     public var accessibility: Bool
     public var screenRecording: Bool
+    public var inputMonitoring: Bool?
 
-    public init(protocolVersion: Int, helperVersion: String, accessibility: Bool, screenRecording: Bool) {
+    public init(
+        protocolVersion: Int, helperVersion: String, accessibility: Bool, screenRecording: Bool,
+        inputMonitoring: Bool? = nil
+    ) {
         self.protocolVersion = protocolVersion
         self.helperVersion = helperVersion
         self.accessibility = accessibility
         self.screenRecording = screenRecording
+        self.inputMonitoring = inputMonitoring
     }
 }
 

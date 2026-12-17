@@ -145,7 +145,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             hello: {
                 GuestHello(
                     protocolVersion: GuestProtocol.version, helperVersion: version,
-                    accessibility: Permissions.accessibility, screenRecording: Permissions.screenRecording)
+                    accessibility: Permissions.accessibility, screenRecording: Permissions.screenRecording,
+                    inputMonitoring: Permissions.inputMonitoring)
             },
             onLink: { up in Task { @MainActor in GuestSetup.shared.setConnected(up) } })
         serving = Task.detached { await client.run() }

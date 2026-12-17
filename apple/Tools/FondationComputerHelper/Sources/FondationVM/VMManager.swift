@@ -26,7 +26,12 @@ public actor VMManager {
         var connected = false
         var accessibility: Bool?
         var screenRecording: Bool?
+        var inputMonitoring: Bool?
         var outdated = false
+
+        /// Accessibility and Screen Recording granted, and Input Monitoring not refused (an
+        /// older guest helper does not report it).
+        var ready: Bool { accessibility == true && screenRecording == true && inputMonitoring != false }
     }
 
     private let storage: VMStorage
@@ -167,6 +172,11 @@ public actor VMManager {
     }
 
     private func runInstall(_ id: String, image: ImageSource) async {
+        // The cached image while it is being validated or installed: if either fails because of
+        // the image, it is removed, so a retry downloads it again instead of failing the same way
+        // forever. Nil during the other steps (their failures say nothing about the image).
+        var cachedImage: URL?
+        var cached: URL?
         do {
             let ipsw: URL
             let info: RestoreImageInfo
@@ -174,11 +184,16 @@ public actor VMManager {
             case .latest:
                 info = try await backend.latestRestoreImage()
                 try checkMinimums(id, info)
-                let cached = storage.cachedImage(build: info.build)
-                if !FileManager.default.fileExists(atPath: cached.path) {
-                    try await download(info.url, to: cached, for: id)
+                let file = storage.cachedImage(build: info.build)
+                if !FileManager.default.fileExists(atPath: file.path) {
+                    try await download(info.url, to: file, for: id)
                 }
-                ipsw = cached
+                cached = file
+                // The file must load as a restore image (a full-length but corrupt file).
+                cachedImage = file
+                _ = try await backend.restoreImage(at: file)
+                cachedImage = nil
+                ipsw = file
             case .file(let path):
                 ipsw = URL(fileURLWithPath: path)
                 info = try await backend.restoreImage(at: ipsw)
@@ -197,9 +212,11 @@ public actor VMManager {
             progress[id] = 0
             VMStorage.log.notice("vm_install_started")
 
+            cachedImage = cached
             try await backend.install(config: c, dir: dir, ipsw: ipsw) { [weak self] value in
                 Task { await self?.setProgress(id, phase: .installing, value) }
             }
+            cachedImage = nil
             c = try config(id)
             c.state = .stopped
             c.installed = true
@@ -209,12 +226,22 @@ public actor VMManager {
             VMStorage.log.notice("vm_installed")
         } catch {
             progress[id] = nil
+            if let cachedImage, !Self.keepsCachedImage(error) {
+                try? FileManager.default.removeItem(at: cachedImage)
+                VMStorage.log.notice("vm_cached_image_removed")
+            }
             guard var c = configs[id] else { return }  // deleted meanwhile
             c.state = .failed
             c.error = errorText(error)
             commit(c)
             VMStorage.log.error("vm_install_failed")
         }
+    }
+
+    /// A failure that says nothing about the image (no disk space, the VM limit) keeps it.
+    private static func keepsCachedImage(_ error: any Error) -> Bool {
+        if let e = error as? VMError, e == .limit || e == .busy { return true }
+        return errorText(error) == "Not enough disk space."
     }
 
     /// Downloads `url` into the cache file `cached`, once for all the installs that want it.
@@ -380,17 +407,21 @@ public actor VMManager {
 
     // MARK: Guest
 
-    /// What the guest link reports (Task 9). Both permissions granted while connected marks
-    /// the VM `guestReady` for good.
-    public func setGuest(_ id: String, connected: Bool, accessibility: Bool?, screenRecording: Bool?, outdated: Bool) {
+    /// What the guest link reports (Task 9). The permissions granted while connected (`GuestInfo.ready`)
+    /// mark the VM `guestReady` for good.
+    public func setGuest(
+        _ id: String, connected: Bool, accessibility: Bool?, screenRecording: Bool?, inputMonitoring: Bool? = nil,
+        outdated: Bool
+    ) {
         guard var c = configs[id] else { return }
         var g = guests[id] ?? GuestInfo()
         g.connected = connected
         if let accessibility { g.accessibility = accessibility }
         if let screenRecording { g.screenRecording = screenRecording }
+        if let inputMonitoring { g.inputMonitoring = inputMonitoring }
         g.outdated = outdated
         guests[id] = g
-        if connected, g.accessibility == true, g.screenRecording == true, !c.guestReady {
+        if connected, g.ready, !c.guestReady {
             c.guestReady = true
             commit(c)
         }
@@ -436,9 +467,9 @@ public actor VMManager {
             progress: phase == nil ? nil : progress[c.id],
             cpuCount: c.spec.cpuCount, memoryBytes: c.spec.memoryBytes, diskBytes: c.spec.diskBytes,
             ipswBuild: c.ipswBuild, installed: c.installed, guestConnected: g.connected,
-            guestReady: g.connected ? (g.accessibility == true && g.screenRecording == true) : c.guestReady,
+            guestReady: g.connected ? g.ready : c.guestReady,
             guestOutdated: g.outdated, accessibility: g.accessibility, screenRecording: g.screenRecording,
-            error: c.error)
+            inputMonitoring: g.inputMonitoring, error: c.error)
     }
 
     private static func checkedName(_ name: String) throws -> String {

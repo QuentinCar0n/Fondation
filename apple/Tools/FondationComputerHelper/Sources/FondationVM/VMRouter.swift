@@ -39,6 +39,11 @@ public actor VMRouter {
     /// Held weakly: a stopped run's handle goes away, and a new one may reuse its address.
     private var listening: [String: WeakHandle] = [:]
     private var pushCount: UInt64 = 0
+    /// The newest list not yet sent to each link, and the links with a push in flight: one push
+    /// at a time per link, each after the previous one's reply, so the guest always ends on the
+    /// newest list (an older push can never land after a newer one).
+    private var pushQueue: [ObjectIdentifier: [String]] = [:]
+    private var pushing: Set<ObjectIdentifier> = []
 
     public init(
         manager: VMManager, hostHelperVersion: String = "", neverCapture: @escaping NeverCaptureSource = { [] }
@@ -85,7 +90,9 @@ public actor VMRouter {
         } catch let error as VMError {
             if handshakes[vmId]?.generation == mine { handshakes[vmId] = nil }
             if error == .guestOutdated {
-                await manager.setGuest(vmId, connected: false, accessibility: nil, screenRecording: nil, outdated: true)
+                await manager.setGuest(
+                    vmId, connected: false, accessibility: nil, screenRecording: nil, inputMonitoring: nil,
+                    outdated: true)
             }
             throw error
         }
@@ -98,13 +105,14 @@ public actor VMRouter {
         let outdated = await link.outdated
         await manager.setGuest(
             vmId, connected: true, accessibility: hello.accessibility, screenRecording: hello.screenRecording,
-            outdated: outdated)
+            inputMonitoring: hello.inputMonitoring, outdated: outdated)
         let manager = self.manager
         await link.setOnHello { update in
             Task {
                 await manager.setGuest(
                     vmId, connected: true, accessibility: update.accessibility,
-                    screenRecording: update.screenRecording, outdated: outdated)
+                    screenRecording: update.screenRecording, inputMonitoring: update.inputMonitoring,
+                    outdated: outdated)
             }
         }
         attach(vmId: vmId, link: link)
@@ -131,25 +139,37 @@ public actor VMRouter {
     }
 
     /// Sends the current `never_capture` list to every attached guest (the daemon changed it).
-    /// Never waits on a guest: each push runs in its own task, a silent guest times out alone.
+    /// Never waits on a guest: each link's pushes run in their own task, in order, newest list
+    /// last; a silent guest times out alone.
     public func pushNeverCapture() async {
         let list = await neverCapture()
         for link in links.values { send(neverCapture: list, to: link) }
     }
 
     private func send(neverCapture list: [String], to link: GuestLink) {
-        pushCount &+= 1
-        let line = LineIO.encode(
-            HelperRequest(
-                id: "host-never-capture-\(pushCount)", token: nil, tool: HelperTools.neverCapture,
-                args: .object(["bundleIds": .array(list.map(JSONValue.string))])))
-        Task {
+        let key = ObjectIdentifier(link)
+        pushQueue[key] = list
+        guard pushing.insert(key).inserted else { return }  // the running push loop takes it
+        Task { await self.drainPushes(to: link) }
+    }
+
+    private func drainPushes(to link: GuestLink) async {
+        let key = ObjectIdentifier(link)
+        while let list = pushQueue.removeValue(forKey: key) {
+            pushCount &+= 1
+            let line = LineIO.encode(
+                HelperRequest(
+                    id: "host-never-capture-\(pushCount)", token: nil, tool: HelperTools.neverCapture,
+                    args: .object(["bundleIds": .array(list.map(JSONValue.string))])))
             do {
                 _ = try await link.forward(line)
             } catch {
+                // The link is closed; the next connection gets the list in its welcome.
                 GuestProtocol.log.notice("guest_never_capture_push_failed")
+                pushQueue[key] = nil
             }
         }
+        pushing.remove(key)
     }
 
     /// The link of the pending handshake of `vmId`, if any (tests).
@@ -194,7 +214,8 @@ public actor VMRouter {
         guard let current = links[vmId], current === link else { return }
         links[vmId] = nil
         await manager.setGuest(
-            vmId, connected: false, accessibility: nil, screenRecording: nil, outdated: await link.outdated)
+            vmId, connected: false, accessibility: nil, screenRecording: nil, inputMonitoring: nil,
+            outdated: await link.outdated)
     }
 
     /// `{"id":..,"ok":false,"error":{"code":..,"message":..}}`.

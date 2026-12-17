@@ -61,6 +61,8 @@ final class FakeBackend: VirtualizationBackend {
             url: URL(string: "https://updates.example/UniversalMac_24A335_Restore.ipsw")!,
             build: "24A335", minCPU: 2, minMemoryBytes: 4 << 30, hardwareModel: Data([1, 2, 3]))
         var downloadError: (any Error)?
+        /// Thrown by `restoreImage(at:)` (a corrupt cached image).
+        var restoreImageError: (any Error)?
         var installErrors: [any Error] = []
         var startError: (any Error)?
         var startGate: Gate?
@@ -83,6 +85,7 @@ final class FakeBackend: VirtualizationBackend {
     func latestRestoreImage() async throws -> RestoreImageInfo { get(\.image) }
 
     func restoreImage(at file: URL) async throws -> RestoreImageInfo {
+        if let e = get(\.restoreImageError) { throw e }
         var i = get(\.image)
         i.url = file
         return i

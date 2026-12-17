@@ -54,6 +54,10 @@ extension VMError: LocalizedError {
 func errorText(_ error: any Error) -> String {
     if let e = error as? VMError { return e.message }
     let ns = error as NSError
+    if ns.domain == vzErrorDomain {
+        VMStorage.log.error("vm_vz_error code=\(ns.code, privacy: .public)")
+        return vzErrorText(code: ns.code)
+    }
     if let posix = posixCode(ns) {
         if posix == ENOSPC { return "Not enough disk space." }
         return "A file operation failed (\(String(cString: strerror(posix))))."
@@ -73,4 +77,25 @@ private func posixCode(_ ns: NSError) -> Int32? {
         return Int32(underlying.code)
     }
     return nil
+}
+
+/// `VZErrorDomain` (Virtualization.framework), spelled here so this file needs no VZ import.
+let vzErrorDomain = "VZErrorDomain"
+
+/// Fixed text for each Virtualization.framework error code: their own descriptions may name
+/// the disk image or another file, and this text is stored and shown in the apps.
+func vzErrorText(code: Int) -> String {
+    switch code {
+    case 2, 3, 4: "The virtual machine configuration is not valid on this Mac."
+    case 5: "The virtual machine's disk image is unreadable."
+    case 6: VMError.limit.message
+    case 7: "The virtual machine's network failed."
+    case 8: "Not enough disk space."
+    case 9: "The operation was cancelled."
+    case 10: "This Mac does not support this virtual machine."
+    case 10001, 10002, 10003, 10004, 10005: "The macOS image could not be loaded."
+    case 10006: "This Mac needs a macOS update to install this image."
+    case 10007: "The macOS installation failed."
+    default: "The virtual machine failed (code \(code))."
+    }
 }

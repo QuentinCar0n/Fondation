@@ -347,7 +347,14 @@ public enum DownloadCheck {
 final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let file: URL
     private let progress: @Sendable (Double) -> Void
-    private let state = Mutex<(cont: CheckedContinuation<Void, any Error>?, failure: (any Error)?)>((nil, nil))
+    private struct State {
+        var cont: CheckedContinuation<Void, any Error>?
+        var failure: (any Error)?
+        /// The awaiting task was cancelled, possibly before `cont` was stored.
+        var cancelled = false
+    }
+
+    private let state = Mutex(State())
 
     private init(file: URL, progress: @escaping @Sendable (Double) -> Void) {
         self.file = file
@@ -361,10 +368,20 @@ final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendabl
         let task = session.downloadTask(with: url)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, any Error>) in
-                downloader.state.withLock { $0.cont = cont }
-                task.resume()
+                // A cancel that ran before this point found no continuation: answer it here.
+                let cancelled = downloader.state.withLock { s -> Bool in
+                    if !s.cancelled { s.cont = cont }
+                    return s.cancelled
+                }
+                if cancelled {
+                    task.cancel()
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    task.resume()
+                }
             }
         } onCancel: {
+            downloader.state.withLock { $0.cancelled = true }
             task.cancel()
         }
     }

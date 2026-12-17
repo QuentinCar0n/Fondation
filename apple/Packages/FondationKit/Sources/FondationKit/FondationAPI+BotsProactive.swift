@@ -215,10 +215,11 @@ public final class BotProactiveStore {
     /// The notice of a finished turn in a proactive bot's home thread (SPEC 13.2): nil for a
     /// quiet check, "✦ <bot>" with the bot's own words for a proactive message or a briefing, the
     /// draft as it is otherwise.
-    public func shape(_ draft: NoticeDraft, bots: [Bot], store: FondationStoreViewModel) async -> NoticeDraft? {
+    public func shape(_ draft: NoticeDraft, bots: [Bot], store: FondationStoreViewModel,
+                      delay: Duration = .milliseconds(1500)) async -> NoticeDraft? {
         guard draft.category == .turnFinished, let threadId = draft.threadId,
               let bot = bots.first(where: { $0.homeThreadId == threadId }) else { return draft }
-        switch await noticeForFinishedTurn(botId: bot.id, store: store) {
+        switch await noticeForFinishedTurn(botId: bot.id, store: store, delay: delay) {
         case .quiet:
             return nil
         case .message(let title, let body):

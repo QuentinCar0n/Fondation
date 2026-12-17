@@ -1482,8 +1482,6 @@ struct MobileAttachmentDropZone: ViewModifier {
 private struct MobileAttachmentPasteCommand: ViewModifier {
     let onItems: ([NSItemProvider]) -> Void
     func body(content: Content) -> some View {
-        // The iOS 27 SDK (Xcode 27, Swift 6.4) is needed to build this; older SDKs skip it.
-        #if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             content.pasteDestination(for: MobilePastedAttachment.self) { pasted in
                 onItems(pasted.map(\.provider))
@@ -1491,9 +1489,6 @@ private struct MobileAttachmentPasteCommand: ViewModifier {
         } else {
             content
         }
-        #else
-        content
-        #endif
     }
 }
 

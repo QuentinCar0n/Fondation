@@ -1900,7 +1900,8 @@ struct MobileShellView: View {
                 // [chat-ui] Au-dessus du composer flottant.
                 MobileAboveFloatingComposer {
                     MobileScrollToEndButton { scrollToEndToken += 1 }
-                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, alignment: .trailing) // calm chrome: at the edge, off the text
+                        .padding(.trailing, 12).padding(.bottom, 8)
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
@@ -1987,7 +1988,8 @@ struct MobileShellView: View {
                 .overlay(alignment: .bottom) {
                     if showScrollToEnd {
                         MobileScrollToEndButton { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-                            .padding(.bottom, 12)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, 12).padding(.bottom, 8)
                             .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                 }
@@ -2103,7 +2105,6 @@ struct MobileShellView: View {
             MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] T3 ThreadDetailScreen child-input
             MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] T3 ChildThreadApprovals
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)
-            MobileScreensThreadPreviewControls(store: store, threadId: threadId).padding(.bottom, 10) // [ios-screens] View browser / View device
 
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), let n = t.queuedTurns, n > 0, queuedEdit == nil {
                 MobileQueuePill(count: Int(n)) { queueSheetThread = threadId }.padding(.bottom, 8)
@@ -2134,8 +2135,12 @@ struct MobileShellView: View {
             if voice.currentText != nil, !(isPad || composerExpanded) {
                 MobileReadAloudBar(voice: voice).frame(width: colWidth).padding(.bottom, 6)
             }
-            MobileThreadB1ModelUnavailable(store: store, thread: store.shell?.activeThreads.first { $0.id == threadId }) { showModelPicker = true }
-                .frame(width: colWidth) // [threads-B1]
+            // [ios-screens] [threads-B1] One quiet pill over the composer: devices, browser tabs, model unavailable.
+            MobileScreensThreadPreviewControls(
+                store: store, threadId: threadId,
+                modelUnavailable: MobileThreadB1ComposerState.modelUnavailable(store, thread: store.shell?.activeThreads.first { $0.id == threadId })
+            ) { showModelPicker = true }
+                .padding(.bottom, 8)
             Group {
                 if let sub = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileSubagents.isSubagent(sub) {
                     MobileSubagentBar(store: store, thread: sub, embedded: embedded)

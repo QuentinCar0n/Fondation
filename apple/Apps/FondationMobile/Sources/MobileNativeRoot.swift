@@ -883,6 +883,32 @@ struct MobileEmbeddedChrome: ViewModifier {
     @State private var draftNeedsThread = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
+    @ViewBuilder private var terminalItems: some View {
+        Button(action: { if isDraft { draftNeedsThread = true } else { onTerminal() } }) {
+            Label { Text("Open new terminal"); Text("Start another shell for this thread") } icon: { Image(systemName: "plus") }
+        }
+        Button {} label: {
+            Label { Text("No project scripts"); Text("This project has no saved scripts yet") } icon: { Image(systemName: "play") }
+        }
+        .disabled(true)
+    }
+
+    @ViewBuilder private var gitMenuItems: some View {
+        if let gitItems { gitItems } else {
+            if !branch.isEmpty {
+                Button(action: onGit) {
+                    Label { Text(branch); Text("Repository worktrees") } icon: {
+                        Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                    }
+                }
+            }
+            Button(action: onGit) {
+                Label { Text("Review changes"); Text("Turn diffs and worktree changes") } icon: { Image(systemName: "text.bubble") }
+            }
+            Button(action: onGit) { Label("More", systemImage: "ellipsis") }
+        }
+    }
+
     func body(content: Content) -> some View {
         if enabled {
             content
@@ -891,7 +917,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                 } message: { Text("This action needs a saved thread.") }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
-                .modifier(MobileGlassNavBar())
+                .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: frosted header, the chat scrolls under it
                 .toolbar {
                     if !minimal { ToolbarItem(placement: .principal) {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
@@ -900,37 +926,31 @@ struct MobileEmbeddedChrome: ViewModifier {
                     } }
                     if enabled && !minimal { // [ios-threads] brouillon aussi (DraftThreadHeader.tsx)
                         // ThreadHeader.tsx : menus [Terminal, Git controls] puis action "Open files" (même groupe).
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            Menu {
-                                Button(action: { if isDraft { draftNeedsThread = true } else { onTerminal() } }) {
-                                    Label { Text("Open new terminal"); Text("Start another shell for this thread") } icon: { Image(systemName: "plus") }
-                                }
-                                Button {} label: {
-                                    Label { Text("No project scripts"); Text("This project has no saved scripts yet") } icon: { Image(systemName: "play") }
-                                }
-                                .disabled(true)
-                            } label: { MobileThreadToolbarGlyph(symbol: "terminal") }
-                                .accessibilityLabel("Terminal")
-                            Menu {
-                                if let gitItems { gitItems } else {
-                                if !branch.isEmpty {
-                                    Button(action: onGit) {
-                                        Label { Text(branch); Text("Repository worktrees") } icon: {
-                                            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                                        }
+                        if MobileScreensIPad.split(sizeClass) {
+                            ToolbarItemGroup(placement: .topBarTrailing) {
+                                Menu { terminalItems } label: { MobileThreadToolbarGlyph(symbol: "terminal") }
+                                    .accessibilityLabel("Terminal")
+                                Menu { gitMenuItems } label: { MobileThreadToolbarGlyph(symbol: "arrow.triangle.branch") }
+                                    .accessibilityLabel("Git controls")
+                                // The zoom source wraps the fixed square frame: around the bare glyph, its 18 pt clip cut
+                                // the folder's corners off and the icon read as a broken rectangle.
+                                Button(action: onFiles) { MobileThreadToolbarGlyph(symbol: filesActive ? "folder.fill" : "folder").mobileZoomSource(.preview("panel"), cornerRadius: 8) } // [motion]
+                                    .accessibilityLabel(filesActive ? "Close files" : "Open files")
+                            }
+                        } else {
+                            // iPhone: one "more" menu (Files, Terminal, Git) in place of the three-icon capsule,
+                            // so the title keeps the width.
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Menu {
+                                    Button(action: onFiles) {
+                                        Label(filesActive ? "Close files" : "Files", systemImage: filesActive ? "folder.fill" : "folder")
                                     }
-                                }
-                                Button(action: onGit) {
-                                    Label { Text("Review changes"); Text("Turn diffs and worktree changes") } icon: { Image(systemName: "text.bubble") }
-                                }
-                                Button(action: onGit) { Label("More", systemImage: "ellipsis") }
-                                }
-                            } label: { MobileThreadToolbarGlyph(symbol: "arrow.triangle.branch") }
-                                .accessibilityLabel("Git controls")
-                            // The zoom source wraps the fixed square frame: around the bare glyph, its 18 pt clip cut
-                            // the folder's corners off and the icon read as a broken rectangle.
-                            Button(action: onFiles) { MobileThreadToolbarGlyph(symbol: filesActive ? "folder.fill" : "folder").mobileZoomSource(.preview("panel"), cornerRadius: 8) } // [motion]
-                                .accessibilityLabel(filesActive ? "Close files" : "Open files")
+                                    Section("Terminal") { terminalItems }
+                                    Section("Git") { gitMenuItems }
+                                } label: { MobileThreadToolbarGlyph(symbol: "ellipsis") }
+                                    .accessibilityLabel("Thread actions")
+                                    .accessibilityHint("Files, terminal and Git")
+                            }
                         }
                         // iPhone : nouveau chat depuis un fil (retour sur l'accueil, style app Claude).
                         if !isDraft && !MobileScreensIPad.split(sizeClass) {
@@ -1201,8 +1221,23 @@ struct MobileHidesDock: ViewModifier {
 /// Barre de navigation des fils : verre système sur iOS 26 (le fil défile dessous, flou en bord d'écran),
 /// fond plein avant.
 struct MobileGlassNavBar: ViewModifier {
+    /// Thread screen: a translucent (frosted) bar that stays on, so the messages blur under the title
+    /// instead of meeting it at a hard edge.
+    var translucent = false
+
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if translucent {
+            // No system band: our own frost runs from the top of the screen to a little under the bar and
+            // fades out, so the messages blur under the title (MobileEdgeFrost).
+            content
+                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+                .mobileTopEdgeEffectHidden()
+                .overlay(alignment: .top) {
+                    Color.clear.frame(height: 20)
+                        .background(alignment: .top) { MobileEdgeFrost(edge: .top).ignoresSafeArea(.container, edges: .top) }
+                        .allowsHitTesting(false)
+                }
+        } else if #available(iOS 26.0, *) {
             content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
         } else {
             content.toolbarBackground(T3M.screen, for: .navigationBar)
@@ -1238,16 +1273,13 @@ struct MobileThreadHeaderTitle: View {
                 .animation(.easeOut(duration: 0.25), value: title)
             }
             HStack(spacing: 5) {
+                // Calm header: the project alone; the machine only when the thread has no project.
                 if let p = projectName {
-                    MobileProjectBadge(name: p, size: 13)
                     Text(p).lineLimit(1)
-                } else if machine == nil, !subtitle.isEmpty {
-                    Text(subtitle).lineLimit(1)
-                }
-                if let m = machine {
-                    if projectName != nil { Text("·").foregroundStyle(T3M.tertiary) }
-                    Image(systemName: "laptopcomputer").font(.system(size: 10, weight: .medium))
+                } else if let m = machine {
                     Text(m).lineLimit(1)
+                } else if !subtitle.isEmpty {
+                    Text(subtitle).lineLimit(1)
                 }
                 if working || !connected {
                     Circle()

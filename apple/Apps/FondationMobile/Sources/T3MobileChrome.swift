@@ -215,7 +215,7 @@ struct WorkedForRow: View {
         if botChrome != nil {
             // [bots] A bot's thread shows no time: "Working" then "Worked".
             Text(running ? "Working" : "Worked")
-                .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+                .font(.system(size: 13))
                 .foregroundStyle(T3.textMuted(scheme))
         } else if running, let start = liveStartMs {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -227,8 +227,10 @@ struct WorkedForRow: View {
     }
 
     private func workedText(_ ms: Int64) -> some View {
+        // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
         Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(ms)))
-            .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
+            .font(.system(size: 13))
+            .monospacedDigit()
             .foregroundStyle(T3.textMuted(scheme))
     }
 

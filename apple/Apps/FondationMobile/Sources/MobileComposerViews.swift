@@ -579,7 +579,7 @@ struct MobileOptionLogo: View {
 /// Puce modèle du composer (style apps Claude / Codex) : logo du fournisseur avec le badge du compte et
 /// nom court (« Opus 5.5 ») sur une seule ligne. L'effort reste dans le menu « Thread settings » et dans le
 /// libellé d'accessibilité ; `showsDetail` l'ajoute en petit libellé secondaire quand la place le permet.
-/// Capsule teintée (pas de verre dans le verre du composer), 36 pt visibles, zone de toucher 44 pt.
+/// Texte seul, sans capsule ni logo (sauf mode « icon »), 36 pt visibles, zone de toucher 44 pt.
 struct MobileComposerModelChip: View {
     let option: MobileModelOption?
     var fallback: String = "claude"
@@ -599,13 +599,14 @@ struct MobileComposerModelChip: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            // Logo plus grand : la pastille du compte (« CA ») reste lisible et facile à viser.
-            MobileOptionLogo(option: option, fallback: fallback, size: 20)
-                .overlay(alignment: .topTrailing) {
-                    if iconOnly { MobileEffortDot(effort: option.map { $0.effortKeeping(effort) } ?? effort).offset(x: 2, y: -2) }
-                }
-            if !iconOnly {
+        HStack(spacing: 5) {
+            // Calm composer: the name alone; the logo stays only in the "icon" label mode.
+            if iconOnly {
+                MobileOptionLogo(option: option, fallback: fallback, size: 20)
+                    .overlay(alignment: .topTrailing) {
+                        MobileEffortDot(effort: option.map { $0.effortKeeping(effort) } ?? effort).offset(x: 2, y: -2)
+                    }
+            } else {
                 Text(name)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(T3M.fg)
@@ -621,10 +622,8 @@ struct MobileComposerModelChip: View {
         }
         .lineLimit(1)
         .fixedSize()
-        .padding(.leading, 10)
-        .padding(.trailing, 11)
+        .padding(.horizontal, 8)
         .frame(height: 36)
-        .background(T3M.fg.opacity(0.08), in: Capsule())
         .frame(height: 44)
         .contentShape(Capsule())
     }

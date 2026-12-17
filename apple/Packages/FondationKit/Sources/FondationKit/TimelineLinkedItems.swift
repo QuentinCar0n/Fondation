@@ -254,6 +254,7 @@ private struct WorkflowScriptView: View {
 /// automation title) and its link ("Open thread", "Open automation").
 struct TimelineMessageSenderHeader: View {
     let sender: QueuedSenderDTO
+    @Environment(\.timelineMobileActions) private var mobile
 
     var body: some View {
         if sender.attribution == "guest" {
@@ -269,9 +270,10 @@ struct TimelineMessageSenderHeader: View {
         } else if let p = sender.presentation {
             HStack(spacing: 4) {
                 if let icon = p.icon { Image(systemName: icon).font(.system(size: 10)).accessibilityHidden(true) }
-                Text(p.label).font(.system(size: 11)).lineLimit(1)
+                Text(p.label).font(.system(size: mobile ? 10.5 : 11)).lineLimit(1)
             }
-            .foregroundStyle(.secondary)
+            // iPhone: quieter, the bubble below carries the message.
+            .foregroundStyle(mobile ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
             .accessibilityElement(children: .combine)
         }
     }

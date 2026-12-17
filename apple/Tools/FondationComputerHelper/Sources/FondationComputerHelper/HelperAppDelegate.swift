@@ -1,6 +1,7 @@
 import AppKit
 import ComputerHelperCore
 import FondationComputerMessages
+import FondationVM
 import os
 
 /// Starts the takeover and lock monitors, the banner and the transport of `mode`.
@@ -32,8 +33,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = HelperLaunch.applicationSupport
-        if mode == .socket {
-            // One socket helper per data folder, taken before anything starts (a login item
+        if mode != .stdio {
+            // One socket (or guest) helper per data folder, taken before anything starts (a login item
             // start and a relaunch can race past the stale-socket check).
             guard let lock = InstanceLock.acquire(path: HelperLaunch.lockPath(applicationSupport: support))
             else {
@@ -50,6 +51,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         // daemon's daemon.lock and running as its launchd job or as the app's own child that
         // the app registered with `app_register_child`; never on stdio); they never log a
         // text or a handle. The registrations live in this process's memory only.
+        // Guest mode (P4): no peer is the daemon and nothing registers, so `imessage_*` and
+        // `app_register_child` are refused in the VM (the host never relays them either).
         let registry = AppChildRegistry.system()
         let peerCheck =
             mode == .socket
@@ -61,9 +64,13 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             : DaemonPeerCheck.refuseAll
         let registrar =
             mode == .socket ? AppChildRegistrar.system(registry: registry) : AppChildRegistrar.refuseAll
+        // `vm` workspace requests: Task 10 creates the `VMManager` (`VZBackend`) and passes
+        // `VMRouter.forward` here; until then they get `vm_not_found`. Never in guest mode.
+        let vmForward: RequestRouter.VMForward? = nil
         let router = RequestRouter(
-            backend: backend, state: state, auth: auth, extra: MessagesRequests().routerHandler,
-            peerCheck: peerCheck, registrar: registrar)
+            backend: backend, state: state, auth: auth,
+            extra: mode == .guest ? nil : MessagesRequests().routerHandler,
+            peerCheck: peerCheck, registrar: registrar, vmForward: mode == .socket ? vmForward : nil)
 
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }
@@ -76,6 +83,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             startSocket(path: HelperLaunch.socketPath(applicationSupport: support), router: router)
         case .stdio:
             startStdio(router: router)
+        case .guest:
+            LoginItem.registerIfNeeded(log: log)
+            startGuest(router: router)
         }
     }
 
@@ -113,6 +123,24 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             // stdin closed: the daemon is gone.
             await MainActor.run { NSApp.terminate(nil) }
         }
+    }
+
+    /// Guest mode: the lock, takeover and never captured checks run here, in the VM, through
+    /// the same router; requests come from the host helper only.
+    private func startGuest(router: RequestRouter) {
+        let version =
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let client = GuestClient(
+            handler: { line in
+                Data(await router.handle(line: String(decoding: line, as: UTF8.self)).utf8)
+            },
+            hello: {
+                GuestHello(
+                    protocolVersion: GuestProtocol.version, helperVersion: version,
+                    accessibility: Permissions.accessibility, screenRecording: Permissions.screenRecording)
+            })
+        serving = Task.detached { await client.run() }
+        log.info("helper_guest_mode")
     }
 
     private func reportMissingPermissions() {

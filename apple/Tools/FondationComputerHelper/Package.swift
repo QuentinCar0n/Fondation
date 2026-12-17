@@ -6,7 +6,9 @@
 // `FondationComputerMessages` serves the iMessage channel (P3): it reads `chat.db` read-only
 // (Full Disk Access is granted to the helper) and sends through Messages with AppleScript.
 // `FondationVM` runs the bots' macOS VMs (P4): life cycle and storage, testable through the
-// `VirtualizationBackend` protocol without Virtualization.framework.
+// `VirtualizationBackend` protocol without Virtualization.framework, plus the host-guest link
+// (vsock, `GuestLink`, `VMRouter`) and the guest mode (`GuestClient`). `CVsock` is the C shim
+// for `AF_VSOCK`, which Swift cannot spell (`sockaddr_vm`).
 // `ComputerHelperFixture` is the AppKit test app driven by the gated system tests.
 import PackageDescription
 
@@ -26,7 +28,8 @@ let package = Package(
             name: "FondationComputerMessages",
             dependencies: ["ComputerHelperCore"],
             linkerSettings: [.linkedLibrary("sqlite3")]),
-        .target(name: "FondationVM"),
+        .target(name: "CVsock"),
+        .target(name: "FondationVM", dependencies: ["CVsock", "ComputerHelperCore"]),
         .executableTarget(
             name: "FondationComputerHelper",
             dependencies: ["ComputerHelperCore", "FondationComputerMessages", "FondationVM"]),
@@ -35,7 +38,7 @@ let package = Package(
         .testTarget(
             name: "FondationComputerMessagesTests",
             dependencies: ["FondationComputerMessages", "ComputerHelperCore"]),
-        .testTarget(name: "FondationVMTests", dependencies: ["FondationVM"]),
+        .testTarget(name: "FondationVMTests", dependencies: ["FondationVM", "ComputerHelperCore"]),
         // The fixture is a dependency so `swift test --filter` always builds it.
         .testTarget(
             name: "ComputerHelperSystemTests",

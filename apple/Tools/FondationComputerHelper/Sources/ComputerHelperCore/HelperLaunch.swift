@@ -8,6 +8,10 @@ public enum HelperLaunch {
         /// `--stdio`: one JSON line per request on stdin, one reply per line on stdout
         /// (`ProcessHelperClient`, which sends an empty token).
         case stdio
+        /// Inside a bot's VM (P4, `GuestMode.isGuest()`): no Unix socket; the helper connects
+        /// to the host over vsock (`GuestClient`) and serves the requests the host relays,
+        /// without a token (the host helper checked it and strips it).
+        case guest
     }
 
     public static let stdioFlag = "--stdio"
@@ -16,8 +20,13 @@ public enum HelperLaunch {
     /// `--stdio` counts only with a real parent holding the pipes: a parent pid of 1 means
     /// Launch Services started the app (`open --args --stdio`), which gets the socket mode
     /// and its token.
-    public static func mode(arguments: [String], parentPid: pid_t = getppid()) -> Mode {
-        arguments.dropFirst().contains(stdioFlag) && parentPid != 1 ? .stdio : .socket
+    /// `guest`: the helper runs in a bot's VM with the guest marker installed
+    /// (`GuestMode.isGuest()`); `--stdio` with a real parent still wins (dev and tests).
+    public static func mode(arguments: [String], parentPid: pid_t = getppid(), guest: Bool = false)
+        -> Mode
+    {
+        if arguments.dropFirst().contains(stdioFlag) && parentPid != 1 { return .stdio }
+        return guest ? .guest : .socket
     }
 
     /// The Mac app daemon's data directory, `<Application Support>/Fondation`.
@@ -62,11 +71,13 @@ public enum HelperLaunch {
     }
 
     /// Socket: the token file is read again at every request (the daemon rewrites it at each
-    /// start); a missing or empty file refuses everything. Stdio: only the empty token.
+    /// start); a missing or empty file refuses everything. Stdio: only the empty token. Guest:
+    /// only the empty token too; the only peer is the host helper, over the vsock connection
+    /// the guest opened itself.
     public static func auth(for mode: Mode, tokenPath: String) -> HelperAuth {
         switch mode {
         case .socket: return .token { TokenAuth.readTokenFile(at: tokenPath) }
-        case .stdio: return .stdioNoToken
+        case .stdio, .guest: return .stdioNoToken
         }
     }
 

@@ -70,12 +70,16 @@ struct MobileBotProactiveSection: View {
                           }))
             }
         }
-        if s.enabled {
-            MSSection("Looks at", footer: "What the bot reviews at each check.") {
-                ForEach(Array(BotProactiveSource.allCases.enumerated()), id: \.element) { i, src in
-                    MSSwitch(icon: src.symbol, label: src.label, subtitle: src.detail, isOn: sourceBinding(src), separated: i > 0)
+        // Outside the switch: Mail & Calendar is also what lets the bot read them when asked (13.9).
+        MSSection("Looks at", footer: "What the bot may read, and reviews at each check.") {
+            ForEach(Array(BotProactiveSource.allCases.enumerated()), id: \.element) { i, src in
+                MSSwitch(icon: src.symbol, label: src.label, subtitle: src.detail, isOn: sourceBinding(src), separated: i > 0)
+                if src == .mailCalendar && s.sources.contains(.mailCalendar) {
+                    MobileBotLocalDataAccess(store: store)
                 }
             }
+        }
+        if s.enabled {
             MSSection("Standing instructions", footer: "Read at every check: what matters to you, what never to bother you with.") {
                 VStack(alignment: .leading, spacing: 10) {
                     TextEditor(text: $instructions)
@@ -269,5 +273,50 @@ struct MobileBotUserFileSection: View {
                 notices.error("Could not save USER.md", msg)
             }
         }
+    }
+}
+
+/// Under "Mail & Calendar": what the Mac's helper may read. The grants live on the Mac: Allow
+/// shows the Calendars and Reminders prompts there; refusals are changed in its System Settings.
+struct MobileBotLocalDataAccess: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var status: BotLocalDataStatus?
+    @State private var asking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let status {
+                ForEach(status.lines, id: \.label) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: line.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            .font(.system(size: 13))
+                            .foregroundStyle(line.ok ? BotProactiveStyle.green : BotProactiveStyle.amber)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.label).font(MSType.footnoteMedium).foregroundStyle(T3M.fg)
+                            Text(line.detail).font(MSType.footnote).foregroundStyle(T3M.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if status.canAsk && status.helper == "ok" {
+                    MobileBotPillButton(title: asking ? "Asking on the Mac…" : "Allow on the Mac", prominent: true, disabled: asking) {
+                        asking = true
+                        Task {
+                            self.status = await store.requestBotLocalDataAccess() ?? status
+                            asking = false
+                        }
+                    }
+                    Text("The Mac shows the prompts: answer them there.").font(MSType.caption).foregroundStyle(T3M.muted)
+                } else if status.needsSystemSettings {
+                    Text("Change it in the Mac's System Settings › Privacy & Security.").font(MSType.caption).foregroundStyle(T3M.muted)
+                }
+            } else {
+                ProgressView().tint(T3M.muted)
+            }
+        }
+        .padding(.leading, 47.5).padding(.trailing, 16).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task { status = await store.botLocalDataStatus() ?? BotLocalDataStatus() }
     }
 }

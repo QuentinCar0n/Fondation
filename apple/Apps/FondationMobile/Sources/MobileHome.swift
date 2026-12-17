@@ -262,3 +262,20 @@ private struct MobileTabPressStyle: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+/// Titre de page commun aux onglets (Chats, Pull requests, Usage) : la même voix serif que
+/// le salut de l'accueil, sans graisse, pour un en-tête calme et identique partout.
+struct MobilePageTitle: View {
+    let text: String
+    /// Chevron discret quand le titre ouvre un menu (Pull requests / Issues).
+    var menu = false
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text).font(.system(size: 24, weight: .regular, design: .serif)).foregroundStyle(T3M.fg)
+            if menu {
+                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+            }
+        }
+        .fixedSize()
+    }
+}

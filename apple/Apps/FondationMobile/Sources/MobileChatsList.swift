@@ -325,7 +325,6 @@ struct MobileChatsListScreen: View {
     @AppStorage("fondation.mobile.shelf.snoozed") private var snoozedExpanded = false
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true
     @State private var settledShown = W4SettledShowMore.initial // [w4]
-    @State private var settingsOpen = false // [motion] Settings en zoom depuis la bulle du compte
     @State private var searchTaps = 0 // [motion] rebond de la loupe
 
     var body: some View {
@@ -489,11 +488,6 @@ struct MobileChatsListScreen: View {
                 }
             }
             .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
-            // [motion] La bulle du compte s'agrandit en page Settings (balayer vers le bas pour fermer).
-            .fullScreenCover(isPresented: $settingsOpen) {
-                MobileSettingsTab(store: store, onClose: { settingsOpen = false }).mobileZoomDestination(.settings)
-            }
-            .sensoryFeedback(.impact(weight: .light), trigger: settingsOpen) { _, open in open }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
             .alert("Could not turn thread into project", isPresented: Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -668,7 +662,12 @@ struct MobileChatsListScreen: View {
 
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
+            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) {
+                // Page plein écran du téléphone : même titre serif que les autres onglets ; l'iPad garde la marque.
+                if sidebar { MobileBrandTitle() } else {
+                    MobilePageTitle(text: "Chats").accessibilityLabel("\(MobileBrandTitle.product), Chats").accessibilityAddTraits(.isHeader)
+                }
+            }
                 .modifier(MobileScreensSidebarHeaderLabel(on: sidebar))
         }.withoutGlass()
         ToolbarItem(placement: .topBarTrailing) {
@@ -682,15 +681,8 @@ struct MobileChatsListScreen: View {
             }
                 .accessibilityLabel(sidebar ? "Search threads" : "Search")
         }
-        if !sidebar {
-            // Bulle du compte à droite de la loupe : ouvre Settings (l'onglet Settings a quitté le dock).
-            MobileToolbarGap()
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { settingsOpen = true } label: { MobileAccountBubble().mobileZoomSource(.settings, cornerRadius: 14) } // [motion]
-                    .accessibilityLabel("Settings")
-                    .accessibilityHint("Opens settings and your Fondation account.")
-            }
-        }
+        // Plus de bulle du compte ici : sur téléphone la liste est une page posée sur l'accueil,
+        // qui porte déjà le compte en haut à droite ; un seul accès, au même endroit.
     }
 
     private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {

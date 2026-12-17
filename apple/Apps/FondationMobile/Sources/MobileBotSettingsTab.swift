@@ -7,10 +7,16 @@ import UIKit
 /// the scheduled tasks aimed at it, and Delete. Each change goes to `PATCH /api/bots/{id}` at once,
 /// one at a time, re-reading the bot first (`MobileBotSettingsWriter`); memory goes to
 /// `PUT .../memory` on Save, guarded by the version it was read at (`If-Match`).
+///
+/// iPad shows every part in one page. The iPhone profile (MobileBotProfile.swift) shows a few parts
+/// per pushed page (`parts`), without the explanatory footers (`mobileBotQuietFooters`).
 struct MobileBotSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
+    /// The parts shown, in their fixed order.
+    var parts: Set<MobileBotSettingsPart> = Set(MobileBotSettingsPart.allCases)
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.mobileBotQuietFooters) private var quiet
     @State private var name = ""
     @State private var avatar = ""
     @State private var persona = ""
@@ -35,29 +41,33 @@ struct MobileBotSettingsTab: View {
 
     var body: some View {
         MSPage(spacing: 18) {
-            identitySection
-            engineSection
-            modeSection
-            accessSection
-            MobileBotWorkspaceSection(store: store, bot: bot)
-            limitsSection
-            channelsSection
-            MobileBotTeamSection(store: store, bot: bot)
-            MobileBotProactiveSection(store: store, bot: bot)
-            memorySection
-            MobileBotUserFileSection(store: store, bot: bot)
-            schedulesSection
-            deleteSection
+            if parts.contains(.identity) { identitySection }
+            if parts.contains(.engine) { engineSection }
+            if parts.contains(.mode) { modeSection }
+            if parts.contains(.apps) { appsSection }
+            if parts.contains(.folders) { foldersSection }
+            if parts.contains(.approvals) && !quiet { approvalsSection }
+            if parts.contains(.workspace) { MobileBotWorkspaceSection(store: store, bot: bot) }
+            if parts.contains(.limits) { limitsSection }
+            // iPhone Advanced page: Workspace, Limits, then Approvals.
+            if parts.contains(.approvals) && quiet { approvalsSection }
+            if parts.contains(.channels) { channelsSection }
+            if parts.contains(.team) { MobileBotTeamSection(store: store, bot: bot) }
+            if parts.contains(.proactive) { MobileBotProactiveSection(store: store, bot: bot) }
+            if parts.contains(.memory) { memorySection }
+            if parts.contains(.userFile) { MobileBotUserFileSection(store: store, bot: bot) }
+            if parts.contains(.schedules) { schedulesSection }
+            if parts.contains(.delete) { deleteSection }
         }
         .scrollDismissesKeyboard(.interactively)
         .task(id: bot.id) {
             name = bot.name
             avatar = bot.avatar
             persona = bot.persona
-            if store.providers.isEmpty { await store.refreshProviders() }
-            await loadMemory()
-            schedules = await store.botSchedules(bot.id)
-            if macHome == nil { macHome = await MobileAddProjectAPI.browse(store.baseURL, path: nil)?.home }
+            if parts.contains(.engine), store.providers.isEmpty { await store.refreshProviders() }
+            if parts.contains(.memory) { await loadMemory() }
+            if parts.contains(.schedules) { schedules = await store.botSchedules(bot.id) }
+            if parts.contains(.folders), macHome == nil { macHome = await MobileAddProjectAPI.browse(store.baseURL, path: nil)?.home }
         }
         .onChange(of: bot.name) { old, new in if name == old || focus != .name { name = new } }
         .onChange(of: bot.avatar) { old, new in if avatar == old || focus != .avatar { avatar = new } }
@@ -189,7 +199,7 @@ struct MobileBotSettingsTab: View {
     }
 
     private var modeSection: some View {
-        MSSection("Mode", footer: modeFooter) {
+        MSSection(quiet ? nil : "Mode", footer: quiet ? nil : modeFooter) {
             ForEach(Array(BotMode.allCases.enumerated()), id: \.offset) { i, mode in
                 MSChoice(label: mode.title, description: Self.modeDetail(mode), selected: bot.mode == mode, separated: i > 0) {
                     setMode(mode)
@@ -224,33 +234,37 @@ struct MobileBotSettingsTab: View {
 
     // MARK: Apps, folders, approvals
 
-    private var accessSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            MSSection("Allowed apps", footer: "Apps the bot may act in on your Mac, by bundle ID. In Auto mode it acts there without asking.") {
-                chips(bot.policy.allowedApps) { apply(.removeApp($0)) }
-                MSSeparator()
-                addRow(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, field: .app, fieldLabel: "App bundle ID", label: "Add app") { addApp() }
-            }
-            MSSection("Allowed folders", footer: "Folders on your Mac the bot may open files in. A path starting with ~ is kept under the Mac's home folder.") {
-                chips(bot.policy.allowedFolders) { apply(.removeFolder($0)) }
-                MSSeparator()
-                addRow(placeholder: "~/Documents/Invoices", text: $newFolder, field: .folder, fieldLabel: "Folder path", label: "Add folder") { addFolder() }
-                MSSeparator()
-                MSActionRow(icon: "folder", label: "Choose a folder on the Mac") { choosingFolder = true }
-            }
-            MSSection("Approvals") {
-                fieldRow("Approval timeout", detail: "A card left unanswered this long counts as denied.") {
-                    HStack(spacing: 6) {
-                        MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
-                                             label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
-                        Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
-                    }
+    private var appsSection: some View {
+        MSSection("Allowed apps", footer: quiet ? nil : "Apps the bot may act in on your Mac, by bundle ID. In Auto mode it acts there without asking.") {
+            chips(bot.policy.allowedApps) { apply(.removeApp($0)) }
+            MSSeparator()
+            addRow(placeholder: "Bundle ID, like com.apple.Notes", text: $newApp, field: .app, fieldLabel: "App bundle ID", label: "Add app") { addApp() }
+        }
+    }
+
+    private var foldersSection: some View {
+        MSSection("Allowed folders", footer: quiet ? nil : "Folders on your Mac the bot may open files in. A path starting with ~ is kept under the Mac's home folder.") {
+            chips(bot.policy.allowedFolders) { apply(.removeFolder($0)) }
+            MSSeparator()
+            addRow(placeholder: "~/Documents/Invoices", text: $newFolder, field: .folder, fieldLabel: "Folder path", label: "Add folder") { addFolder() }
+            MSSeparator()
+            MSActionRow(icon: "folder", label: "Choose a folder on the Mac") { choosingFolder = true }
+        }
+    }
+
+    private var approvalsSection: some View {
+        MSSection("Approvals") {
+            fieldRow("Approval timeout", detail: "A card left unanswered this long counts as denied.") {
+                HStack(spacing: 6) {
+                    MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.policy.approvalTimeoutSecs), range: 1...1440,
+                                         label: "Approval timeout in minutes") { m in await applyNow(.approvalTimeoutSecs(m * 60)) }
+                    Text("min").font(MSType.footnote).foregroundStyle(T3M.muted)
                 }
-                MSSeparator()
-                MSSwitch(label: "Resume on its own",
-                         hint: "After you take the mouse or keyboard, the bot goes on once you leave them alone for 2 minutes.",
-                         isOn: Binding(get: { bot.policy.autoResume }, set: { apply(.autoResume($0)) }))
             }
+            MSSeparator()
+            MSSwitch(label: "Resume on its own",
+                     hint: "After you take the mouse or keyboard, the bot goes on once you leave them alone for 2 minutes.",
+                     isOn: Binding(get: { bot.policy.autoResume }, set: { apply(.autoResume($0)) }))
         }
     }
 
@@ -334,7 +348,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Limits
 
     private var limitsSection: some View {
-        MSSection("Limits", footer: bot.engine.isNative ? "A turn that reaches a limit stops and reports which one." : "A turn that reaches a limit stops and reports which one. Spending is in whole dollars, at least $1, for bots on a native engine.") {
+        MSSection("Limits", footer: quiet ? nil : bot.engine.isNative ? "A turn that reaches a limit stops and reports which one." : "A turn that reaches a limit stops and reports which one. Spending is in whole dollars, at least $1, for bots on a native engine.") {
             fieldRow("Turn duration") {
                 HStack(spacing: 6) {
                     MobileBotNumberField(shown: BotSettingsPatch.minutesText(bot.limits.maxTurnSecs), range: 1...1440,
@@ -378,7 +392,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Memory
 
     private var memorySection: some View {
-        MSSection("Memory", footer: "MEMORY.md, read in full at the start of every turn. The bot writes to it too.") {
+        MSSection("Memory", footer: quiet ? nil : "MEMORY.md, read in full at the start of every turn. The bot writes to it too.") {
             VStack(alignment: .leading, spacing: 10) {
                 if memoryFailed {
                     HStack(spacing: 8) {
@@ -469,7 +483,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Schedules
 
     private var schedulesSection: some View {
-        MSSection("Scheduled tasks", footer: "Tasks whose runs go to this bot's inbox. Edit them in Settings, Scheduled tasks.") {
+        MSSection("Scheduled tasks", footer: quiet ? nil : "Tasks whose runs go to this bot's inbox. Edit them in Settings, Scheduled tasks.") {
             if let schedules {
                 if schedules.isEmpty {
                     MSRowLayout(label: "No scheduled task", description: "Pick this bot as the destination of a scheduled task or a webhook.")
@@ -505,7 +519,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Delete
 
     private var deleteSection: some View {
-        MSSection(footer: "Its queue is dropped and its conversation is archived, not deleted.") {
+        MSSection(footer: quiet ? nil : "Its queue is dropped and its conversation is archived, not deleted.") {
             MSActionRow(icon: "trash", label: "Delete bot", danger: true, chevron: false) { confirmDelete = true }
         }
     }
@@ -706,7 +720,7 @@ struct MobileBotFlowLayout: Layout {
 
 /// [bots] "Choose a folder on the Mac": the Mac's folders, browsed through `/api/sources/browse`
 /// like Add project (`MobileFolderBrowser`), then added to the bot's allowed folders.
-private struct MobileBotFolderPicker: View {
+struct MobileBotFolderPicker: View {
     let base: URL
     let onPick: (String) -> Void
     @State private var path = ""
@@ -759,4 +773,15 @@ private struct MobileBotFolderPicker: View {
             }
         }
     }
+}
+
+/// A part of a bot's settings (`MobileBotSettingsTab.parts`).
+enum MobileBotSettingsPart: CaseIterable, Hashable {
+    case identity, engine, mode, apps, folders, workspace, limits, approvals, channels, team, proactive, memory, userFile, schedules, delete
+}
+
+extension EnvironmentValues {
+    /// [bots] iPhone profile pages: the bot settings leave out their explanatory footers. A footer
+    /// that prevents a mistake (VM warnings, the team's chain limit) stays.
+    @Entry var mobileBotQuietFooters = false
 }

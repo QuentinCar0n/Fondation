@@ -43,10 +43,13 @@ private struct MobileBotWorkspaceContent: View {
     private var vmSupported: Bool { host?.supported == true }
     private var choices: [BotVM] { vms.filter { $0.boundBotId == nil || $0.boundBotId == bot.id } }
 
-    private var footer: String {
+    @Environment(\.mobileBotQuietFooters) private var quiet
+
+    /// The VM warnings stay on the iPhone; the explanation does not (`mobileBotQuietFooters`).
+    private var footer: String? {
         if loaded, host == nil { return "Virtual machines are not available right now." }
         if let host, !host.supported, let reason = host.reason, !reason.isEmpty { return reason }
-        return "Where the bot clicks and types: your Mac's session, or a macOS virtual machine of its own."
+        return quiet ? nil : "Where the bot clicks and types: your Mac's session, or a macOS virtual machine of its own."
     }
 
     var body: some View {

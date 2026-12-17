@@ -33,6 +33,7 @@ struct MobileBotEngineSection: View {
     @State private var confirmRemove = false
     @State private var cost: BotDayCost?
     @State private var costFailed = false
+    @Environment(\.mobileBotQuietFooters) private var quiet
 
     static let vendorsUnavailable = "This daemon cannot run native bots yet. Update Fondation on your Mac."
 
@@ -77,7 +78,7 @@ struct MobileBotEngineSection: View {
     // MARK: Engine
 
     private var engineSection: some View {
-        MSSection("Engine", footer: showsNative ? "The daemon on \(host) calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns on \(host), as for a thread.") {
+        MSSection("Engine", footer: quiet ? nil : showsNative ? "The daemon on \(host) calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns on \(host), as for a thread.") {
             VStack(alignment: .leading, spacing: 6) {
                 Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: switchKind)) {
                     Text("Provider").tag("provider")

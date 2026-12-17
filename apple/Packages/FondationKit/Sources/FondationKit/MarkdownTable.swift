@@ -256,7 +256,19 @@ struct MarkdownTableBlock: View {
     }
 
     private var headerFill: Color {
-        scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.03)
+        #if os(iOS)
+        return .clear // iPhone/iPad calm table: muted header text alone, no band
+        #else
+        return scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.03)
+        #endif
+    }
+
+    private var borderWidth: CGFloat {
+        #if os(iOS)
+        return 0.5
+        #else
+        return 1
+        #endif
     }
 
     private func textAlignment(_ a: MarkdownTableAlign) -> TextAlignment {
@@ -359,7 +371,7 @@ struct MarkdownTableBlock: View {
 
     private func styled(_ v: some View) -> some View {
         v.clipShape(container)
-            .overlay(container.strokeBorder(T3.hairline(scheme), lineWidth: 1))
+            .overlay(container.strokeBorder(T3.hairline(scheme), lineWidth: borderWidth))
     }
 
     @MainActor private func pngImage() -> CGImage? {

@@ -64,6 +64,9 @@ private func mobileTabTitle(_ t: PreviewTabInfo) -> String {
 struct MobileScreensThreadPreviewControls: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
+    /// Calm bottom stack: "Model unavailable" joins the same pill, so one quiet capsule sits over the composer.
+    var modelUnavailable = false
+    var onModel: () -> Void = {}
     private let registry = MobileScreensPreviewRegistry.shared
     @Environment(\.mobileBotChrome) private var botChrome
 
@@ -73,6 +76,9 @@ struct MobileScreensThreadPreviewControls: View {
         let tabs = registry.tabs
         // [bots] simulators booted on the Mac say nothing about a bot's conversation.
         let devices = botChrome == nil ? bootedDevices : []
+        let segments = (devices.isEmpty ? 0 : 1) + (tabs.isEmpty ? 0 : 1) + (modelUnavailable ? 1 : 0)
+        // Alone, a segment says what it is; side by side, counts keep the pill short.
+        let compact = segments > 1
         VStack(spacing: 8) {
             if let fid = registry.floatingTabId, let tab = tabs.first(where: { $0.tabId == fid }) {
                 MobileScreensBrowserFloat(tab: tab, daemon: store.baseURL,
@@ -82,32 +88,39 @@ struct MobileScreensThreadPreviewControls: View {
                                               registry.floatingTabId = nil
                                           })
             }
-            if !tabs.isEmpty || !devices.isEmpty {
+            if segments > 0 {
                 HStack(spacing: 0) {
                     if !devices.isEmpty {
-                        previewButton(icon: "iphone", count: devices.count,
-                                      label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
-                                      hint: "Watch and control devices open in this thread",
-                                      text: devices.count == 1 ? "One device open" : "\(devices.count) devices open") {
+                        segment(icon: "iphone", tint: T3M.fg.opacity(0.8),
+                                text: compact ? "\(devices.count)" : (devices.count == 1 ? "1 device" : "\(devices.count) devices"),
+                                label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
+                                hint: "Watch and control devices open in this thread") {
                             if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }
                         }
                     }
-                    if !devices.isEmpty && !tabs.isEmpty { Rectangle().fill(T3M.border).frame(width: 1, height: 16) }
                     if !tabs.isEmpty {
-                        previewButton(icon: "globe", count: tabs.count,
-                                      label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
-                                      hint: "Watch and control browser tabs open in this thread",
-                                      text: tabs.count == 1 ? "One tab open" : "\(tabs.count) tabs open") {
+                        if !devices.isEmpty { divider }
+                        segment(icon: "globe", tint: T3M.fg.opacity(0.8),
+                                text: compact ? "\(tabs.count)" : (tabs.count == 1 ? "1 tab" : "\(tabs.count) tabs"),
+                                label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
+                                hint: "Watch and control browser tabs open in this thread") {
                             MobileScreens.push(.browser(tabId: nil))
                         }
                     }
+                    if modelUnavailable {
+                        if !devices.isEmpty || !tabs.isEmpty { divider }
+                        segment(icon: "exclamationmark.circle", tint: T3M.warning, text: "Model unavailable",
+                                label: "Model unavailable", hint: "Opens the model picker", action: onModel)
+                    }
                 }
-                .padding(.horizontal, 2)
-                .frame(height: 40)
-                // Même Liquid Glass que le composer, capsule plus basse : la pilule reste secondaire.
+                .padding(.horizontal, 4)
+                .frame(height: 32)
+                // Même Liquid Glass que le composer, capsule basse : la pilule reste secondaire.
                 .mobileComposerGlass(Capsule(), fallback: T3.hex(0x1A1B1B, 0.9), border: T3M.border)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
+        .animation(.snappy, value: segments)
         .task(id: store.baseURL) {
             while !Task.isCancelled {
                 await registry.refresh(base: store.baseURL)
@@ -117,16 +130,20 @@ struct MobileScreensThreadPreviewControls: View {
         }
     }
 
-    private func previewButton(icon: String, count: Int, label: String, hint: String, text: String, action: @escaping () -> Void) -> some View {
+    private var divider: some View { Rectangle().fill(T3M.border).frame(width: 1, height: 12) }
+
+    private func segment(icon: String, tint: Color, text: String, label: String, hint: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-                Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.fg)
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .medium))
+                Text(text).font(.system(size: 12, weight: .medium)).monospacedDigit()
             }
-            .padding(.horizontal, 14).frame(height: 44)
-            .contentShape(Capsule())
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10).frame(height: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .frame(height: 32)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityHint(hint)

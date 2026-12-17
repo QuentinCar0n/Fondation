@@ -981,7 +981,7 @@ struct TimelineUserMessageRow: View {
                     messageText
                     .padding(.horizontal, mobile ? 14 : 12)
                     .padding(.vertical, 10)
-                    .background(scheme == .dark ? Color(white: mobile ? 0.15 : 0.118) : Color(white: mobile ? 0.93 : 0.94))
+                    .background(scheme == .dark ? Color(white: mobile ? 0.125 : 0.118) : Color(white: mobile ? 0.945 : 0.94)) // iPhone: lighter, calm fill
                     // [threads-A] T3 GuestBubbleTint: 14% fuchsia over a sent guest bubble.
                     .overlay { if item.kind.sender?.attribution == "guest" { Color(red: 0.85, green: 0.27, blue: 0.94).opacity(0.14).allowsHitTesting(false) } }
                     // [chat-ui] iPhone : bulle douce, plus ronde (apps ChatGPT / Claude).

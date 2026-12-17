@@ -1,10 +1,11 @@
 import FondationKit
 import SwiftUI
 
-// [bots] Page of a bot on iPhone and iPad (docs/bots/SPEC.md 8.2 and 13.7): a large title with the
-// bot's face and its proactive line, then a segmented control Today · Chat · Screen · Journal;
-// Settings opens as a sheet from the menu. On iPad it opens in the main column from the sidebar's
-// Bots section.
+// [bots] Page of a bot on iPad (docs/bots/SPEC.md 8.2 and 13.7): a large title with the bot's face
+// and its proactive line, then a segmented control Today · Chat · Screen · Journal; Settings opens
+// as a sheet from the menu. It opens in the main column from the sidebar's Bots section.
+// On iPhone (compact width) the page is the chat itself, Messages style, with the bot's profile
+// pushed from its header: MobileBotPhonePage (MobileBotPhone.swift) and MobileBotProfile.
 
 /// The tabs of a bot's page: the first four in the segmented control, Settings in a sheet.
 enum MobileBotTab: String, CaseIterable, Hashable, Identifiable {
@@ -36,6 +37,8 @@ enum MobileBotTab: String, CaseIterable, Hashable, Identifiable {
     }
 
     /// Launch setting for proofs: `FONDATION_BOT_TAB=today|conversation|screen|journal|settings`.
+    /// On iPhone: `conversation` is the chat, `settings` the profile, `today`, `screen` and
+    /// `journal` the profile with that page pushed.
     static func launchOverride() -> MobileBotTab? {
         let raw = UserDefaults.standard.string(forKey: "FONDATION_BOT_TAB") ?? ProcessInfo.processInfo.environment["FONDATION_BOT_TAB"]
         return raw.flatMap(MobileBotTab.init(rawValue:))
@@ -62,10 +65,13 @@ struct MobileBotPage: View {
     /// is used otherwise, so opening the page never creates a second one.
     @State private var spareVoice: VoiceController?
     private let initialTab: MobileBotTab
+    /// The page asked for, before the launch override (iPhone: `.today` from a list is the chat).
+    private let requestedTab: MobileBotTab
 
     init(store: FondationStoreViewModel, botId: String, initialTab: MobileBotTab = .today) {
         self.store = store
         self.botId = botId
+        self.requestedTab = initialTab
         let tab = MobileBotTab.launchOverride() ?? initialTab
         self.initialTab = tab
         _segment = State(initialValue: tab == .settings ? .today : tab)
@@ -73,8 +79,25 @@ struct MobileBotPage: View {
 
     private var bot: Bot? { store.bots.first { $0.id == botId } }
 
-    // Large title, segmented control, then the segment. The chat keeps its composer at the bottom.
     var body: some View {
+        if sizeClass == .compact {
+            MobileBotPhonePage(store: store, botId: botId, start: phoneStart)
+        } else {
+            regularBody
+        }
+    }
+
+    /// iPhone: the page pushed over the chat at launch, nil for the chat alone.
+    private var phoneStart: MobileBotTab? {
+        if let forced = MobileBotTab.launchOverride() { return forced == .conversation ? nil : forced }
+        switch requestedTab {
+        case .today, .conversation: return nil
+        default: return requestedTab
+        }
+    }
+
+    // Large title, segmented control, then the segment. The chat keeps its composer at the bottom.
+    private var regularBody: some View {
         Group {
             if let bot {
                 VStack(spacing: 0) {

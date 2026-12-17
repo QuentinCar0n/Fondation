@@ -208,18 +208,19 @@ struct MobileOpacityPress: ButtonStyle {
     }
 }
 
-/// ControlPill "Scroll to end" de T3 : cercle 44, bordure, fond verre (glass-fallback), ombre.
+/// ControlPill "Scroll to end" de T3, version calme : disque 32 en verre, touche 44, au bord droit.
 struct MobileScrollToEndButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.down")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(T3M.fg)
-                .frame(width: 44, height: 44)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(T3M.fg.opacity(0.8))
+                .frame(width: 32, height: 32)
                 .background(.regularMaterial, in: Circle())
-                .overlay(Circle().stroke(T3M.border, lineWidth: 1))
-                .shadow(color: .black.opacity(0.1), radius: 6, y: 3)
+                .overlay(Circle().stroke(T3M.border.opacity(0.6), lineWidth: 0.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(MobileOpacityPress())
         .accessibilityLabel("Scroll to end")

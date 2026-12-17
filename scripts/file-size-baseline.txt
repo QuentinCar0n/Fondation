@@ -18,7 +18,7 @@ crates/fondation-bots/src/channels/hub.rs 1588
 crates/fondation-bots/src/computer/gateway.rs 2611
 crates/fondation-bots/src/computer/mcp.rs 2908
 crates/fondation-bots/src/policy.rs 1577
-crates/fondation-bots/src/supervisor.rs 4912
+crates/fondation-bots/src/supervisor.rs 4920
 crates/fondation-bots/src/team.rs 2273
 crates/fondation-bots/tests/native_loop.rs 1863
 crates/fondation-browser/src/page.rs 1850
@@ -29,7 +29,7 @@ crates/fondation-protocol/src/lib.rs 2808
 crates/fondation-providers/src/lib.rs 5606
 crates/fondation-remote/src/activity.rs 1986
 crates/fondation-remote/src/agent_devices.rs 1734
-crates/fondation-remote/src/bots_glue.rs 3985
+crates/fondation-remote/src/bots_glue.rs 3988
 crates/fondation-remote/src/cloud_relay.rs 1607
 crates/fondation-remote/src/device_connectors.rs 2772
 crates/fondation-remote/src/guest_share.rs 1579

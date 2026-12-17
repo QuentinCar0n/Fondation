@@ -80,7 +80,7 @@ struct MobileBotEngineSection: View {
     private var engineSection: some View {
         MSSection("Engine", footer: quiet ? nil : showsNative ? "The daemon on \(host) calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns on \(host), as for a thread.") {
             VStack(alignment: .leading, spacing: 6) {
-                Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: switchKind)) {
+                Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
                     Text("Provider").tag("provider")
                     Text("Native API").tag("native")
                 }

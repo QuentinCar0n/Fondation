@@ -157,7 +157,7 @@ struct MobileBotSettingsTab: View {
     // MARK: Engine and mode
 
     private var engineSection: some View {
-        MobileBotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: setEngine), botId: bot.id,
+        MobileBotEngineSection(store: store, engine: Binding(get: { bot.engine }, set: { setEngine($0) }), botId: bot.id,
                                refusal: engineRefusal, costLimitUsd: bot.limits.maxCostUsdPerDay,
                                saveCostLimit: { d in await applyNow(.maxCostUsdPerDay(Double(d))) })
     }

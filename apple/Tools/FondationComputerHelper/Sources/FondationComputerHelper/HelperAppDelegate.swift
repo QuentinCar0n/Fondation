@@ -1,5 +1,6 @@
 import AppKit
 import ComputerHelperCore
+import FondationComputerLocalData
 import FondationComputerMessages
 import FondationVM
 import os
@@ -72,7 +73,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         let vms = mode == .socket ? HostVMs.make(state: state) : nil
         let router = RequestRouter(
             backend: backend, state: state, auth: auth,
-            extra: mode == .guest ? nil : MessagesRequests().routerHandler,
+            extra: mode == .guest ? nil : LocalDataRequests.chain(MessagesRequests().routerHandler, LocalDataRequests().routerHandler),
             peerCheck: peerCheck, registrar: registrar, vmForward: vms?.forward, vmControl: vms?.control,
             neverCaptureChanged: vms?.neverCaptureChanged)
 

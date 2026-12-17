@@ -94,6 +94,7 @@ impl ModelClient for FakeClient {
 struct FakeGate {
     outcomes: Mutex<VecDeque<GateOutcome>>,
     computer_calls: Mutex<Vec<(String, Value)>>,
+    proactive_calls: Mutex<Vec<(String, Value)>>,
     approve_answer: Mutex<Option<JournalDecision>>,
     approve_hangs: AtomicBool,
     approvals: Mutex<Vec<(String, Value)>>,
@@ -179,6 +180,16 @@ impl ToolGate for FakeGate {
             .lock()
             .pop_front()
             .unwrap_or_else(|| Some(turn.bot.clone()))
+    }
+
+    fn proactive(&self, _turn: &NativeTurnRef, tool: &str, args: &Value) -> Result<String, String> {
+        self.proactive_calls
+            .lock()
+            .push((tool.to_string(), args.clone()));
+        if tool == "loop_done" {
+            return Err("No open loop has this id. Call loop_list.".into());
+        }
+        Ok(format!("{tool} ok"))
     }
 
     fn take_action(&self, _turn: &NativeTurnRef) -> ActionGrant {
@@ -461,6 +472,78 @@ async fn full_turn_with_tools_then_report() {
     assert_eq!(j[0].decision, JournalDecision::Auto);
     assert_eq!(j[0].outcome, JournalOutcome::Ok);
     assert_eq!(r.gate.actions.load(Ordering::SeqCst), 1);
+}
+
+/// The proactive tools reach the gate as the model sent them, show as `fondation-computer`
+/// rows, spend no action and need no card; a failed one does not stop the batch.
+#[tokio::test]
+async fn proactive_tools_reach_the_gate_without_an_action() {
+    let mut r = rig(BotMode::Supervised);
+    let client = FakeClient::new(vec![
+        tool_reply(vec![
+            custom(
+                "p1",
+                "loop_add",
+                json!({"title": "Call the bank", "due": "2026-12-17"}),
+            ),
+            custom("p2", "loop_done", json!({"id": "nope"})),
+            custom(
+                "p3",
+                "memory_suggest",
+                json!({"text": "Prefers mornings", "reason": "said so"}),
+            ),
+        ]),
+        end_reply("Noted."),
+    ]);
+    let out = r.run(&client, &CancellationToken::new()).await;
+    assert_eq!(
+        out,
+        TurnOutcome::Done {
+            report: "Noted.".into()
+        }
+    );
+    let reqs = client.requests.lock().clone();
+    let results = tool_results(&reqs[1]);
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0].text, "loop_add ok");
+    assert!(!results[0].is_error);
+    assert!(results[1].is_error);
+    assert!(results[1].text.contains("loop_list"));
+    assert_eq!(results[2].text, "memory_suggest ok");
+    let calls = r.gate.proactive_calls.lock().clone();
+    assert_eq!(
+        calls[0],
+        (
+            "loop_add".to_string(),
+            json!({"title": "Call the bank", "due": "2026-12-17"})
+        )
+    );
+    assert_eq!(calls.len(), 3);
+    assert_eq!(r.gate.actions.load(Ordering::SeqCst), 0);
+    assert!(r.gate.approvals.lock().is_empty());
+    assert!(r.gate.journal.lock().is_empty());
+    let rows: Vec<String> = r
+        .events()
+        .iter()
+        .filter_map(|e| match e {
+            ProviderEvent::ItemUpserted(item) => match &item.kind {
+                TurnItemKind::DynamicTool { name, status, .. } => Some(format!("{name} {status}")),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "mcp__fondation-computer__loop_add running",
+            "mcp__fondation-computer__loop_add completed",
+            "mcp__fondation-computer__loop_done running",
+            "mcp__fondation-computer__loop_done failed",
+            "mcp__fondation-computer__memory_suggest running",
+            "mcp__fondation-computer__memory_suggest completed",
+        ]
+    );
 }
 
 #[tokio::test]

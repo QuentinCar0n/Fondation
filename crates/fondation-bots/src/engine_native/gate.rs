@@ -4,7 +4,8 @@
 //! ([`crate::computer::gateway`]): screen lease, webhook clamp, target from the helper, policy,
 //! card, helper call, journal and action counter. Local tools (`shell`, `read_file`,
 //! `write_file`) are judged by [`crate::engine_native::native_policy`]; the gate only opens
-//! their approval card and writes their journal row.
+//! their approval card and writes their journal row. The proactive tools (open loops, memory
+//! suggestions) run the same code as the `fondation-computer` MCP server's.
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -92,5 +93,27 @@ pub trait ToolGate: Send + Sync {
     async fn team(&self, turn: &NativeTurnRef, tool: &str, args: Value) -> (String, bool) {
         let _ = (turn, args);
         (format!("{tool}: team tools are not available here"), true)
+    }
+    /// One proactive tool (`loop_add`, `loop_list`, `loop_done`, `loop_snooze`,
+    /// `memory_suggest`, SPEC 13.4 and 13.5): the model-facing text, `Err` for an error. They
+    /// touch only the bot's own files: no policy, card, journal row or action.
+    fn proactive(
+        &self,
+        _turn: &NativeTurnRef,
+        tool: &str,
+        _args: &Value,
+    ) -> Result<String, String> {
+        Err(format!("{tool}: not available"))
+    }
+    /// One Mail, calendar or reminders tool (`mail_list`, `mail_read`, `calendar_events`,
+    /// `reminders_list`, SPEC 13.9): the model-facing text, `Err` for an error. They only read
+    /// the user's data on this Mac: no card, journal row or action.
+    async fn local_data(
+        &self,
+        _turn: &NativeTurnRef,
+        tool: &str,
+        _args: &Value,
+    ) -> Result<String, String> {
+        Err(format!("{tool}: not available"))
     }
 }

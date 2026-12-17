@@ -71,7 +71,16 @@ async fn sends_documented_request_shape() {
             "read_file",
             "write_file",
             "bot_list",
-            "bot_send"
+            "bot_send",
+            "loop_add",
+            "loop_list",
+            "loop_done",
+            "loop_snooze",
+            "memory_suggest",
+            "mail_list",
+            "mail_read",
+            "calendar_events",
+            "reminders_list"
         ]
     );
     assert!(tools[1]["input_schema"].is_object() && tools[1]["description"].is_string());

@@ -23,7 +23,7 @@ public enum BotProactiveSource: String, Codable, CaseIterable, Sendable, Identif
 
     public var detail: String {
         switch self {
-        case .mailCalendar: "Mail that needs a reply, today's events, conflicts."
+        case .mailCalendar: "Reads Apple Mail, Calendar and Reminders on this Mac: mail to answer, events, conflicts."
         case .channels: "iMessage and Telegram messages nobody answered."
         case .fondationThreads: "Threads stuck, waiting for approval, or finished."
         case .web: "News on the topics you care about."
@@ -37,6 +37,65 @@ public enum BotProactiveSource: String, Codable, CaseIterable, Sendable, Identif
         case .fondationThreads: "rectangle.stack"
         case .web: "globe"
         }
+    }
+}
+
+/// Can the bots read Mail, the calendars and reminders on this Mac
+/// (`GET /api/bots/local-data/status`, SPEC 13.9). Values: `ok`, `full_disk_access` (Mail),
+/// `not_determined`, `denied`, `write_only`, `restricted` (Calendars, Reminders), `no_mail`,
+/// `unknown` when the helper did not answer.
+public struct BotLocalDataStatus: Codable, Equatable, Sendable {
+    public var mail: String
+    public var calendar: String
+    public var reminders: String
+    public var helper: String
+
+    public init(mail: String = "unknown", calendar: String = "unknown", reminders: String = "unknown", helper: String = "unavailable") {
+        self.mail = mail
+        self.calendar = calendar
+        self.reminders = reminders
+        self.helper = helper
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mail = (try? c.decode(String.self, forKey: .mail)) ?? "unknown"
+        calendar = (try? c.decode(String.self, forKey: .calendar)) ?? "unknown"
+        reminders = (try? c.decode(String.self, forKey: .reminders)) ?? "unknown"
+        helper = (try? c.decode(String.self, forKey: .helper)) ?? "unavailable"
+    }
+
+    public var allGranted: Bool { mail == "ok" && calendar == "ok" && reminders == "ok" }
+    /// A Calendars or Reminders prompt was never shown: "Allow" can show it.
+    public var canAsk: Bool { calendar == "not_determined" || reminders == "not_determined" }
+    /// Something was refused in System Settings: only the user can change it there.
+    public var needsSystemSettings: Bool {
+        mail == "full_disk_access" || ["denied", "write_only", "restricted"].contains(calendar)
+            || ["denied", "write_only", "restricted"].contains(reminders)
+    }
+
+    /// One line per part: "Mail: allowed", "Calendars: not allowed yet"...
+    public var lines: [(label: String, ok: Bool, detail: String)] {
+        guard helper == "ok" else {
+            return [("Mail & Calendar", false, "The computer helper is not running. Open the Bots page on the Mac to start it.")]
+        }
+        func access(_ v: String) -> String {
+            switch v {
+            case "ok": "Allowed"
+            case "not_determined": "Not allowed yet"
+            case "write_only": "Add-only access: allow full access in System Settings"
+            default: "Refused: allow it in System Settings › Privacy & Security"
+            }
+        }
+        let mailDetail: String = switch mail {
+        case "ok": "Allowed (every account set up in Mail)"
+        case "no_mail": "Apple Mail is not set up on this Mac"
+        case "full_disk_access": "Needs Full Disk Access for Fondation Computer Helper"
+        default: "Unknown"
+        }
+        return [("Mail", mail == "ok", mailDetail),
+                ("Calendars", calendar == "ok", access(calendar)),
+                ("Reminders", reminders == "ok", access(reminders))]
     }
 }
 
@@ -153,9 +212,9 @@ public struct BotProactiveSettings: Codable, Equatable, Sendable {
             s.briefings.morning.enabled = true
             return s
         case .opsNight:
-            // A night bot works at night: no quiet hours.
-            return BotProactiveSettings(enabled: true, heartbeatMinutes: 15,
-                                        quietHours: BotQuietHours(enabled: false), sources: [.fondationThreads])
+            // A night bot works while the user sleeps: no quiet hours.
+            return BotProactiveSettings(enabled: true, heartbeatMinutes: 15, quietHours: .init(enabled: false),
+                                        sources: [.fondationThreads])
         default:
             return nil
         }

@@ -220,20 +220,31 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
   `ensure_running`), `vm_router`, `GUEST_READY_TIMEOUT_SECS` (180), `GUEST_PERMISSION_TEXT`
   (« The guest helper in the VM lacks Accessibility, Screen Recording or Input Monitoring. »).
   `ensure_running` refuse `guest_unavailable` avec ce texte quand `guestReady` est faux ou qu'une
-  des trois permissions vaut `false`.
+  des trois permissions vaut `false`, et `guest_outdated` tout de suite quand l'invité est refusé
+  pour sa version de protocole (`guestOutdated` vrai, `guestConnected` faux).
   - Routes : `GET /api/bots/vms/host` ; `GET`, `POST /api/bots/vms` ; `GET`, `PATCH`, `DELETE`
     `/api/bots/vms/{vm_id}` (`DELETE` : 204) ; `POST /api/bots/vms/{vm_id}/install` (corps
     `ImageSource`), `start`, `stop` (rendent le `VmInfo`), `show` (204). Erreurs au format des
     bots `{"error": "<texte>", "code": "<code>"}` : `vm_not_found` 404, `bad_request` 400,
     `helper_unavailable` 503, `internal` 500, et en 409 `vm_in_use`, `vm_not_ready`,
     `vm_not_running`, `vm_busy`, `vm_limit`, `vm_failed`, `guest_unavailable`, `guest_outdated`,
-    `unsupported_host` (tous dans `docs/bots/error-codes.json`).
+    `unsupported_host` (tous dans `docs/bots/error-codes.json`). Côté remote,
+    `POST`, `PATCH` et `DELETE` sous `/api/bots/vms` demandent le jeton local
+    (`needs_local_token`) ; les `GET` non.
   - `PATCH /api/bots/{id}` accepte `{"kind":"vm","vmId":...}` ; une VM déjà espace de travail
     d'un autre bot donne 409 `vm_in_use`.
   - `HelperError::Vm { code, message }` : `from_body` garde `vm_not_found`, `vm_not_running`,
     `vm_busy`, `vm_limit`, `vm_not_ready`, `guest_unavailable`, `guest_outdated`,
     `unsupported_host` (`VM_ERROR_CODES`) ; le code générique `error` du helper devient
-    `vm_failed`. Les requêtes `vm_*` gardent le délai de 60 s.
+    `vm_failed` pour une requête `vm_*` seulement (`from_body_for`, `is_vm_request`), ailleurs il
+    reste `protocol_error`. Les requêtes `vm_*` gardent le délai de 60 s ; une requête longue d'un
+    tour VM attend `VM_TOOL_TIMEOUT_SECS` (130 s), au-delà des 120 s du lien invité.
+  - Invité muet dans un tour VM : si le `status` de l'hôte répond encore, l'appel rend
+    `vm_unavailable: guest_unavailable: ...` sans échec du helper (ni resync de l'hôte, ni
+    relance, ni blocage après trois). Seul un hôte muet compte comme échec du helper.
+  - Statut de VM inconnu (lecture échouée ou jamais faite) : l'écran de la VM compte comme
+    verrouillé. Un invité qui ne rapporte pas `inputMonitoring` lève un blocage Input Monitoring
+    de son bot (l'hôte garde la règle P1 : absent ne lève jamais).
   - Tour d'un bot VM : `ActiveTurn.workspace` (espace du bot au début du tour) part dans chaque
     requête du tour (`inspect`, outils, `status`, `set_banner`, `reset_banners`) ; `set_stopped`,
     `never_capture` et `ack_user_events` restent sur l'hôte. Le statut d'une VM ne vaut que pour

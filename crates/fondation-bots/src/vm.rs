@@ -31,6 +31,9 @@ pub const GUEST_PERMISSION_TEXT: &str =
     "The guest helper in the VM lacks Accessibility, Screen Recording or Input Monitoring.";
 /// `ensure_running` refusal text when the guest helper never connected in time.
 pub const GUEST_TIMEOUT_TEXT: &str = "The guest helper in the VM did not connect in time.";
+/// `ensure_running` refusal (code `guest_outdated`) when the guest helper speaks an older
+/// protocol: the host refuses its connection, so waiting cannot help.
+pub const GUEST_OUTDATED_TEXT: &str = "The guest helper in the VM is outdated.";
 /// How often `ensure_running` reads the VM's state.
 const ENSURE_POLL: Duration = Duration::from_secs(1);
 /// Longest VM name, in characters.
@@ -415,7 +418,8 @@ impl VmService {
     /// Not installed or failed: `vm_not_ready`. Stopped: started once. Then the state is read
     /// every second until it runs with a connected guest; past `timeout`, `guest_unavailable`.
     /// A guest without Accessibility, Screen Recording or Input Monitoring:
-    /// `guest_unavailable` with [`GUEST_PERMISSION_TEXT`].
+    /// `guest_unavailable` with [`GUEST_PERMISSION_TEXT`]. A guest the host refused for its
+    /// protocol version (outdated, not connected): `guest_outdated` at once.
     pub async fn ensure_running(&self, vm_id: &str, timeout: Duration) -> Result<VmInfo, VmError> {
         check_vm_id(vm_id)?;
         let deadline = tokio::time::Instant::now() + timeout;
@@ -440,6 +444,9 @@ impl VmService {
                         return Err(VmError::code_of("guest_unavailable", GUEST_PERMISSION_TEXT));
                     }
                     return Ok(info);
+                }
+                _ if info.guest_outdated && !info.guest_connected => {
+                    return Err(VmError::code_of("guest_outdated", GUEST_OUTDATED_TEXT));
                 }
                 _ => {}
             }
@@ -546,6 +553,7 @@ mod tests {
     use super::*;
     use crate::computer::HelperResponse;
     use crate::inbox::{InboxOrigin, InboxSource, NewInboxEntry};
+    use crate::model::{BotMode, BotStatus};
     use crate::test_support::{FakeHelper, FakeStep, TEST_MCP_TOKEN, runtime, test_bot};
     use axum::body::Body;
     use axum::http::{Request, header};
@@ -710,15 +718,19 @@ mod tests {
     #[test]
     fn error_codes_and_statuses_are_contract_pairs() {
         let helper = |code: &str| {
-            VmError::Helper(HelperError::from_body(&crate::computer::HelperErrorBody {
-                code: code.into(),
-                message: "fixed".into(),
-            }))
+            VmError::Helper(HelperError::from_body_for(
+                "vm_start",
+                &crate::computer::HelperErrorBody {
+                    code: code.into(),
+                    message: "fixed".into(),
+                },
+            ))
         };
         let mut all: Vec<VmError> = crate::computer::VM_ERROR_CODES
             .iter()
             .map(|c| helper(if *c == "vm_failed" { "error" } else { c }))
             .collect();
+        all.push(VmError::code_of("guest_outdated", GUEST_OUTDATED_TEXT));
         all.push(helper("invalid_args"));
         all.push(helper("not_found"));
         all.push(VmError::Helper(HelperError::HelperUnavailable("x".into())));
@@ -875,6 +887,24 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(e.code(), "vm_not_ready");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ensure_running_fails_fast_on_an_outdated_guest() {
+        let (_d, helper, svc, _store) = service();
+        helper.reply(
+            "vm_status",
+            Ok(status("running", |v| v["guestOutdated"] = json!(true))),
+        );
+        let started = tokio::time::Instant::now();
+        let e = svc
+            .ensure_running("vm_1", Duration::from_secs(GUEST_READY_TIMEOUT_SECS))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code(), "guest_outdated");
+        assert_eq!(e.http_status(), StatusCode::CONFLICT);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(helper.sent("vm_status").len(), 1);
     }
 
     #[tokio::test]
@@ -1043,7 +1073,16 @@ mod tests {
         thread: &str,
         name: &str,
     ) -> (StatusCode, Value) {
-        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{}}});
+        mcp_call_with(t, thread, name, json!({})).await
+    }
+
+    async fn mcp_call_with(
+        t: &crate::test_support::TestRuntime,
+        thread: &str,
+        name: &str,
+        args: Value,
+    ) -> (StatusCode, Value) {
+        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}});
         let req = Request::post(format!("/mcp/computer/{thread}"))
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::AUTHORIZATION, format!("Bearer {TEST_MCP_TOKEN}"))
@@ -1147,6 +1186,152 @@ mod tests {
         let shots = t.helper.calls_for("screenshot");
         assert_eq!(shots.len(), 2);
         assert_eq!(shots[1].workspace, BotWorkspace::Session);
+        gate.notify_one();
+    }
+
+    const TEXTEDIT: &str = "com.apple.TextEdit";
+
+    /// The VM bot in Full Access (a `click` runs without a card), its VM running with a ready
+    /// guest, and `inspect` answering a TextEdit button.
+    fn vm_auto_rig(t: &crate::test_support::TestRuntime) {
+        let mut b = bot_vm("vm_1");
+        b.mode = BotMode::FullAccess;
+        t.rt.store.create_bot(&b).unwrap();
+        t.rt.mcp_tokens.preset("thread_b", TEST_MCP_TOKEN);
+        let mut running = status("running", ready);
+        running["id"] = json!("vm_1");
+        t.helper
+            .push_reply("vm_status", Ok(FakeHelper::ok_response("", running)));
+        t.helper.push_reply(
+            "inspect",
+            Ok(FakeHelper::ok_response(
+                "",
+                json!({
+                    "frontmostApp": TEXTEDIT, "elementApp": TEXTEDIT,
+                    "elementRole": "AXButton", "focusKnown": true,
+                }),
+            )),
+        );
+    }
+
+    fn vm_json(r: &HelperRequest) -> Value {
+        serde_json::to_value(&r.workspace).unwrap()
+    }
+
+    /// Review I2: a guest that goes silent in a VM turn while the host helper still answers
+    /// its own `status` is `guest_unavailable`, never a host helper failure: no relaunch, no
+    /// resync of the host, no "not responding" block after three. M4: `click` and its
+    /// `inspect` go to the VM.
+    #[tokio::test]
+    async fn silent_guest_is_not_a_host_helper_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = runtime(dir.path());
+        vm_auto_rig(&t);
+        let (turn, gate) = run_turn_of(&t, "bot_b").await;
+        let vm = json!({"kind": "vm", "vmId": "vm_1"});
+        for i in 0..4 {
+            t.helper.push_reply(
+                "click",
+                Err(HelperError::HelperUnavailable("timed out".into())),
+            );
+            let (s, v) =
+                mcp_call_with(&t, "thread_b", "click", json!({"x": 10 + i, "y": 20})).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            let text = v.to_string();
+            assert!(text.contains("guest_unavailable"), "{text}");
+            assert!(!text.contains("helper_unavailable"), "{text}");
+            // Past the block grace, so a host failure would block at the third.
+            t.clock_skew_ms.fetch_add(
+                i64::try_from(crate::supervisor::HELPER_BLOCK_GRACE.as_millis()).unwrap() + 1,
+                std::sync::atomic::Ordering::SeqCst,
+            );
+        }
+        assert_eq!(t.rt.supervisor.helper_failure_count("bot_b"), 0);
+        let b = t.rt.store.get_bot("bot_b").unwrap().unwrap();
+        assert_ne!(b.status, BotStatus::Blocked, "{:?}", b.status_reason);
+        assert_ne!(
+            b.status_reason.as_deref(),
+            Some(crate::supervisor::HELPER_BLOCKED_REASON)
+        );
+        // M4: the click and the inspect before it went to the VM.
+        let clicks = t.helper.calls_for("click");
+        assert_eq!(clicks.len(), 4);
+        assert!(clicks.iter().all(|c| vm_json(c) == vm));
+        let inspects = t.helper.calls_for("inspect");
+        assert!(!inspects.is_empty());
+        assert!(inspects.iter().all(|c| vm_json(c) == vm));
+        // The host was probed in the session, never in the VM.
+        assert!(
+            t.helper
+                .calls_for("status")
+                .iter()
+                .any(|c| c.workspace == BotWorkspace::Session)
+        );
+        assert_eq!(
+            turn.workspace,
+            BotWorkspace::Vm {
+                vm_id: "vm_1".into()
+            }
+        );
+        gate.notify_one();
+    }
+
+    /// Review I2, the other side: when the host helper does not answer its `status` either,
+    /// the failure is the host's (counted, so relaunched).
+    #[tokio::test]
+    async fn silent_host_in_a_vm_turn_is_a_helper_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = runtime(dir.path());
+        vm_auto_rig(&t);
+        let (_turn, gate) = run_turn_of(&t, "bot_b").await;
+        t.helper.push_reply(
+            "click",
+            Err(HelperError::HelperUnavailable("timed out".into())),
+        );
+        t.helper
+            .push_reply("status", Err(HelperError::HelperUnavailable("down".into())));
+        let (s, v) = mcp_call_with(&t, "thread_b", "click", json!({"x": 1, "y": 2})).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert!(v.to_string().contains("helper_unavailable"), "{v}");
+        assert_eq!(t.rt.supervisor.helper_failure_count("bot_b"), 1);
+        gate.notify_one();
+    }
+
+    /// Review M4: a PATCH of the bot's workspace during its VM turn changes the next turn
+    /// only: the running turn keeps its VM.
+    #[tokio::test]
+    async fn patch_during_a_vm_turn_keeps_the_turn_in_its_vm() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = runtime(dir.path());
+        vm_auto_rig(&t);
+        let (turn, gate) = run_turn_of(&t, "bot_b").await;
+        let req = Request::patch("/api/bots/bot_b")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"workspace": {"kind": "session"}}).to_string(),
+            ))
+            .unwrap();
+        let resp = crate::api::bots_router(t.rt.clone())
+            .oneshot(req)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let stored = t.rt.store.get_bot("bot_b").unwrap().unwrap();
+        assert_eq!(stored.workspace, BotWorkspace::Session);
+        assert_eq!(
+            turn.workspace,
+            BotWorkspace::Vm {
+                vm_id: "vm_1".into()
+            }
+        );
+        t.helper.push_reply("screenshot", Ok(capture_reply()));
+        let (s, v) = mcp_call(&t, "thread_b", "screenshot").await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let (s, v) = mcp_call_with(&t, "thread_b", "click", json!({"x": 1, "y": 2})).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let vm = json!({"kind": "vm", "vmId": "vm_1"});
+        assert_eq!(vm_json(&t.helper.calls_for("screenshot")[0]), vm);
+        assert_eq!(vm_json(&t.helper.calls_for("click")[0]), vm);
         gate.notify_one();
     }
 }

@@ -290,6 +290,9 @@ struct VmLink {
     synced: bool,
     /// `last_user_event_ms` acknowledged by the bot's last resume.
     takeover_ack: Option<i64>,
+    /// The last status read of this VM succeeded. A VM whose status is unknown counts as
+    /// locked (fail closed, as the session does before its first read).
+    status_ok: bool,
 }
 
 enum Next {
@@ -402,12 +405,15 @@ enum MissingPermission {
 }
 
 impl MissingPermission {
-    /// True when the helper's status reports the permission granted. A helper that does not
-    /// report Input Monitoring never lifts that block (the user's "Try again" still does).
-    fn granted(self, st: &HelperStatus) -> bool {
+    /// True when the helper's status reports the permission granted. On the host, a helper
+    /// that does not report Input Monitoring never lifts that block (the user's "Try again"
+    /// still does). A VM's guest that does not report it counts as granting it (`vm`), as
+    /// [`crate::vm::VmInfo::guest_permission_missing`] does.
+    fn granted(self, st: &HelperStatus, vm: bool) -> bool {
         match self {
             Self::Accessibility => st.accessibility,
             Self::ScreenRecording => st.screen_recording,
+            Self::InputMonitoring if vm => st.input_monitoring != Some(false),
             Self::InputMonitoring => st.input_monitoring.unwrap_or(false),
             Self::Guest => {
                 st.accessibility && st.screen_recording && st.input_monitoring != Some(false)
@@ -723,7 +729,7 @@ impl BotSupervisor {
                 .vm_links
                 .lock()
                 .get(&turn.bot_id)
-                .is_some_and(|l| l.vm_id == vm_id && l.status.screen_locked),
+                .is_none_or(|l| l.vm_id != vm_id || !l.status_ok || l.status.screen_locked),
             None => self.screen_locked(),
         }
     }
@@ -1043,6 +1049,13 @@ impl BotSupervisor {
     /// The helper did not answer: relaunch it (from the first failure on; the daemon's closure
     /// rate-limits it). Three failures in a row block the bot, once [`HELPER_BLOCK_GRACE`] has
     /// passed since the first one.
+    /// Helper failures recorded for `bot_id` since its last success (each one relaunched the
+    /// helper).
+    #[cfg(test)]
+    pub(crate) fn helper_failure_count(&self, bot_id: &str) -> u32 {
+        self.helper_failures.lock().get(bot_id).map_or(0, |f| f.0)
+    }
+
     pub fn helper_failed(&self, bot_id: &str) {
         // A relaunched or reconnected helper may not hold the list, the banners nor the stop
         // state any more.
@@ -1181,7 +1194,7 @@ impl BotSupervisor {
                     self.permission_blocked.lock().remove(&id);
                     continue;
                 };
-                if !perm.granted(st) {
+                if !perm.granted(st, vm_bot.is_some()) {
                     continue;
                 }
                 self.permission_blocked.lock().remove(&id);
@@ -1902,10 +1915,14 @@ impl BotSupervisor {
         self.refresh_status().await;
         // A VM turn sees its VM's screen: lock state and frontmost app come from the guest.
         let st = match &bot.workspace {
+            // A VM whose status cannot be read counts as locked (fail closed).
             BotWorkspace::Vm { vm_id } => self
                 .refresh_vm_status(&bot.id, vm_id)
                 .await
-                .unwrap_or_default(),
+                .unwrap_or_else(|| HelperStatus {
+                    screen_locked: true,
+                    ..HelperStatus::default()
+                }),
             BotWorkspace::Session => self.status.lock().clone(),
         };
         TurnContext {
@@ -2060,6 +2077,14 @@ impl BotSupervisor {
         out
     }
 
+    /// The guest of `bot_id`'s VM did not answer a call: its banner state is resent at the
+    /// next status read that succeeds. The host helper answered, so nothing else changes.
+    pub(crate) fn vm_link_lost(&self, bot_id: &str) {
+        if let Some(l) = self.vm_links.lock().get_mut(bot_id) {
+            l.synced = false;
+        }
+    }
+
     /// Every VM's guest must get its banners again (the host helper failed or restarted).
     fn vm_links_lost(&self) {
         for l in self.vm_links.lock().values_mut() {
@@ -2080,6 +2105,7 @@ impl BotSupervisor {
                 tracing::debug!(bot_id, code = e.code(), "bot_vm_status_failed");
                 if let Some(l) = self.vm_links.lock().get_mut(bot_id) {
                     l.synced = false;
+                    l.status_ok = false;
                 }
                 return None;
             }
@@ -2094,6 +2120,7 @@ impl BotSupervisor {
                 };
             }
             l.status = s.clone();
+            l.status_ok = true;
             if s.boot_id.is_some() && l.boot != s.boot_id {
                 if l.boot.is_some() {
                     tracing::info!(bot_id, "bot_vm_guest_rebooted");
@@ -4726,6 +4753,72 @@ mod tests {
         r.helper.set_vm_status("vm_1", granted);
         tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
         wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+    }
+
+    /// Review M2: a VM whose status read fails, or was never read, counts as locked.
+    #[tokio::test(start_paused = true)]
+    async fn unknown_vm_status_counts_as_locked() {
+        let r = rig_with(|b| b.workspace = vm_ws(), |_| {});
+        r.helper.push_reply("vm_status", vm_running(|_| {}));
+        r.helper.set_vm_status(
+            "vm_1",
+            json!({"accessibility": true, "screenRecording": true, "bootId": "g1"}),
+        );
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("engine ran", || !r.engine.contexts.lock().is_empty()).await;
+        let turn = r.sup.active_turn(BOT).unwrap();
+        assert!(!r.sup.screen_locked_for(&turn));
+        // The status read fails: locked until a read succeeds again.
+        r.helper.push_reply(
+            "status",
+            Err(HelperError::HelperUnavailable("guest silent".into())),
+        );
+        assert!(r.sup.refresh_vm_status(BOT, "vm_1").await.is_none());
+        assert!(r.sup.screen_locked_for(&turn));
+        assert!(r.sup.refresh_vm_status(BOT, "vm_1").await.is_some());
+        assert!(!r.sup.screen_locked_for(&turn));
+        // No status of this VM at all: locked.
+        r.sup.vm_links.lock().clear();
+        assert!(r.sup.screen_locked_for(&turn));
+        g.notify_one();
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+    }
+
+    /// Review M3: a VM bot's Input Monitoring block lifts when its guest does not report the
+    /// field (the guest counts it granted, as `ensure_running` does). The host keeps its rule
+    /// that a status without the field never lifts it.
+    #[tokio::test(start_paused = true)]
+    async fn vm_input_monitoring_block_lifts_without_the_field() {
+        let r = rig_with(|b| b.workspace = vm_ws(), |_| {});
+        let no_im = json!({"accessibility": true, "screenRecording": true});
+        r.helper.set_status(no_im.clone());
+        r.helper
+            .set_vm_status("vm_1", json!({"inputMonitoring": false}));
+        r.sup.start();
+        r.sup.set_status(
+            BOT,
+            BotStatus::Blocked,
+            Some("input monitoring permission missing".into()),
+        );
+        tokio::time::sleep(HELPER_PROBE_EVERY * 2 + Duration::from_secs(1)).await;
+        assert_eq!(r.bot().status, BotStatus::Blocked, "reported missing");
+        r.helper.set_vm_status("vm_1", no_im.clone());
+        tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        // The same status on the host does not lift a session bot's block.
+        let host = rig();
+        host.helper.set_status(no_im);
+        host.sup.start();
+        host.sup.set_status(
+            BOT,
+            BotStatus::Blocked,
+            Some("input monitoring permission missing".into()),
+        );
+        tokio::time::sleep(HELPER_PROBE_EVERY * 2 + Duration::from_secs(1)).await;
+        assert_eq!(host.bot().status, BotStatus::Blocked);
     }
 
     /// A VM that is not installed fails the entry once (no retry loop); the bot is not blocked.

@@ -128,7 +128,8 @@ pub enum HelperError {
 
 /// Codes of the helper's VM errors (`VMError.code` and `VMRouter` in FondationComputerHelper),
 /// kept as they are by [`HelperError::from_body`]. The helper's generic `error` (any other VM
-/// failure, `VMError.failed`) becomes `vm_failed`.
+/// failure, `VMError.failed`) becomes `vm_failed`, for a `vm_*` request only
+/// ([`HelperError::from_body_for`]).
 pub const VM_ERROR_CODES: [&str; 9] = [
     "vm_not_found",
     "vm_not_running",
@@ -171,10 +172,6 @@ impl HelperError {
             // bot the helper is out of reach, never an argument error.
             "unauthorized" => Self::HelperUnavailable(format!("unauthorized: {m}")),
             "target_changed" => Self::TargetChanged(m),
-            "error" => Self::Vm {
-                code: "vm_failed",
-                message: m,
-            },
             other if VM_ERROR_CODES.contains(&other) => Self::Vm {
                 code: VM_ERROR_CODES
                     .iter()
@@ -186,7 +183,31 @@ impl HelperError {
             other => Self::Protocol(format!("unknown helper error code {other}: {m}")),
         }
     }
+
+    /// [`Self::from_body`] for the reply to `tool`: the helper's generic `error` is
+    /// `vm_failed` for a `vm_*` request (`VMError.failed`, its only sender), an unknown code
+    /// for any other request.
+    pub fn from_body_for(tool: &str, body: &HelperErrorBody) -> Self {
+        if body.code == "error" && is_vm_request(tool) {
+            return Self::Vm {
+                code: "vm_failed",
+                message: body.message.clone(),
+            };
+        }
+        Self::from_body(body)
+    }
 }
+
+/// A VM control request of the host helper (`vm_host`, `vm_list`, `vm_status`, ...).
+pub fn is_vm_request(tool: &str) -> bool {
+    tool.starts_with("vm_")
+}
+
+/// The daemon's wait for a tool call in a VM workspace. The host helper waits 120 s for the
+/// guest's reply (`GuestLink` forward timeout) and then answers `guest_unavailable`: the
+/// daemon waits longer, so a silent guest reaches it as `guest_unavailable`, never as a host
+/// helper that stopped answering.
+pub const VM_TOOL_TIMEOUT_SECS: u64 = 130;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -265,11 +286,20 @@ mod tests {
             assert_eq!(e.code(), code);
             assert!(matches!(&e, HelperError::Vm { message, .. } if message == "fixed text"));
         }
-        let failed = HelperError::from_body(&HelperErrorBody {
+        let body = HelperErrorBody {
             code: "error".into(),
             message: "Not enough disk space.".into(),
-        });
-        assert_eq!(failed.code(), "vm_failed");
+        };
+        assert_eq!(
+            HelperError::from_body_for("vm_start", &body).code(),
+            "vm_failed"
+        );
+        // M5: only a `vm_*` request reads the generic code as a VM failure.
+        assert_eq!(
+            HelperError::from_body_for("click", &body).code(),
+            "protocol_error"
+        );
+        assert_eq!(HelperError::from_body(&body).code(), "protocol_error");
         let unknown = HelperError::from_body(&HelperErrorBody {
             code: "vm_whatever".into(),
             message: String::new(),

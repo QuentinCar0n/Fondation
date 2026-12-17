@@ -17,9 +17,12 @@ use crate::paths::{socket_path, token_path};
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn timeout_for(tool: &str) -> Duration {
-    if is_short_request(tool) {
+fn timeout_for(req: &HelperRequest) -> Duration {
+    if is_short_request(&req.tool) {
         SHORT_TIMEOUT
+    } else if matches!(req.workspace, BotWorkspace::Vm { .. }) {
+        // Past the host helper's own wait for the guest (I2).
+        Duration::from_secs(VM_TOOL_TIMEOUT_SECS)
     } else {
         TOOL_TIMEOUT
     }
@@ -34,7 +37,7 @@ fn unavailable(e: impl std::fmt::Display) -> HelperError {
     HelperError::HelperUnavailable(e.to_string())
 }
 
-fn parse_reply(line: &str, id: &str) -> Result<HelperResponse, HelperError> {
+fn parse_reply(line: &str, id: &str, tool: &str) -> Result<HelperResponse, HelperError> {
     let resp: HelperResponse = serde_json::from_str(line.trim())
         .map_err(|e| HelperError::Protocol(format!("bad reply: {e}")))?;
     if resp.id != id {
@@ -44,7 +47,7 @@ fn parse_reply(line: &str, id: &str) -> Result<HelperResponse, HelperError> {
         return Ok(resp);
     }
     Err(match &resp.error {
-        Some(body) => HelperError::from_body(body),
+        Some(body) => HelperError::from_body_for(tool, body),
         None => HelperError::Protocol("error reply without body".into()),
     })
 }
@@ -98,7 +101,12 @@ impl SocketHelperClient {
         Ok(Self { socket, token })
     }
 
-    async fn exchange(&self, line: &str, id: &str) -> Result<HelperResponse, HelperError> {
+    async fn exchange(
+        &self,
+        line: &str,
+        id: &str,
+        tool: &str,
+    ) -> Result<HelperResponse, HelperError> {
         let stream = tokio::net::UnixStream::connect(&self.socket)
             .await
             .map_err(unavailable)?;
@@ -112,7 +120,7 @@ impl SocketHelperClient {
         if n == 0 {
             return Err(unavailable("connection closed"));
         }
-        parse_reply(&reply, id)
+        parse_reply(&reply, id, tool)
     }
 }
 
@@ -122,7 +130,8 @@ impl HelperClient for SocketHelperClient {
         check_args(&req.tool, &req.args)?;
         req.token = self.token.clone();
         let line = encode(&req)?;
-        match tokio::time::timeout(timeout_for(&req.tool), self.exchange(&line, &req.id)).await {
+        let exchange = self.exchange(&line, &req.id, &req.tool);
+        match tokio::time::timeout(timeout_for(&req), exchange).await {
             Ok(r) => r,
             Err(_) => Err(unavailable("timed out")),
         }
@@ -212,10 +221,10 @@ impl HelperClient for ProcessHelperClient {
             Some(run) => run,
             None => self.start()?,
         };
-        let out = tokio::time::timeout(timeout_for(&req.tool), round_trip(&mut run, &line)).await;
+        let out = tokio::time::timeout(timeout_for(&req), round_trip(&mut run, &line)).await;
         match out {
             Ok(Ok(reply)) => {
-                let parsed = parse_reply(&reply, &req.id);
+                let parsed = parse_reply(&reply, &req.id, &req.tool);
                 // A reply out of turn (other id) or unreadable: the stream is out of sync, the
                 // child is dropped and the next call starts a fresh one.
                 if !matches!(parsed, Err(HelperError::Protocol(_))) {
@@ -340,6 +349,30 @@ mod tests {
 
     fn fresh(dir: &Path) -> io::Result<SocketHelperClient> {
         SocketHelperClient::new(dir.join("computer.sock"), &dir.join("computer.token"))
+    }
+
+    /// I2: a VM tool call outwaits the host helper's 120 s wait for the guest; control
+    /// requests keep the short timeout, session tools and `vm_*` requests the 60 s one.
+    #[test]
+    fn vm_tool_calls_outwait_the_guest_link() {
+        let req = |tool: &str, workspace: BotWorkspace| HelperRequest {
+            workspace,
+            ..control_request(tool, json!({}))
+        };
+        let vm = || BotWorkspace::Vm {
+            vm_id: "vm_1".into(),
+        };
+        assert_eq!(timeout_for(&req("click", vm())), Duration::from_secs(130));
+        assert!(timeout_for(&req("click", vm())) > Duration::from_secs(120));
+        assert_eq!(
+            timeout_for(&req("click", BotWorkspace::Session)),
+            TOOL_TIMEOUT
+        );
+        assert_eq!(timeout_for(&req("status", vm())), SHORT_TIMEOUT);
+        assert_eq!(
+            timeout_for(&req("vm_stop", BotWorkspace::Session)),
+            TOOL_TIMEOUT
+        );
     }
 
     #[test]

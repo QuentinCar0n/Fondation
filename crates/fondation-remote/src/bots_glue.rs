@@ -1286,6 +1286,9 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
     let seg: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match seg.as_slice() {
         ["", "api", "bots"] => method == Method::POST,
+        // VM workspaces (P4): every write (create, update, install, start, stop, show,
+        // delete). A bot's shell runs on the host without the token: it must not drive VMs.
+        ["", "api", "bots", "vms", ..] => method != Method::GET,
         ["", "api", "bots", "resume-all"] => method == Method::POST,
         // Team (P4): the room settings and who a bot may message. Before the `{id}` arm.
         ["", "api", "bots", "room"] | ["", "api", "bots", _, "team"] => method == Method::PUT,
@@ -2906,6 +2909,25 @@ mod tests {
             (Method::GET, "/api/bots/native/vendors"),
         ] {
             assert!(!needs_local_token(&m, p), "{m} {p}");
+        }
+    }
+
+    /// P4: every VM write needs the token; the reads stay open like the other bot reads.
+    #[test]
+    fn vm_writes_need_the_token() {
+        for (m, p) in [
+            (Method::POST, "/api/bots/vms"),
+            (Method::PATCH, "/api/bots/vms/vm_1"),
+            (Method::DELETE, "/api/bots/vms/vm_1"),
+            (Method::POST, "/api/bots/vms/vm_1/install"),
+            (Method::POST, "/api/bots/vms/vm_1/start"),
+            (Method::POST, "/api/bots/vms/vm_1/stop"),
+            (Method::POST, "/api/bots/vms/vm_1/show"),
+        ] {
+            assert!(needs_local_token(&m, p), "{m} {p}");
+        }
+        for p in ["/api/bots/vms", "/api/bots/vms/host", "/api/bots/vms/vm_1"] {
+            assert!(!needs_local_token(&Method::GET, p), "{p}");
         }
     }
 

@@ -621,7 +621,7 @@ pub async fn call_tool(
             Instant::now(),
         );
         let down = HelperError::HelperUnavailable("never_capture list not delivered".into());
-        let (outcome, text) = helper_failure(rt, bot, &down).await;
+        let (outcome, text) = helper_failure(rt, bot, None, &down).await;
         row.save(JournalDecision::Blocked, outcome);
         return text_result(text, true);
     }
@@ -703,7 +703,7 @@ pub(crate) async fn run_read(
             succeeded(row, resp).await
         }
         Some(Err(e)) => {
-            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let (outcome, text) = helper_failure(rt, bot, Some(turn), &e).await;
             let decision = row.decision;
             row.save(decision, outcome);
             text_result(text, true)
@@ -1012,7 +1012,7 @@ pub(crate) async fn run_action(
         None => return row.stopped(),
         Some(Ok(i)) => i,
         Some(Err(e)) => {
-            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let (outcome, text) = helper_failure(rt, bot, Some(turn), &e).await;
             row.save(JournalDecision::Blocked, outcome);
             return text_result(text, true);
         }
@@ -1045,7 +1045,7 @@ pub(crate) async fn run_action(
             succeeded(row, resp).await
         }
         Some(Err(e)) => {
-            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let (outcome, text) = helper_failure(rt, bot, Some(turn), &e).await;
             // The helper stopped before a step: the active app was not the one judged.
             let decision = if matches!(e, HelperError::TargetChanged(_)) {
                 JournalDecision::Blocked
@@ -1227,7 +1227,7 @@ pub(crate) async fn rejudge(
         None => return Err(NotRun::refused(&RefuseReason::Stopped)),
         Some(Ok(i)) => i,
         Some(Err(e)) => {
-            let (outcome, text) = helper_failure(rt, bot, &e).await;
+            let (outcome, text) = helper_failure(rt, bot, Some(turn), &e).await;
             return Err(NotRun::new(JournalDecision::Blocked, outcome, text));
         }
     };
@@ -1782,12 +1782,28 @@ pub(crate) fn refusal(reason: &RefuseReason) -> (JournalOutcome, String) {
     }
 }
 
+/// Model-facing text of a VM whose guest helper does not answer (the helper's own text).
+pub(crate) const GUEST_UNAVAILABLE_TEXT: &str =
+    "vm_unavailable: guest_unavailable: The guest helper in the VM does not answer.";
+
 /// Outcome and model-facing text of a failed helper call, with its side effects on the bot.
+/// `turn` is the turn the call ran for: in a VM turn, a call that went unanswered is a silent
+/// guest as long as the host helper still answers its own `status` (I2). Only a host that
+/// does not answer counts as a helper failure (resync, relaunch, block after three).
 pub(crate) async fn helper_failure(
     rt: &BotsRuntime,
     bot: &Bot,
+    turn: Option<&ActiveTurn>,
     e: &HelperError,
 ) -> (JournalOutcome, String) {
+    if let (HelperError::HelperUnavailable(_), Some(t)) = (e, turn)
+        && t.vm_id().is_some()
+        && crate::computer::status(rt.helper.as_ref()).await.is_ok()
+    {
+        tracing::warn!(bot_id = %bot.id, "bot_vm_guest_silent");
+        rt.supervisor.vm_link_lost(&bot.id);
+        return (JournalOutcome::Error, GUEST_UNAVAILABLE_TEXT.into());
+    }
     match e {
         HelperError::UserTookControl => {
             rt.supervisor.pause(&bot.id, PauseReason::Takeover).await;

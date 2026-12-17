@@ -51,7 +51,7 @@ struct MobileUsageScreen: View {
             .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Usage").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                    MobilePageTitle(text: "Usage")
                         .accessibilityAddTraits(.isHeader)
                 }
                 .withoutGlass()

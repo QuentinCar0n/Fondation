@@ -648,7 +648,9 @@ pu partir dans les 3 heures est abandonné pour ce jour. Sa réponse suit la rè
 Fichier `~/.fondation/bots/<id>/proactive/loops.json` (0600), à côté de `MEMORY.md` : `id`,
 `title`, `dueAt` (ms, optionnel), `status` (`open`, `done`, `snoozed`), `snoozedUntil`,
 `sourceRef`, `createdAt`, `doneAt`. Outils MCP ajoutés au serveur `fondation-computer` du bot
-(moteur provider ; le moteur natif les recevra avec ses autres outils dans une phase suivante) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
+(moteur provider ; le moteur natif reçoit les mêmes outils, et `memory_suggest`, dans son
+catalogue, pour chaque fournisseur, exécutés par le même code, sans carte ni action comptée, et
+affichés comme une ligne d'outil `fondation-computer`) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
 `loop_done {id}`, `loop_snooze {id, until?, minutes?}` (sans durée : demain 09:00). Une relance
 `snoozed` redevient `open` à son heure. Le corps du battement liste les relances dues (échéance
 passée ou dans la journée). 200 relances ouvertes au plus par bot ; les relances faites sont

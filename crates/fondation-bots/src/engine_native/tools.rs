@@ -135,6 +135,7 @@ pub fn local_tool_specs() -> Vec<ToolSpec> {
 
 /// Tools of a vendor: OpenAI and xAI get the twelve computer tools plus the local ones;
 /// Anthropic gets the toolset, the six computer tools no member covers and the local ones.
+/// Every vendor then gets the five proactive tools (open loops, memory suggestions).
 pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     let computer = computer_tool_specs();
     let (custom, anthropic_toolset) = match vendor {
@@ -149,6 +150,7 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     };
     let mut custom = custom;
     custom.extend(local_tool_specs());
+    custom.extend(crate::proactive::tools::tool_specs());
     ToolCatalog {
         custom,
         anthropic_toolset,
@@ -209,6 +211,11 @@ pub enum Routed {
         path: String,
         content: String,
     },
+    /// A proactive tool (`loop_add`...), its arguments as the model sent them.
+    Proactive {
+        tool: String,
+        args: Value,
+    },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
 }
@@ -242,6 +249,11 @@ impl std::fmt::Debug for Routed {
                 .debug_struct("WriteFile")
                 .field("path", &chars(path))
                 .field("content", &chars(content))
+                .finish(),
+            Routed::Proactive { tool, args } => f
+                .debug_struct("Proactive")
+                .field("tool", tool)
+                .field("arg_keys", &keys(args))
                 .finish(),
             Routed::Invalid(m) => f.debug_tuple("Invalid").field(&chars(m)).finish(),
         }
@@ -458,6 +470,13 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
                 content: string_arg(name, o, "content")?,
             })
         }
+        n if crate::proactive::tools::is_proactive_tool(n) => {
+            object(name, input)?;
+            Ok(Routed::Proactive {
+                tool: n.to_string(),
+                args: input.clone(),
+            })
+        }
         n if computer_tool_specs().iter().any(|s| s.name == n) => {
             object(name, input)?;
             Ok(computer(n, input.clone()))
@@ -572,7 +591,12 @@ mod tests {
                 "window_focus",
                 "shell",
                 "read_file",
-                "write_file"
+                "write_file",
+                "loop_add",
+                "loop_list",
+                "loop_done",
+                "loop_snooze",
+                "memory_suggest"
             ]
         );
     }
@@ -582,7 +606,10 @@ mod tests {
         for v in [NativeVendor::Openai, NativeVendor::Xai] {
             let c = catalog_for(v);
             assert!(!c.anthropic_toolset);
-            assert_eq!(c.custom.len(), 15);
+            assert_eq!(
+                c.custom.len(),
+                15 + crate::proactive::tools::TOOL_NAMES.len()
+            );
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();
             for s in computer_tool_specs() {
                 assert!(names.contains(&s.name), "{}", s.name);
@@ -867,6 +894,17 @@ mod tests {
             }
         );
         assert!(matches!(custom("read_file", json!({})), Routed::Invalid(_)));
+        assert_eq!(
+            custom("loop_add", json!({"title": "Renew passport"})),
+            Routed::Proactive {
+                tool: "loop_add".into(),
+                args: json!({"title": "Renew passport"})
+            }
+        );
+        assert!(matches!(
+            custom("loop_list", json!("all")),
+            Routed::Invalid(_)
+        ));
         assert_eq!(
             custom("write_file", json!({"path": "MEMORY.md", "content": ""})),
             Routed::WriteFile {

@@ -523,6 +523,7 @@ impl Run<'_, '_> {
             Routed::WriteFile { path, .. } => {
                 file_change_row(self.turn, Path::new(path), &NO_WRITE)
             }
+            Routed::Proactive { tool, args } => computer_row(self.turn, tool, args),
             Routed::Invalid(_) => return,
         };
         set_status(&mut row, RowStatus::Stopped, None, None);
@@ -544,7 +545,28 @@ impl Run<'_, '_> {
             } => self.shell(&command, cwd.as_deref(), timeout).await,
             Routed::ReadFile { path } => self.read(&path).await,
             Routed::WriteFile { path, content } => self.write(&path, &content).await,
+            Routed::Proactive { tool, args } => self.proactive(&tool, &args),
         }
+    }
+
+    /// A proactive tool: the bot's own loop and suggestion files, no card and no action. Its
+    /// row is the `fondation-computer` tool row the provider engine shows for the same call.
+    fn proactive(&self, tool: &str, args: &Value) -> CallResult {
+        let mut row = computer_row(self.turn, tool, args);
+        self.emit(&row);
+        let (status, result) = match self.deps.gate.proactive(self.turn, tool, args) {
+            Ok(text) => (
+                RowStatus::Completed,
+                CallResult::ok(bounded(&text, &self.turn.redactor)),
+            ),
+            Err(text) => (
+                RowStatus::Failed,
+                CallResult::error(bounded(&text, &self.turn.redactor)),
+            ),
+        };
+        set_status(&mut row, status, None, None);
+        self.emit(&row);
+        result
     }
 
     /// The toolset's `wait`: one action, then a sleep a cancel cuts short.

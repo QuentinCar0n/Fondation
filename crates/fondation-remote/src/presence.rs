@@ -209,6 +209,27 @@ impl Presence {
         })
     }
 
+    /// Test only: a pending challenge with a given id and message (the Swift fixture).
+    #[cfg(test)]
+    fn insert_challenge(
+        &self,
+        id: &str,
+        device_id: &str,
+        purpose: &str,
+        message: &str,
+        expires_ms: i64,
+    ) {
+        self.pending.lock().insert(
+            id.to_string(),
+            Pending {
+                device_id: device_id.to_string(),
+                purpose: purpose.to_string(),
+                message: message.to_string(),
+                expires_ms,
+            },
+        );
+    }
+
     /// Removes the challenge (first use, success or not) and checks it belongs to the device
     /// and is still fresh.
     fn take(
@@ -789,6 +810,46 @@ mod tests {
         let b = tempfile::tempdir().unwrap();
         assert!(Arc::ptr_eq(&shared(a.path()), &shared(a.path())));
         assert!(!Arc::ptr_eq(&shared(a.path()), &shared(b.path())));
+    }
+
+    /// The fixture written by FondationKit's `PresenceKeyTests.writesFixture` (CryptoKit
+    /// signature, X9.63 key) registers and verifies here.
+    #[test]
+    fn swift_fixture_verifies() {
+        let raw = include_str!("../tests/fixtures/presence_v1.json");
+        let f: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let s = |k: &str| f[k].as_str().unwrap().to_string();
+        let (dev, message) = (s("device_id"), s("message"));
+        assert_eq!(
+            message,
+            format!(
+                "{CONTEXT}\n{}\n{dev}\n{}\n{}",
+                s("host_id"),
+                s("purpose"),
+                message.rsplit('\n').next().unwrap()
+            )
+        );
+        let (_d, p) = fresh();
+        p.insert_challenge("fx1", &dev, &s("purpose"), &message, NOW + 60_000);
+        assert_eq!(
+            p.register(&dev, &s("public_key"), "fx1", &s("signature"), NOW),
+            Ok(())
+        );
+        p.insert_challenge("fx2", &dev, &s("purpose"), &message, NOW + 60_000);
+        assert_eq!(p.verify(&dev, "fx2", &s("signature"), NOW), Ok(()));
+        assert!(p.in_grace(&dev, "desktop", NOW));
+        // One byte off in the message: refused.
+        p.insert_challenge(
+            "fx3",
+            &dev,
+            &s("purpose"),
+            &format!("{message}x"),
+            NOW + 60_000,
+        );
+        assert_eq!(
+            p.verify(&dev, "fx3", &s("signature"), NOW),
+            Err(PresenceError::BadSignature)
+        );
     }
 
     #[test]

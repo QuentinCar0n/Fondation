@@ -1,7 +1,10 @@
+mod bot_team;
 pub mod bots;
 pub mod queue_ops;
 pub mod thread_archive;
 pub mod usage;
+
+pub use bot_team::BotChainLink;
 
 use std::collections::HashSet;
 use std::fs;
@@ -407,6 +410,7 @@ impl FondationStore {
         conn.execute_batch(SCHEMA_SQL)?;
         thread_archive::migrate(&conn)?;
         bots::migrate(&conn)?;
+        conn.execute_batch(bot_team::SQL)?;
         let search = Arc::new(Mutex::new(SearchEngine::open(
             &data_dir.join("search_index"),
         )?));

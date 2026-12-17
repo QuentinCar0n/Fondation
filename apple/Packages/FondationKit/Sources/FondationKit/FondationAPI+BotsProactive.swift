@@ -58,6 +58,20 @@ public extension FondationStoreViewModel {
         return .success((try? JSONDecoder().decode(BotProactiveSettings.self, from: data)) ?? settings)
     }
 
+    /// Can the bots read Mail, the calendars and reminders on this Mac (SPEC 13.9).
+    func botLocalDataStatus() async -> BotLocalDataStatus? {
+        let (code, data, _) = await proactiveRequest("api/bots/local-data/status")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotLocalDataStatus.self, from: data)
+    }
+
+    /// Shows the Calendars and Reminders prompts on the Mac (once each), then the status.
+    func requestBotLocalDataAccess() async -> BotLocalDataStatus? {
+        let (code, data, _) = await proactiveRequest("api/bots/local-data/request-access", method: "POST")
+        guard (200..<300).contains(code) else { return nil }
+        return try? JSONDecoder().decode(BotLocalDataStatus.self, from: data)
+    }
+
     func botToday(_ id: String) async -> BotTodayFeed? {
         let (code, data, _) = await proactiveRequest("api/bots/\(id)/today")
         guard (200..<300).contains(code) else { return nil }

@@ -55,25 +55,6 @@ struct BotProactiveSettingsSection: View {
                     SSwitch(isOn: bind(\.quietHours.enabled), label: "Quiet hours")
                 }
             }
-            SStackRow("Looks at", "What the bot reviews at each check.") {
-                VStack(spacing: 0) {
-                    ForEach(Array(BotProactiveSource.allCases.enumerated()), id: \.element) { i, src in
-                        HStack(spacing: 12) {
-                            TodayTile(symbol: src.symbol, tint: BotProactiveStyle.blue, size: 26)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(src.label).font(.system(size: 13, weight: .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                                Text(src.detail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-                            }
-                            Spacer()
-                            SSwitch(isOn: sourceBinding(src), label: src.label)
-                        }
-                        .padding(.vertical, 8)
-                        if i < BotProactiveSource.allCases.count - 1 {
-                            Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.leading, 38)
-                        }
-                    }
-                }
-            }
             SStackRow("Standing instructions", "Read at every check: what matters to you, what never to bother you with.") {
                 STextArea(placeholder: "Tell me when a client mail waits more than 2 hours. Never about newsletters.", text: $instructions, height: 96, label: "Standing instructions")
                 HStack(spacing: 8) {
@@ -94,6 +75,29 @@ struct BotProactiveSettingsSection: View {
                     next.delivery = BotProactiveDelivery(rawValue: v) ?? .app
                     save(next)
                 }), options: BotProactiveDelivery.allCases.map { ($0.rawValue, $0.label) }, width: 160, label: "Writes to")
+            }
+        }
+        // Outside the switch: Mail & Calendar is also what lets the bot read them when asked (13.9).
+        SStackRow("Looks at", "What the bot may read, and reviews at each check.") {
+            VStack(spacing: 0) {
+                ForEach(Array(BotProactiveSource.allCases.enumerated()), id: \.element) { i, src in
+                    HStack(spacing: 12) {
+                        TodayTile(symbol: src.symbol, tint: BotProactiveStyle.blue, size: 26)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(src.label).font(.system(size: 13, weight: .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(src.detail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        }
+                        Spacer()
+                        SSwitch(isOn: sourceBinding(src), label: src.label)
+                    }
+                    .padding(.vertical, 8)
+                    if src == .mailCalendar && s.sources.contains(.mailCalendar) {
+                        BotLocalDataAccess(store: store).padding(.leading, 38).padding(.bottom, 8)
+                    }
+                    if i < BotProactiveSource.allCases.count - 1 {
+                        Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.leading, 38)
+                    }
+                }
             }
         }
         SRow("Morning briefing", s.briefings.morning.enabled ? "Today's plan, mail to answer and conflicts, at \(s.briefings.morning.time)." : "A short plan of the day, once a day.") {
@@ -264,6 +268,77 @@ struct BotUserFileEditor: View {
             case .failed(let msg):
                 BotSettingsTab.toastError("Could not save USER.md", msg)
             }
+        }
+    }
+}
+
+/// Under "Mail & Calendar": can the helper read Mail, the calendars and reminders on this Mac,
+/// with Allow (the Calendars and Reminders prompts) and the System Settings pages to open.
+struct BotLocalDataAccess: View {
+    @Bindable var store: FondationStoreViewModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var status: BotLocalDataStatus?
+    @State private var asking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let status {
+                ForEach(status.lines, id: \.label) { line in
+                    HStack(spacing: 6) {
+                        Image(systemName: line.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(line.ok ? BotProactiveStyle.green : BotProactiveStyle.amber)
+                        Text(line.label).font(.system(size: 12, weight: .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(line.detail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if !status.allGranted && status.helper == "ok" {
+                    HStack(spacing: 8) {
+                        if status.canAsk {
+                            SSmallButton(asking ? "Asking…" : "Allow Calendars and Reminders", prominent: true) { ask() }
+                                .disabled(asking)
+                        }
+                        if status.mail == "full_disk_access" {
+                            SSmallButton("Open Full Disk Access") { Self.open("Privacy_AllFiles") }
+                        }
+                        if ["denied", "write_only", "restricted"].contains(status.calendar) {
+                            SSmallButton("Open Calendars settings") { Self.open("Privacy_Calendars") }
+                        }
+                        if ["denied", "write_only", "restricted"].contains(status.reminders) {
+                            SSmallButton("Open Reminders settings") { Self.open("Privacy_Reminders") }
+                        }
+                        SSmallButton("Check again") { Task { await load() } }
+                    }
+                    .padding(.top, 2)
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task { await load() }
+        // Back from System Settings: read the grants again.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await load() }
+        }
+    }
+
+    private func load() async {
+        status = await store.botLocalDataStatus() ?? BotLocalDataStatus()
+    }
+
+    private func ask() {
+        asking = true
+        Task {
+            status = await store.requestBotLocalDataAccess() ?? status
+            asking = false
+        }
+    }
+
+    static func open(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
         }
     }
 }

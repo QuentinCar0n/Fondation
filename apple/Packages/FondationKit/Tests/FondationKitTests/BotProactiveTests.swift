@@ -282,3 +282,18 @@ final class ProactiveStub: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 }
+
+@Suite struct BotLocalDataStatusTests {
+    @Test func decodesAndExplains() throws {
+        let s = try JSONDecoder().decode(BotLocalDataStatus.self, from: Data(#"{"mail":"full_disk_access","calendar":"not_determined","reminders":"ok","helper":"ok"}"#.utf8))
+        #expect(!s.allGranted && s.canAsk && s.needsSystemSettings)
+        #expect(s.lines.map(\.label) == ["Mail", "Calendars", "Reminders"])
+        #expect(s.lines[0].detail.contains("Full Disk Access"))
+        #expect(s.lines[1].detail == "Not allowed yet")
+        #expect(s.lines[2].ok)
+        let away = try JSONDecoder().decode(BotLocalDataStatus.self, from: Data(#"{"helper":"unavailable"}"#.utf8))
+        #expect(away.lines.count == 1 && !away.lines[0].ok)
+        let all = BotLocalDataStatus(mail: "ok", calendar: "ok", reminders: "ok", helper: "ok")
+        #expect(all.allGranted && !all.canAsk && !all.needsSystemSettings)
+    }
+}

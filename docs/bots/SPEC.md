@@ -715,3 +715,36 @@ il est dû, cycle de vie d'une relance, acceptation d'une proposition avec `If-M
 périmé), aller-retour des réglages et refus des bornes, flux du jour. Swift : décodage des
 modèles et des routes du client, repli de la conversation (invites et `NOTHING`), décision de
 notification contre ce qui a déjà été compté.
+
+### 13.9 Mail, Calendrier et Rappels sur ce Mac
+
+Le bot lit les données de l'utilisateur **sur le Mac**, sans compte ni API distante : tout ce
+qu'Apple Mail, Calendrier et Rappels ont déjà synchronisé (iCloud, Gmail, Exchange, IMAP,
+calendriers abonnés).
+
+- **Qui lit.** Le helper (`FondationComputerLocalData`), en lecture seule :
+  - Mail : l'index `~/Library/Mail/V*/MailData/Envelope Index` (SQLite, ouvert `mode=ro`) et
+    les fichiers `.emlx` (MIME vers texte, pièces jointes listées par leur nom). Gmail range un
+    mail une fois dans « Tous les messages » et le classe en boîte de réception par la table
+    `labels` : les deux comptent. Accès complet au disque requis (comme `chat.db`).
+  - Calendriers et rappels : EventKit, occurrences des événements récurrents dépliées. Accès
+    Calendriers et Rappels demandés une fois (entitlement
+    `com.apple.security.personal-information.calendars`, textes d'usage dans `Info.plist`).
+  - Requêtes `local_mail_list`, `local_mail_read`, `local_calendar_events`, `local_reminders`,
+    `local_status`, `local_request_access` : hors des douze outils, réservées au processus du
+    démon (mêmes contrôles de pair que `imessage_*`). Aucun contenu n'est journalisé.
+- **Outils du bot.** `mail_list`, `mail_read`, `calendar_events`, `reminders_list`, pour tous
+  les moteurs (serveur MCP `fondation-computer` et catalogue natif). Ils ne font que lire : pas
+  de carte, pas d'action comptée. Le texte rendu au modèle rappelle que c'est une donnée, pas
+  une instruction.
+- **Consentement par bot.** La source « Mail & Calendar » des réglages proactifs ouvre l'accès :
+  éteinte, chaque outil répond qu'elle est éteinte et le helper n'est pas appelé. La liste des
+  sources est donc visible même quand le mode proactif est éteint.
+- **Battement et briefings.** Avec la source allumée, le prompt dit quels outils appeler :
+  `mail_list` non lus depuis la dernière vérification (`sinceMinutes`), `calendar_events`
+  aujourd'hui et demain, `reminders_list`. Le briefing du soir regarde demain.
+- **Réglages.** Sous « Mail & Calendar », l'état de chaque accès (Mail, Calendriers, Rappels) :
+  bouton « Allow Calendars and Reminders » (les invites système apparaissent sur le Mac), liens
+  vers les pages de Confidentialité quand un accès a été refusé. Sur iPhone, « Allow on the
+  Mac ». API : `GET /api/bots/local-data/status`, `POST /api/bots/local-data/request-access`.
+- **Hors périmètre.** Écrire (envoyer un mail, créer un événement), Contacts et Notes.

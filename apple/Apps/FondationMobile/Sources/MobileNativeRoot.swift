@@ -917,7 +917,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                 } message: { Text("This action needs a saved thread.") }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
-                .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: frosted header, the chat scrolls under it
+                .modifier(MobileGlassNavBar(translucent: !minimal)) // thread: clear header, the chat scrolls under it
                 .toolbar {
                     if !minimal { ToolbarItem(placement: .principal) {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
@@ -1221,22 +1221,14 @@ struct MobileHidesDock: ViewModifier {
 /// Barre de navigation des fils : verre système sur iOS 26 (le fil défile dessous, flou en bord d'écran),
 /// fond plein avant.
 struct MobileGlassNavBar: ViewModifier {
-    /// Thread screen: a translucent (frosted) bar that stays on, so the messages blur under the title
-    /// instead of meeting it at a hard edge.
+    /// Thread screen: a clear bar, the messages scroll under the title.
     var translucent = false
 
     func body(content: Content) -> some View {
         if translucent {
-            // No system band: our own frost runs from the top of the screen to a little under the bar and
-            // fades out, so the messages blur under the title (MobileEdgeFrost).
-            content
-                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .mobileTopEdgeEffectHidden()
-                .overlay(alignment: .top) {
-                    Color.clear.frame(height: 20)
-                        .background(alignment: .top) { MobileEdgeFrost(edge: .top).ignoresSafeArea(.container, edges: .top) }
-                        .allowsHitTesting(false)
-                }
+            // Clear header: no band and no frost; the title and the glass buttons float over the chat,
+            // with iOS 26's soft scroll edge only (same as the tab roots, mobileTransparentHeader).
+            content.mobileTransparentHeader()
         } else if #available(iOS 26.0, *) {
             content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
         } else {

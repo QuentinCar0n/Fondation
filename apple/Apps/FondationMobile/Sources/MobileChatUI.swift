@@ -61,7 +61,7 @@ extension MobileFloatingComposerStack {
 }
 
 /// Verre dépoli en dégradé (flou + voile couleur fond), opaque côté `edge` et transparent vers le contenu.
-/// Sert d'en-tête translucide du fil (sous la barre de navigation) et de fond derrière le composer.
+/// Sert de fond derrière le composer.
 struct MobileEdgeFrost: View {
     let edge: VerticalEdge
     @Environment(\.colorScheme) private var scheme

@@ -2,10 +2,12 @@ pub mod conflicts;
 pub mod forge;
 mod network;
 mod paths;
+mod run;
 pub mod sources;
 
 pub use network::bound_network;
 pub use paths::resolve_safe_path;
+pub use run::{git_command, git_ok, git_output, git_stdout};
 
 use std::collections::HashMap;
 use std::fs;
@@ -102,9 +104,7 @@ pub const LEGACY_WORKTREES_DIR: &str = ".fondation-worktrees";
 /// panel). `None` when git refuses: the caller then diffs with the real index.
 fn untracked_aware_index(root: &Path) -> Option<TempIndexGuard> {
     let guard = TempIndexGuard::seeded(root).ok()?;
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let ok = git_command(root)
         .env("GIT_INDEX_FILE", guard.index_path())
         .args(["add", "--intent-to-add", "--", "."])
         .stderr(std::process::Stdio::null())
@@ -284,9 +284,7 @@ impl GitService {
     }
 
     fn ahead_behind_spawn(&self, root: &Path) -> Result<(u32, u32), GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args(["rev-list", "--left-right", "--count", "@{u}...HEAD"])
             .output()?;
         if !out.status.success() {
@@ -300,9 +298,7 @@ impl GitService {
     }
 
     pub fn list_refs(&self, root: &Path) -> Result<Vec<GitBranchRef>, GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args([
                 "for-each-ref",
                 "--format=%(HEAD)|%(refname:short)|%(refname)|%(worktreepath)",
@@ -339,8 +335,8 @@ impl GitService {
         name: &str,
         base: Option<&str>,
     ) -> Result<(), GitError> {
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(root).args(["checkout", "-b", name]);
+        let mut cmd = git_command(root);
+        cmd.args(["checkout", "-b", name]);
         if let Some(b) = base {
             cmd.arg(b);
         }
@@ -354,23 +350,11 @@ impl GitService {
     }
 
     pub fn switch_branch(&self, root: &Path, name: &str) -> Result<(), GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["checkout", name])
-            .output()?;
-        if !out.status.success() {
-            return Err(GitError::Command(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Ok(())
+        git_output(root, &["checkout", name]).map(|_| ())
     }
 
     pub fn pull(&self, root: &Path) -> Result<String, GitError> {
-        let out = bound_network(&mut Command::new("git"))
-            .arg("-C")
-            .arg(root)
+        let out = bound_network(&mut git_command(root))
             .args(["pull", "--ff-only"])
             .output()?;
         if !out.status.success() {
@@ -384,12 +368,7 @@ impl GitService {
     /// `git pull --ff-only` et son résultat façon T3 : `pulled` ou `up_to_date`, la branche et son amont.
     pub fn pull_summary(&self, root: &Path) -> Result<PullSummary, GitError> {
         let rev = |args: &[&str]| -> Option<String> {
-            let o = Command::new("git")
-                .arg("-C")
-                .arg(root)
-                .args(args)
-                .output()
-                .ok()?;
+            let o = git_command(root).args(args).output().ok()?;
             o.status
                 .success()
                 .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -416,27 +395,8 @@ impl GitService {
         // Never stage thread worktrees left inside the checkout by older builds: `git add -A`
         // would record them as gitlinks (mode 160000) in the main branch.
         let exclude = format!(":(exclude){LEGACY_WORKTREES_DIR}");
-        let add = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["add", "-A", "--", ".", exclude.as_str()])
-            .output()?;
-        if !add.status.success() {
-            return Err(GitError::Command(
-                String::from_utf8_lossy(&add.stderr).trim().to_string(),
-            ));
-        }
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(["commit", "-m", message])
-            .output()?;
-        if !out.status.success() {
-            return Err(GitError::Command(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        git_output(root, &["add", "-A", "--", ".", exclude.as_str()])?;
+        git_output(root, &["commit", "-m", message])
     }
 
     /// Pushes current branch ONLY if push hooks are absent or approved for the exact BLAKE3 digest.
@@ -446,9 +406,7 @@ impl GitService {
         {
             return Err(GitError::HooksNeedApproval { digest, hooks });
         }
-        let out = bound_network(&mut Command::new("git"))
-            .arg("-C")
-            .arg(root)
+        let out = bound_network(&mut git_command(root))
             .args(["push", "-u", "origin", "HEAD"])
             .output()?;
         if !out.status.success() {
@@ -464,9 +422,7 @@ impl GitService {
         root: &Path,
         limit: usize,
     ) -> Result<Vec<GitCommitInfo>, GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args(["log", &format!("-n{limit}"), "--format=%H|%h|%s|%an|%cr"])
             .output()?;
         if !out.status.success() {
@@ -489,9 +445,7 @@ impl GitService {
     }
 
     pub fn list_worktrees(&self, root: &Path) -> Result<Vec<WorktreeInfo>, GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args(["worktree", "list", "--porcelain"])
             .output()?;
         if !out.status.success() {
@@ -540,8 +494,7 @@ impl GitService {
             return Err(GitError::Command(format!("invalid revision: {target_ref}")));
         }
         let ita = untracked_aware_index(root);
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(root);
+        let mut cmd = git_command(root);
         if let Some(g) = &ita {
             cmd.env("GIT_INDEX_FILE", g.index_path());
         }
@@ -549,9 +502,7 @@ impl GitService {
             .args(["diff", "--no-color", "--unified=3", target_ref])
             .output()?;
         if !out.status.success() {
-            let out2 = Command::new("git")
-                .arg("-C")
-                .arg(root)
+            let out2 = git_command(root)
                 .args(["diff", "--no-color", "--unified=3"])
                 .output()?;
             return Ok(parse_unified_diff(&String::from_utf8_lossy(&out2.stdout)));
@@ -578,9 +529,7 @@ impl GitService {
             if let Some(mb) = Self::merge_base_gix(root, from) {
                 mb
             } else {
-                let out = Command::new("git")
-                    .arg("-C")
-                    .arg(root)
+                let out = git_command(root)
                     .args(["merge-base", from, "HEAD"])
                     .output()?;
                 if out.status.success() {
@@ -598,10 +547,8 @@ impl GitService {
         } else {
             None
         };
-        let mut cmd = Command::new("git");
-        cmd.arg("-C")
-            .arg(root)
-            .args(["diff", "--no-color", "--unified=3"]);
+        let mut cmd = git_command(root);
+        cmd.args(["diff", "--no-color", "--unified=3"]);
         if let Some(g) = &ita {
             cmd.env("GIT_INDEX_FILE", g.index_path());
         }
@@ -655,9 +602,7 @@ impl GitService {
                 })
                 .map(|s| s.to_string());
         }
-        let sym = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let sym = git_command(root)
             .args([
                 "symbolic-ref",
                 "--quiet",
@@ -675,9 +620,7 @@ impl GitService {
         ["origin/main", "origin/master", "main", "master"]
             .iter()
             .find(|r| {
-                Command::new("git")
-                    .arg("-C")
-                    .arg(root)
+                git_command(root)
                     .args([
                         "rev-parse",
                         "--verify",
@@ -764,9 +707,7 @@ impl GitService {
             .as_ref()
             .is_some_and(|r| fs::copy(r.index_path(), &idx).is_ok());
         let add_all = || {
-            Command::new("git")
-                .arg("-C")
-                .arg(root)
+            git_command(root)
                 .env("GIT_INDEX_FILE", &idx)
                 .args(["add", "-A"])
                 .stderr(std::process::Stdio::null())
@@ -784,9 +725,7 @@ impl GitService {
             ));
         }
 
-        let tree_out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let tree_out = git_command(root)
             .env("GIT_INDEX_FILE", &idx)
             .arg("write-tree")
             .output()?;
@@ -800,8 +739,8 @@ impl GitService {
             .and_then(|r| r.head_id().ok())
             .map(|id| id.to_string());
 
-        let mut commit_cmd = Command::new("git");
-        commit_cmd.arg("-C").arg(root).args([
+        let mut commit_cmd = git_command(root);
+        commit_cmd.args([
             "commit-tree",
             &tree_oid,
             "-m",
@@ -819,9 +758,7 @@ impl GitService {
             .to_string();
 
         let git_ref = format!("refs/fondation/checkpoints/{thread_id}/{seq}");
-        let upd = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let upd = git_command(root)
             .args(["update-ref", &git_ref, &commit_oid])
             .status()?;
         if !upd.success() {
@@ -844,10 +781,8 @@ impl GitService {
     pub fn workspace_numstat(&self, root: &Path) -> (u32, u32) {
         let ita = untracked_aware_index(root);
         let run = |with_head: bool| {
-            let mut cmd = Command::new("git");
-            cmd.arg("-C")
-                .arg(root)
-                .args(["diff", "--no-color", "--numstat"]);
+            let mut cmd = git_command(root);
+            cmd.args(["diff", "--no-color", "--numstat"]);
             if let Some(g) = &ita {
                 cmd.env("GIT_INDEX_FILE", g.index_path());
             }
@@ -884,9 +819,7 @@ impl GitService {
         let guard = TempIndexGuard::seeded(root)?;
         let idx = guard.index_path();
         let run = |args: &[&str]| -> Result<(), GitError> {
-            let out = Command::new("git")
-                .arg("-C")
-                .arg(root)
+            let out = git_command(root)
                 .env("GIT_INDEX_FILE", &idx)
                 .args(args)
                 .output()?;
@@ -932,9 +865,7 @@ impl GitService {
         if let Some(parent) = to.parent() {
             fs::create_dir_all(parent)?;
         }
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(repo_root)
+        let out = git_command(repo_root)
             .args(["worktree", "move"])
             .arg(from)
             .arg(to)
@@ -986,8 +917,8 @@ impl GitService {
         if let Some(parent) = worktree_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(repo_root).args([
+        let mut cmd = git_command(repo_root);
+        cmd.args([
             "-c",
             "core.hooksPath=/dev/null",
             "worktree",
@@ -1020,8 +951,8 @@ impl GitService {
         if !worktree_path.join(".gitmodules").exists() {
             return Ok(());
         }
-        let mut cmd = Command::new("git");
-        cmd.arg("-C").arg(worktree_path).args([
+        let mut cmd = git_command(worktree_path);
+        cmd.args([
             "-c",
             "core.hooksPath=/dev/null",
             "submodule",
@@ -1197,9 +1128,7 @@ impl GitService {
             return Arc::clone(list);
         }
         let mut paths: Vec<String> = Vec::new();
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args(["ls-files", "--cached", "--others", "--exclude-standard"])
             .output();
         match out {
@@ -1237,9 +1166,7 @@ impl GitService {
         if query.trim().is_empty() {
             return Ok(vec![]);
         }
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(root)
+        let out = git_command(root)
             .args(["grep", "-n", "-i", "--max-count=5", "-F", query])
             .output();
         let mut hits = Vec::new();

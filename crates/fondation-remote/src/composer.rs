@@ -8,7 +8,6 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -108,9 +107,7 @@ pub fn list_project_paths(root: &Path) -> Vec<ProjectPathEntry> {
 }
 
 fn git_files(root: &Path) -> Option<Vec<String>> {
-    let o = Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let o = fondation_git::git_command(root)
         .args([
             "ls-files",
             "--cached",

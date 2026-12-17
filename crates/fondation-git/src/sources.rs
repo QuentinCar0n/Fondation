@@ -90,9 +90,7 @@ pub fn init_new_project(parent: &Path, name: &str) -> Result<PathBuf, GitError> 
     let target = parent.join(name);
     ensure_free_target(&target)?;
     fs::create_dir_all(&target)?;
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(&target)
+    let out = crate::git_command(&target)
         .args(["init", "-q", "-b", "main"])
         .output()?;
     if !out.status.success() {
@@ -150,7 +148,7 @@ pub fn clone_repo(url: &str, parent: &Path, name: Option<&str>) -> Result<PathBu
     };
     let target = parent.join(&folder);
     ensure_free_target(&target)?;
-    let out = crate::bound_network(&mut Command::new("git"))
+    let out = crate::bound_network(&mut crate::git_command(Path::new(".")))
         .args(["clone", "--quiet", "--", &url])
         .arg(&target)
         .output()?;

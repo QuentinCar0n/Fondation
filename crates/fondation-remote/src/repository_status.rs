@@ -10,7 +10,6 @@
 //! so a connection cannot probe arbitrary paths on the host.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -32,15 +31,7 @@ pub struct RepositoryStatus {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    fondation_git::git_stdout(dir, args).ok()
 }
 
 /// Reads the local status of `dir` (no fetch, no remote).
@@ -137,6 +128,7 @@ pub fn repository_status_router() -> Router<Arc<FondationRuntime>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn run(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

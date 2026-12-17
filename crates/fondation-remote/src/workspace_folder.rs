@@ -79,9 +79,8 @@ pub fn validate_folder(raw: &str, home: &Path) -> Result<PathBuf, ApiError> {
 }
 
 fn git_branch(dir: &Path) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = fondation_git::git_command(dir)
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(dir)
         .output()
         .ok()?;
     if !out.status.success() {

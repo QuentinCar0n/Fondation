@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -134,7 +134,7 @@ fn run_clone(pid: &str, run: u64, url: &str, target: &Path) {
             return;
         }
     }
-    let child = fondation_git::bound_network(&mut Command::new("git"))
+    let child = fondation_git::bound_network(&mut fondation_git::git_command(Path::new(".")))
         .args(["clone", "--quiet", "--", url])
         .arg(target)
         .stdin(Stdio::null())
@@ -354,6 +354,7 @@ pub fn project_clone_router(rt: Arc<FondationRuntime>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

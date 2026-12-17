@@ -11,7 +11,6 @@
 //! fichier copié pèse au plus 1 Mo, comme T3 (au-delà la ligne est marquée "Over 1 MB").
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, Query, State};
@@ -90,15 +89,7 @@ fn root_of(rt: &FondationRuntime, project_id: &str) -> Result<PathBuf, ApiErr> {
 }
 
 fn git_out(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    fondation_git::git_output(root, args).ok()
 }
 
 /// Forme SSH et HTTPS d'une URL de remote GitHub/GitLab (`git@host:o/r.git` ou `https://host/o/r`).
@@ -244,6 +235,7 @@ pub fn write_files(root: &Path, files: &[FileContent]) -> Result<usize, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn remote_forms_convert_both_ways() {

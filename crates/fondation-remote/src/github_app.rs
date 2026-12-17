@@ -1131,9 +1131,7 @@ pub fn global(rt: &FondationRuntime) -> Arc<GitHubApp> {
 
 /// `owner/name` of a checkout's `origin` when it points at github.com.
 fn github_repository_of(root: &Path) -> Option<String> {
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
+    let out = fondation_git::git_command(root)
         .args(["remote", "get-url", "origin"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

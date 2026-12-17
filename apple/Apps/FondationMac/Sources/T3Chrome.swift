@@ -285,6 +285,7 @@ enum TimelineBlock: Identifiable {
 
 struct WorkedForRow: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineContext) private var context
     let items: [TurnItem]
     let durationMs: Int64
     let running: Bool
@@ -297,7 +298,9 @@ struct WorkedForRow: View {
                 withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Text(TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
+                    // [bots] A bot's thread shows no time: "Working" then "Worked".
+                    Text(context.isBotThread ? (running ? "Working" : "Worked")
+                         : TimelineWorkLabels.worked(running: running, duration: T3.duration(durationMs)))
                         .font(T3.theme == .codex ? TimelineWorkLabels.statusFont(13) : T3.body)
                         .foregroundStyle(T3.textMuted(scheme))
                         .layoutPriority(1)

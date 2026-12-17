@@ -39,6 +39,7 @@ public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
 /// Une fois tranchée, la demande reste dans la timeline comme trace T3 "Approval requested · <commande>".
 public struct TimelineApprovalRow: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineContext) private var context
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var responding = false
@@ -59,8 +60,61 @@ public struct TimelineApprovalRow: View {
 
     var pending: Bool { item.kind.decision == nil && item.kind.requestId != nil }
 
+    /// [bots] A bot's card reads as one plain sentence ("Ops wants to · Open TextEdit"), no tool jargon.
+    private var isBot: Bool { context.isBotThread || BotApprovalText.isBotCard(previewPath: item.kind.previewPath) }
+
     public var body: some View {
-        if pending { pendingRow } else { resolvedRow }
+        if isBot {
+            if pending { botPendingRow } else { botResolvedRow }
+        } else if pending { pendingRow } else { resolvedRow }
+    }
+
+    private var botAction: String { BotApprovalText.humanize(detail) }
+
+    private var botPendingRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(FondationPalette.amber).frame(width: 6, height: 6)
+                Text("\(item.kind.subagentName.flatMap { $0.isEmpty ? nil : $0 } ?? "Bot") wants to")
+                    .font(.system(size: 12))
+                    .foregroundStyle(T3.fgMuted(scheme))
+            }
+            Text(botAction)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(T3.fg(scheme))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if let path = item.kind.previewPath {
+                BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 200)
+                    .frame(maxWidth: 380, alignment: .leading)
+            }
+            if let reqId = item.kind.requestId {
+                TimelineApprovalActions(disabled: responding) { mode, fb in
+                    responding = true
+                    callbacks.onApprove(reqId, mode, fb)
+                }
+            }
+        }
+        .padding(.leading, 26)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Approval needed")
+    }
+
+    private var botResolvedRow: some View {
+        HStack(spacing: 6) {
+            Text(BotApprovalText.decisionLabel(item.kind.decision))
+                .foregroundStyle(T3.fgMuted(scheme))
+            Text("· \(botAction)")
+                .foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12))
+        .padding(.leading, 26)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private var detail: String { item.kind.command ?? item.kind.title ?? kindLabel.label }

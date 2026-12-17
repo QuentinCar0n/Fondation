@@ -330,6 +330,8 @@ public struct TimelineContext: Sendable, Equatable {
     /// Steers pas encore lus par l'agent (T3 : "Steer · waiting to be read") : message steer du tour
     /// en cours sans aucun élément de l'agent après lui.
     public var unreadSteerIds: Set<String> = []
+    /// [bots] A bot's home thread (`prj_bot_`): calmer rows (no "Worked for" time, minimal cards).
+    public var isBotThread = false
 
     public init(running: Bool = false, checkpointOrdinals: [UInt64] = [], unreadSteerIds: Set<String> = []) {
         self.running = running
@@ -339,6 +341,7 @@ public struct TimelineContext: Sendable, Equatable {
 
     public init(page: TimelinePage?) {
         running = page?.thread.runState.isWorking == true
+        isBotThread = page.map { isBotProject($0.thread.projectId) } ?? false
         let items = page?.items ?? []
         checkpointOrdinals = items.compactMap { i in
             i.kind.type == "checkpoint" && (i.kind.gitRef ?? "none") != "none" ? i.ordinal : nil

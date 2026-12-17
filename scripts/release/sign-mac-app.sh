@@ -60,7 +60,7 @@ if [ -d "$COMPUTER_HELPER" ]; then
   # The bots' VMs (P4) run in the helper: Virtualization.framework needs this entitlement, true
   # (plutil key paths split on dots, hence the escapes).
   HELPER_SIGNED_ENT="$(mktemp)"
-  codesign -d --entitlements :- "$COMPUTER_HELPER" > "$HELPER_SIGNED_ENT" 2>/dev/null || true
+  codesign -d --entitlements - --xml "$COMPUTER_HELPER" > "$HELPER_SIGNED_ENT" 2>/dev/null || true
   if [ "$(plutil -extract 'com\.apple\.security\.virtualization' raw -o - "$HELPER_SIGNED_ENT" 2>/dev/null)" != "true" ]; then
     rm -f "$HELPER_SIGNED_ENT"
     echo "FondationComputerHelper.app lacks com.apple.security.virtualization = true" >&2

@@ -43,6 +43,9 @@ public actor VMManager {
     private var guests: [String: GuestInfo] = [:]
     /// One download per cache file: concurrent installs of the same build await the same task.
     private var downloads: [URL: Task<Void, any Error>] = [:]
+    /// VMs validating or installing from each cached image (a bad image is removed only once
+    /// no other VM uses it).
+    private var imageUsers: [URL: Set<String>] = [:]
     /// VMs waiting on each download, for their progress.
     private var downloadWaiters: [URL: Set<String>] = [:]
 
@@ -172,11 +175,13 @@ public actor VMManager {
     }
 
     private func runInstall(_ id: String, image: ImageSource) async {
-        // The cached image while it is being validated or installed: if either fails because of
-        // the image, it is removed, so a retry downloads it again instead of failing the same way
-        // forever. Nil during the other steps (their failures say nothing about the image).
-        var cachedImage: URL?
+        // The cached image this install uses. It is removed only when the image itself is bad
+        // (it does not load, or the installer says it is unreadable or invalid), so a retry
+        // downloads it again instead of failing the same way forever; never while another VM
+        // installs from it.
         var cached: URL?
+        var badImage = false
+        defer { if let cached { imageUsers[cached]?.remove(id) } }
         do {
             let ipsw: URL
             let info: RestoreImageInfo
@@ -189,10 +194,14 @@ public actor VMManager {
                     try await download(info.url, to: file, for: id)
                 }
                 cached = file
+                imageUsers[file, default: []].insert(id)
                 // The file must load as a restore image (a full-length but corrupt file).
-                cachedImage = file
-                _ = try await backend.restoreImage(at: file)
-                cachedImage = nil
+                do {
+                    _ = try await backend.restoreImage(at: file)
+                } catch {
+                    badImage = true
+                    throw error
+                }
                 ipsw = file
             case .file(let path):
                 ipsw = URL(fileURLWithPath: path)
@@ -212,11 +221,14 @@ public actor VMManager {
             progress[id] = 0
             VMStorage.log.notice("vm_install_started")
 
-            cachedImage = cached
-            try await backend.install(config: c, dir: dir, ipsw: ipsw) { [weak self] value in
-                Task { await self?.setProgress(id, phase: .installing, value) }
+            do {
+                try await backend.install(config: c, dir: dir, ipsw: ipsw) { [weak self] value in
+                    Task { await self?.setProgress(id, phase: .installing, value) }
+                }
+            } catch {
+                badImage = Self.isBadImageError(error)
+                throw error
             }
-            cachedImage = nil
             c = try config(id)
             c.state = .stopped
             c.installed = true
@@ -226,9 +238,14 @@ public actor VMManager {
             VMStorage.log.notice("vm_installed")
         } catch {
             progress[id] = nil
-            if let cachedImage, !Self.keepsCachedImage(error) {
-                try? FileManager.default.removeItem(at: cachedImage)
-                VMStorage.log.notice("vm_cached_image_removed")
+            if badImage, let cached {
+                imageUsers[cached]?.remove(id)
+                if imageUsers[cached]?.isEmpty ?? true {
+                    try? FileManager.default.removeItem(at: cached)
+                    VMStorage.log.notice("vm_cached_image_removed")
+                } else {
+                    VMStorage.log.notice("vm_cached_image_kept_in_use")
+                }
             }
             guard var c = configs[id] else { return }  // deleted meanwhile
             c.state = .failed
@@ -238,10 +255,11 @@ public actor VMManager {
         }
     }
 
-    /// A failure that says nothing about the image (no disk space, the VM limit) keeps it.
-    private static func keepsCachedImage(_ error: any Error) -> Bool {
-        if let e = error as? VMError, e == .limit || e == .busy { return true }
-        return errorText(error) == "Not enough disk space."
+    /// The installer found the image unreadable or invalid (`VZErrorDomain` 10004
+    /// `restoreImageLoadFailed`, 10005 `invalidRestoreImage`). Any other failure keeps the cache.
+    private static func isBadImageError(_ error: any Error) -> Bool {
+        let ns = error as NSError
+        return ns.domain == vzErrorDomain && (ns.code == 10004 || ns.code == 10005)
     }
 
     /// Downloads `url` into the cache file `cached`, once for all the installs that want it.

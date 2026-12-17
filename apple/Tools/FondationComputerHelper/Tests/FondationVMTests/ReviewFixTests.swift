@@ -156,34 +156,79 @@ struct ReviewFixTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
-    // MARK: M3, a bad cached image is removed
+    // MARK: M3 and N1, a bad cached image is removed, and only a bad one
 
-    @Test func failedInstallRemovesTheCachedImage() async throws {
+    @Test func onlyABadImageRemovesTheCache() async throws {
         let backend = FakeBackend()
         let root = try tempRoot()
         let manager = VMManager(root: root, backend: backend)
         let cache = root.appendingPathComponent("ipsw-cache/24A335.ipsw")
         let id = try await manager.create(validSpec).id
 
-        backend.set { $0.installErrors = [NSError(domain: VZErrorDomain, code: 10007)] }
-        try await manager.install(id, image: .latest)
-        try await eventually("install failed") { try await manager.status(id).state == .failed }
-        #expect(try await manager.status(id).error == "The macOS installation failed.")
-        #expect(!FileManager.default.fileExists(atPath: cache.path))
+        // A failure that says nothing about the image keeps it.
+        for error: any Error in [
+            NSError(domain: VZErrorDomain, code: 10007), NSError(domain: VZErrorDomain, code: 1),
+            POSIXError(.ENOSPC), VMError.failed("x"),
+        ] {
+            backend.set { $0.installErrors = [error] }
+            try await manager.install(id, image: .latest)
+            try await eventually("install failed") { try await manager.status(id).state == .failed }
+            #expect(FileManager.default.fileExists(atPath: cache.path), "\(error)")
+        }
+        #expect(backend.get(\.downloads) == 1)
 
-        // A corrupt cached file that does not load as an image is removed too.
-        try Data("junk".utf8).write(to: cache)
+        // The installer says the image is unreadable or invalid: removed.
+        for code in [10004, 10005] {
+            backend.set { $0.installErrors = [NSError(domain: VZErrorDomain, code: code)] }
+            try await manager.install(id, image: .latest)
+            try await eventually("install failed") { try await manager.status(id).state == .failed }
+            #expect(!FileManager.default.fileExists(atPath: cache.path))
+        }
+        #expect(backend.get(\.downloads) == 2)
+
+        // The cached file does not load as an image: removed.
         backend.set { $0.restoreImageError = NSError(domain: VZErrorDomain, code: 10005) }
         try await manager.install(id, image: .latest)
         try await eventually("validation failed") { try await manager.status(id).state == .failed }
         #expect(!FileManager.default.fileExists(atPath: cache.path))
-        #expect(backend.get(\.downloads) == 1)
+        #expect(backend.get(\.downloads) == 3)
 
         // The retry downloads it again and installs.
         backend.set { $0.restoreImageError = nil }
         try await manager.install(id, image: .latest)
         try await eventually("installed") { try await manager.status(id).state == .stopped }
-        #expect(backend.get(\.downloads) == 2)
+        #expect(backend.get(\.downloads) == 4)
         #expect(FileManager.default.fileExists(atPath: cache.path))
+    }
+
+    /// A bad-image verdict never removes a file another VM is installing from.
+    @Test func cachedImageInUseIsKept() async throws {
+        let backend = FakeBackend()
+        let root = try tempRoot()
+        let manager = VMManager(root: root, backend: backend)
+        let cache = root.appendingPathComponent("ipsw-cache/24A335.ipsw")
+        let gate = Gate()
+        backend.set { $0.installGate = gate }
+        let a = try await manager.create(validSpec).id
+        var specB = validSpec
+        specB.name = "Other VM"
+        let b = try await manager.create(specB).id
+
+        try await manager.install(a, image: .latest)
+        try await eventually("A installing") { backend.get(\.installs) == 1 }
+
+        backend.set { $0.restoreImageError = NSError(domain: VZErrorDomain, code: 10005) }
+        try await manager.install(b, image: .latest)
+        try await eventually("B failed") { try await manager.status(b).state == .failed }
+        #expect(FileManager.default.fileExists(atPath: cache.path))
+
+        await gate.open()
+        try await eventually("A installed") { try await manager.status(a).state == .stopped }
+        #expect(FileManager.default.fileExists(atPath: cache.path))
+
+        // Nobody uses it any more: the next bad verdict removes it.
+        try await manager.install(b, image: .latest)
+        try await eventually("B failed again") { try await manager.status(b).state == .failed }
+        #expect(!FileManager.default.fileExists(atPath: cache.path))
     }
 }

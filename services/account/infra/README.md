@@ -56,6 +56,7 @@ Preuve de bout en bout (inscription, enrôlement de fondationd, approbation de l
 ```sh
 export FONDATION_E2E_MAIL_TEST_KEY=$(az keyvault secret show --vault-name fondacct-kv-6sjx2f -n mail-test-key --query value -o tsv)
 FONDATION_E2E_ACCOUNT_URL=<publicUrl> FONDATION_E2E_DAEMON_URL=http://127.0.0.1:<port fondationd> \
+FONDATION_E2E_DAEMON_TOKEN=$(cat <data dir fondationd>/api-token) \
 FONDATION_E2E_EMAIL_DOMAIN=fondation-test.invalid FONDATION_E2E_PROJECT=<nom de projet> \
   swift test --package-path apple/Packages/FondationKit --filter AccountRelayE2ETests
 unset FONDATION_E2E_MAIL_TEST_KEY

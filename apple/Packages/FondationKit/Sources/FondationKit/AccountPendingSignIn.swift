@@ -4,9 +4,8 @@ import Foundation
 /// `UserDefaults` so it survives the app being killed while the user is in Mail or Safari.
 /// `AccountStore.handle(url:)` only acts on a `fondation://auth/...` URL that matches one.
 ///
-/// The account service does not carry a client `state` through its redirects to
-/// `fondation://auth/...` (GitHub's `state` is server-side only), so the nonce stays local:
-/// it tells two attempts apart, it is not checked against the URL.
+/// For a GitHub sign-in the nonce goes to the account service as `app_state` and comes back as
+/// `state` on `fondation://auth/github?code=`; the code is exchanged only when they match.
 public struct AccountPendingSignIn: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case github, githubLink, email

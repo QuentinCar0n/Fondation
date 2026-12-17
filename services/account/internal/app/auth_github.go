@@ -21,6 +21,32 @@ type githubState struct {
 	Verifier  string `json:"verifier"`
 	LinkTo    string `json:"link_to,omitempty"`
 	LinkActor string `json:"link_actor,omitempty"`
+	// AppState is the app's own nonce, sent to /start and handed back on the redirect to the
+	// app. The app exchanges a login code only when it matches, so a link carrying someone
+	// else's code cannot sign it into that other account (login CSRF).
+	AppState string `json:"app_state,omitempty"`
+}
+
+// appStateFrom accepts the app's nonce only in a plain shape, so it is safe in a URL.
+func appStateFrom(r *http.Request) string {
+	v := r.URL.Query().Get("app_state")
+	if len(v) < 16 || len(v) > 128 {
+		return ""
+	}
+	for _, c := range v {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return ""
+		}
+	}
+	return v
+}
+
+// withAppState adds the app's nonce to a redirect to the app, when the flow carried one.
+func withAppState(q url.Values, st githubState) url.Values {
+	if st.AppState != "" {
+		q.Set("state", st.AppState)
+	}
+	return q
 }
 
 type githubLogin struct {
@@ -56,7 +82,7 @@ func (s *Server) githubAuthorizeURL(ctx context.Context, st githubState) (string
 
 // githubStart redirects the in-app browser to GitHub.
 func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
-	u, err := s.githubAuthorizeURL(r.Context(), githubState{})
+	u, err := s.githubAuthorizeURL(r.Context(), githubState{AppState: appStateFrom(r)})
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "not_configured", "GitHub sign-in is not available yet.")
 		return
@@ -104,7 +130,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	login, err := s.githubUser(ctx, code, st.Verifier)
 	if err != nil {
 		s.log.Info().Str("reason", err.Error()).Msg("github_exchange_refused")
-		s.appRedirect(w, r, "auth/github", url.Values{"error": {"github"}})
+		s.appRedirect(w, r, "auth/github", withAppState(url.Values{"error": {"github"}}, st))
 		return
 	}
 	if st.LinkTo != "" {
@@ -135,7 +161,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "github_login_code_failed")
 		return
 	}
-	s.appRedirect(w, r, "auth/github", url.Values{"code": {loginCode}})
+	s.appRedirect(w, r, "auth/github", withAppState(url.Values{"code": {loginCode}}, st))
 }
 
 func (s *Server) githubUser(ctx context.Context, code, verifier string) (githubLogin, error) {

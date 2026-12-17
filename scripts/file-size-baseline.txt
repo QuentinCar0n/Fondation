@@ -1,10 +1,10 @@
-apple/Apps/FondationMac/Sources/ActivityPages.swift 3722
+apple/Apps/FondationMac/Sources/ActivityPages.swift 3646
 apple/Apps/FondationMac/Sources/ComposerControls.swift 2259
 apple/Apps/FondationMac/Sources/ComposerTimelineExtras.swift 2552
 apple/Apps/FondationMac/Sources/ComposerTriggers.swift 2005
 apple/Apps/FondationMac/Sources/FondationMacApp.swift 4582
 apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift 2291
-apple/Apps/FondationMac/Sources/SettingsComponents.swift 1727
+apple/Apps/FondationMac/Sources/SettingsComponents.swift 1711
 apple/Apps/FondationMac/Sources/T3Chrome.swift 1733
 apple/Apps/FondationMobile/Sources/MobileAttachmentTray.swift 1523
 apple/Apps/FondationMobile/Sources/MobileChatsList.swift 1963
@@ -39,6 +39,6 @@ crates/fondation-remote/src/schedule_options.rs 1808
 crates/fondation-remote/src/t3_import.rs 2123
 crates/fondation-remote/src/usage_limits.rs 2178
 crates/fondation-remote/src/workflows_labs.rs 1947
-crates/fondation-remote/tests/bots_e2e.rs 2351
+crates/fondation-remote/tests/bots_e2e.rs 2355
 crates/fondation-store/src/lib.rs 2545
 crates/fondation-store/src/usage.rs 2708

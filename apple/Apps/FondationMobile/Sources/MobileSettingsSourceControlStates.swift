@@ -13,11 +13,6 @@ import FondationKit
 
 let msUnavailableText = "Connect this environment to change its settings."
 
-struct MSAppSignIn: Decodable, Equatable {
-    let appName: String
-    let clientId: String
-}
-
 /// Section « Sign in » d'un fournisseur de source control : app GitHub de Fondation, flux par code
 /// d'appareil mené par le démon (GitHubAppSignInCard, routes /api/github-app). L'app affiche et copie le
 /// code ; le jeton reste dans le trousseau du Mac qui fait tourner le démon, jamais sur l'appareil.

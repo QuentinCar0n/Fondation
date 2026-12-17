@@ -1049,14 +1049,6 @@ struct SNativeButtonStyle: ViewModifier {
     }
 }
 
-/// Ancien habillage des boutons T3 ; gardé pour les appels hors de ce fichier (style natif désormais).
-struct SButtonChrome: ViewModifier {
-    var prominent: Bool
-    func body(content: Content) -> some View {
-        content.modifier(SNativeButtonStyle(prominent: prominent))
-    }
-}
-
 /// Bouton discret natif (`.borderless`, petit, texte secondaire).
 struct SGhostButton: View {
     let title: String
@@ -1099,14 +1091,6 @@ struct SSmallButton: View {
     }
     var body: some View {
         SButton(title, systemImage: icon, prominent: prominent, destructive: destructive, height: 24, trailingIcon: trailingIcon, action: action)
-    }
-}
-
-/// Ancien habillage des petits boutons ; gardé pour les appels hors de ce fichier.
-struct SSmallChrome: ViewModifier {
-    let prominent: Bool
-    func body(content: Content) -> some View {
-        content.modifier(SNativeButtonStyle(prominent: prominent)).controlSize(.small)
     }
 }
 

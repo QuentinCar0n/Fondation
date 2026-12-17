@@ -276,44 +276,6 @@ struct AUControlChrome: ViewModifier {
     }
 }
 
-/// Bouton de la barre d'outils : icône 16 + libellé 14 medium (+ chevron 12), hauteur 32.
-struct AUToolbarButton: View {
-    @Environment(\.colorScheme) private var scheme
-    var glyph: AUGlyph?
-    var title: String?
-    var chevron = false
-    var height: CGFloat = 32
-    /// Libellé accessible T3 (aria-label), sinon le titre.
-    var axLabel: String? = nil
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 0) {
-                if let glyph { AUIcon(glyph: glyph, size: 16, color: AU.muted(scheme)) }
-                if let title {
-                    Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                        .fixedSize()
-                        .padding(.trailing, auWidthCorrection(title, size: 14, weight: .medium))
-                        .offset(y: -1)
-                        .padding(.leading, glyph == nil ? 0 : 6)
-                }
-                if chevron {
-                    AUIcon(glyph: .chevronDown, size: 12, color: AU.muted(scheme).opacity(0.7)).padding(.leading, 6)
-                }
-            }
-            .padding(.leading, title == nil ? 0 : 10)
-            .padding(.trailing, title == nil ? 0 : (chevron ? 10 : 12))
-            .frame(width: title == nil ? height : nil, height: height)
-            .modifier(AUControlChrome(hover: hover))
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .accessibilityLabel(axLabel ?? title ?? "")
-    }
-}
-
 /// Champ de recherche T3 : 34 pt, icône loupe, anneau bleu au focus.
 struct AUSearchField: View {
     @Environment(\.colorScheme) private var scheme
@@ -586,26 +548,6 @@ func auChoice(_ title: String, options: [(String, String)], glyphs: [String: AUG
 
 // ── Mise en page commune des pages liste ──
 
-/// Colonne centrée de T3 (max-w-6xl, px-6, pt-6) : barre d'outils de 34 pt puis contenu.
-struct AUListScaffold<Toolbar: View, Content: View>: View {
-    var gapBelowToolbar: CGFloat = 17
-    @ViewBuilder var toolbar: () -> Toolbar
-    @ViewBuilder var content: () -> Content
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) { toolbar() }
-                .frame(height: 34)
-                .padding(.top, 24)
-            content()
-                .padding(.top, gapBelowToolbar)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(maxWidth: AU.maxColumn)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 /// État vide de T3 : visuel, titre 20 semibold, texte 14 atténué (384 pt max), action optionnelle.
 struct AUEmptyState<Visual: View>: View {
     @Environment(\.colorScheme) private var scheme
@@ -718,23 +660,6 @@ struct AUStackedIcon: View {
 }
 
 // ── Briques conservées (utilisées aussi par les pages détail et Welcome) ──
-
-struct ActivityPill<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
-    var active = false
-    @ViewBuilder var content: () -> Content
-    var body: some View {
-        HStack(spacing: 5) { content() }
-            .font(.system(size: 12.5))
-            .foregroundStyle(active ? T3.textStrong(scheme) : T3.text(scheme))
-            .padding(.horizontal, 9)
-            .frame(height: 26)
-            .background(active ? T3.pill(scheme) : Color.clear)
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .contentShape(Rectangle())
-    }
-}
 
 /// Menu natif au style T3 (icône + libellé + chevron), pour les pages détail.
 struct ActivityMenu<Items: View>: View {
@@ -2953,7 +2878,6 @@ enum ActivityRoute {
 // (New file, File name, Save, Delete, Load the file and drop my changes, Copy path).
 // Moteur : crates/fondation-remote/src/workflows_labs.rs, routes /api/labs/workflows/*.
 
-struct WfStepDTO: Codable, Hashable { var kind: String; var text: String?; var title: String? }
 struct WfFileDTO: Codable, Hashable, Identifiable {
     var id: String { file }
     let file: String; let path: String; let content: String; let modified_ms: Int64

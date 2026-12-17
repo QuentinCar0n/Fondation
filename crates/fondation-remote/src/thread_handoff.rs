@@ -320,7 +320,7 @@ pub struct StartBody {
     pub add_project: bool,
 }
 
-async fn api_start(
+pub(crate) async fn api_start(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
     Json(body): Json<StartBody>,

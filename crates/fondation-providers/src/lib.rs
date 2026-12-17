@@ -560,13 +560,6 @@ pub fn codex_service_tier(opts: Option<&TurnModelOptions>) -> Option<&'static st
     (opts?.fast_mode == Some(true)).then_some("fast")
 }
 
-/// T3 Claude catalog: the `fastMode` descriptor exists on the Opus models and on Fable 5.2,
-/// not on Sonnet or Haiku.
-pub fn claude_model_supports_fast_mode(model_id: &str) -> bool {
-    let m = model_id.to_ascii_lowercase();
-    m.contains("opus") || m.contains("fable-5-2")
-}
-
 /// ACP `session/set_mode` request that selects the OpenCode agent (T3 `agent` option, ACP mode
 /// `build` / `plan`), or None when the turn names no agent.
 pub fn acp_set_mode_request(

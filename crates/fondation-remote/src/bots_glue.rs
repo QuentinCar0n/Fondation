@@ -985,6 +985,9 @@ fn relaunch_helper() {
 fn supervisor_config() -> SupervisorConfig {
     SupervisorConfig {
         relaunch_helper: Arc::new(relaunch_helper),
+        keep_awake: Arc::new(|| {
+            Some(Box::new(crate::turn_effects::KeepAwake::start(true)) as Box<dyn Send>)
+        }),
         ..SupervisorConfig::default()
     }
 }

@@ -22,7 +22,6 @@ use crate::error::BotsResult;
 use crate::host::{BotEvent, BotHost, TurnPoll};
 use crate::inbox::{InboxEntry, InboxOrigin, InboxState};
 use crate::journal::{JournalEntry, purge_journal};
-use crate::keep_awake::KeepAwake;
 use crate::limits::{TurnClock, limit_report};
 use crate::model::{
     AUTO_RESUME_IDLE_SECS, Bot, BotEngine, BotStatus, BotWorkspace, JOURNAL_SUMMARY_LEN,
@@ -129,8 +128,9 @@ pub struct SupervisorConfig {
     pub poll_every: Duration,
     /// Journal purge period (6 h).
     pub purge_every: Duration,
-    /// Held for the whole turn; `keep_awake::acquire` by default.
-    pub keep_awake: Arc<dyn Fn() -> Option<KeepAwake> + Send + Sync>,
+    /// Guard held for the whole turn (the daemon passes its `caffeinate` guard,
+    /// `turn_effects::KeepAwake`); none by default.
+    pub keep_awake: Arc<dyn Fn() -> Option<Box<dyn Send>> + Send + Sync>,
     /// Called on each helper failure.
     pub relaunch_helper: Arc<dyn Fn() + Send + Sync>,
     /// Wall-clock milliseconds.
@@ -142,7 +142,7 @@ impl Default for SupervisorConfig {
         Self {
             poll_every: Duration::from_millis(500),
             purge_every: Duration::from_secs(6 * 3600),
-            keep_awake: Arc::new(crate::keep_awake::acquire),
+            keep_awake: Arc::new(|| None),
             relaunch_helper: Arc::new(|| {}),
             now: Arc::new(wall_ms),
         }
@@ -2362,7 +2362,15 @@ mod tests {
         InboxEntry, InboxSource, InboxState, NewInboxEntry, PushOutcome, RESTART_NOTE,
     };
     use crate::journal::{JournalDecision, JournalEntry, JournalOutcome};
-    use crate::keep_awake::KeepAwake;
+    /// Stands in for the daemon's keep-awake guard: kills its process when dropped.
+    struct ChildGuard(std::process::Child);
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
     use crate::limits::limit_report;
     use crate::model::{Bot, BotEngine, BotLimits, BotMode, BotPolicy, BotStatus, BotWorkspace};
     use crate::paths::BotPaths;
@@ -3051,7 +3059,7 @@ mod tests {
                         .spawn()
                         .ok()?;
                     p.lock().push(child.id());
-                    Some(KeepAwake(child))
+                    Some(Box::new(ChildGuard(child)) as Box<dyn Send>)
                 })
             },
         );

@@ -386,77 +386,60 @@ impl AgentRunner for RuntimeAgent {
     }
 
     fn usage(&self, h: &AgentHandle) -> TurnUsage {
-        use fondation_protocol::TurnItemKind;
         let Ok(rt) = self.rt() else {
             return TurnUsage::default();
         };
-        let mut chars = 0usize;
-        // Every item (C13: a page is capped at 200 and undercounted long threads).
-        if let Ok(items) = rt.store.load_items(&h.thread_id, None) {
-            for i in &items {
-                chars += match &i.kind {
-                    TurnItemKind::AssistantMessage { text, .. } => text.len(),
-                    TurnItemKind::UserMessage { text, .. } => text.len(),
-                    other => serde_json::to_string(other).map(|s| s.len()).unwrap_or(0),
-                };
-            }
-        }
-        let session = rt
-            .store
-            .load_orchestrator_state()
-            .ok()
-            .and_then(|st| st.threads.get(&h.thread_id)?.provider_session_id.clone());
-        TurnUsage {
-            cost_usd: session.as_deref().and_then(claude_session_cost),
-            approx_tokens: (chars / 4) as u64,
+        match rt.store.ledger_rows_for_thread(&h.thread_id) {
+            Ok(rows) if rows.iter().any(|r| r.has_tokens()) => usage_from_ledger(&rows),
+            // No provider usage recorded (provider that reports none): estimate from the text.
+            _ => TurnUsage {
+                cost_usd: None,
+                approx_tokens: transcript_chars(&rt, &h.thread_id) / 4,
+            },
         }
     }
 }
 
-/// Cost of a Claude Code session from its transcript (`~/.claude/projects/*/<id>.jsonl`): each
-/// assistant message's `usage` once (streamed copies share an id) × the model's price.
-pub fn claude_session_cost(session_id: &str) -> Option<f64> {
-    if session_id.is_empty() || session_id.contains('/') || session_id.contains("..") {
-        return None;
-    }
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let dirs = std::fs::read_dir(home.join(".claude/projects")).ok()?;
-    let file = dirs
-        .filter_map(|d| d.ok())
-        .map(|d| d.path().join(format!("{session_id}.jsonl")))
-        .find(|p| p.is_file())?;
-    session_cost_from_jsonl(&std::fs::read_to_string(file).ok()?)
+/// Characters of every item of the thread (C13: a page is capped at 200 and undercounted long
+/// threads).
+fn transcript_chars(rt: &FondationRuntime, thread_id: &str) -> u64 {
+    use fondation_protocol::TurnItemKind;
+    let Ok(items) = rt.store.load_items(thread_id, None) else {
+        return 0;
+    };
+    items
+        .iter()
+        .map(|i| match &i.kind {
+            TurnItemKind::AssistantMessage { text, .. } => text.len(),
+            TurnItemKind::UserMessage { text, .. } => text.len(),
+            other => serde_json::to_string(other).map(|s| s.len()).unwrap_or(0),
+        })
+        .sum::<usize>() as u64
 }
 
-pub fn session_cost_from_jsonl(text: &str) -> Option<f64> {
-    let mut seen = HashSet::new();
-    let mut total = 0.0;
-    let mut any = false;
-    for line in text.lines() {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
+/// Usage of a fix from the token ledger the daemon writes for every provider turn (Claude,
+/// Codex, ACP): the provider's own cost when it reports one, else tokens × the model's price.
+pub fn usage_from_ledger(rows: &[fondation_store::usage_ledger::LedgerRow]) -> TurnUsage {
+    let mut cost = 0.0;
+    let mut tokens = 0u64;
+    for r in rows {
+        tokens += r.input_tokens + r.output_tokens + r.cache_read_tokens + r.cache_write_tokens;
+        cost += if r.cost_usd > 0.0 {
+            r.cost_usd
+        } else {
+            let (input, output, cache_read, cache_write) =
+                fondation_store::usage::price_per_mtok(r.model.as_deref().unwrap_or(""));
+            (r.input_tokens as f64 * input
+                + r.output_tokens as f64 * output
+                + r.cache_read_tokens as f64 * cache_read
+                + r.cache_write_tokens as f64 * cache_write)
+                / 1_000_000.0
         };
-        let Some(msg) = v.get("message") else {
-            continue;
-        };
-        let Some(u) = msg.get("usage") else { continue };
-        if let Some(id) = msg.get("id").and_then(|i| i.as_str())
-            && !seen.insert(id.to_string())
-        {
-            continue;
-        }
-        let model = msg.get("model").and_then(|m| m.as_str()).unwrap_or("");
-        let n = |k: &str| u.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
-        let (input, output, cache_read, cache_write) =
-            fondation_store::usage::price_per_mtok(model);
-        total += (n("input_tokens") * input
-            + n("output_tokens") * output
-            + n("cache_read_input_tokens") * cache_read
-            + n("cache_creation_input_tokens") * cache_write)
-            / 1_000_000.0;
-        any = true;
     }
-    any.then_some(total)
+    TurnUsage {
+        cost_usd: Some(cost),
+        approx_tokens: tokens,
+    }
 }
 
 // ── Workspace ──
@@ -762,16 +745,6 @@ impl Evidence for LocalEvidence {
 
 struct DaemonHooks;
 
-/// `caffeinate -i` for as long as it lives.
-struct Awake(std::process::Child);
-
-impl Drop for Awake {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 impl Hooks for DaemonHooks {
     fn notify(&self, d: &Digest) {
         // The apps show the notification from `unseen_digest` (GET /api/automations).
@@ -779,17 +752,7 @@ impl Hooks for DaemonHooks {
     }
 
     fn keep_awake(&self) -> Option<Box<dyn Send>> {
-        if !cfg!(target_os = "macos") {
-            return None;
-        }
-        let child = Command::new("/usr/bin/caffeinate")
-            .args(["-i", "-w", &std::process::id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        Some(Box::new(Awake(child)))
+        Some(Box::new(crate::turn_effects::KeepAwake::start(true)))
     }
 }
 
@@ -811,13 +774,27 @@ mod tests {
     }
 
     #[test]
-    fn session_cost_counts_each_message_once() {
-        let line = r#"{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-4-5","usage":{"input_tokens":1000000,"output_tokens":100000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}"#;
-        let text = format!("{line}\n{line}\nnot json\n");
-        let c = session_cost_from_jsonl(&text).unwrap();
-        // Sonnet: 3 USD / Mtok in, 15 USD / Mtok out.
-        assert!((c - 4.5).abs() < 1e-9, "{c}");
-        assert_eq!(session_cost_from_jsonl("{}"), None);
+    fn usage_prices_tokens_when_the_provider_reports_no_cost() {
+        use fondation_store::usage_ledger::LedgerRow;
+        let codex = LedgerRow {
+            model: Some("claude-sonnet-4-5".into()),
+            input_tokens: 1_000_000,
+            output_tokens: 100_000,
+            ..LedgerRow::default()
+        };
+        let claude = LedgerRow {
+            cost_usd: 0.25,
+            input_tokens: 10,
+            ..LedgerRow::default()
+        };
+        let u = usage_from_ledger(&[codex, claude]);
+        // Sonnet: 3 USD / Mtok in, 15 USD / Mtok out, plus the reported 0.25.
+        assert!(
+            (u.cost_usd.unwrap() - 4.75).abs() < 1e-9,
+            "{:?}",
+            u.cost_usd
+        );
+        assert_eq!(u.approx_tokens, 1_100_010);
     }
 
     #[test]

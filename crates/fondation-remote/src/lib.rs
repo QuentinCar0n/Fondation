@@ -40,6 +40,10 @@ pub mod long_poll;
 pub mod managed_policy;
 pub mod mcp_bridge;
 pub mod mcp_oauth;
+mod mcp_tools_attachments;
+mod mcp_tools_issues;
+mod mcp_tools_prs;
+mod mcp_tools_threads;
 pub mod media;
 pub mod memory_backup;
 pub mod merge_conflicts;
@@ -65,7 +69,6 @@ pub mod project_repositories;
 pub mod provider_accounts;
 pub mod provider_order;
 pub mod provider_sign_out;
-pub mod quic;
 pub mod repository_status;
 pub mod requests;
 pub mod resource_telemetry;
@@ -110,6 +113,7 @@ pub mod voice_openrouter;
 pub mod webhook_deliveries;
 // Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
 pub mod widgets;
+mod wire_frames;
 // Health: daily Apple Health summaries synced from the phone, `fondation-health` MCP tools.
 pub mod health;
 pub mod workflows_labs;
@@ -158,7 +162,6 @@ use tokio::sync::{broadcast, mpsc};
 use tracing::{error, info, warn};
 
 use crate::mcp_bridge::RuntimeMcpBridge;
-pub use crate::quic::{build_quic_transport_config, spawn_quic_server};
 
 const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
 
@@ -290,7 +293,7 @@ impl LocationIndex {
     }
 }
 
-/// Core Fondation Ultra runtime shared by HTTP, Binary WS, JSON WS, QUIC, Scheduler, and MCP.
+/// Core Fondation Ultra runtime shared by HTTP, Binary WS, JSON WS, Scheduler, and MCP.
 pub struct FondationRuntime {
     pub identity: HostIdentity,
     pub store: Arc<FondationStore>,
@@ -303,7 +306,6 @@ pub struct FondationRuntime {
     pub events_tx: broadcast::Sender<(u64, DomainEvent)>,
     pub preview_tabs: Mutex<Vec<PreviewTabInfo>>,
     pub http_port: u16,
-    pub quic_port: Option<u16>,
     pub started_at: Instant,
     /// Bots runtime, set once by `bots_glue::install` (from `build_router`).
     pub bots: std::sync::OnceLock<fondation_bots::BotsRuntime>,
@@ -362,7 +364,6 @@ impl FondationRuntime {
             events_tx,
             preview_tabs: Mutex::new(Vec::new()),
             http_port,
-            quic_port: Some(http_port.saturating_add(1)),
             started_at: Instant::now(),
             bots: std::sync::OnceLock::new(),
             bot_host: std::sync::OnceLock::new(),
@@ -404,7 +405,8 @@ impl FondationRuntime {
             idle_rss_kb: current_rss_kb(),
             routes,
             tailscale_ip: ts_ip,
-            quic_port: self.quic_port,
+            // No QUIC listener: the field stays in the descriptor for older clients.
+            quic_port: None,
             capabilities: environment_capabilities(),
         }
     }
@@ -4139,7 +4141,7 @@ async fn handle_ws(
                         }
                     }
                     other => {
-                        let resp = crate::quic::handle_single_frame(
+                        let resp = crate::wire_frames::handle_single_frame(
                             &rt,
                             WireFrame {
                                 protocol_version: frame.protocol_version,
@@ -4206,14 +4208,8 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
     schedule_options::spawn_time_scheduler(Arc::clone(&rt));
     cloud_relay::spawn(Arc::clone(&rt));
     mobile_push::spawn(Arc::clone(&rt));
-    if let Some(qport) = rt.quic_port {
-        // QUIC frames carry no authentication yet (report F-1): loopback only, even with
-        // `--share`.
-        let qaddr = SocketAddr::new(std::net::Ipv4Addr::LOCALHOST.into(), qport);
-        if let Err(e) = spawn_quic_server(Arc::clone(&rt), qaddr) {
-            warn!("QUIC listener skipped on {qaddr}: {e}");
-        }
-    }
+    // PR watches set by agents (`watch_pull_request`) resume at boot, not at the next PR tool call.
+    mcp_tools_prs::watch::ensure_poller(&rt);
     // TCP_NODELAY: small writes (a video frame's last segment, a touch, a pong) leave at once
     // instead of waiting for the previous segment's ACK.
     let listener = axum::serve::ListenerExt::tap_io(
@@ -4391,8 +4387,6 @@ mod tests {
     use super::*;
     use fondation_mcp::McpRuntimeBridge;
     use fondation_providers::ReplayAdapter;
-    use quinn::crypto::rustls::QuicClientConfig;
-    use rustls::pki_types::CertificateDer;
 
     #[tokio::test]
     async fn lagging_ws_subscriber_resyncs_instead_of_going_silent() {
@@ -4527,8 +4521,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[allow(deprecated)]
-    async fn live_quic_server_and_mcp_bridge_work_end_to_end() {
+    async fn mcp_bridge_and_binary_frames_see_the_same_shell() {
         let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(dir.path()).unwrap());
@@ -4552,46 +4545,28 @@ mod tests {
         let launched = bridge
             .call_tool(
                 "t3_thread_launch",
-                json!({ "project_id": pid, "title": "QUIC check", "prompt": "Hello /todo" }),
+                json!({ "project_id": pid, "title": "Frame check", "prompt": "Hello /todo" }),
             )
             .await
             .unwrap();
         assert!(launched["thread_id"].as_str().unwrap().starts_with("thr_"));
 
-        // Exercise live QUIC server + client roundtrip
-        let (addr, cert_der) =
-            spawn_quic_server(Arc::clone(&rt), "127.0.0.1:0".parse().unwrap()).unwrap();
-
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(CertificateDer::from(cert_der)).unwrap();
-        let mut tls = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        tls.alpn_protocols = vec![b"fondation/2".to_vec()];
-        let quic_client_cfg =
-            quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).unwrap()));
-
-        let mut client = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        client.set_default_client_config(quic_client_cfg);
-        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        let req = WireFrame {
-            protocol_version: PROTOCOL_VERSION,
-            request_id: Some(7),
-            payload: FramePayload::GetShell,
-        }
-        .encode()
-        .unwrap();
-        send.write_all(&req).await.unwrap();
-        send.finish().unwrap();
-        let resp_bytes = recv.read_to_end(1024 * 1024).await.unwrap();
-        let resp = WireFrame::decode(&resp_bytes).unwrap();
+        let resp = crate::wire_frames::handle_single_frame(
+            &rt,
+            WireFrame {
+                protocol_version: PROTOCOL_VERSION,
+                request_id: Some(7),
+                payload: FramePayload::GetShell,
+            },
+        )
+        .await;
+        assert_eq!(resp.request_id, Some(7));
         match resp.payload {
             FramePayload::Shell { snapshot } => {
                 assert_eq!(snapshot.projects.len(), 1);
                 assert_eq!(snapshot.active_threads.len(), 1);
             }
-            other => panic!("unexpected QUIC frame: {other:?}"),
+            other => panic!("unexpected frame: {other:?}"),
         }
     }
 }

@@ -86,9 +86,9 @@ pub enum AgentPoll {
 /// Usage of the whole fix thread so far.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct TurnUsage {
-    /// From the provider's own usage data, when it could be read.
+    /// From the daemon's token ledger: the provider's reported cost, or tokens × price.
     pub cost_usd: Option<f64>,
-    /// Rough token count of the transcript (characters / 4), for the estimate.
+    /// Tokens from the ledger; characters / 4 of the transcript when the provider reported none.
     pub approx_tokens: u64,
 }
 

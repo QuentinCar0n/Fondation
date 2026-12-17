@@ -38,6 +38,8 @@ import Testing
         var link = URLRequest(url: daemon.appendingPathComponent("api/cloud/link"))
         link.httpMethod = "POST"
         link.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // The daemon links only with its API token (`<data dir>/api-token`).
+        if let t = ProcessInfo.processInfo.environment["FONDATION_E2E_DAEMON_TOKEN"] { link.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         link.httpBody = try JSONSerialization.data(withJSONObject: [
             "account_url": a, "host_token": enrolled["host_token"] as! String,
             "root_device_id": mac.deviceID, "root_sign_pub": AccountB64.encode(mac.signPub),

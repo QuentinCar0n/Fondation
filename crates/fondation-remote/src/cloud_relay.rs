@@ -536,6 +536,8 @@ async fn api_link(
     State(c): State<Ctx>,
     Json(b): Json<LinkBody>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    link_guard::check_link_caller()?;
+    link_guard::check_account_url(&b.account_url)?;
     let mut cfg = c.st.config();
     cfg.account_url = b.account_url.trim_end_matches('/').to_string();
     cfg.host_token = Some(b.host_token);
@@ -568,6 +570,7 @@ async fn api_request(
     State(c): State<Ctx>,
     Json(b): Json<RequestBody>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    link_guard::check_account_url(&b.account_url)?;
     let url = b.account_url.trim_end_matches('/').to_string();
     let address = b.address.trim().to_lowercase();
     let id = host_id_of(&c.rt);
@@ -1206,27 +1209,6 @@ fn hex16(b: &[u8; 16]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn parse_ch(s: &str) -> Option<[u8; 16]> {
-    // Byte slicing below: a non-ASCII string would split a char and panic the relay task.
-    if s.len() != 32 || !s.is_ascii() {
-        return None;
-    }
-    let mut out = [0u8; 16];
-    for i in 0..16 {
-        out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
-    }
-    Some(out)
-}
-
-fn unhex(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) || !s.is_ascii() {
-        return None;
-    }
-    (0..s.len() / 2)
-        .map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok())
-        .collect()
-}
-
 pub(crate) type Out = crate::cloud_mux::Out;
 
 /// Routes relay frames to Noise channels. Public for the in-process tests. The LAN direct
@@ -1596,6 +1578,10 @@ impl FrameRouter {
         });
     }
 }
+
+mod hex;
+mod link_guard;
+use hex::{parse_ch, unhex};
 
 #[cfg(test)]
 mod tests;

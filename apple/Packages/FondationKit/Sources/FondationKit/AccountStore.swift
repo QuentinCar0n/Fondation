@@ -1011,6 +1011,7 @@ public final class AccountStore {
             var link = URLRequest(url: daemon.appendingPathComponent("api/cloud/link"))
             link.httpMethod = "POST"
             link.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            LocalDaemonAuth.shared.authorize(&link) // the daemon links only with its API token
             link.httpBody = try JSONSerialization.data(withJSONObject: [
                 "account_url": serviceURL.absoluteString, "host_token": token,
                 "root_device_id": root.id, "root_sign_pub": root.signPub,

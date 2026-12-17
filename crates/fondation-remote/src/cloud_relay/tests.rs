@@ -425,3 +425,14 @@ fn hex_parsers_refuse_non_ascii_without_panicking() {
     assert_eq!(unhex("0aff"), Some(vec![0x0a, 0xff]));
     assert_eq!(parse_ch(&"00".repeat(16)), Some([0u8; 16]));
 }
+
+#[test]
+fn account_url_must_be_https_unless_local() {
+    use super::link_guard::check_account_url;
+    assert!(check_account_url("https://account.fondation.dev").is_ok());
+    assert!(check_account_url("http://127.0.0.1:8787").is_ok());
+    assert!(check_account_url("http://localhost:8787").is_ok());
+    assert!(check_account_url("http://evil.example").is_err());
+    assert!(check_account_url("ftp://account.fondation.dev").is_err());
+    assert!(check_account_url("not a url").is_err());
+}

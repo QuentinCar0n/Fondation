@@ -10,4 +10,3 @@ serde_json.workspace = true
 rmp-serde.workspace = true
 zstd.workspace = true
 thiserror.workspace = true
-uuid.workspace = true

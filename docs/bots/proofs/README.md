@@ -4,8 +4,12 @@
   Rendu hors écran (NSHostingView) du vrai `BotTodayTab.swift` ; `BotTabBar`, `BotSidebarRow`,
   `BotAvatar` et `BotStatusDot` sont extraits tels quels de `BotPage.swift` et `BotsSidebarSection.swift`.
   Aucun démon : le store pointe vers un port fermé.
-- iPhone : pas de PNG. La liste `insetGrouped` est rendue par UIKit et demande un simulateur iOS
-  (donc une installation sur un appareil virtuel), ce qui était exclu pour cette passe.
+- `today-iphone-dark.png`, `today-iphone-swipe.png` (balayage Snooze / Done sur une relance),
+  `today-iphone-coming-up.png` : page d'un bot sur iPhone (simulateur iOS 27.2, build Debug),
+  segment Today. L'app iOS n'a qu'une apparence sombre : pas de variante claire.
+  Données d'exemple servies par `harness/sample_daemon.py` (127.0.0.1:50999, pas un démon : seules
+  les routes lues par la page répondent). Lancement :
+  `-FONDATION_DAEMON_URL http://127.0.0.1:50999 -FONDATION_SCREEN bot:bot_a`.
 
 `harness/` contient le paquet de rendu (`Package.swift`, `main.swift`). Pour le relancer : créer
 `Sources/TodayProof/`, y lier `BotTodayTab.swift`, y extraire les cinq types ci-dessus dans

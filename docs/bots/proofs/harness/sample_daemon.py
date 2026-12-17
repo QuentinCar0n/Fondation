@@ -1,4 +1,4 @@
-"""Sample-data server for rendering the iPhone Today screen. Not a daemon: answers only the
+"""Sample-data server for rendering the Today screen (iPhone simulator and the Mac app). Not a daemon: answers only the
 routes the bot page reads, 404 for everything else. Listens on 127.0.0.1:50999."""
 import json, time, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,7 +64,12 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
-    do_POST = do_GET
+    def do_POST(self):
+        # Actions (approve, keep, loop done/snooze) succeed without changing the sample.
+        if self.path.split("?")[0] in ROUTES: return self.do_GET()
+        body = b"{}"
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, fmt, *a):
         print(self.command, self.path.split("?")[0], flush=True)
 

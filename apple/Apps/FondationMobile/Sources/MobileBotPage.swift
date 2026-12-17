@@ -125,19 +125,8 @@ struct MobileBotPage: View {
                 .accessibilityLabel("\(bot.name), \(bot.status.label)")
                 .accessibilityHint("Shows the bot's status and controls")
             }
-            if bot.status == .blocked || store.botsStopped {
-                Button { showInfo = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: bot.status == .blocked ? "exclamationmark.triangle.fill" : "stop.circle.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(store.botsStopped ? "All bots are stopped" : "Blocked: needs a permission on the Mac")
-                            .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    }
-                    .foregroundStyle(FondationPalette.diffRed)
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .mobileGlassCapsule()
-                }
-                .buttonStyle(.plain)
+            if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
+                MobileBotIssuePill(issue: issue) { showInfo = true }
             }
         }
         .padding(.horizontal, 16)
@@ -249,40 +238,26 @@ struct MobileBotPage: View {
             return ("Resume", "play.fill", T3M.primary, { act("Could not resume the bot") { await store.resumeBot(bot.id) } })
         case .idle, .working, .waitingApproval:
             return ("Pause", "pause.fill", T3M.fg.opacity(0.16), { act("Could not pause the bot") { await store.pauseBot(bot.id) } })
-        case .blocked where !store.botsStopped:
-            return ("Try again", "arrow.clockwise", T3M.primary, { act("Could not start the bot again") { await store.resumeBot(bot.id) } })
+        // A blocked bot's "Try again" is in its issue card, just above.
         default:
             return nil
         }
     }
 
     private func blockedNotice(_ bot: Bot) -> some View {
-        let reason = (bot.statusReason ?? "").isEmpty ? "The bot cannot use the Mac right now." : (bot.statusReason ?? "")
-        return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(FondationPalette.diffRed)
-            Text(MobileBotsData.permissionMessage(forReason: reason) ?? reason)
-                .font(.system(size: 13)).foregroundStyle(T3M.fg)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(FondationPalette.diffRed.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FondationPalette.diffRed.opacity(0.3), lineWidth: 1))
-        .accessibilityElement(children: .combine)
+        MobileBotIssueCard(
+            issue: BotIssue.of(status: .blocked, reason: bot.statusReason, allStopped: false)!,
+            busy: busy
+        ) { act("Could not start the bot again") { await store.resumeBot(bot.id) } }
     }
 
-    private var stoppedNotice: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "stop.circle.fill").foregroundStyle(FondationPalette.diffRed)
-            Text("All bots are stopped.").font(.system(size: 13)).foregroundStyle(T3M.fg)
-            Spacer(minLength: 8)
-            MobileBotPillButton(title: "Resume all", icon: "play.fill", disabled: busy) {
+    @ViewBuilder private var stoppedNotice: some View {
+        if let issue = BotIssue.of(status: .idle, reason: nil, allStopped: true) {
+            MobileBotIssueCard(issue: issue, busy: busy) {
                 busy = true
                 Task { await store.resumeAllBots(); busy = false }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(T3M.fg.opacity(0.05)))
     }
 
     // MARK: Content

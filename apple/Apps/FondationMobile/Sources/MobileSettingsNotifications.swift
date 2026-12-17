@@ -67,6 +67,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 await self?.handle(action: tap.action, key: tap.key, threadId: tap.threadId, text: tap.text)
             }
         }
+        // [bots] Today feeds of every bot, so a proactive bot's finished turn is told apart.
+        BotProactiveStore.shared.startPolling(store: store)
         task?.cancel()
         task = Task { [weak self] in
             while !Task.isCancelled {
@@ -140,8 +142,13 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         if !change.drafts.isEmpty {
             // Before alerting from the background, learn whether the user is on another device.
             if !nc.appActive() { await NoticePresenceSync.shared.refreshIfStale() }
-            // [bots] A bot's home thread speaks as the bot (MobileBotActivity).
-            for d in change.drafts { nc.submit(await MobileBotActivity.notice(for: d, store: store)) }
+            // [bots] A bot's home thread speaks as the bot (MobileBotActivity). A proactive bot's
+            // quiet check stays silent and its own message notifies as "✦ <bot>" with its words
+            // (BotProactiveStore.shape, SPEC 13.7).
+            for d in change.drafts {
+                guard let shaped = await BotProactiveStore.shared.shape(d, bots: store.bots, store: store) else { continue }
+                nc.submit(shaped != d ? shaped : await MobileBotActivity.notice(for: d, store: store))
+            }
         }
         await checkPullRequests(store)
     }

@@ -15,6 +15,7 @@ pub mod inbox;
 pub mod journal;
 pub mod keep_awake;
 pub mod limits;
+pub mod local_data;
 pub mod mcp_tokens;
 pub mod model;
 pub mod paths;

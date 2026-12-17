@@ -282,6 +282,8 @@ fn templates_turn_proactive_on_for_assistant_and_ops() {
     assert!(o.enabled);
     assert_eq!(o.heartbeat_minutes, 15);
     assert_eq!(o.sources, [ProactiveSource::FondationThreads]);
+    assert!(!o.quiet_hours.enabled);
+    assert!(a.quiet_hours.enabled);
     assert!(template_settings(BotTemplate::AppOperator).is_none());
     assert!(template_settings(BotTemplate::Empty).is_none());
 }

@@ -622,7 +622,8 @@ par `PUT /api/bots/{id}/proactive` :
 - `delivery` : `app`, `imessage` ou `telegram`. Un canal éteint ou sans destinataire autorisé
   retombe sur `app` ; le destinataire est le premier expéditeur autorisé du canal (section 10, P3).
 - Modèles de la feuille « Nouveau bot » : Assistant perso = proactif, `mail_calendar` +
-  `channels`, briefing du matin ; Ops la nuit = proactif, `fondation_threads`, battement de 15 min, sans heures calmes.
+  `channels`, briefing du matin ; Ops la nuit = proactif, `fondation_threads`, battement de 15 min, heures calmes
+  désactivées (il travaille la nuit).
   Les autres modèles laissent le proactif éteint.
 
 ### 13.2 Battement (heartbeat)
@@ -669,7 +670,9 @@ pu partir dans les 3 heures est abandonné pour ce jour. Sa réponse suit la rè
 Fichier `~/.fondation/bots/<id>/proactive/loops.json` (0600), à côté de `MEMORY.md` : `id`,
 `title`, `dueAt` (ms, optionnel), `status` (`open`, `done`, `snoozed`), `snoozedUntil`,
 `sourceRef`, `createdAt`, `doneAt`. Outils MCP ajoutés au serveur `fondation-computer` du bot
-(moteur provider ; le moteur natif les recevra avec ses autres outils dans une phase suivante) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
+(moteur provider ; le moteur natif reçoit les mêmes outils, et `memory_suggest`, dans son
+catalogue, pour chaque fournisseur, exécutés par le même code, sans carte ni action comptée, et
+affichés comme une ligne d'outil `fondation-computer`) : `loop_add {title, due?, source_ref?}`, `loop_list {status?}`,
 `loop_done {id}`, `loop_snooze {id, until?, minutes?}` (sans durée : demain 09:00). Une relance
 `snoozed` redevient `open` à son heure. Le corps du battement liste les relances dues (échéance
 passée ou dans la journée). 200 relances ouvertes au plus par bot ; les relances faites sont
@@ -716,10 +719,12 @@ Erreurs : codes génériques du contrat (`not_found`, `bad_request`, `conflict`,
 - **Conversation** : la réponse d'un battement ou d'un briefing porte un badge discret
   « ✦ Proactive » ; l'invite du battement et les réponses `NOTHING` sont repliées.
 - **Réglages** : section « Proactive » (13.1) et section « Memory » (`MEMORY.md` et `USER.md`).
-- **Notifications (Mac)** : à la fin d'un tour du fil d'accueil d'un bot proactif, l'app relit le
+- **Notifications (Mac, iPhone et iPad)** : à la fin d'un tour du fil d'accueil d'un bot proactif, l'app relit le
   flux du jour et le compare à ce qu'elle a déjà compté : un battement silencieux ne notifie pas,
   un message proactif ou un briefing notifie « ✦ <bot> » avec son texte, le reste notifie comme
-  un tour ordinaire. Aucun nouvel événement côté démon.
+  un tour ordinaire. Aucun nouvel événement côté démon. Sur iPhone et iPad, la même règle passe
+  par le suivi local des fils (premier plan, ~30 s après la mise en veille, rafraîchissement
+  d'arrière-plan) ; les heures calmes et la sourdine de l'appareil s'appliquent ensuite.
 - **Nouveau bot** : les modèles proactifs portent un ✦ ; un interrupteur « Proactive » montre le
   résumé (fréquence, sources, briefing, heures calmes) et, s'il diffère du modèle, les réglages
   sont écrits juste après la création.
@@ -732,3 +737,36 @@ il est dû, cycle de vie d'une relance, acceptation d'une proposition avec `If-M
 périmé), aller-retour des réglages et refus des bornes, flux du jour. Swift : décodage des
 modèles et des routes du client, repli de la conversation (invites et `NOTHING`), décision de
 notification contre ce qui a déjà été compté.
+
+### 13.9 Mail, Calendrier et Rappels sur ce Mac
+
+Le bot lit les données de l'utilisateur **sur le Mac**, sans compte ni API distante : tout ce
+qu'Apple Mail, Calendrier et Rappels ont déjà synchronisé (iCloud, Gmail, Exchange, IMAP,
+calendriers abonnés).
+
+- **Qui lit.** Le helper (`FondationComputerLocalData`), en lecture seule :
+  - Mail : l'index `~/Library/Mail/V*/MailData/Envelope Index` (SQLite, ouvert `mode=ro`) et
+    les fichiers `.emlx` (MIME vers texte, pièces jointes listées par leur nom). Gmail range un
+    mail une fois dans « Tous les messages » et le classe en boîte de réception par la table
+    `labels` : les deux comptent. Accès complet au disque requis (comme `chat.db`).
+  - Calendriers et rappels : EventKit, occurrences des événements récurrents dépliées. Accès
+    Calendriers et Rappels demandés une fois (entitlement
+    `com.apple.security.personal-information.calendars`, textes d'usage dans `Info.plist`).
+  - Requêtes `local_mail_list`, `local_mail_read`, `local_calendar_events`, `local_reminders`,
+    `local_status`, `local_request_access` : hors des douze outils, réservées au processus du
+    démon (mêmes contrôles de pair que `imessage_*`). Aucun contenu n'est journalisé.
+- **Outils du bot.** `mail_list`, `mail_read`, `calendar_events`, `reminders_list`, pour tous
+  les moteurs (serveur MCP `fondation-computer` et catalogue natif). Ils ne font que lire : pas
+  de carte, pas d'action comptée. Le texte rendu au modèle rappelle que c'est une donnée, pas
+  une instruction.
+- **Consentement par bot.** La source « Mail & Calendar » des réglages proactifs ouvre l'accès :
+  éteinte, chaque outil répond qu'elle est éteinte et le helper n'est pas appelé. La liste des
+  sources est donc visible même quand le mode proactif est éteint.
+- **Battement et briefings.** Avec la source allumée, le prompt dit quels outils appeler :
+  `mail_list` non lus depuis la dernière vérification (`sinceMinutes`), `calendar_events`
+  aujourd'hui et demain, `reminders_list`. Le briefing du soir regarde demain.
+- **Réglages.** Sous « Mail & Calendar », l'état de chaque accès (Mail, Calendriers, Rappels) :
+  bouton « Allow Calendars and Reminders » (les invites système apparaissent sur le Mac), liens
+  vers les pages de Confidentialité quand un accès a été refusé. Sur iPhone, « Allow on the
+  Mac ». API : `GET /api/bots/local-data/status`, `POST /api/bots/local-data/request-access`.
+- **Hors périmètre.** Écrire (envoyer un mail, créer un événement), Contacts et Notes.

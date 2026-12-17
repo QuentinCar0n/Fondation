@@ -75,7 +75,9 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
         let tapRunning = backend.startMonitoring(state: state)
         if !tapRunning { log.info("helper_takeover_tap_off") }
         reportMissingPermissions()
-        banner = BannerPanel(state: state)
+        // Guest mode: the relayed `set_banner` only arms the takeover detection; no floating
+        // banner in the VM (controller ruling T9).
+        if mode != .guest { banner = BannerPanel(state: state) }
 
         switch mode {
         case .socket:

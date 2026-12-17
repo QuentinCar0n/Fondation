@@ -3,9 +3,14 @@ import Foundation
 /// Host end of one guest connection (`GuestProtocol`). `read` and `write` are the same vsock
 /// connection in the helper and two pipes in tests.
 ///
-/// A guest that does not answer never blocks a turn: each `forward` and the handshake give up
-/// after `timeout` with `guestUnavailable`; a late reply is dropped. The guest is not trusted:
-/// an unreadable hello closes the link, a reply only resumes the request of its own `id`.
+/// A guest that does not answer never blocks a turn: the handshake (hello read and welcome
+/// write) gives up after `helloTimeout`, each `forward` after `timeout`, both with
+/// `guestUnavailable`, and either closes the link (a guest that stops reading would otherwise
+/// hold the writer, and every later request behind it); the guest helper reconnects. The guest
+/// is not trusted: the first line is capped (`GuestProtocol.maxFirstLineBytes`), an unreadable
+/// hello closes the link, a reply only resumes the request of its own `id`, later hellos of
+/// another protocol version are ignored and the rest reach `onHello` at most once per
+/// `helloUpdateInterval` (newest wins).
 public actor GuestLink {
     private enum Phase { case new, handshaking, ready, closed }
 
@@ -13,7 +18,12 @@ public actor GuestLink {
     private let write: FileHandle
     private let writer: LineWriter
     private let timeout: Duration
+    private let helloTimeout: Duration
+    private let helloUpdateInterval: Duration
     private var phase = Phase.new
+    private var lastHelloDelivery: ContinuousClock.Instant?
+    private var heldHello: GuestHello?
+    private var helloFlush: Task<Void, Never>?
     private var reader: Task<Void, Never>?
     private var helloWaiter: CheckedContinuation<Data, any Error>?
     private var earlyLine: Data?
@@ -27,11 +37,17 @@ public actor GuestLink {
     /// The guest helper's version differs from the host's: a warning only, the link works.
     public private(set) var outdated = false
 
-    public init(read: FileHandle, write: FileHandle, timeout: Duration = .seconds(120)) {
+    public init(
+        read: FileHandle, write: FileHandle, timeout: Duration = .seconds(120),
+        helloTimeout: Duration = GuestProtocol.helloTimeout,
+        helloUpdateInterval: Duration = GuestProtocol.helloUpdateInterval
+    ) {
         self.read = read
         self.write = write
         self.writer = LineWriter(write)
         self.timeout = timeout
+        self.helloTimeout = helloTimeout
+        self.helloUpdateInterval = helloUpdateInterval
     }
 
     public var isConnected: Bool { phase == .ready }
@@ -47,6 +63,12 @@ public actor GuestLink {
         guard phase == .new else { throw VMError.guestUnavailable }
         phase = .handshaking
         startReader()
+        let helloTimeout = self.helloTimeout
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(for: helloTimeout) } catch { return }
+            await self?.handshakeTimedOut()
+        }
+        defer { timer.cancel() }
         let line: Data
         do {
             line = try await waitHello()
@@ -131,12 +153,6 @@ public actor GuestLink {
     }
 
     private func waitHello() async throws -> Data {
-        let timeout = self.timeout
-        let timer = Task { [weak self] in
-            do { try await Task.sleep(for: timeout) } catch { return }
-            await self?.helloTimedOut()
-        }
-        defer { timer.cancel() }
         return try await withCheckedThrowingContinuation { cont in
             if let earlyLine {
                 self.earlyLine = nil
@@ -163,8 +179,9 @@ public actor GuestLink {
         case .ready:
             guard let probe = try? JSONDecoder().decode(GuestLineProbe.self, from: line) else { return }
             if let update = probe.hello {
+                guard update.protocolVersion == GuestProtocol.version else { return }
                 hello = update
-                onHello?(update)
+                deliverHello(update)
             } else if let id = probe.id, let cont = pending.removeValue(forKey: id) {
                 timers.removeValue(forKey: id)?.cancel()
                 cont.resume(returning: line)
@@ -172,18 +189,48 @@ public actor GuestLink {
         }
     }
 
-    private func helloTimedOut() {
-        guard let waiter = helloWaiter else { return }
-        helloWaiter = nil
+    /// The hello did not come, or the welcome could not be written, in time.
+    private func handshakeTimedOut() {
+        guard phase == .handshaking else { return }
         GuestProtocol.log.notice("guest_hello_timeout")
-        waiter.resume(throwing: VMError.guestUnavailable)
+        close()
     }
 
+    /// A request got no reply in time: the link is closed (the writer may be stuck on a guest
+    /// that stopped reading); the guest helper reconnects.
     private func timedOut(_ id: String) {
         timers[id] = nil
         guard let cont = pending.removeValue(forKey: id) else { return }
         GuestProtocol.log.notice("guest_timeout")
         cont.resume(throwing: VMError.guestUnavailable)
+        close()
+    }
+
+    /// At most one `onHello` per `helloUpdateInterval`; a hello arriving sooner is held and
+    /// replaced by any newer one, then delivered when the interval ends.
+    private func deliverHello(_ update: GuestHello) {
+        let clock = ContinuousClock()
+        let now = clock.now
+        if let last = lastHelloDelivery, now - last < helloUpdateInterval {
+            heldHello = update
+            guard helloFlush == nil else { return }
+            let wait = helloUpdateInterval - (now - last)
+            helloFlush = Task { [weak self] in
+                do { try await Task.sleep(for: wait) } catch { return }
+                await self?.flushHeldHello()
+            }
+            return
+        }
+        lastHelloDelivery = now
+        onHello?(update)
+    }
+
+    private func flushHeldHello() {
+        helloFlush = nil
+        guard phase == .ready, let update = heldHello else { return }
+        heldHello = nil
+        lastHelloDelivery = ContinuousClock().now
+        onHello?(update)
     }
 
     private func writeFailed(_ id: String) {
@@ -211,6 +258,8 @@ public actor GuestLink {
         for (_, cont) in waiting { cont.resume(throwing: VMError.guestUnavailable) }
         for (_, timer) in timers { timer.cancel() }
         timers = [:]
+        helloFlush?.cancel()
+        helloFlush = nil
         let closers = closeWaiters
         closeWaiters = []
         for c in closers { c.resume() }

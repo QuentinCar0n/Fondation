@@ -1,6 +1,7 @@
 #include "cvsock.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/vsock.h>
@@ -25,6 +26,13 @@ int cvsock_connect_host(uint32_t port) {
     int fd = socket(AF_VSOCK, SOCK_STREAM, 0);
     if (fd < 0) {
         return -errno;
+    }
+    /* macOS has no SOCK_CLOEXEC: set FD_CLOEXEC at once, so no child process inherits the
+       host link. */
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+        int err = errno;
+        close(fd);
+        return -err;
     }
     struct sockaddr_vm addr;
     memset(&addr, 0, sizeof(addr));

@@ -1,5 +1,6 @@
 import ComputerHelperCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import FondationVM
@@ -80,17 +81,24 @@ struct PipePair {
     var guestRead: FileHandle { toGuest.fileHandleForReading }
     var guestWrite: FileHandle { toHost.fileHandleForWriting }
 
-    func link(timeout: Duration = .seconds(5)) -> GuestLink {
-        GuestLink(read: hostRead, write: hostWrite, timeout: timeout)
+    func link(
+        timeout: Duration = .seconds(5), helloTimeout: Duration = .seconds(5),
+        helloUpdateInterval: Duration = GuestProtocol.helloUpdateInterval
+    ) -> GuestLink {
+        GuestLink(
+            read: hostRead, write: hostWrite, timeout: timeout, helloTimeout: helloTimeout,
+            helloUpdateInterval: helloUpdateInterval)
     }
 
     func guest() -> FakeGuest { FakeGuest(read: guestRead, write: guestWrite) }
 }
 
 /// A link past its handshake, with its fake guest (the welcome line already read).
-func connectedLink(timeout: Duration = .seconds(5)) async throws -> (GuestLink, FakeGuest, PipePair) {
+func connectedLink(
+    timeout: Duration = .seconds(5), helloUpdateInterval: Duration = GuestProtocol.helloUpdateInterval
+) async throws -> (GuestLink, FakeGuest, PipePair) {
     let pipes = PipePair()
-    let link = pipes.link(timeout: timeout)
+    let link = pipes.link(timeout: timeout, helloUpdateInterval: helloUpdateInterval)
     let guest = pipes.guest()
     guest.sendHello()
     _ = try await link.handshake(vmId: "vm_a", neverCapture: [], hostHelperVersion: "1.0")
@@ -136,7 +144,7 @@ struct GuestLinkTests {
 
     @Test func silentGuestFailsTheHandshake() async throws {
         let pipes = PipePair()
-        let link = pipes.link(timeout: .milliseconds(100))
+        let link = pipes.link(helloTimeout: .milliseconds(100))
         _ = pipes.guest()
         await #expect(throws: VMError.guestUnavailable) {
             try await link.handshake(vmId: "vm_a", neverCapture: [], hostHelperVersion: "1.0")
@@ -154,15 +162,53 @@ struct GuestLinkTests {
         }
     }
 
-    @Test func linkTimeoutGivesGuestUnavailable() async throws {
+    @Test func linkTimeoutGivesGuestUnavailableAndClosesTheLink() async throws {
         let (link, guest, _) = try await connectedLink(timeout: .milliseconds(100))
         await #expect(throws: VMError.guestUnavailable) {
             try await link.forward(Data(#"{"id":"r1","tool":"screenshot"}"#.utf8))
         }
-        // The request did reach the guest; its late reply is dropped and the link stays up.
+        // The request did reach the guest; the link is closed (the guest helper reconnects).
         #expect(try await guest.nextObject()["id"] == .string("r1"))
-        guest.send(reply("r1", "screenshot"))
-        #expect(await link.isConnected)
+        await link.waitClosed()
+        #expect(await !link.isConnected)
+        await #expect(throws: VMError.guestUnavailable) {
+            try await link.forward(Data(#"{"id":"r2","tool":"screenshot"}"#.utf8))
+        }
+    }
+
+    @Test func oversizedFirstLineClosesTheLinkQuickly() async throws {
+        let pipes = PipePair()
+        let link = pipes.link(helloTimeout: .seconds(30))
+        let guest = pipes.guest()
+        let clock = ContinuousClock()
+        let start = clock.now
+        // No newline, past the first line cap: written on a queue (the pipe fills up).
+        let big = Data(repeating: UInt8(ascii: "a"), count: GuestProtocol.maxFirstLineBytes + 1024)
+        let out = guest.out
+        DispatchQueue.global().async { try? out.write(contentsOf: big) }
+        await #expect(throws: VMError.guestUnavailable) {
+            try await link.handshake(vmId: "vm_a", neverCapture: [], hostHelperVersion: "1.0")
+        }
+        #expect(clock.now - start < .seconds(5))
+    }
+
+    @Test func lineReaderCapsFirstAndLaterLines() async throws {
+        let pipe = Pipe()
+        let lines = LineIO.lines(pipe.fileHandleForReading, firstMaxBytes: 4, maxBytes: 8)
+        pipe.fileHandleForWriting.write(Data("abcd\nabcdefgh\nabcdefghi\n".utf8))
+        var got: [String] = []
+        do {
+            for try await line in lines { got.append(String(decoding: line, as: UTF8.self)) }
+            Issue.record("no error")
+        } catch {
+            #expect(error as? LineIOError == .tooLong)
+        }
+        #expect(got == ["abcd", "abcdefgh"])
+        let first = Pipe()
+        first.fileHandleForWriting.write(Data("abcde\n".utf8))
+        await #expect(throws: LineIOError.tooLong) {
+            for try await _ in LineIO.lines(first.fileHandleForReading, firstMaxBytes: 4, maxBytes: 8) {}
+        }
     }
 
     @Test func responsesMatchedById() async throws {
@@ -200,6 +246,27 @@ struct GuestLinkTests {
         }
         guest.send(reply("r1", "screenshot"))
         _ = try await first
+    }
+
+    @Test func laterHelloOfAnotherVersionIsIgnored() async throws {
+        let (link, guest, _) = try await connectedLink()
+        let updates = AsyncStream<GuestHello>.makeStream()
+        await link.setOnHello { updates.continuation.yield($0) }
+        guest.sendHello(protocolVersion: 2, ax: false, sr: false)
+        guest.sendHello(ax: true, sr: true)
+        var it = updates.stream.makeAsyncIterator()
+        #expect(await it.next()?.protocolVersion == GuestProtocol.version)
+        #expect(await link.hello?.screenRecording == true)
+    }
+
+    @Test func laterHellosAreThrottled() async throws {
+        let (link, guest, _) = try await connectedLink(helloUpdateInterval: .milliseconds(300))
+        let seen = Mutex<[GuestHello]>([])
+        await link.setOnHello { h in seen.withLock { $0.append(h) } }
+        for i in 0..<20 { guest.sendHello(helperVersion: "v\(i)") }
+        try await eventually("last hello delivered") { seen.withLock { $0.last?.helperVersion } == "v19" }
+        // The first at once, the newest after the interval; the ones in between are dropped.
+        #expect(seen.withLock { $0.map(\.helperVersion) } == ["v0", "v19"])
     }
 
     @Test func laterHelloUpdatesTheLink() async throws {

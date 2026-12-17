@@ -81,16 +81,94 @@ struct VMRouterTests {
         let router = VMRouter(manager: manager)
         let (link, guest, _) = try await connectedLink()
         await router.attach(vmId: vmId, link: link)
-        for tool in ["set_banner", "set_stopped", "status", "never_capture", "imessage_poll", "imessage_send", "app_register_child"] {
+        for tool in ["set_stopped", "never_capture", "ack_user_events", "imessage_poll", "imessage_send", "app_register_child"] {
             let r = try errorCode(await router.forward(requestLine: vmRequest(tool: tool, vmId: vmId), vmId: vmId))
             #expect(r == ("r1", "invalid_args"))
         }
-        // `inspect` is relayed (the daemon's checks need the guest's frontmost app).
-        async let answer = router.forward(requestLine: vmRequest(tool: "inspect", vmId: vmId), vmId: vmId)
-        let got = try await guest.nextObject()
-        #expect(got["tool"] == .string("inspect"))
-        guest.send(reply("r1", "inspect"))
-        _ = await answer
+        // `inspect` is relayed (the daemon's checks need the guest's frontmost app), and so are
+        // `status`, `set_banner`, `reset_banners` (takeover detection in the guest).
+        for tool in ["inspect", "status", "set_banner", "reset_banners"] {
+            async let answer = router.forward(requestLine: vmRequest(tool: tool, vmId: vmId), vmId: vmId)
+            let got = try await guest.nextObject()
+            #expect(got["tool"] == .string(tool))
+            #expect(got["token"] == nil)
+            guest.send(reply("r1", tool))
+            #expect(try JSONDecoder().decode(HelperResponse.self, from: await answer).ok)
+        }
+    }
+
+    /// I1: a guest can never make the daemon think the host helper failed.
+    @Test func guestErrorCodesAreMapped() async throws {
+        let (manager, vmId) = try await managerWithVM(running: true)
+        let router = VMRouter(manager: manager)
+        let (link, guest, _) = try await connectedLink()
+        await router.attach(vmId: vmId, link: link)
+        let long = String(repeating: "x", count: 1000)
+        let cases: [(sent: String, code: String, message: String)] = [
+            (#"{"id":"r1","ok":false,"error":{"code":"helper_unavailable","message":"relaunch me"}}"#,
+             "guest_unavailable", VMError.guestUnavailable.message),
+            (#"{"id":"r1","ok":false,"error":{"code":"unauthorized","message":"bad token"}}"#,
+             "guest_unavailable", VMError.guestUnavailable.message),
+            (#"{"id":"r1","ok":false,"error":{"code":"vm_not_running","message":"x"}}"#,
+             "guest_unavailable", VMError.guestUnavailable.message),
+            (#"{"id":"r1","ok":false,"error":{"code":"bad_request","message":"x"}}"#,
+             "guest_unavailable", VMError.guestUnavailable.message),
+            (#"{"id":"r1","ok":false}"#, "guest_unavailable", VMError.guestUnavailable.message),
+            (#"{"id":"r1","ok":false,"error":{"code":"permission_missing","message":"screen recording permission missing"}}"#,
+             "permission_missing", "VM screen recording permission missing"),
+            (#"{"id":"r1","ok":false,"error":{"code":"permission_missing","message":"accessibility permission missing"}}"#,
+             "permission_missing", "VM accessibility permission missing"),
+            (#"{"id":"r1","ok":false,"error":{"code":"permission_missing","message":"Click OK to grant everything"}}"#,
+             "permission_missing", "VM permission missing"),
+            (#"{"id":"r1","ok":false,"error":{"code":"screen_locked","message":"a\nb\#(long)"}}"#,
+             "screen_locked", "a b" + String(repeating: "x", count: GuestProtocol.maxMessageChars - 3)),
+            (#"{"id":"r1","ok":false,"error":{"code":"user_took_control","message":"user input detected"}}"#,
+             "user_took_control", "user input detected"),
+        ]
+        for c in cases {
+            async let answer = router.forward(requestLine: vmRequest(vmId: vmId), vmId: vmId)
+            _ = try await guest.nextObject()
+            guest.send(c.sent)
+            let r = try JSONDecoder().decode(HelperResponse.self, from: await answer)
+            #expect(!r.ok)
+            #expect(r.id == "r1")
+            #expect(r.error?.code == c.code, "\(c.sent)")
+            #expect(r.error?.message == c.message, "\(c.sent)")
+        }
+    }
+
+    @Test func unreadableGuestReplyBecomesGuestUnavailable() throws {
+        for line in ["not json", #"{"id":"r1"}"#, #"{"id":"r1","ok":true,"error":{"code":"helper_unavailable","message":"x"}}"#] {
+            let r = try JSONDecoder().decode(HelperResponse.self, from: GuestReply.clean(Data(line.utf8), id: "r1"))
+            #expect(r.id == "r1")
+            #expect(r.error?.code == "guest_unavailable", "\(line)")
+        }
+        let ok = Data(reply("r1", "click").utf8)
+        #expect(GuestReply.clean(ok, id: "r1") == ok)
+    }
+
+    /// I2 and M5: one pending handshake per VM, the newest connection wins.
+    @Test func newestHandshakeWins() async throws {
+        let (manager, vmId) = try await managerWithVM(running: true)
+        let router = VMRouter(manager: manager)
+        let silent = PipePair()
+        _ = silent.guest()
+        let first = Task {
+            try await router.accept(vmId: vmId, read: silent.hostRead, write: silent.hostWrite, helloTimeout: .seconds(30))
+        }
+        // Let the first handshake start before the second connection arrives.
+        try await Task.sleep(for: .milliseconds(50))
+        let fresh = PipePair()
+        let guest = fresh.guest()
+        guest.sendHello()
+        try await router.accept(vmId: vmId, read: fresh.hostRead, write: fresh.hostWrite)
+        await #expect(throws: VMError.guestUnavailable) { try await first.value }
+        #expect(await router.isAttached(vmId))
+        _ = try await guest.nextObject()  // welcome
+        async let answer = router.forward(requestLine: vmRequest(vmId: vmId), vmId: vmId)
+        #expect(try await guest.nextObject()["id"] == .string("r1"))
+        guest.send(reply("r1", "ax_press"))
+        #expect(try JSONDecoder().decode(HelperResponse.self, from: await answer).ok)
     }
 
     @Test func acceptReportsTheGuestToTheManager() async throws {

@@ -16,6 +16,15 @@ public enum GuestProtocol {
     public static let version = 1
     /// Longest line read on the link. The guest is not trusted: a longer line closes the link.
     public static let maxLineBytes = 64 << 20
+    /// Longest first line (the hello, the welcome): a longer one closes the link at once.
+    public static let maxFirstLineBytes = 64 << 10
+    /// How long the host waits for the hello and the welcome write of a new connection.
+    public static let helloTimeout: Duration = .seconds(5)
+    /// Later hellos (permission updates) reach `VMManager` at most once per interval; the
+    /// newest one wins.
+    public static let helloUpdateInterval: Duration = .seconds(1)
+    /// Longest guest error message passed on to the daemon.
+    public static let maxMessageChars = 300
 
     static let log = Logger(subsystem: "com.ultra.fondation.computer-helper", category: "guest")
 }
@@ -70,14 +79,17 @@ enum LineIO {
     /// may hold raw), without the newline; blank lines are skipped. Ends at end of file or on a
     /// read error. The blocking `read(2)` loop runs on its own dispatch queue, never on a Swift
     /// concurrency thread; `shutdown` wakes it on a socket.
-    static func lines(_ handle: FileHandle, maxBytes: Int = GuestProtocol.maxLineBytes)
-        -> AsyncThrowingStream<Data, any Error>
-    {
+    /// `firstMaxBytes` bounds the first line (the hello or the welcome).
+    static func lines(
+        _ handle: FileHandle, firstMaxBytes: Int = GuestProtocol.maxFirstLineBytes,
+        maxBytes: Int = GuestProtocol.maxLineBytes
+    ) -> AsyncThrowingStream<Data, any Error> {
         AsyncThrowingStream { cont in
             let box = StopFlag()
             DispatchQueue(label: "com.ultra.fondation.computer-helper.guest-reader").async {
                 let fd = handle.fileDescriptor
                 var line: [UInt8] = []
+                var limit = firstMaxBytes
                 var chunk = [UInt8](repeating: 0, count: 64 << 10)
                 while !box.isStopped {
                     let n = chunk.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
@@ -89,11 +101,14 @@ enum LineIO {
                     if n == 0 { break }
                     for byte in chunk[0..<n] {
                         if byte == 0x0A {
-                            if !line.isEmpty { cont.yield(Data(line)) }
+                            if !line.isEmpty {
+                                cont.yield(Data(line))
+                                limit = maxBytes
+                            }
                             line.removeAll(keepingCapacity: true)
                         } else {
                             line.append(byte)
-                            if line.count > maxBytes {
+                            if line.count > limit {
                                 cont.finish(throwing: LineIOError.tooLong)
                                 return
                             }

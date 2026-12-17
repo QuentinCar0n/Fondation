@@ -80,12 +80,9 @@ struct VMDispatchTests {
         let relay = FakeVMRelay()
         let state = HelperState()
         let router = vmRouter(relay, state: state)
-        let banner = try decodeResponse(
-            await router.handle(line: vmRequestLine("set_banner", #"{"state":"running","botName":"Ada"}"#)))
-        #expect(banner.ok)
-        #expect(await state.banner?.botName == "Ada")
-        #expect(try decodeResponse(await router.handle(line: vmRequestLine("status"))).ok)
         #expect(try decodeResponse(await router.handle(line: vmRequestLine("set_stopped", #"{"stopped":false}"#))).ok)
+        #expect(try decodeResponse(await router.handle(line: vmRequestLine("never_capture", #"{"bundleIds":[]}"#))).ok)
+        #expect(try decodeResponse(await router.handle(line: vmRequestLine("ack_user_events"))).ok)
         let poll = try decodeResponse(await router.handle(line: vmRequestLine("imessage_poll")))
         #expect(poll.result == .object(["local": .bool(true)]))
         let send = try decodeResponse(await router.handle(line: vmRequestLine("imessage_send")))
@@ -128,8 +125,10 @@ struct VMDispatchTests {
     }
 
     @Test func vmRelayedNames() {
-        #expect(HelperTools.vmRelayed == Set(HelperTools.all).union(["inspect"]))
-        #expect(!HelperTools.vmRelayed.contains(HelperTools.setBanner))
+        #expect(HelperTools.vmRelayed == Set(HelperTools.all).union(["inspect", "status", "set_banner", "reset_banners"]))
+        for tool in ["set_stopped", "never_capture", "ack_user_events", "imessage_poll", "imessage_send", "app_register_child"] {
+            #expect(!HelperTools.vmRelayed.contains(tool))
+        }
     }
 
     @Test func launchModeGuest() {
@@ -141,5 +140,69 @@ struct VMDispatchTests {
         let auth = HelperLaunch.auth(for: .guest, tokenPath: "/nonexistent")
         #expect(auth.accepts(nil) && auth.accepts(""))
         #expect(!auth.accepts(testToken))
+    }
+}
+
+/// Controller ruling T9 (takeover in the guest) and the review's missing tests.
+struct VMTakeoverRelayTests {
+    @Test func vmBannerIsRelayedNotShownOnTheHost() async throws {
+        let relay = FakeVMRelay()
+        let state = HelperState()
+        let router = vmRouter(relay, state: state)
+        let banner = try decodeResponse(
+            await router.handle(line: vmRequestLine("set_banner", #"{"state":"running","botName":"Ada"}"#)))
+        #expect(banner.ok)
+        #expect(await state.banner == nil)
+        #expect(try decodeResponse(await router.handle(line: vmRequestLine("reset_banners"))).ok)
+        #expect(relay.seen.withLock { $0.map { try? jsonValue($0.line)["tool"]?.stringValue } } == ["set_banner", "reset_banners"])
+        // Banners of host-session bots stay local.
+        _ = await router.handle(line: requestLine("set_banner", #"{"state":"running","botName":"Bo"}"#))
+        #expect(await state.banner?.botName == "Bo")
+        #expect(relay.count == 2)
+    }
+
+    @Test func vmStatusComesFromTheGuestWithTheHostStop() async throws {
+        let guestStatus = HelperStatusDTO(
+            accessibility: true, screenRecording: true, version: "guest-1", takeover: true,
+            lastUserEventMs: 5, stopped: false, inputMonitoring: true, bootId: "guest-boot")
+        let body = String(decoding: try JSONEncoder().encode(guestStatus), as: UTF8.self)
+        let relay = FakeVMRelay { _ in #"{"id":"r1","ok":true,"result":\#(body)}"# }
+        let state = HelperState()
+        await state.setStopped(true)
+        let r = try decodeResponse(await vmRouter(relay, state: state).handle(line: vmRequestLine("status")))
+        let st = try JSONDecoder().decode(HelperStatusDTO.self, from: try JSONEncoder().encode(r.result))
+        #expect(st.takeover && st.lastUserEventMs == 5 && st.bootId == "guest-boot")
+        #expect(st.stopped)
+        #expect(relay.count == 1)
+
+        let bad = FakeVMRelay { _ in #"{"id":"r1","ok":true,"result":{"running":"yes"}}"# }
+        let b = try decodeResponse(await vmRouter(bad).handle(line: vmRequestLine("status")))
+        #expect(b.error?.code == "guest_unavailable")
+    }
+
+    /// The guest's router (no token, as relayed) arms its takeover detection from the relayed
+    /// banner: a real user event in the VM then refuses actions.
+    @Test func relayedBannerArmsTheGuestTakeover() async throws {
+        let state = HelperState()
+        let backend = FakeBackend()
+        let guest = RequestRouter(backend: backend, state: state, auth: .stdioNoToken)
+        _ = await guest.handle(line: requestLine("set_banner", #"{"state":"running","botName":"Ada","botId":"bot_a"}"#, token: nil))
+        await state.observeUserEvent(userData: 0, at: Date())
+        let click = try decodeResponse(await guest.handle(line: requestLine("click", #"{"x":1,"y":1}"#, token: nil)))
+        #expect(click.error?.code == "user_took_control")
+        let status = try decodeResponse(await guest.handle(line: requestLine("status", token: nil)))
+        #expect(status.result?["takeover"] == .bool(true))
+        // The relayed `hidden` at turn end clears it.
+        _ = await guest.handle(line: requestLine("set_banner", #"{"state":"hidden","botName":"Ada","botId":"bot_a"}"#, token: nil))
+        #expect(await !state.takeover.takenOver)
+    }
+
+    @Test func unknownWorkspaceKindIsRefusedWithItsId() async throws {
+        let relay = FakeVMRelay()
+        let line = #"{"id":"r9","token":"\#(testToken)","tool":"click","args":{},"workspace":{"kind":"cloud"}}"#
+        let r = try decodeResponse(await vmRouter(relay).handle(line: line))
+        #expect(r.id == "r9")
+        #expect(r.error?.code == "invalid_args")
+        #expect(relay.count == 0)
     }
 }

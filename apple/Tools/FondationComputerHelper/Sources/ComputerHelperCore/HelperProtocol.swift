@@ -385,9 +385,12 @@ public enum HelperTools {
     ]
 
     /// What a request with `workspace.kind == "vm"` sends to the VM's guest helper (P4): the
-    /// twelve tools and `inspect`. Never a control request (`set_banner`, `set_stopped`, ...),
-    /// never an extra request (`imessage_*`), never `app_register_child`.
-    public static let vmRelayed: Set<String> = Set(all).union([inspect])
+    /// twelve tools and `inspect`, plus `status`, `set_banner` and `reset_banners` (controller
+    /// ruling T9: the takeover detection runs in the guest; the guest uses the banner only to
+    /// arm it and shows none). Never `set_stopped`, `never_capture`, `ack_user_events` (the
+    /// global stop and approvals stay on the host), never an extra request (`imessage_*`),
+    /// never `app_register_child`.
+    public static let vmRelayed: Set<String> = Set(all).union([inspect, status, setBanner, resetBanners])
 
     public static func isAction(_ tool: String) -> Bool { !reads.contains(tool) }
 }

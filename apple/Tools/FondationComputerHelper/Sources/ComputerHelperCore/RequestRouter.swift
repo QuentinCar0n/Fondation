@@ -15,10 +15,12 @@ import Foundation
 /// whether the global stop is on; the handler decides what each one allows.
 ///
 /// VM workspace (P4): after the token, a request with `workspace.kind == "vm"` whose name is
-/// in `HelperTools.vmRelayed` (the twelve tools and `inspect`) goes to `vmForward` once the
-/// global stop is checked (actions refused, as on the local path). The lock, takeover and
-/// never captured checks then run in the guest's own helper. Every other request (control,
-/// `imessage_*`, `app_register_child`) is always handled here, whatever its workspace.
+/// in `HelperTools.vmRelayed` (the twelve tools, `inspect`, `status`, `set_banner`,
+/// `reset_banners`) goes to `vmForward` once the global stop is checked (actions refused, as
+/// on the local path). The lock, takeover and never captured checks then run in the guest's
+/// own helper, armed by the relayed banner; the guest's `status` reports its takeover, with
+/// the host's global stop laid over it. Every other request (`set_stopped`, `never_capture`,
+/// `ack_user_events`, `imessage_*`, `app_register_child`) is always handled here.
 public final class RequestRouter: Sendable {
     /// Reply of an extra request.
     public enum ExtraReply: Sendable, Equatable {
@@ -261,6 +263,19 @@ public final class RequestRouter: Sendable {
             return .failure(id: req.id, rawCode: Self.badGuestReplyCode, Self.badGuestReplyMessage)
         }
         response.id = req.id
+        if req.tool == HelperTools.status, response.ok {
+            guard let result = response.result, let data = try? JSONEncoder().encode(result),
+                var guest = try? JSONDecoder().decode(HelperStatusDTO.self, from: data)
+            else {
+                return .failure(id: req.id, rawCode: Self.badGuestReplyCode, Self.badGuestReplyMessage)
+            }
+            // The global stop and the Stop button live on the host.
+            let snap = await state.snapshot()
+            guest.running = true
+            guest.stopped = snap.stopped
+            guest.stopRequested = snap.stopRequested
+            response.result = try? toJSON(guest)
+        }
         return response
     }
 

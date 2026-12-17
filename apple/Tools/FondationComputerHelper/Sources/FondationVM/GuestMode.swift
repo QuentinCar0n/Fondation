@@ -64,7 +64,8 @@ public final class GuestClient: Sendable {
                 let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
                 GuestProtocol.log.notice("guest_link_up")
                 await session(read: handle, write: handle)
-                _ = cvsock_shutdown(fd)
+                // Through the handle, which is alive here: never a raw fd ARC may have closed.
+                LineIO.shutdown(handle)
                 GuestProtocol.log.notice("guest_link_down")
             }
             try? await Task.sleep(for: Self.retryDelay)

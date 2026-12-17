@@ -45,6 +45,9 @@ enum PadEntry: Equatable {
     var settingsSelection: String?
     /// Fils introuvables (ouverts via push ou lien, absents du serveur).
     var unavailableThreads: Set<String> = []
+    /// Fil sélectionné déclaré introuvable : sa sélection est effacée, le détail affiche « Thread not found »
+    /// jusqu'à la prochaine sélection ou « New chat ».
+    var lastUnavailableThread: String?
     /// Texte à insérer dans le composer de sa cible ; consommé par `takePendingInsert`.
     private(set) var pendingInsert: (threadId: String?, projectId: String, text: String)?
 
@@ -62,6 +65,7 @@ enum PadEntry: Equatable {
         case .compose:
             tab = .chats
             chatsSelection = nil
+            lastUnavailableThread = nil
             chatsPath = []
         case .screen(let r):
             tab = .chats
@@ -83,7 +87,7 @@ enum PadEntry: Equatable {
             select(.thread(threadId))
         case .threadNotFound(let id):
             unavailableThreads.insert(id)
-            if chatsSelection == .thread(id) { chatsSelection = nil; chatsPath = [] }
+            if chatsSelection == .thread(id) { chatsSelection = nil; chatsPath = []; lastUnavailableThread = id }
         case .prStartThread(let projectId, let threadId, let text):
             pendingInsert = (threadId, projectId, text)
             select(threadId.map { .thread($0) } ?? .draft(projectId))
@@ -164,6 +168,7 @@ enum PadEntry: Equatable {
 
     private func select(_ route: MobileRoute) {
         if case .thread(let id) = route { unavailableThreads.remove(id) }
+        lastUnavailableThread = nil
         tab = .chats
         chatsSelection = route
         chatsPath = []

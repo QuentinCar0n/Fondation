@@ -123,7 +123,7 @@ struct VMManagerTests {
         try await manager.install(id, image: .latest)
         try await eventually("failed") { try await manager.status(id).state == .failed }
         let failed = try await manager.status(id)
-        #expect(!(failed.error ?? "").isEmpty)
+        #expect(failed.error == "Not enough disk space.")
         #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("ipsw-cache/24A335.ipsw.part").path))
 
         // The install step itself fails once, then works.
@@ -252,13 +252,24 @@ struct VMManagerTests {
             json["state"] = state
             try JSONSerialization.data(withJSONObject: json).write(to: url)
         }
+        let starting = try await installedVM(first, name: "Starting")
+        let stopping = try await installedVM(first, name: "Stopping")
+        let downloading = try await first.create(validSpec).id
         try rewrite(running, state: "running")
         try rewrite(installing, state: "installing")
+        try rewrite(starting, state: "starting")
+        try rewrite(stopping, state: "stopping")
+        try rewrite(downloading, state: "downloading")
         let part = root.appendingPathComponent("ipsw-cache/25B1.ipsw.part")
         try Data("x".utf8).write(to: part)
 
         let manager = VMManager(root: root, backend: backend)
-        #expect(try await manager.status(running).state == .stopped)
+        for id in [running, starting, stopping] {
+            #expect(try await manager.status(id).state == .stopped)
+            #expect(try await manager.status(id).installed)
+        }
+        let d = try await manager.status(downloading)
+        #expect(d.state == .failed && d.error == "interrupted" && !d.installed)
         let s = try await manager.status(installing)
         #expect(s.state == .failed)
         #expect(s.error == "interrupted")
@@ -268,6 +279,173 @@ struct VMManagerTests {
         #expect(try await again.status(installing).state == .failed)
         try await again.install(installing, image: .latest)
         try await eventually("reinstalled") { try await again.status(installing).state == .stopped }
+    }
+
+    @Test func concurrentInstallsShareOneDownload() async throws {
+        let backend = FakeBackend()
+        let gate = Gate()
+        backend.set { $0.downloadGate = gate }
+        let root = try tempRoot()
+        let manager = VMManager(root: root, backend: backend)
+        let a = try await manager.create(validSpec).id
+        let b = try await manager.create(validSpec).id
+        try await manager.install(a, image: .latest)
+        try await manager.install(b, image: .latest)
+        try await eventually("both downloading at 0.5") {
+            let sa = try await manager.status(a)
+            let sb = try await manager.status(b)
+            return sa.state == .downloading && sb.state == .downloading && sa.progress == 0.5 && sb.progress == 0.5
+        }
+        await gate.open()
+        try await eventually("both stopped") {
+            let sa = try await manager.status(a)
+            let sb = try await manager.status(b)
+            return sa.state == .stopped && sb.state == .stopped
+        }
+        #expect(try await manager.status(a).installed)
+        #expect(try await manager.status(b).installed)
+        #expect(backend.get(\.downloads) == 1)
+        #expect(backend.get(\.installs) == 2)
+        let cache = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("ipsw-cache").path)
+        #expect(cache == ["24A335.ipsw"])
+        let image = try String(contentsOf: root.appendingPathComponent("ipsw-cache/24A335.ipsw"), encoding: .utf8)
+        #expect(image == "ipsw")
+    }
+
+    @Test func failedSharedDownloadFailsEveryWaiter() async throws {
+        let backend = FakeBackend()
+        let gate = Gate()
+        backend.set {
+            $0.downloadGate = gate
+            $0.downloadError = POSIXError(.EIO)
+        }
+        let root = try tempRoot()
+        let manager = VMManager(root: root, backend: backend)
+        let a = try await manager.create(validSpec).id
+        let b = try await manager.create(validSpec).id
+        try await manager.install(a, image: .latest)
+        try await manager.install(b, image: .latest)
+        try await eventually("both downloading") {
+            let sa = try await manager.status(a).state
+            let sb = try await manager.status(b).state
+            return sa == .downloading && sb == .downloading
+        }
+        await gate.open()
+        try await eventually("both failed") {
+            let sa = try await manager.status(a).state
+            let sb = try await manager.status(b).state
+            return sa == .failed && sb == .failed
+        }
+        let cache = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("ipsw-cache").path)
+        #expect(cache.isEmpty)
+        let error = try await manager.status(a).error ?? ""
+        #expect(error == "A file operation failed (Input/output error).")
+        #expect(backend.get(\.downloads) == 1)
+    }
+
+    @Test func busyWhileStartingOrDownloading() async throws {
+        let backend = FakeBackend()
+        let startGate = Gate()
+        let downloadGate = Gate()
+        let manager = VMManager(root: try tempRoot(), backend: backend)
+        let id = try await installedVM(manager)
+        backend.set {
+            $0.startGate = startGate
+            $0.downloadGate = downloadGate
+        }
+
+        let first = Task { try await manager.start(id) }
+        try await eventually("starting") { try await manager.status(id).state == .starting }
+        await #expect(throws: VMError.busy) { _ = try await manager.start(id) }
+        await #expect(throws: VMError.busy) { _ = try await manager.stop(id) }
+        await #expect(throws: VMError.busy) { try await manager.delete(id) }
+        await #expect(throws: VMError.busy) { _ = try await manager.update(id, name: "X", cpuCount: nil, memoryBytes: nil) }
+        await startGate.open()
+        #expect(try await first.value.state == .running)
+        #expect(backend.get(\.starts) == 1)
+
+        // A fresh root: the image is not cached, so the install downloads it.
+        let fresh = VMManager(root: try tempRoot(), backend: backend)
+        let dl = try await fresh.create(validSpec).id
+        try await fresh.install(dl, image: .latest)
+        try await eventually("downloading") { try await fresh.status(dl).state == .downloading }
+        await #expect(throws: VMError.notRunning) { _ = try await fresh.stop(dl) }
+        await #expect(throws: VMError.busy) { try await fresh.delete(dl) }
+        await #expect(throws: VMError.busy) { _ = try await fresh.update(dl, name: "X", cpuCount: nil, memoryBytes: nil) }
+        await #expect(throws: VMError.notReady) { _ = try await fresh.start(dl) }
+        await downloadGate.open()
+        try await eventually("stopped") { try await fresh.status(dl).state == .stopped }
+    }
+
+    @Test func traversalIdsAreNotFound() async throws {
+        let root = try tempRoot()
+        let manager = VMManager(root: root, backend: FakeBackend())
+        _ = try await manager.create(validSpec)
+        let bad = ["../x", "..", "vm_" + String(repeating: "z", count: 32), "vm_../../etc", "/tmp", ""]
+        for id in bad {
+            await #expect(throws: VMError.notFound) { _ = try await manager.status(id) }
+            await #expect(throws: VMError.notFound) { try await manager.delete(id) }
+            await #expect(throws: VMError.notFound) { _ = try await manager.start(id) }
+            await #expect(throws: VMError.notFound) { try await manager.install(id, image: .latest) }
+            #expect(!VMStorage.isValidID(id))
+        }
+        // A folder with a bad name next to the VMs is never loaded.
+        let rogue = root.appendingPathComponent("vm_" + String(repeating: "z", count: 32))
+        try FileManager.default.createDirectory(at: rogue, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: rogue.appendingPathComponent("config.json"))
+        #expect(await VMManager(root: root, backend: FakeBackend()).list().count == 1)
+    }
+
+    @Test func vmStoppingByItselfDuringStop() async throws {
+        let backend = FakeBackend()
+        let manager = VMManager(root: try tempRoot(), backend: backend)
+        let id = try await installedVM(manager)
+        _ = try await manager.start(id)
+        let handle = try #require(backend.get(\.handles).first)
+        handle.firesOnStopDuringStop.withLock { $0 = true }
+        let s = try await manager.stop(id)
+        #expect(s.state == .stopped && s.error == nil)
+        #expect(await manager.handle(id) == nil)
+        #expect(handle.stopCount == 1)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(try await manager.status(id).state == .stopped)
+        #expect(try await manager.start(id).state == .running)
+    }
+
+    @Test func updateKeepsImageMinimums() async throws {
+        let backend = FakeBackend()
+        backend.set {
+            $0.image.minCPU = 3
+            $0.image.minMemoryBytes = 6 << 30
+        }
+        let root = try tempRoot()
+        let manager = VMManager(root: root, backend: backend)
+        let id = try await installedVM(manager)
+        await #expect {
+            _ = try await manager.update(id, name: nil, cpuCount: 2, memoryBytes: nil)
+        } throws: { ($0 as? VMError)?.code == "invalid_args" }
+        await #expect {
+            _ = try await manager.update(id, name: nil, cpuCount: nil, memoryBytes: 4 << 30)
+        } throws: { ($0 as? VMError)?.code == "invalid_args" }
+        #expect(try await manager.update(id, name: nil, cpuCount: 3, memoryBytes: 6 << 30).cpuCount == 3)
+        // Still checked after a reload.
+        let again = VMManager(root: root, backend: backend)
+        await #expect {
+            _ = try await again.update(id, name: nil, cpuCount: 2, memoryBytes: nil)
+        } throws: { ($0 as? VMError)?.code == "invalid_args" }
+    }
+
+    @Test func fileErrorsDoNotLeakPaths() {
+        let move = NSError(
+            domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError,
+            userInfo: [NSFilePathErrorKey: "/Users/x/Library/Application Support/Fondation/vms/ipsw-cache/24A335.ipsw"])
+        #expect(!errorText(move).contains("ipsw"))
+        let full = NSError(
+            domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])
+        #expect(errorText(full) == "Not enough disk space.")
+        #expect(errorText(POSIXError(.ENOSPC)) == "Not enough disk space.")
+        #expect(errorText(VMError.failed("x")) == "x")
     }
 
     @Test func updateWhileRunningIsBusy() async throws {

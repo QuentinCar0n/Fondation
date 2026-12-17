@@ -61,6 +61,9 @@ public struct VMConfig: Codable, Equatable, Sendable {
     public var ipswBuild: String?
     public var hardwareModel: Data?
     public var machineIdentifier: Data?
+    /// Minimums of the installed image, checked again when the VM is resized.
+    public var imageMinCPU: Int?
+    public var imageMinMemoryBytes: UInt64?
     /// The guest helper connected once with both permissions granted.
     public var guestReady: Bool
     public var error: String?
@@ -129,6 +132,8 @@ public enum VMDefaults {
     public static let cpu = 4
     public static let memoryBytes: UInt64 = 8 << 30
     public static let diskBytes: UInt64 = 80 << 30
+    /// Sanity cap on the disk size (the disk file is sparse, but a typo must not pass).
+    public static let maxDiskBytes: UInt64 = 4 << 40
     /// Longest VM name, in characters.
     public static let maxNameLength = 80
 }

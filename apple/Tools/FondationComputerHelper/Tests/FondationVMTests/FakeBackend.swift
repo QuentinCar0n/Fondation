@@ -25,10 +25,18 @@ actor Gate {
 final class FakeHandle: VMHandle {
     private let onStop = Mutex<(@Sendable ((any Error)?) -> Void)?>(nil)
     private let stops = Mutex(0)
+    /// The VM also reports that it stopped by itself while `stop` runs.
+    let firesOnStopDuringStop = Mutex(false)
 
     var stopCount: Int { stops.withLock { $0 } }
 
-    func stop() async throws { stops.withLock { $0 += 1 } }
+    func stop() async throws {
+        stops.withLock { $0 += 1 }
+        if firesOnStopDuringStop.withLock({ $0 }) {
+            fireStop(nil)
+            try await Task.sleep(for: .milliseconds(30))  // lets the manager handle it first
+        }
+    }
 
     func setOnStop(_ f: @escaping @Sendable ((any Error)?) -> Void) { onStop.withLock { $0 = f } }
 
@@ -48,6 +56,7 @@ final class FakeBackend: VirtualizationBackend {
         var downloadError: (any Error)?
         var installErrors: [any Error] = []
         var startError: (any Error)?
+        var startGate: Gate?
         var downloadGate: Gate?
         var installGate: Gate?
         var downloads = 0
@@ -104,7 +113,8 @@ final class FakeBackend: VirtualizationBackend {
     }
 
     func start(config: VMConfig, dir: URL, share: URL) async throws -> any VMHandle {
-        try state.withLock { s in
+        await get(\.startGate)?.wait()
+        return try state.withLock { s in
             s.starts += 1
             s.shares.append(share)
             if let e = s.startError { throw e }

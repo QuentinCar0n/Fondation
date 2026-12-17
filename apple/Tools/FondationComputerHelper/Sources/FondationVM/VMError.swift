@@ -49,9 +49,28 @@ extension VMError: LocalizedError {
     public var errorDescription: String? { message }
 }
 
-/// Readable text of any error, stored in `VMConfig.error`.
+/// Readable text of any error, stored in `VMConfig.error` and shown by the apps. File errors
+/// get a fixed text: their `localizedDescription` names files and paths.
 func errorText(_ error: any Error) -> String {
     if let e = error as? VMError { return e.message }
-    let text = (error as NSError).localizedDescription
+    let ns = error as NSError
+    if let posix = posixCode(ns) {
+        if posix == ENOSPC { return "Not enough disk space." }
+        return "A file operation failed (\(String(cString: strerror(posix))))."
+    }
+    if ns.domain == NSCocoaErrorDomain {
+        if ns.code == NSFileWriteOutOfSpaceError { return "Not enough disk space." }
+        return "A file operation failed (error \(ns.code))."
+    }
+    let text = ns.localizedDescription
     return text.isEmpty ? "The operation failed." : text
+}
+
+/// The POSIX code of an error, or of the error it wraps.
+private func posixCode(_ ns: NSError) -> Int32? {
+    if ns.domain == NSPOSIXErrorDomain { return Int32(ns.code) }
+    if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSPOSIXErrorDomain {
+        return Int32(underlying.code)
+    }
+    return nil
 }

@@ -36,6 +36,10 @@ public actor VMManager {
     private var progress: [String: Double] = [:]
     private var handles: [String: any VMHandle] = [:]
     private var guests: [String: GuestInfo] = [:]
+    /// One download per cache file: concurrent installs of the same build await the same task.
+    private var downloads: [URL: Task<Void, any Error>] = [:]
+    /// VMs waiting on each download, for their progress.
+    private var downloadWaiters: [URL: Set<String>] = [:]
 
     public init(
         root: URL = VMManager.defaultRoot, backend: any VirtualizationBackend,
@@ -93,8 +97,9 @@ public actor VMManager {
         var spec = spec
         spec.name = try Self.checkedName(spec.name)
         try Self.checkBounds(cpu: spec.cpuCount, memory: spec.memoryBytes, limits: limits)
-        guard spec.diskBytes >= VMDefaults.minDiskBytes else {
-            throw VMError.invalidArgs("The disk needs at least \(gib(VMDefaults.minDiskBytes)) GB.")
+        guard spec.diskBytes >= VMDefaults.minDiskBytes, spec.diskBytes <= VMDefaults.maxDiskBytes else {
+            throw VMError.invalidArgs(
+                "The disk must be between \(gib(VMDefaults.minDiskBytes)) and \(gib(VMDefaults.maxDiskBytes)) GB.")
         }
         let config = VMConfig(id: VMStorage.newID(), spec: spec)
         do {
@@ -116,6 +121,9 @@ public actor VMManager {
             try Self.checkBounds(
                 cpu: cpuCount ?? c.spec.cpuCount, memory: memoryBytes ?? c.spec.memoryBytes,
                 limits: backend.hostLimits())
+            try Self.checkImageMinimums(
+                cpu: cpuCount ?? c.spec.cpuCount, memory: memoryBytes ?? c.spec.memoryBytes,
+                minCPU: c.imageMinCPU ?? 0, minMemory: c.imageMinMemoryBytes ?? 0)
             if let cpuCount { c.spec.cpuCount = cpuCount }
             if let memoryBytes { c.spec.memoryBytes = memoryBytes }
         }
@@ -159,7 +167,6 @@ public actor VMManager {
     }
 
     private func runInstall(_ id: String, image: ImageSource) async {
-        var part: URL?
         do {
             let ipsw: URL
             let info: RestoreImageInfo
@@ -169,15 +176,7 @@ public actor VMManager {
                 try checkMinimums(id, info)
                 let cached = storage.cachedImage(build: info.build)
                 if !FileManager.default.fileExists(atPath: cached.path) {
-                    let p = storage.partFile(for: cached)
-                    part = p
-                    try FileManager.default.createDirectory(at: storage.cacheDir, withIntermediateDirectories: true)
-                    try? FileManager.default.removeItem(at: p)
-                    try await backend.download(info.url, to: p) { [weak self] value in
-                        Task { await self?.setProgress(id, phase: .downloading, value) }
-                    }
-                    try FileManager.default.moveItem(at: p, to: cached)
-                    part = nil
+                    try await download(info.url, to: cached, for: id)
                 }
                 ipsw = cached
             case .file(let path):
@@ -190,6 +189,8 @@ public actor VMManager {
             let dir = storage.dir(id)
             c.ipswBuild = info.build
             c.hardwareModel = info.hardwareModel
+            c.imageMinCPU = info.minCPU
+            c.imageMinMemoryBytes = info.minMemoryBytes
             c.machineIdentifier = try backend.preparePlatform(dir: dir, image: info, diskBytes: c.spec.diskBytes)
             c.state = .installing
             try save(c)
@@ -204,31 +205,81 @@ public actor VMManager {
             c.installed = true
             c.error = nil
             progress[id] = nil
-            try save(c)
+            commit(c)
             VMStorage.log.notice("vm_installed")
         } catch {
-            if let part { try? FileManager.default.removeItem(at: part) }
             progress[id] = nil
             guard var c = configs[id] else { return }  // deleted meanwhile
             c.state = .failed
             c.error = errorText(error)
-            try? save(c)
+            commit(c)
             VMStorage.log.error("vm_install_failed")
+        }
+    }
+
+    /// Downloads `url` into the cache file `cached`, once for all the installs that want it.
+    /// The image is written to `<cached>.part` and renamed only once the download succeeded;
+    /// on failure the `.part` is removed.
+    private func download(_ url: URL, to cached: URL, for id: String) async throws {
+        downloadWaiters[cached, default: []].insert(id)
+        defer { downloadWaiters[cached]?.remove(id) }
+        let task: Task<Void, any Error>
+        if let running = downloads[cached] {
+            task = running
+        } else {
+            let part = storage.partFile(for: cached)
+            let cacheDir = storage.cacheDir
+            let backend = self.backend
+            task = Task {
+                defer { self.downloads[cached] = nil }
+                let fm = FileManager.default
+                do {
+                    try fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                    try? fm.removeItem(at: part)
+                    try await backend.download(url, to: part) { value in
+                        Task { await self.setDownloadProgress(cached, value) }
+                    }
+                    try fm.moveItem(at: part, to: cached)
+                } catch {
+                    try? fm.removeItem(at: part)
+                    throw error
+                }
+            }
+            downloads[cached] = task
+        }
+        try await task.value
+    }
+
+    private func setDownloadProgress(_ cached: URL, _ value: Double) {
+        for id in downloadWaiters[cached] ?? [] {
+            setProgress(id, phase: .downloading, value)
         }
     }
 
     private func checkMinimums(_ id: String, _ info: RestoreImageInfo) throws {
         let c = try config(id)
-        if c.spec.cpuCount < info.minCPU || c.spec.memoryBytes < info.minMemoryBytes {
-            throw VMError.failed(
-                "This macOS image needs at least \(info.minCPU) CPUs and \(gib(info.minMemoryBytes)) GB of memory.")
+        do {
+            try Self.checkImageMinimums(
+                cpu: c.spec.cpuCount, memory: c.spec.memoryBytes, minCPU: info.minCPU,
+                minMemory: info.minMemoryBytes)
+        } catch let e as VMError {
+            throw VMError.failed(e.message)
+        }
+    }
+
+    private static func checkImageMinimums(cpu: Int, memory: UInt64, minCPU: Int, minMemory: UInt64) throws {
+        if cpu < minCPU || memory < minMemory {
+            throw VMError.invalidArgs(
+                "This macOS image needs at least \(minCPU) CPUs and \(gib(minMemory)) GB of memory.")
         }
     }
 
     private func setProgress(_ id: String, phase: VMState, _ value: Double) {
-        // A late update from the previous phase is dropped.
+        // A late update from the previous phase, or an older one of this phase, is dropped.
         guard configs[id]?.state == phase else { return }
-        progress[id] = min(max(value, 0), 1)
+        let value = min(max(value, 0), 1)
+        if let current = progress[id], value < current { return }
+        progress[id] = value
     }
 
     // MARK: Start, stop
@@ -241,7 +292,8 @@ public actor VMManager {
         case .stopped, .failed: break
         default: throw VMError.busy
         }
-        let active = configs.values.filter { $0.state == .starting || $0.state == .running }.count
+        // A stopping VM still holds its hypervisor slot.
+        let active = configs.values.filter { [.starting, .running, .stopping].contains($0.state) }.count
         guard active < Self.maxRunning else { throw VMError.limit }
 
         let dir = storage.dir(id)
@@ -266,7 +318,7 @@ public actor VMManager {
                 now.state = .failed
                 now.error = errorText(error)
             }
-            try? save(now)
+            commit(now)
             VMStorage.log.error("vm_start_failed")
             throw (error as? VMError) ?? VMError.failed(errorText(error))
         }
@@ -278,7 +330,7 @@ public actor VMManager {
         }
         c = try config(id)
         c.state = .running
-        try? save(c)
+        commit(c)
         VMStorage.log.notice("vm_started")
         return makeStatus(c)
     }
@@ -302,7 +354,7 @@ public actor VMManager {
         } catch {
             if var now = configs[id], now.state == .stopping {
                 now.state = .running
-                try? save(now)
+                commit(now)
             }
             throw VMError.failed(errorText(error))
         }
@@ -322,7 +374,7 @@ public actor VMManager {
         guard var c = configs[id] else { return }
         c.state = error == nil ? .stopped : .failed
         c.error = error
-        try? save(c)
+        commit(c)
         VMStorage.log.notice("vm_stopped")
     }
 
@@ -340,7 +392,7 @@ public actor VMManager {
         guests[id] = g
         if connected, g.accessibility == true, g.screenRecording == true, !c.guestReady {
             c.guestReady = true
-            try? save(c)
+            commit(c)
         }
     }
 
@@ -358,6 +410,17 @@ public actor VMManager {
             throw VMError.failed(errorText(error))
         }
         configs[c.id] = c
+    }
+
+    /// Final transitions: memory always follows, the file write is best effort (a stale file
+    /// is fixed by the reset on load), so a full disk never leaves a VM `busy` until restart.
+    private func commit(_ c: VMConfig) {
+        configs[c.id] = c
+        do {
+            try storage.save(c)
+        } catch {
+            VMStorage.log.error("vm_config_write_failed")
+        }
     }
 
     private func makeStatus(_ c: VMConfig) -> VMStatus {

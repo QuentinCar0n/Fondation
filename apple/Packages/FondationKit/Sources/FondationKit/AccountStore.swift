@@ -626,6 +626,7 @@ public final class AccountStore {
             await syncAvatar(p)
             let devs = try JSONSerialization.jsonObject(with: try await authed("GET", "v1/devices")) as? [String: Any]
             devices = try api.decode([AccountDeviceRecord].self, JSONSerialization.data(withJSONObject: devs?["devices"] ?? []))
+            await syncOwnDeviceName(p.device.id)
             // Cache the identity as soon as it is known: a device waiting for approval, or a
             // machines list that fails to load, must not leave the next launch without a name.
             saveSnapshot()
@@ -762,6 +763,17 @@ public final class AccountStore {
 
     /// Reads only the device list (cheap poll for approval notices). Errors are ignored: the
     /// next full `reload` reports them.
+    /// Le serveur garde le nom donné à la première connexion (un iPad enregistré sous « iPhone »).
+    /// Quand le nom local diffère, l'app le renvoie (`POST v1/devices/name`) : la liste du compte et
+    /// le Mac (bureau à distance) montrent alors le bon nom. Un échec garde l'ancien nom, sans erreur.
+    private func syncOwnDeviceName(_ id: String) async {
+        let local = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !local.isEmpty, let i = devices.firstIndex(where: { $0.id == id }),
+              devices[i].name != local,
+              (try? await authed("POST", "v1/devices/name", body: ["name": local])) != nil else { return }
+        devices[i].name = local
+    }
+
     public func refreshDevices() async {
         guard session != nil,
               let raw = try? await authed("GET", "v1/devices"),

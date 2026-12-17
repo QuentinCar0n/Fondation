@@ -405,3 +405,28 @@ func abs(v int64) int64 {
 	}
 	return v
 }
+
+// renameOwnDevice sets the name of the calling device (`POST /v1/devices/name`): the apps send
+// the name they show for themselves, so a device first registered under a generic name (an iPad
+// that called itself "iPhone") is listed correctly on the account and on the Mac without signing
+// in again. A pending device may rename itself too: its name is what the approver reads.
+func (s *Server) renameOwnDevice(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	var body struct {
+		Name string `json:"name"`
+	}
+	name := ""
+	if err := readJSON(r, &body); err == nil {
+		name = truncate(strings.TrimSpace(body.Name), 80)
+	}
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "bad_request", "A device name is required.")
+		return
+	}
+	if _, err := s.db.Exec(r.Context(), `UPDATE devices SET name = $3 WHERE id = $1 AND account_id = $2`,
+		p.DeviceID, p.AccountID, name); err != nil {
+		s.internalErr(w, r, err, "device_rename_failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": name})
+}

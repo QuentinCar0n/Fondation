@@ -836,3 +836,23 @@ func TestProvidersHidesUnconfiguredGitHub(t *testing.T) {
 		t.Fatalf("github start with placeholder secret: %d", st)
 	}
 }
+
+func TestDeviceRenamesItself(t *testing.T) {
+	e := newEnv(t, nil)
+	d := newDev(t)
+	_, sess := e.signInEmail(uniqueEmail("rename"), d, false)
+	if st, b := e.do("POST", "/v1/devices/name", bearer(sess), map[string]string{"name": "  Quentin's iPad  "}); st != 200 || b["name"] != "Quentin's iPad" {
+		t.Fatalf("rename: %d %v", st, b)
+	}
+	_, list := e.do("GET", "/v1/devices", bearer(sess), nil)
+	devs, _ := list["devices"].([]any)
+	if len(devs) != 1 || devs[0].(map[string]any)["name"] != "Quentin's iPad" {
+		t.Fatalf("list after rename: %v", list)
+	}
+	if st, _ := e.do("POST", "/v1/devices/name", bearer(sess), map[string]string{"name": "   "}); st != 400 {
+		t.Fatalf("empty name accepted: %d", st)
+	}
+	if st, _ := e.do("POST", "/v1/devices/name", "", map[string]string{"name": "x"}); st != 401 {
+		t.Fatalf("rename without a session: %d", st)
+	}
+}

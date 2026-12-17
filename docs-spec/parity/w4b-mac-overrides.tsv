@@ -21,7 +21,7 @@ t3:cd3a5d96dda4cc72	ouvert		panneau de run de workflow (chunk IssueDetailPanel d
 t3:a11d1a8b55c4f3d4	ouvert		vidéo jointe à une PR (enregistrement T3) : pas de modèle côté démon
 t3:a1eaadb274d99e6f	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:611	bouton Open on GitHub du détail PR ; aussi IssueDetailPage, PR liées
 t3:a6881a37378baf12	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1676	revue commencée : tête épinglée (reviewHead) envoyée avec la revue ; relecture toutes les 60 s, avertissement si l'hôte montre une autre tête
-t3:af56b60c48c69b3a	prouvé	code:apple/Apps/FondationMac/Sources/W4DiffPRSheets.swift:179	feuille Link pull request to thread sans thread courant
+t3:af56b60c48c69b3a	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestSheets.swift:179	feuille Link pull request to thread sans thread courant
 t3:b54f5b24c2e54e66	ouvert		réactions sur les commentaires d'issue : le démon ne renvoie pas les réactions (ForgeComment), FondationKit/crates hors périmètre W4B
 t3:c576ae38108ad78e	ouvert		idem réactions (laugh) : donnée absente du démon
 t3:ff4b7df4c8768bb9	ouvert		idem réactions (thumbs up) : donnée absente du démon
@@ -32,13 +32,13 @@ t3:d1e2a4e443e39c86	ouvert		bascule du panneau de droite de /issues (ActivityPag
 t3:cd1f04ec5213bc69	prouvé	code:apple/Apps/FondationMac/Sources/IssueDetailPage.swift:353	fin de l'activité d'une issue fermée : state_reason + closed_at du démon
 t3:cfed8e1691896c65	ouvert		retour du détail PR ouvert depuis le panneau PR du thread : l'appelant (FondationKit / ActivityPages) ne transmet pas l'origine, hors périmètre W4B
 t3:d37a348d26551bcc	ouvert		panneau PR repliable du thread (FondationKit), hors périmètre W4B
-t3:d6d84e82fcee7616	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1721	checkout en worktree refusé (createThreadFailure) ; aussi feuille Checkout pull request (W4DiffPRSheets.swift)
+t3:d6d84e82fcee7616	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:1721	checkout en worktree refusé (createThreadFailure) ; aussi feuille Checkout pull request (PullRequestSheets.swift)
 t3:df7748381aa2e73b	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:587	More > Copy PR number
 t3:ed297ef8e7dfae31	ouvert		événements de timeline d'issue (renamed) : le démon ne renvoie que les commentaires, crates hors périmètre W4B
 t3:f9955d07abaf893a	diff-voulue		résumé d'activité de l'outil MCP T3 create-issue (t3_*)
 t3:fe624e918c303c7f	diff-voulue		résumé d'activité de l'outil MCP T3 set-issue-state (t3_*)
 t3:fff08167428f5fd4	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:552	More > Explain this PR : nouveau thread du projet avec la PR en contexte
-t3:a43cf2a1a5360b1d	prouvé	code:apple/Apps/FondationMac/Sources/W4DiffPRSheets.swift:119	feuille Link/Checkout pull request (menu Git action options)
+t3:a43cf2a1a5360b1d	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestSheets.swift:119	feuille Link/Checkout pull request (menu Git action options)
 t3:a4a93c4de965adfb	prouvé	code:apple/Apps/FondationMac/Sources/GitActionsT3.swift:134	menu Git action options > Checkout pull request : numéro, #n ou URL, puis gh pr checkout
 t3:a4f25ab910bc2f7d	prouvé	code:apple/Apps/FondationMac/Sources/GitActionsT3.swift:340	Commit, push & create PR sur la branche par défaut : garde-fou
 t3:a5e8accd9ab1ecdd	ouvert		Merge back d'un fork (ThreadGoalMergeWorkspace.swift) : surface thread, hors périmètre W4B
@@ -48,7 +48,7 @@ t3:ad84e1d9c7551773	diff-voulue		résumé d'activité de l'outil MCP T3 unwatch-
 t3:afacf4f25b6a2a2a	ouvert		bandeau d'erreur de la liste /pull-requests (ActivityPages.swift), hors périmètre W4B
 t3:b8d9c5212b4e3869	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:493	indicateur tant que le détail PR n'est pas lu
 t3:ba9fd08b4b063516	ouvert		toast de mise à jour des providers (ProviderUpdateToasts.swift), hors périmètre W4B
-t3:bc305367f8565619	prouvé	code:apple/Apps/FondationMac/Sources/W4DiffPRSheets.swift:107	feuille Checkout pull request : lecture de la PR avant gh pr checkout
+t3:bc305367f8565619	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestSheets.swift:107	feuille Checkout pull request : lecture de la PR avant gh pr checkout
 t3:c19f375703739cc3	ouvert		thread déposé en pièce jointe illisible (composer), hors périmètre W4B
 t3:c4974782e5c2b1d0	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:674	squelette du détail PR pendant la lecture
 t3:c8e177b9b0598ec7	diff-voulue		résumé d'activité d'outil MCP T3 (pile de PR, t3_*)
@@ -75,7 +75,7 @@ t3:c935146ed628e321	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDeta
 t3:d0cb6c38a4897276	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:2198	fichier compté par l'hôte sans patch (PrDiffFileView)
 t3:f6297a96d28466a3	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:2279	en-tête de bloc du diff de PR : citation « fichier L{start} to L{end} » vers le chat
 t3:f5891060a52467c2	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:2280	bloc qui ne fait que retirer des lignes
-t3:ac99fecad4de5994	prouvé	code:apple/Apps/FondationMac/Sources/W4DiffPRSheets.swift:244	case de Create PR ; aussi libellé d'accessibilité de la pastille d'état (PullRequestDetailPage.swift)
+t3:ac99fecad4de5994	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestSheets.swift:244	case de Create PR ; aussi libellé d'accessibilité de la pastille d'état (PullRequestDetailPage.swift)
 t3:fb581dbaf544ca9c	prouvé	code:apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift:447	libellé d'accessibilité de la pastille d'état du détail PR
 t3:a338ec1b5745c745	prouvé	code:apple/Packages/FondationKit/Sources/FondationKit/T3Style.swift:106	T3.duration : « 42s » sous la minute
 t3:de748d475a22455f	prouvé	code:apple/Apps/FondationMac/Sources/ComposerTimelineExtras.swift:1616	limite de taille en Mo (« Over 1 MB »)

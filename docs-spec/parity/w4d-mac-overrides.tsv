@@ -30,10 +30,10 @@ t3:cf0f6af764c149e2	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swi
 t3:a561dea696a57dbd	diff-voulue	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:787	Fondation app for iPhone and iPad : pas d'app Android
 t3:b089e0792d542bed	diff-voulue	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:798	Fondation ne collecte aucune donnée d'usage : pied de page sans opt-out
 t3:b33f35083757b42c	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:798	lien privacy policy du pied de page
-t3:d932b7ebd3eaf0d5	prouvé	code:apple/Apps/FondationMac/Sources/W4ShellConnectOnboarding.swift:40	étape Fondation Connect de l'onboarding (WelcomeConnectSection, WelcomeView)
-t3:a8a2b3f10923f3d5	prouvé	code:apple/Apps/FondationMac/Sources/W4ShellConnectOnboarding.swift:43	service de compte injoignable (GET v1/auth/providers)
-t3:d555ef79e7e50037	prouvé	code:apple/Apps/FondationMac/Sources/W4ShellConnectOnboarding.swift:46	relance la vérification
-t3:b625d6ba3be34a56	prouvé	code:apple/Apps/FondationMac/Sources/W4ShellConnectOnboarding.swift:60	connexion par code e-mail dans l'onboarding, puis app iPhone
+t3:d932b7ebd3eaf0d5	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:40	étape Fondation Connect de l'onboarding (WelcomeConnectSection, WelcomeView)
+t3:a8a2b3f10923f3d5	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:43	service de compte injoignable (GET v1/auth/providers)
+t3:d555ef79e7e50037	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:46	relance la vérification
+t3:b625d6ba3be34a56	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:60	connexion par code e-mail dans l'onboarding, puis app iPhone
 t3:a25aa3b0fd78e5ae	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:250	libellé composé, non vu par le script
 t3:f3eaa973466fdb02	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:171	libellé composé, non vu par le script
 t3:dc6557ee6c13281b	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:204	code d'appairage à usage unique, compte à rebours

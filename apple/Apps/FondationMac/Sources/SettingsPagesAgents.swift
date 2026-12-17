@@ -445,7 +445,7 @@ struct BrowserSettingsPage: View {
                         profilesJSON = PrefJSON.encode(profiles + ["Blank profile \(n)"])
                     }
                     Section("Import from") {
-                        // Import de cookies (W4SettingsCookieImport.swift) : lu sur ce Mac, rangé dans le profil choisi.
+                        // Import de cookies (BrowserCookieImport.swift) : lu sur ce Mac, rangé dans le profil choisi.
                         let found = BrowserCookieReader.installed()
                         if found.isEmpty { Text("No supported browsers found") }
                         if !store.isConnected {
@@ -700,7 +700,7 @@ struct DevicesSettingsPage: View {
             await store.refreshDevices()
             await checkVersions()
         }
-        // Hôtes Simlock et Expo de l'environnement (W4SettingsDeviceHosts.swift).
+        // Hôtes Simlock et Expo de l'environnement (SettingsDeviceHosts.swift).
         DeviceHostsSection(store: store)
         // Bureau à distance du Mac depuis l'iPhone et l'iPad (SettingsRemoteDesktop.swift).
         RemoteDesktopSettingsSection(store: store)

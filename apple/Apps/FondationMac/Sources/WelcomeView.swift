@@ -94,14 +94,14 @@ struct WelcomeView: View {
                         OnbSeparator()
                         phoneSection
                         OnbSeparator()
-                        WelcomeConnectSection() // W4ShellConnectOnboarding.swift
+                        WelcomeConnectSection() // WelcomeConnectSection.swift
                         OnbSeparator()
                         terminalSection
                         OnbSeparator()
                     } else {
                         simpleHeader
                         OnbSeparator()
-                        WelcomeConnectSection(label: "1  Sign in") // W4ShellConnectOnboarding.swift
+                        WelcomeConnectSection(label: "1  Sign in") // WelcomeConnectSection.swift
                         OnbSeparator()
                         agentsSection
                         OnbSeparator()

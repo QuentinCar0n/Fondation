@@ -1675,11 +1675,12 @@ public final class FondationStoreViewModel {
         if status == 0 || status >= 500 {
             return "Message not sent. The connection to the host was lost."
         }
-        // Bots error JSON {"error", "code"}: decided on the code, else its `error` text, never
-        // the raw JSON.
-        if let refusal = try? JSONDecoder().decode(DispatchRefusal.self, from: body) {
-            if refusal.code == BotRoom.readOnlyCode { return BotRoom.readOnlyMessage }
-            let error = refusal.error.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A JSON body is never shown as it is. The bots error JSON {"error", "code"} is decided
+        // on its code, else its `error` string shows; any other JSON gets the generic text.
+        if let json = try? JSONSerialization.jsonObject(with: body) {
+            let object = json as? [String: Any]
+            if object?["code"] as? String == BotRoom.readOnlyCode { return BotRoom.readOnlyMessage }
+            let error = (object?["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return error.isEmpty ? "An error occurred." : error
         }
         let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1788,10 +1789,4 @@ private final class PingOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false
     func claim() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
-}
-
-/// An `api/dispatch` refusal body in the bots error shape `{"error", "code"}`.
-private struct DispatchRefusal: Decodable, Sendable {
-    let error: String
-    let code: String?
 }

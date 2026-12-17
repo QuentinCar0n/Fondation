@@ -985,11 +985,6 @@ struct TimelineExtras: ViewModifier {
                 withAnimation { proxy.scrollTo(item.id, anchor: .center) }
             }
             .task(id: store.baseURL) { MacActiveDaemon.track(store) }
-        // The team room's read-only bar: the room as the daemon has it, read again on each daemon
-        // change and each thread opened (another device may have turned the room on).
-        .task(id: "\(store.baseURL.absoluteString)|\(store.selectedThreadId ?? "")") {
-            await BotRoomState.shared.refresh(store)
-        }
             .task(id: store.currentPage?.thread.id) {
                 // Capture : remonte en haut du fil pour montrer "Scroll to end".
                 guard debugEnv["FONDATION_SCROLL_TOP"] == "1", let first = store.currentPage?.items.first?.id else { return }

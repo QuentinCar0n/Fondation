@@ -215,7 +215,7 @@ struct BotsTeamTests {
     @Test func readStartedBeforeAWriteIsDropped() {
         let state = BotRoomState()
         let base = Self.local
-        let started = state.writes
+        let started = state.beginRead()
         let written = BotRoom(enabled: true, threadId: Self.roomThread, members: ["bot_a"])
         state.applyWrite(written, from: base)
         state.applyRead(200, Data(#"{"enabled":false,"threadId":null,"members":[]}"#.utf8), from: base, startedAt: started)
@@ -224,8 +224,42 @@ struct BotsTeamTests {
         state.applyRead(404, Data(), from: base, startedAt: started)
         #expect(state.room == written)
         // A read started after the write applies.
-        state.applyRead(200, Data(#"{"enabled":false,"threadId":"\#(Self.roomThread)","members":[]}"#.utf8), from: base, startedAt: state.writes)
+        state.applyRead(200, Data(#"{"enabled":false,"threadId":"\#(Self.roomThread)","members":[]}"#.utf8), from: base, startedAt: state.beginRead())
         #expect(state.room == BotRoom(enabled: false, threadId: Self.roomThread, members: []))
+    }
+
+    /// Two reads in flight: the older one answering last does not replace the newer one.
+    @Test func olderReadAnsweringLastIsDropped() {
+        let state = BotRoomState()
+        let base = Self.local
+        let first = state.beginRead()
+        let second = state.beginRead()
+        let newer = #"{"enabled":true,"threadId":"\#(Self.roomThread)","members":["bot_a"]}"#
+        state.applyRead(200, Data(newer.utf8), from: base, startedAt: second)
+        state.applyRead(200, Data(#"{"enabled":false,"threadId":null,"members":[]}"#.utf8), from: base, startedAt: first)
+        #expect(state.room == BotRoom(enabled: true, threadId: Self.roomThread, members: ["bot_a"]))
+    }
+
+    /// `saveBotRoom` itself marks its answer as a write: a GET sent before the PUT and answered
+    /// after it leaves the written room in place.
+    @Test func saveBotRoomWinsOverAnOlderRead() async throws {
+        let (s, session) = try store()
+        let old = #"{"enabled":false,"threadId":null,"members":[]}"#
+        let new = #"{"enabled":true,"threadId":"\#(Self.roomThread)","members":["bot_a"]}"#
+        TeamStub.reset { sent in sent.method == "GET" ? (200, Data(old.utf8)) : (200, Data(new.utf8)) }
+        TeamStub.lock.withLock { TeamStub.delay = { $0.method == "GET" ? 0.5 : 0 } }
+        BotRoomState.shared.room = nil
+        await BotTeamTransport.$session.withValue(session) {
+            let read = Task { await BotRoomState.shared.refresh(s) }
+            // The GET goes out first, the PUT answers while it waits.
+            while TeamStub.lock.withLock({ TeamStub.requests.isEmpty }) { try? await Task.sleep(for: .milliseconds(10)) }
+            _ = await s.saveBotRoom(enabled: true, members: ["bot_a"])
+            #expect(BotRoomState.shared.room?.threadId == Self.roomThread)
+            await read.value
+        }
+        #expect(TeamStub.lock.withLock { TeamStub.requests.map(\.method) } == ["GET", "PUT"])
+        #expect(BotRoomState.shared.room == BotRoom(enabled: true, threadId: Self.roomThread, members: ["bot_a"]))
+        BotRoomState.shared.room = nil
     }
 
     @Test func roomRefusalHasItsOwnText() {
@@ -247,12 +281,15 @@ struct BotsTeamTests {
 final class TeamStub: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var handler: (StubProtocol.Sent) -> (Int, Data) = { _ in (500, Data()) }
     nonisolated(unsafe) static var requests: [StubProtocol.Sent] = []
+    /// Seconds before an answer is delivered (off the lock and the loading thread).
+    nonisolated(unsafe) static var delay: (StubProtocol.Sent) -> Double = { _ in 0 }
     static let lock = NSLock()
 
     static func reset(_ handler: @escaping (StubProtocol.Sent) -> (Int, Data)) {
         lock.withLock {
             self.handler = handler
             requests = []
+            delay = { _ in 0 }
         }
     }
 
@@ -264,14 +301,18 @@ final class TeamStub: URLProtocol, @unchecked Sendable {
                                      authorization: request.value(forHTTPHeaderField: "Authorization"),
                                      contentType: request.value(forHTTPHeaderField: "Content-Type"),
                                      cachePolicy: request.cachePolicy, body: StubProtocol.body(of: request))
-        let (code, data) = Self.lock.withLock {
+        let (code, data, wait) = Self.lock.withLock {
             Self.requests.append(sent)
-            return Self.handler(sent)
+            let (code, data) = Self.handler(sent)
+            return (code, data, Self.delay(sent))
         }
         let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
-        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        let deliver: @Sendable () -> Void = {
+            self.client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: data)
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        if wait > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + wait, execute: deliver) } else { deliver() }
     }
 
     override func stopLoading() {}

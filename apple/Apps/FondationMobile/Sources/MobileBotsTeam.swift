@@ -79,6 +79,8 @@ struct MobileBotTeamSection: View {
 /// Team room settings: on or off, and which bots post their reports there.
 struct MobileBotsRoomSheet: View {
     @Bindable var store: FondationStoreViewModel
+    /// "Open team room": the presenter opens the thread once the sheet is gone (its `onDismiss`).
+    var onOpenRoom: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var roomState = BotRoomState.shared
     @State private var loaded = false
@@ -99,11 +101,8 @@ struct MobileBotsRoomSheet: View {
                                  disabled: busy)
                         if let tid = room?.threadId, room?.enabled == true {
                             MSActionRow(icon: "person.3", label: "Open team room", separated: true) {
+                                onOpenRoom(tid)
                                 dismiss()
-                                Task { @MainActor in
-                                    try? await Task.sleep(for: .milliseconds(350))
-                                    NotificationCenter.default.post(name: .mobileB2PushThread, object: tid)
-                                }
                             }
                         }
                     }
@@ -164,6 +163,8 @@ struct MobileBotsRoomCard: View {
     @Bindable var store: FondationStoreViewModel
     @State private var roomState = BotRoomState.shared
     @State private var showSettings = false
+    /// Room thread to open once the settings sheet has gone.
+    @State private var openAfterDismiss: String?
 
     var body: some View {
         let room = roomState.room
@@ -180,7 +181,13 @@ struct MobileBotsRoomCard: View {
         }
         .background(T3M.groupedCard)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .sheet(isPresented: $showSettings) { MobileBotsRoomSheet(store: store) }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            guard let tid = openAfterDismiss else { return }
+            openAfterDismiss = nil
+            NotificationCenter.default.post(name: .mobileB2PushThread, object: tid)
+        }) {
+            MobileBotsRoomSheet(store: store) { openAfterDismiss = $0 }
+        }
         .task(id: store.baseURL) { await BotRoomState.shared.refresh(store) }
     }
 }

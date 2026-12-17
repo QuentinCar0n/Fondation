@@ -5,7 +5,23 @@ import SwiftUI
 /// `bot_send` (and sees in `bot_list`). Empty by default. Each switch is sent at once
 /// (`PUT /api/bots/{id}/team`) and the section shows what the daemon stored; a refusal shows
 /// under the switches, chosen on its code (`teamMessage`).
+///
+/// The bot page keeps its views when the sidebar switches bots, so the content is identified by
+/// the bot: a load or save that answers after the switch lands in the old bot's discarded state,
+/// never in the new bot's switches (which would then send one bot's list as another's).
 struct BotTeamSettingsSection: View {
+    @Bindable var store: FondationStoreViewModel
+    let bot: Bot
+
+    static let footer = "Bot-to-bot chains stop after 10 messages without a message from you."
+
+    var body: some View {
+        BotTeamSettingsContent(store: store, bot: bot).id(bot.id)
+    }
+}
+
+/// The Team section of one bot (`BotTeamSettingsSection`).
+private struct BotTeamSettingsContent: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     @Environment(\.colorScheme) private var scheme
@@ -13,8 +29,6 @@ struct BotTeamSettingsSection: View {
     @State private var loadFailed = false
     @State private var busy = false
     @State private var error: String?
-
-    static let footer = "Bot-to-bot chains stop after 10 messages without a message from you."
 
     private var others: [Bot] { store.bots.filter { $0.id != bot.id } }
 
@@ -39,7 +53,7 @@ struct BotTeamSettingsSection: View {
                 }
                 if let error { SBlock { errorText(error) } }
             }
-            Text(Self.footer)
+            Text(BotTeamSettingsSection.footer)
                 .font(.system(size: 12)).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32)

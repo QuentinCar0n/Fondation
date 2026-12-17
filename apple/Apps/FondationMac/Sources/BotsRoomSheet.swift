@@ -28,7 +28,7 @@ struct BotsRoomSheet: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 80)
             } else {
                 SSection("Room", gap: 0) {
-                    SRow("Team room", room?.enabled == true ? "On" : "Off") {
+                    SRow("Team room") {
                         SSwitch(isOn: Binding(get: { room?.enabled == true }, set: { save(enabled: $0, members: members) }),
                                 label: "Team room")
                             .disabled(busy)
@@ -48,7 +48,7 @@ struct BotsRoomSheet: View {
                 }
             }
             if let error {
-                Text(verbatim: error).font(SFont.ui(12.5)).foregroundStyle(T3.removed)
+                Text(verbatim: error).font(SFont.ui(12.5)).foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

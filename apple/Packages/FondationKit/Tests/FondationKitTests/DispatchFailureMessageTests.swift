@@ -41,8 +41,11 @@ import Testing
         #expect(message(409, #"{"error":"The team room is read-only","code":"other"}"#) == "The team room is read-only")
     }
 
-    /// A JSON body that is not the bots shape stays as it was.
-    @Test func otherJsonStaysAsItIs() {
-        #expect(message(422, #"{"message":"nope"}"#) == #"{"message":"nope"}"#)
+    /// Any other JSON never shows raw: its `error` string if it has one, else the generic text.
+    @Test func otherJsonNeverShowsRaw() {
+        #expect(message(422, #"{"error":"x","code":5}"#) == "x")
+        #expect(message(422, #"{"message":"nope"}"#) == "An error occurred.")
+        #expect(message(422, #"{"error":{"detail":"nope"}}"#) == "An error occurred.")
+        #expect(message(422, #"["nope"]"#) == "An error occurred.")
     }
 }

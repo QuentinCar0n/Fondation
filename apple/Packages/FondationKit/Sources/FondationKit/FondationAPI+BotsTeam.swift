@@ -68,6 +68,10 @@ public final class BotRoomState {
     /// Bumped by every room write this app applied: a read that started before it is older than
     /// the write's answer and is dropped.
     @ObservationIgnored private(set) var writes = 0
+    /// Sequence of the reads started, and of the last one applied: an older read that answers
+    /// after a newer one is dropped.
+    @ObservationIgnored private(set) var reads = 0
+    @ObservationIgnored private var lastAppliedRead = 0
 
     public init() {}
 
@@ -75,15 +79,22 @@ public final class BotRoomState {
     /// room; any other failure keeps the last room of the same daemon and forgets another's.
     public func refresh(_ store: FondationStoreViewModel) async {
         let base = store.baseURL
-        let started = writes
+        let started = beginRead()
         let (code, data) = await store.botTeamRequest("api/bots/room")
         guard store.baseURL == base else { return }
         applyRead(code, data, from: base, startedAt: started)
     }
 
-    /// The answer of a read that started when `writes` was `startedAt`.
-    func applyRead(_ code: Int, _ data: Data, from base: URL, startedAt: Int) {
-        guard writes == startedAt else { return }
+    /// Marks the start of a read: the write count and the read's sequence number.
+    func beginRead() -> (writes: Int, read: Int) {
+        reads &+= 1
+        return (writes, reads)
+    }
+
+    /// The answer of a read started at `startedAt` (`beginRead`).
+    func applyRead(_ code: Int, _ data: Data, from base: URL, startedAt: (writes: Int, read: Int)) {
+        guard writes == startedAt.writes, startedAt.read > lastAppliedRead else { return }
+        lastAppliedRead = startedAt.read
         if let room = FondationStoreViewModel.decodeRoom(code, data) {
             apply(room, from: base)
         } else if code == 404 || source != base {

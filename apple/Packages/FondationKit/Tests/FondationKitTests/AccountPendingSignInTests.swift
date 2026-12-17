@@ -7,7 +7,7 @@ import Testing
 @Suite struct AccountPendingSignInTests {
     let t0 = Date(timeIntervalSince1970: 1_000_000)
     let email = URL(string: "fondation://auth/email?token=tok_1")!
-    let github = URL(string: "fondation://auth/github?code=code_1")!
+    let github = URL(string: "fondation://auth/github?code=code_1&state=n")!
 
     func pending(_ kind: AccountPendingSignIn.Kind, at: Date? = nil) -> AccountPendingSignIn {
         AccountPendingSignIn(kind: kind, createdAt: at ?? t0, nonce: "n")
@@ -21,6 +21,16 @@ import Testing
     @Test func matchingPendingSignInProceeds() {
         #expect(AccountStore.authLinkAction(url: email, pending: pending(.email), signedIn: false, now: t0) == .verifyEmail("tok_1"))
         #expect(AccountStore.authLinkAction(url: github, pending: pending(.github), signedIn: false, now: t0) == .exchangeGitHub("code_1"))
+    }
+
+    /// Someone else's login code, from their own GitHub sign-in, arrives during this app's
+    /// sign-in: without this attempt's nonce it is not exchanged.
+    @Test func gitHubCodeNeedsThisAttemptsNonce() {
+        let p = pending(.github)
+        for raw in ["fondation://auth/github?code=code_1", "fondation://auth/github?code=code_1&state=other",
+                    "fondation://auth/github?code=code_1&state="] {
+            #expect(AccountStore.authLinkAction(url: URL(string: raw)!, pending: p, signedIn: false, now: t0) == .ignore)
+        }
     }
 
     @Test func otherKindIsIgnored() {

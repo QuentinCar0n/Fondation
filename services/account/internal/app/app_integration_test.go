@@ -490,7 +490,8 @@ func TestGitHubOAuth(t *testing.T) {
 		c.GitHubAuthorizeURL, c.GitHubTokenURL, c.GitHubAPIURL = gh.URL+"/authorize", gh.URL+"/token", gh.URL
 	})
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Get(e.ts.URL + "/v1/auth/github/start")
+	appState := "app-nonce-0123456789abcdef"
+	resp, err := client.Get(e.ts.URL + "/v1/auth/github/start?app_state=" + appState)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +503,7 @@ func TestGitHubOAuth(t *testing.T) {
 	resp, _ = client.Get(e.ts.URL + "/v1/auth/github/callback?state=" + url.QueryEscape(state) + "&code=gh-code")
 	back, _ := url.Parse(resp.Header.Get("Location"))
 	code := back.Query().Get("code")
-	if back.Scheme != "fondation" || code == "" {
+	if back.Scheme != "fondation" || code == "" || back.Query().Get("state") != appState {
 		t.Fatalf("callback redirect: %s", back)
 	}
 	// The state is single use.

@@ -352,10 +352,14 @@ public final class AccountStore {
     }
 
     /// GitHub sign-in start page, recorded as a pending sign-in first: the
-    /// `fondation://auth/github?code=` that comes back is only exchanged while it is pending.
+    /// `fondation://auth/github?code=` that comes back is only exchanged while it is pending,
+    /// and only when it carries back this attempt's nonce (`app_state`, echoed as `state`).
     public func beginGitHubSignIn() -> URL {
-        AccountPendingSignIn.begin(.github)
-        return api.githubStartURL
+        let pending = AccountPendingSignIn(kind: .github)
+        AccountPendingSignIn.save(pending)
+        guard var c = URLComponents(url: api.githubStartURL, resolvingAgainstBaseURL: false) else { return api.githubStartURL }
+        c.queryItems = [URLQueryItem(name: "app_state", value: pending.nonce)]
+        return c.url ?? api.githubStartURL
     }
 
     /// Handles `fondation://auth/email?token=` and `fondation://auth/github?code=`.
@@ -407,7 +411,9 @@ public final class AccountStore {
             return .verifyEmail(t)
         case "/github":
             if let c = q["code"] {
-                guard !c.isEmpty, !signedIn, live?.kind == .github else { return .ignore }
+                // The nonce must come back: a link carrying someone else's code (their own
+                // GitHub sign-in) would otherwise sign this app into their account.
+                guard !c.isEmpty, !signedIn, let live, live.kind == .github, q["state"] == live.nonce else { return .ignore }
                 return .exchangeGitHub(c)
             }
             if q["linked"] != nil {

@@ -487,3 +487,30 @@ fn workflow_members_lists_running_children() {
     );
     assert_eq!(workflow_members(&[]), None);
 }
+
+#[test]
+fn workflow_file_stays_inside_the_labs_folder() {
+    assert_eq!(
+        workflow_file(&json!({ "file": "nightly" })).unwrap(),
+        "nightly.json"
+    );
+    assert_eq!(
+        workflow_file(&json!({ "name": "nightly.json" })).unwrap(),
+        "nightly.json"
+    );
+    assert!(workflow_file(&json!({ "file": "../x" })).is_err());
+    assert!(workflow_file(&json!({ "file": ".hidden" })).is_err());
+    assert!(workflow_file(&json!({})).is_err());
+}
+
+#[tokio::test]
+async fn workflow_needs_the_http_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let err = workflow(&rt, &json!({})).await.unwrap_err();
+    assert!(err.contains("no HTTP port"), "{err}");
+    let err = workflow(&rt, &json!({ "action": "delete" }))
+        .await
+        .unwrap_err();
+    assert!(err.starts_with("unknown action"), "{err}");
+}

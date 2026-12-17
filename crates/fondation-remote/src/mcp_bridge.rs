@@ -867,10 +867,6 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 Ok(json!({ "triggered": true, "thread_id": tid }))
             }
             "request_secret" => crate::secret_requests::request_secret(rt, &args).await,
-            "t3_workflow" => {
-                let wfs = rt.store.list_workflows().map_err(|e| e.to_string())?;
-                Ok(serde_json::to_value(wfs).unwrap_or_default())
-            }
             // Never answer "ok" for a tool nothing runs: the agent would believe it acted.
             _ => Err(format!(
                 "not_implemented: {tool} is not available on this daemon"

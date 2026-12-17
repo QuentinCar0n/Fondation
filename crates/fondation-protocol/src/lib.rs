@@ -575,24 +575,6 @@ pub struct ScheduledTask {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkflowDefinition {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub steps: Vec<WorkflowStepDef>,
-    pub updated_at_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkflowStepDef {
-    pub id: String,
-    pub title: String,
-    pub prompt: String,
-    pub provider_instance_id: Option<String>,
-    pub parallel: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeerLink {
     pub environment_id: String,
     pub name: String,

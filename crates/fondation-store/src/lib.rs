@@ -18,7 +18,6 @@ use fondation_protocol::{
     CommandReceipt, DomainEvent, EnvironmentDescriptor, McpServerConfig, OutboxEffect, PeerLink,
     Project, ProviderInstanceConfig, QueuedTurn, ReviewComment, ScheduledTask, SearchHit,
     ServerSettings, ShellSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
-    WorkflowDefinition,
 };
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -1786,32 +1785,6 @@ impl FondationStore {
     pub fn delete_scheduled_task(&self, id: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM scheduled_tasks WHERE id = ?1", params![id])?;
-        Ok(())
-    }
-
-    pub fn list_workflows(&self) -> Result<Vec<WorkflowDefinition>, StoreError> {
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare("SELECT json FROM workflows ORDER BY updated_at DESC")?;
-        let mut out = Vec::new();
-        for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.extend(decode_json_row("workflows", &r?));
-        }
-        Ok(out)
-    }
-
-    pub fn upsert_workflow(&self, wf: &WorkflowDefinition) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO workflows(id, json, updated_at) VALUES(?1, ?2, ?3)
-             ON CONFLICT(id) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
-            params![wf.id, serde_json::to_string(wf)?, wf.updated_at_ms],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_workflow(&self, id: &str) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         Ok(())
     }
 

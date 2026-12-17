@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use crate::BotsRuntime;
 use crate::approvals::{CardAnswer, PendingCard};
 use crate::computer::tools::computer_tool_specs;
-use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect};
+use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect_in};
 use crate::engine_native::gate::{
     ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
 };
@@ -28,7 +28,7 @@ use crate::engine_native::redact::Redactor;
 use crate::host::{BotEvent, CardRequest};
 use crate::journal::{JournalDecision, JournalEntry, JournalOutcome, new_journal_id};
 use crate::limits::action_budget;
-use crate::model::{Bot, BotMode, BotStatus, BotWorkspace, SCREENSHOT_WIDTH};
+use crate::model::{Bot, BotMode, BotStatus, SCREENSHOT_WIDTH};
 use crate::paths::valid_bot_id;
 use crate::policy::{
     ComputerCall, ComputerState, Decision, MAX_KEY_STEPS, RefuseReason, decide, effective_mode,
@@ -645,7 +645,7 @@ pub async fn call_tool(
 pub(crate) fn computer_state(rt: &BotsRuntime, turn: &ActiveTurn) -> ComputerState {
     ComputerState {
         stopped: rt.supervisor.is_stopped(),
-        screen_locked: rt.supervisor.screen_locked(),
+        screen_locked: rt.supervisor.screen_locked_for(turn),
         user_active: rt.supervisor.user_active(turn),
         session_grants: turn.grants.lock().clone(),
     }
@@ -690,7 +690,8 @@ pub(crate) async fn run_read(
         token: String::new(),
         tool: tool.to_string(),
         args: with_defaults(tool, args),
-        workspace: BotWorkspace::Session,
+        // The turn's workspace: a VM bot's tools run in its VM (P4).
+        workspace: turn.workspace.clone(),
     };
     match call_in_turn(rt, turn, req).await {
         None => row.stopped(),
@@ -1034,7 +1035,7 @@ pub(crate) async fn run_action(
         token: String::new(),
         tool: tool.to_string(),
         args: with_expectation(bot, &call, &info, args),
-        workspace: BotWorkspace::Session,
+        workspace: turn.workspace.clone(),
     };
     match call_in_turn(rt, turn, req).await {
         None => row.stopped(),
@@ -1068,7 +1069,7 @@ pub(crate) async fn inspect_in_turn(
     tokio::select! {
         biased;
         () = turn.cancel.cancelled() => None,
-        r = inspect(rt.helper.as_ref(), tool, &args) => Some(r),
+        r = inspect_in(rt.helper.as_ref(), &turn.workspace, tool, &args) => Some(r),
     }
 }
 
@@ -1263,7 +1264,7 @@ pub(crate) fn within_budget(rt: &BotsRuntime, bot: &Bot, turn: &ActiveTurn) -> R
 pub(crate) fn protection(rt: &BotsRuntime, turn: &ActiveTurn) -> Option<RefuseReason> {
     if rt.supervisor.is_stopped() || turn.cancel.is_cancelled() {
         Some(RefuseReason::Stopped)
-    } else if rt.supervisor.screen_locked() {
+    } else if rt.supervisor.screen_locked_for(turn) {
         Some(RefuseReason::ScreenLocked)
     } else if rt.supervisor.user_active(turn) {
         Some(RefuseReason::UserTookControl)
@@ -1810,6 +1811,13 @@ pub(crate) async fn helper_failure(
         HelperError::Protocol(_) => (
             JournalOutcome::Error,
             "protocol_error: Fondation could not read the helper's reply.".into(),
+        ),
+        // The bot's VM stopped, or its guest helper went silent (P4): the next turn starts
+        // the VM again. The host helper answered, so it is not relaunched. The helper's VM
+        // texts are fixed.
+        HelperError::Vm { code, message } => (
+            JournalOutcome::Error,
+            format!("vm_unavailable: {code}: {message}"),
         ),
     }
 }

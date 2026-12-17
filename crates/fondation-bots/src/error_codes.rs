@@ -24,9 +24,21 @@ pub const BAD_TELEGRAM_TOKEN: &str = "bad_telegram_token";
 pub const TELEGRAM_TOKEN_IN_USE: &str = "telegram_token_in_use";
 pub const SENDER_IN_USE: &str = "sender_in_use";
 pub const CHANNEL_FAILED: &str = "channel_failed";
+/// VM routes (P4): the Fondation Computer Helper did not answer.
+pub const HELPER_UNAVAILABLE: &str = "helper_unavailable";
+pub const VM_NOT_FOUND: &str = "vm_not_found";
+pub const VM_IN_USE: &str = "vm_in_use";
+pub const VM_NOT_READY: &str = "vm_not_ready";
+pub const VM_NOT_RUNNING: &str = "vm_not_running";
+pub const VM_BUSY: &str = "vm_busy";
+pub const VM_LIMIT: &str = "vm_limit";
+pub const VM_FAILED: &str = "vm_failed";
+pub const GUEST_UNAVAILABLE: &str = "guest_unavailable";
+pub const GUEST_OUTDATED: &str = "guest_outdated";
+pub const UNSUPPORTED_HOST: &str = "unsupported_host";
 
 /// Every code, with the status it comes with.
-pub const ALL: [(&str, u16); 20] = [
+pub const ALL: [(&str, u16); 31] = [
     (INVALID_SECRET_ID, 400),
     (MODEL_VENDOR_MISMATCH, 400),
     (UNPRICED_MODEL, 400),
@@ -47,6 +59,17 @@ pub const ALL: [(&str, u16); 20] = [
     (TELEGRAM_TOKEN_IN_USE, 409),
     (SENDER_IN_USE, 409),
     (CHANNEL_FAILED, 502),
+    (HELPER_UNAVAILABLE, 503),
+    (VM_NOT_FOUND, 404),
+    (VM_IN_USE, 409),
+    (VM_NOT_READY, 409),
+    (VM_NOT_RUNNING, 409),
+    (VM_BUSY, 409),
+    (VM_LIMIT, 409),
+    (VM_FAILED, 409),
+    (GUEST_UNAVAILABLE, 409),
+    (GUEST_OUTDATED, 409),
+    (UNSUPPORTED_HOST, 409),
 ];
 
 /// Stable `lastErrorCode` of a channel status (`statusCodes` in `docs/bots/error-codes.json`),

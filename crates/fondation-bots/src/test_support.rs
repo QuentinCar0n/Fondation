@@ -165,6 +165,9 @@ pub struct FakeHelper {
     replies: Mutex<HashMap<String, VecDeque<Result<HelperResponse, HelperError>>>>,
     calls: Mutex<Vec<HelperRequest>>,
     status: Mutex<Value>,
+    /// Per VM id, the `status` of that VM workspace (P4); a VM without one answers the
+    /// session's.
+    vm_status: Mutex<HashMap<String, Value>>,
     last_inspect: Mutex<Option<Result<HelperResponse, HelperError>>>,
 }
 
@@ -174,6 +177,7 @@ impl Default for FakeHelper {
             replies: Mutex::default(),
             calls: Mutex::default(),
             status: Mutex::new(json!({})),
+            vm_status: Mutex::default(),
             last_inspect: Mutex::default(),
         }
     }
@@ -194,6 +198,11 @@ impl FakeHelper {
 
     pub fn set_status(&self, status: Value) {
         *self.status.lock() = status;
+    }
+
+    /// The `status` answered for the VM workspace `vm_id`.
+    pub fn set_vm_status(&self, vm_id: &str, status: Value) {
+        self.vm_status.lock().insert(vm_id.to_string(), status);
     }
 
     /// Every call's tool, in order.
@@ -232,6 +241,10 @@ impl HelperClient for FakeHelper {
     async fn call(&self, req: HelperRequest) -> Result<HelperResponse, HelperError> {
         let id = req.id.clone();
         let tool = req.tool.clone();
+        let vm = match &req.workspace {
+            BotWorkspace::Vm { vm_id } => Some(vm_id.clone()),
+            BotWorkspace::Session => None,
+        };
         self.calls.lock().push(req);
         let mut scripted = self
             .replies
@@ -253,7 +266,9 @@ impl HelperClient for FakeHelper {
             });
         }
         if tool == CONTROL_STATUS {
-            return Ok(Self::ok_response(&id, self.status.lock().clone()));
+            let vm_status = vm.and_then(|v| self.vm_status.lock().get(&v).cloned());
+            let status = vm_status.unwrap_or_else(|| self.status.lock().clone());
+            return Ok(Self::ok_response(&id, status));
         }
         Ok(Self::ok_response(&id, json!({})))
     }

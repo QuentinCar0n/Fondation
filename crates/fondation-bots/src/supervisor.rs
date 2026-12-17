@@ -29,6 +29,7 @@ use crate::model::{
 };
 use crate::paths::BotPaths;
 use crate::store::BotStore;
+use crate::vm::{GUEST_PERMISSION_TEXT, GUEST_READY_TIMEOUT_SECS, VmService};
 
 /// Status reason once the helper failed three times in a row.
 pub const HELPER_BLOCKED_REASON: &str = "Fondation Computer Helper is not responding";
@@ -177,6 +178,12 @@ pub struct ActiveTurn {
     pub bot_name: String,
     /// A `running` or `paused` banner went out for this turn: its end must hide it.
     pub(crate) banner_shown: AtomicBool,
+    /// Where the turn's computer requests go, control requests included: the bot's workspace
+    /// at turn start (P4).
+    pub workspace: BotWorkspace,
+    /// A VM turn whose VM runs with its guest helper connected (`ensure_running`): the VM's
+    /// status is polled from then on.
+    pub(crate) vm_ready: AtomicBool,
 }
 
 impl ActiveTurn {
@@ -197,6 +204,16 @@ impl ActiveTurn {
             never_capture_synced: AtomicBool::new(false),
             bot_name: String::new(),
             banner_shown: AtomicBool::new(false),
+            workspace: BotWorkspace::Session,
+            vm_ready: AtomicBool::new(false),
+        }
+    }
+
+    /// The VM this turn works in, if any.
+    pub fn vm_id(&self) -> Option<&str> {
+        match &self.workspace {
+            BotWorkspace::Vm { vm_id } => Some(vm_id),
+            BotWorkspace::Session => None,
         }
     }
 
@@ -259,6 +276,20 @@ impl Drop for ScreenRelease<'_> {
         self.sup
             .release_screen(&self.bot_id, Some(&self.inbox_id), "turn_end");
     }
+}
+
+/// The guest helper of the VM a bot works in (P4). A VM's status applies to that bot only:
+/// its own boot id (a new one resyncs the guest's banners), takeover ack and idle clock.
+#[derive(Debug, Clone, Default)]
+struct VmLink {
+    vm_id: String,
+    /// Last status read from the VM (guest status, host stop state laid over it).
+    status: HelperStatus,
+    boot: Option<String>,
+    /// The guest holds this daemon's banner state (`reset_banners`, then the turn's banner).
+    synced: bool,
+    /// `last_user_event_ms` acknowledged by the bot's last resume.
+    takeover_ack: Option<i64>,
 }
 
 enum Next {
@@ -335,6 +366,11 @@ pub struct BotSupervisor {
     reply_hook: OnceLock<Arc<dyn TurnReplyHook>>,
     /// Bot team (`set_team`): told about a global stop.
     team: OnceLock<Arc<crate::team::TeamService>>,
+    /// VM workspaces (P4): the helper's `vm_*` requests, for the turn preparation and the
+    /// `/api/bots/vms` routes.
+    vms: Arc<VmService>,
+    /// Per VM bot, its VM's guest helper (a leaf lock).
+    vm_links: Mutex<HashMap<String, VmLink>>,
 }
 
 fn engine_kind(engine: &BotEngine) -> &'static str {
@@ -360,6 +396,9 @@ enum MissingPermission {
     Accessibility,
     ScreenRecording,
     InputMonitoring,
+    /// A VM bot's guest helper lacked one of the three at turn preparation
+    /// ([`GUEST_PERMISSION_TEXT`]).
+    Guest,
 }
 
 impl MissingPermission {
@@ -370,12 +409,18 @@ impl MissingPermission {
             Self::Accessibility => st.accessibility,
             Self::ScreenRecording => st.screen_recording,
             Self::InputMonitoring => st.input_monitoring.unwrap_or(false),
+            Self::Guest => {
+                st.accessibility && st.screen_recording && st.input_monitoring != Some(false)
+            }
         }
     }
 }
 
 /// The permission a `Blocked` reason names, if it is a helper `permission_missing` message.
 fn missing_permission(reason: &str) -> Option<MissingPermission> {
+    if reason == GUEST_PERMISSION_TEXT {
+        return Some(MissingPermission::Guest);
+    }
     let r = reason.to_ascii_lowercase();
     if !r.contains("permission") {
         return None;
@@ -450,6 +495,7 @@ impl BotSupervisor {
         config: SupervisorConfig,
     ) -> Arc<Self> {
         let stopped = store.stopped();
+        let vms = Arc::new(VmService::new(helper.clone(), store.clone()));
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             store,
@@ -486,7 +532,14 @@ impl BotSupervisor {
             overheads_us: Mutex::default(),
             reply_hook: OnceLock::new(),
             team: OnceLock::new(),
+            vms,
+            vm_links: Mutex::default(),
         })
+    }
+
+    /// The VM service (P4), shared with the `/api/bots/vms` routes.
+    pub fn vms(&self) -> Arc<VmService> {
+        self.vms.clone()
     }
 
     /// Sets the hook called at the end of every turn whose entry reached a final state
@@ -658,6 +711,31 @@ impl BotSupervisor {
         self.status.lock().screen_locked
     }
 
+    /// The screen `turn` drives is locked: the session's (last helper status), or for a VM
+    /// turn its VM's (last status of that VM).
+    pub fn screen_locked_for(&self, turn: &ActiveTurn) -> bool {
+        match turn.vm_id() {
+            Some(vm_id) => self
+                .vm_links
+                .lock()
+                .get(&turn.bot_id)
+                .is_some_and(|l| l.vm_id == vm_id && l.status.screen_locked),
+            None => self.screen_locked(),
+        }
+    }
+
+    /// The VM `bot_id` works in: its turn's, else the stored bot's.
+    fn vm_of(&self, bot_id: &str) -> Option<String> {
+        let ws = match self.active_turn(bot_id) {
+            Some(t) => t.workspace.clone(),
+            None => self.store.get_bot(bot_id).ok().flatten()?.workspace,
+        };
+        match ws {
+            BotWorkspace::Vm { vm_id } => Some(vm_id),
+            BotWorkspace::Session => None,
+        }
+    }
+
     /// Id of the bot whose turn holds the screen lease, if any.
     pub fn screen_holder(&self) -> Option<String> {
         self.screen.lock().as_ref().map(|l| l.bot_id.clone())
@@ -668,6 +746,10 @@ impl BotSupervisor {
     /// A turn that cannot drive the screen anyway (over, cancelled, paused, global stop, Mac
     /// locked) gets `Ok` without taking it: the policy refuses its call.
     pub fn take_screen(&self, turn: &ActiveTurn) -> Result<(), String> {
+        // A VM bot drives its VM's screen, never the user's session: no lease (P4).
+        if turn.vm_id().is_some() {
+            return Ok(());
+        }
         let turns = self.turns.lock();
         let mut screen = self.screen.lock();
         if let Some(l) = screen.as_ref() {
@@ -881,7 +963,14 @@ impl BotSupervisor {
             }
             turn
         };
-        *self.takeover_ack.lock() = Some(self.status.lock().last_user_event_ms.unwrap_or(0));
+        // A VM bot acknowledges its own VM's events, never the session's (P4).
+        if self.vm_of(bot_id).is_some() {
+            if let Some(l) = self.vm_links.lock().get_mut(bot_id) {
+                l.takeover_ack = Some(l.status.last_user_event_ms.unwrap_or(0));
+            }
+        } else {
+            *self.takeover_ack.lock() = Some(self.status.lock().last_user_event_ms.unwrap_or(0));
+        }
         self.helper_failures.lock().remove(bot_id);
         // "Try again" on a blocked bot: the next helper call tells whether the block holds.
         self.helper_blocked.lock().remove(bot_id);
@@ -925,13 +1014,17 @@ impl BotSupervisor {
         self.helper_blocked.lock().remove(bot_id);
         self.permission_blocked.lock().remove(bot_id);
         self.card_acks.lock().remove(bot_id);
+        self.vm_links.lock().remove(bot_id);
         self.forget_not_started(bot_id);
-        let name = turn.map(|t| t.bot_name.clone()).unwrap_or_default();
+        let (name, ws) = turn.map_or_else(
+            || (String::new(), BotWorkspace::Session),
+            |t| (t.bot_name.clone(), t.workspace.clone()),
+        );
         if let (Some(me), Ok(rt)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
             let id = bot_id.to_string();
             rt.spawn(async move {
                 let _g = me.banner_gate.lock().await;
-                me.send_hidden(&id, &name).await;
+                me.send_hidden(&id, &name, &ws).await;
             });
         }
     }
@@ -951,6 +1044,7 @@ impl BotSupervisor {
         // state any more.
         self.never_capture_current.store(false, Ordering::SeqCst);
         self.helper_synced.store(false, Ordering::SeqCst);
+        self.vm_links_lost();
         (self.config.relaunch_helper)();
         let now = self.now_ms();
         let (n, since_ms) = {
@@ -1042,9 +1136,18 @@ impl BotSupervisor {
     }
 
     /// The helper's status reports granted the permission a bot is blocked for: the bot goes
-    /// back to rest (`Working` when its turn still runs) and its inbox runs again.
-    fn recover_permission_blocked(&self, st: &HelperStatus) {
-        let ids: Vec<String> = self.permission_blocked.lock().iter().cloned().collect();
+    /// back to rest (`Working` when its turn still runs) and its inbox runs again. `vm_bot`
+    /// None: `st` is the session's, and lifts only session bots' blocks; `Some(id)`: `st` is
+    /// the status of that VM bot's VM, and lifts only its block (a guest permission block is
+    /// never lifted by the session's status, N1).
+    fn recover_permission_blocked(&self, st: &HelperStatus, vm_bot: Option<&str>) {
+        let ids: Vec<String> = self
+            .permission_blocked
+            .lock()
+            .iter()
+            .filter(|id| vm_bot.is_none_or(|b| b == id.as_str()))
+            .cloned()
+            .collect();
         for id in ids {
             // Read before `status_gate` (lock order: `turns` comes first).
             let status = if self.active_turn(&id).is_some() {
@@ -1062,6 +1165,9 @@ impl BotSupervisor {
                     }
                     Err(_) => continue,
                 };
+                if matches!(bot.workspace, BotWorkspace::Vm { .. }) != vm_bot.is_some() {
+                    continue;
+                }
                 let perm = (bot.status == BotStatus::Blocked)
                     .then_some(bot.status_reason.as_deref())
                     .flatten()
@@ -1210,14 +1316,20 @@ impl BotSupervisor {
         }
     }
 
-    /// One control request; true when the helper took it.
+    /// One control request for the session; true when the helper took it.
     async fn control(&self, tool: &str, args: Value) -> bool {
+        self.control_in(&BotWorkspace::Session, tool, args).await
+    }
+
+    /// One control request for `workspace` (a VM's goes to its guest helper); true when the
+    /// helper took it.
+    async fn control_in(&self, workspace: &BotWorkspace, tool: &str, args: Value) -> bool {
         let req = HelperRequest {
             id: uuid::Uuid::new_v4().to_string(),
             token: String::new(),
             tool: tool.to_string(),
             args,
-            workspace: BotWorkspace::Session,
+            workspace: workspace.clone(),
         };
         match self.helper.call(req).await {
             Ok(_) => true,
@@ -1282,7 +1394,14 @@ impl BotSupervisor {
         let _g = self.banner_gate.lock().await;
         let mut ok = self.control(CONTROL_RESET_BANNERS, json!({})).await;
         ok &= self.sync_helper_stopped().await;
-        let turns: Vec<Arc<ActiveTurn>> = self.turns.lock().values().cloned().collect();
+        // A VM turn's banner lives in its VM's guest (`resync_vm`).
+        let turns: Vec<Arc<ActiveTurn>> = self
+            .turns
+            .lock()
+            .values()
+            .filter(|t| t.vm_id().is_none())
+            .cloned()
+            .collect();
         for t in &turns {
             ok &= self.send_banner(t).await;
         }
@@ -1295,7 +1414,8 @@ impl BotSupervisor {
     async fn sync_banner(&self, turn: &Arc<ActiveTurn>, ending: bool) {
         let _g = self.banner_gate.lock().await;
         if ending {
-            self.send_hidden(&turn.bot_id, &turn.bot_name).await;
+            self.send_hidden(&turn.bot_id, &turn.bot_name, &turn.workspace)
+                .await;
         } else {
             self.send_banner(turn).await;
         }
@@ -1332,7 +1452,10 @@ impl BotSupervisor {
         };
         // Before the send: a turn end that races it still sends `hidden` afterwards.
         turn.banner_shown.store(true, Ordering::SeqCst);
-        self.control(
+        // A VM turn's banner goes to its guest, which only arms its takeover detection with it
+        // and shows no banner (P4).
+        self.control_in(
+            &turn.workspace,
             CONTROL_SET_BANNER,
             json!({
                 "botId": turn.bot_id,
@@ -1346,8 +1469,9 @@ impl BotSupervisor {
 
     /// `hidden` for `bot_id`, under `banner_gate`. Needs no bot row: the helper keys banners on
     /// the bot id, so a deleted bot's banner is hidden too.
-    async fn send_hidden(&self, bot_id: &str, bot_name: &str) -> bool {
-        self.control(
+    async fn send_hidden(&self, bot_id: &str, bot_name: &str, workspace: &BotWorkspace) -> bool {
+        self.control_in(
+            workspace,
             CONTROL_SET_BANNER,
             json!({
                 "botId": bot_id,
@@ -1391,6 +1515,7 @@ impl BotSupervisor {
                     tracing::info!("bot_helper_rebooted");
                     self.helper_synced.store(false, Ordering::SeqCst);
                     self.never_capture_current.store(false, Ordering::SeqCst);
+                    self.vm_links_lost();
                 }
                 // The helper answers again (reconnected, relaunched, or it lost the stop
                 // state): give it the banners and the stop state, then the list. The status
@@ -1518,6 +1643,7 @@ impl BotSupervisor {
         let turn = Arc::new(ActiveTurn {
             origin: entry.origin,
             bot_name: bot.name.clone(),
+            workspace: bot.workspace.clone(),
             ..ActiveTurn::new(&bot.id, &entry.id, &bot.home_thread_id)
         });
         let ended = {
@@ -1555,26 +1681,40 @@ impl BotSupervisor {
             if self.reply_hook.get().is_some() || self.team.get().is_some() {
                 finished_entry = Some(entry.clone());
             }
-            let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
-            // Fresh list before the first tool call (a failure is retried by that call).
-            let synced = self.sync_never_capture().await;
-            turn.never_capture_synced.store(synced, Ordering::SeqCst);
-            self.sync_banner(&turn, false).await;
-            let engine = self.engines.get(engine_kind(&bot.engine)).cloned();
-            before_engine = taken.elapsed();
-            if turn.cancel.is_cancelled() {
-                // Stopped or removed while preparing (the helper calls above can take
-                // seconds): the provider turn never starts.
-                tracing::info!(bot_id = %bot.id, "bot_turn_cancelled_before_start");
-                TurnOutcome::Interrupted
+            // A VM bot's VM runs and its guest answers before anything else (P4).
+            let vm_failure = match &bot.workspace {
+                BotWorkspace::Vm { vm_id } => self.prepare_vm(&bot, vm_id, &turn).await.err(),
+                BotWorkspace::Session => None,
+            };
+            if let Some(outcome) = vm_failure {
+                before_engine = taken.elapsed();
+                // A VM that did not come up fails the entry (no retry loop on a VM that cannot
+                // start); a cancel during the wait puts it back to `pending`, like any turn
+                // stopped before its engine.
+                launched = outcome != TurnOutcome::Interrupted;
+                outcome
             } else {
-                tracing::info!(bot_id = %bot.id, "bot_turn_started");
-                launched = true;
-                match engine {
-                    Some(engine) => self.guarded(engine, ctx, &turn, &bot).await,
-                    None => TurnOutcome::Failed {
-                        error: ENGINE_MISSING.to_string(),
-                    },
+                let ctx = self.prepare(&bot, entry, turn.cancel.clone()).await;
+                // Fresh list before the first tool call (a failure is retried by that call).
+                let synced = self.sync_never_capture().await;
+                turn.never_capture_synced.store(synced, Ordering::SeqCst);
+                self.sync_banner(&turn, false).await;
+                let engine = self.engines.get(engine_kind(&bot.engine)).cloned();
+                before_engine = taken.elapsed();
+                if turn.cancel.is_cancelled() {
+                    // Stopped or removed while preparing (the helper calls above can take
+                    // seconds): the provider turn never starts.
+                    tracing::info!(bot_id = %bot.id, "bot_turn_cancelled_before_start");
+                    TurnOutcome::Interrupted
+                } else {
+                    tracing::info!(bot_id = %bot.id, "bot_turn_started");
+                    launched = true;
+                    match engine {
+                        Some(engine) => self.guarded(engine, ctx, &turn, &bot).await,
+                        None => TurnOutcome::Failed {
+                            error: ENGINE_MISSING.to_string(),
+                        },
+                    }
                 }
             }
         } else {
@@ -1757,7 +1897,14 @@ impl BotSupervisor {
                 Vec::new()
             });
         self.refresh_status().await;
-        let st = self.status.lock().clone();
+        // A VM turn sees its VM's screen: lock state and frontmost app come from the guest.
+        let st = match &bot.workspace {
+            BotWorkspace::Vm { vm_id } => self
+                .refresh_vm_status(&bot.id, vm_id)
+                .await
+                .unwrap_or_default(),
+            BotWorkspace::Session => self.status.lock().clone(),
+        };
         TurnContext {
             bot: bot.clone(),
             entry,
@@ -1865,8 +2012,238 @@ impl BotSupervisor {
             }
             if let Some(st) = self.refresh_status().await {
                 self.recover_helper_blocked();
-                self.recover_permission_blocked(&st);
+                self.recover_permission_blocked(&st, None);
                 self.on_status(&st).await;
+            }
+            for (bot_id, vm_id) in self.vm_watch_list(probe) {
+                match self.refresh_vm_status(&bot_id, &vm_id).await {
+                    Some(st) => self.on_vm_status(&bot_id, &st).await,
+                    // A VM stopped meanwhile: a takeover pause still ends once idle, timed
+                    // from the pause.
+                    None => self.auto_resume_if_idle(&bot_id, None).await,
+                }
+            }
+        }
+    }
+
+    /// The VM bots whose VM status is read this tick: a running VM turn whose VM came up, a
+    /// takeover-paused VM bot, and with `probe` a permission-blocked VM bot.
+    fn vm_watch_list(&self, probe: bool) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .turns
+            .lock()
+            .values()
+            .filter(|t| t.vm_ready.load(Ordering::SeqCst))
+            .filter_map(|t| Some((t.bot_id.clone(), t.vm_id()?.to_string())))
+            .collect();
+        let mut others: Vec<String> = self
+            .paused
+            .lock()
+            .iter()
+            .filter(|(_, p)| p.reason == PauseReason::Takeover)
+            .map(|(id, _)| id.clone())
+            .collect();
+        if probe {
+            others.extend(self.permission_blocked.lock().iter().cloned());
+        }
+        for id in others {
+            if out.iter().any(|(b, _)| *b == id) {
+                continue;
+            }
+            if let Some(vm_id) = self.vm_of(&id) {
+                out.push((id, vm_id));
+            }
+        }
+        out
+    }
+
+    /// Every VM's guest must get its banners again (the host helper failed or restarted).
+    fn vm_links_lost(&self) {
+        for l in self.vm_links.lock().values_mut() {
+            l.synced = false;
+        }
+    }
+
+    /// Reads the status of `bot_id`'s VM and keeps it for that bot only (P4). A new guest
+    /// boot id, or a guest that never got this daemon's state, is resynced: `reset_banners`,
+    /// then the bot's turn banner, both with the VM workspace.
+    async fn refresh_vm_status(&self, bot_id: &str, vm_id: &str) -> Option<HelperStatus> {
+        let ws = BotWorkspace::Vm {
+            vm_id: vm_id.to_string(),
+        };
+        let s = match crate::computer::status_in(self.helper.as_ref(), &ws).await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::debug!(bot_id, code = e.code(), "bot_vm_status_failed");
+                if let Some(l) = self.vm_links.lock().get_mut(bot_id) {
+                    l.synced = false;
+                }
+                return None;
+            }
+        };
+        let resync = {
+            let mut links = self.vm_links.lock();
+            let l = links.entry(bot_id.to_string()).or_default();
+            if l.vm_id != vm_id {
+                *l = VmLink {
+                    vm_id: vm_id.to_string(),
+                    ..VmLink::default()
+                };
+            }
+            l.status = s.clone();
+            if s.boot_id.is_some() && l.boot != s.boot_id {
+                if l.boot.is_some() {
+                    tracing::info!(bot_id, "bot_vm_guest_rebooted");
+                }
+                l.boot = s.boot_id.clone();
+                l.synced = false;
+            }
+            !l.synced
+        };
+        if resync {
+            let ok = self.resync_vm(bot_id, &ws).await;
+            if let Some(l) = self.vm_links.lock().get_mut(bot_id)
+                && l.vm_id == vm_id
+            {
+                l.synced = ok;
+            }
+        }
+        Some(s)
+    }
+
+    /// The VM guest's banner state: `reset_banners`, then the bot's turn banner (`running` or
+    /// `paused`). `set_stopped` is never relayed: the host's stop state covers the VM.
+    async fn resync_vm(&self, bot_id: &str, ws: &BotWorkspace) -> bool {
+        let _g = self.banner_gate.lock().await;
+        let mut ok = self.control_in(ws, CONTROL_RESET_BANNERS, json!({})).await;
+        let turn = self.active_turn(bot_id).filter(|t| t.workspace == *ws);
+        if let Some(t) = &turn {
+            ok &= self.send_banner(t).await;
+        }
+        tracing::info!(bot_id, ok, "bot_vm_guest_resynced");
+        ok
+    }
+
+    /// A VM's status, applied to the bot that works in it only (P4): its takeover pauses that
+    /// bot, its idle clock resumes it, its permissions lift that bot's permission block. A
+    /// Stop pressed on the host banner (the helper lays the host's stop state over the VM
+    /// status) stops everything, as from the session's status. A VM has no banner, so no
+    /// Resume request.
+    async fn on_vm_status(&self, bot_id: &str, st: &HelperStatus) {
+        if st.stop_requested && !self.is_stopped() {
+            if let Err(e) = self.stop_all().await {
+                tracing::warn!(error = %e, "bots_stop_failed");
+            }
+            return;
+        }
+        self.recover_permission_blocked(st, Some(bot_id));
+        if st.takeover {
+            let ack = self
+                .vm_links
+                .lock()
+                .get(bot_id)
+                .and_then(|l| l.takeover_ack);
+            let fresh = match (ack, st.last_user_event_ms) {
+                (None, _) => true,
+                (Some(a), Some(ev)) => ev > a,
+                (Some(_), None) => false,
+            };
+            let turn = self.active_turn(bot_id).filter(|t| t.vm_id().is_some());
+            if fresh && let Some(turn) = turn {
+                self.takeover_turn(bot_id, &turn, st).await;
+            }
+        }
+        self.auto_resume_if_idle(bot_id, st.last_user_event_ms)
+            .await;
+    }
+
+    /// A fresh takeover seen by `turn`'s screen: the bot pauses, unless its events answered a
+    /// card or it is paused already; during a card wait the turn's other calls are refused
+    /// until a card answer acknowledges them.
+    async fn takeover_turn(&self, id: &str, turn: &ActiveTurn, st: &HelperStatus) {
+        // The wait is read before the acks: an answered card acks its events before its wait
+        // ends, so a wait seen as ended always comes with its ack.
+        let in_card = turn.card_waits.load(Ordering::SeqCst) > 0;
+        let acked = match (self.card_acks.lock().get(id), st.last_user_event_ms) {
+            (Some(a), Some(ev)) => ev <= *a,
+            _ => false,
+        };
+        if acked || self.paused.lock().contains_key(id) {
+            return;
+        }
+        if in_card {
+            // The user may be answering the card with the Mac's mouse: no pause, but every
+            // other call of the turn is refused until an answer acknowledges these events.
+            let ev = st.last_user_event_ms.unwrap_or_else(|| self.now_ms());
+            turn.card_takeover_ms.fetch_max(ev, Ordering::SeqCst);
+        } else {
+            self.pause(id, PauseReason::Takeover).await;
+        }
+    }
+
+    /// Resumes `bot_id` when it is paused for a takeover, its `auto_resume` is on and no user
+    /// event came for `AUTO_RESUME_IDLE_SECS` (`last_user_event_ms`, else since the pause).
+    async fn auto_resume_if_idle(&self, bot_id: &str, last_user_event_ms: Option<i64>) {
+        let Some(p) = self
+            .paused
+            .lock()
+            .get(bot_id)
+            .copied()
+            .filter(|p| p.reason == PauseReason::Takeover)
+        else {
+            return;
+        };
+        let idle_ms = i64::try_from(AUTO_RESUME_IDLE_SECS * 1000).unwrap_or(i64::MAX);
+        let last = last_user_event_ms.unwrap_or(p.since_ms);
+        if self.now_ms().saturating_sub(last) < idle_ms {
+            return;
+        }
+        let auto = self
+            .store
+            .get_bot(bot_id)
+            .ok()
+            .flatten()
+            .is_some_and(|b| b.policy.auto_resume);
+        if auto {
+            self.resume(bot_id).await;
+        }
+    }
+
+    /// Before a VM bot's turn: its VM runs (started if stopped, left on after the turn) and
+    /// its guest helper is connected with its permissions, within
+    /// [`GUEST_READY_TIMEOUT_SECS`]. `Err` is the turn's outcome: `vm_unavailable: <code>`, the
+    /// bot `Blocked` when the guest lacks a permission; `Interrupted` when the turn is
+    /// cancelled meanwhile. No banner shows on the host for a VM turn.
+    async fn prepare_vm(
+        &self,
+        bot: &Bot,
+        vm_id: &str,
+        turn: &ActiveTurn,
+    ) -> Result<(), TurnOutcome> {
+        let timeout = Duration::from_secs(GUEST_READY_TIMEOUT_SECS);
+        let ready = tokio::select! {
+            biased;
+            () = turn.cancel.cancelled() => return Err(TurnOutcome::Interrupted),
+            r = self.vms.ensure_running(vm_id, timeout) => r,
+        };
+        match ready {
+            Ok(_) => {
+                turn.vm_ready.store(true, Ordering::SeqCst);
+                Ok(())
+            }
+            Err(e) => {
+                tracing::warn!(bot_id = %bot.id, code = e.code(), "bot_vm_unavailable");
+                if e.is_guest_permission() {
+                    let _g = self.status_gate.lock();
+                    self.set_status(
+                        &bot.id,
+                        BotStatus::Blocked,
+                        Some(GUEST_PERMISSION_TEXT.to_string()),
+                    );
+                }
+                Err(TurnOutcome::Failed {
+                    error: format!("vm_unavailable: {}", e.code()),
+                })
             }
         }
     }
@@ -1889,7 +2266,10 @@ impl BotSupervisor {
                 .map(|(id, _)| id.clone())
                 .collect();
             for id in ids {
-                self.resume(&id).await;
+                // A VM bot's pause comes from its VM, never from the session's banner.
+                if self.vm_of(&id).is_none() {
+                    self.resume(&id).await;
+                }
             }
         }
         if st.takeover {
@@ -1900,57 +2280,30 @@ impl BotSupervisor {
                 (Some(_), None) => false,
             };
             if fresh {
+                // The session's takeover never pauses a VM bot: its VM has its own (P4).
                 let turns: Vec<(String, Arc<ActiveTurn>)> = self
                     .turns
                     .lock()
                     .iter()
+                    .filter(|(_, t)| t.vm_id().is_none())
                     .map(|(id, t)| (id.clone(), t.clone()))
                     .collect();
                 for (id, turn) in turns {
-                    // The wait is read before the acks: an answered card acks its events
-                    // before its wait ends, so a wait seen as ended always comes with its ack.
-                    let in_card = turn.card_waits.load(Ordering::SeqCst) > 0;
-                    let acked = match (self.card_acks.lock().get(&id), st.last_user_event_ms) {
-                        (Some(a), Some(ev)) => ev <= *a,
-                        _ => false,
-                    };
-                    if acked || self.paused.lock().contains_key(&id) {
-                        continue;
-                    }
-                    if in_card {
-                        // The user may be answering the card with the Mac's mouse: no pause,
-                        // but every other call of the turn is refused until an answer
-                        // acknowledges these events.
-                        let ev = st.last_user_event_ms.unwrap_or_else(|| self.now_ms());
-                        turn.card_takeover_ms.fetch_max(ev, Ordering::SeqCst);
-                    } else {
-                        self.pause(&id, PauseReason::Takeover).await;
-                    }
+                    self.takeover_turn(&id, &turn, st).await;
                 }
             }
         }
-        let now = self.now_ms();
-        let idle_ms = i64::try_from(AUTO_RESUME_IDLE_SECS * 1000).unwrap_or(i64::MAX);
-        let taken_over: Vec<(String, Pause)> = self
+        let taken_over: Vec<String> = self
             .paused
             .lock()
             .iter()
             .filter(|(_, p)| p.reason == PauseReason::Takeover)
-            .map(|(id, p)| (id.clone(), *p))
+            .map(|(id, _)| id.clone())
             .collect();
-        for (id, p) in taken_over {
-            let last = st.last_user_event_ms.unwrap_or(p.since_ms);
-            if now.saturating_sub(last) < idle_ms {
-                continue;
-            }
-            let auto = self
-                .store
-                .get_bot(&id)
-                .ok()
-                .flatten()
-                .is_some_and(|b| b.policy.auto_resume);
-            if auto {
-                self.resume(&id).await;
+        for id in taken_over {
+            // A VM bot's idle clock is its VM's (`on_vm_status`).
+            if self.vm_of(&id).is_none() {
+                self.auto_resume_if_idle(&id, st.last_user_event_ms).await;
             }
         }
     }
@@ -4213,5 +4566,218 @@ mod tests {
         tokio::time::sleep(REPLY_HOOK_WAIT + Duration::from_secs(1)).await;
         wait_until("b done", || r.state(&b.id) == InboxState::Done).await;
         assert_eq!(hook.calls.lock().len(), 2);
+    }
+
+    // ---- VM workspaces (P4) ----
+
+    fn vm_ws() -> BotWorkspace {
+        BotWorkspace::Vm {
+            vm_id: "vm_1".into(),
+        }
+    }
+
+    /// `vm_status` of an installed, running VM whose guest is connected.
+    fn vm_running(edit: impl FnOnce(&mut Value)) -> Result<HelperResponse, HelperError> {
+        let mut v = json!({
+            "id": "vm_1", "name": "Work VM", "state": "running", "cpuCount": 4,
+            "memoryBytes": 8_589_934_592u64, "diskBytes": 85_899_345_920u64, "installed": true,
+            "guestConnected": true, "guestReady": true, "guestOutdated": false,
+            "accessibility": true, "screenRecording": true, "inputMonitoring": true,
+        });
+        edit(&mut v);
+        Ok(FakeHelper::ok_response("", v))
+    }
+
+    fn calls_in(r: &Rig, tool: &str, ws: &BotWorkspace) -> Vec<HelperRequest> {
+        r.helper
+            .calls_for(tool)
+            .into_iter()
+            .filter(|c| c.workspace == *ws)
+            .collect()
+    }
+
+    /// A VM bot's turn waits for its VM, then sends `status`, `reset_banners` and
+    /// `set_banner` with the VM workspace only: no banner on the host. The turn sees the
+    /// guest's screen state.
+    #[tokio::test(start_paused = true)]
+    async fn vm_turn_prepares_its_vm_and_banners_go_to_the_guest() {
+        let r = rig_with(|b| b.workspace = vm_ws(), |_| {});
+        r.helper.push_reply("vm_status", vm_running(|_| {}));
+        r.helper.set_vm_status(
+            "vm_1",
+            json!({"accessibility": true, "screenRecording": true, "frontmostApp": "com.apple.Terminal", "bootId": "g1"}),
+        );
+        r.helper
+            .set_status(json!({"frontmostApp": "com.apple.Safari", "screenLocked": true}));
+        let g = gate();
+        r.engine.script(vec![FakeStep::Gate(g.clone())]);
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("vm ready", || {
+            r.sup
+                .active_turn(BOT)
+                .is_some_and(|t| t.vm_ready.load(Ordering::SeqCst))
+        })
+        .await;
+        wait_until("engine ran", || !r.engine.contexts.lock().is_empty()).await;
+        let ctx = r.engine.contexts.lock()[0].clone();
+        assert_eq!(ctx.frontmost_app.as_deref(), Some("com.apple.Terminal"));
+        assert!(!ctx.screen_locked, "the VM's lock state, not the host's");
+        let turn = r.sup.active_turn(BOT).unwrap();
+        assert!(!r.sup.screen_locked_for(&turn));
+        // A VM turn takes no screen lease.
+        assert_eq!(r.sup.take_screen(&turn), Ok(()));
+        assert_eq!(r.sup.screen_holder(), None);
+        // `vm_status` is a host request; no `vm_start` for a running VM.
+        assert_eq!(
+            r.helper.calls_for("vm_status")[0].args,
+            json!({"vmId": "vm_1"})
+        );
+        assert!(r.helper.calls_for("vm_start").is_empty());
+        assert!(!calls_in(&r, "status", &vm_ws()).is_empty());
+        assert_eq!(calls_in(&r, "reset_banners", &vm_ws()).len(), 1);
+        g.notify_one();
+        wait_until("done", || r.state(&e.id) == InboxState::Done).await;
+        let banners = r.helper.calls_for("set_banner");
+        assert!(!banners.is_empty());
+        assert!(
+            banners.iter().all(|b| b.workspace == vm_ws()),
+            "no host banner for a VM turn"
+        );
+        assert_eq!(banners.last().unwrap().args["state"], "hidden");
+    }
+
+    /// A guest without its permissions fails the entry and blocks the bot; only the VM's own
+    /// status lifts the block, never the session's (N1).
+    #[tokio::test(start_paused = true)]
+    async fn guest_permission_block_lifts_only_from_its_vm() {
+        let r = rig_with(|b| b.workspace = vm_ws(), |_| {});
+        r.helper.push_reply(
+            "vm_status",
+            vm_running(|v| {
+                v["guestReady"] = json!(false);
+                v["inputMonitoring"] = json!(false);
+            }),
+        );
+        let granted =
+            json!({"accessibility": true, "screenRecording": true, "inputMonitoring": true});
+        r.helper.set_status(granted.clone());
+        r.helper.set_vm_status(
+            "vm_1",
+            json!({"accessibility": true, "screenRecording": true, "inputMonitoring": false}),
+        );
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        assert!(r.engine.contexts.lock().is_empty(), "the engine never ran");
+        let bot = r.bot();
+        assert_eq!(bot.status, BotStatus::Blocked);
+        assert_eq!(bot.status_reason.as_deref(), Some(GUEST_PERMISSION_TEXT));
+        assert!(
+            r.helper
+                .calls_for("set_banner")
+                .iter()
+                .all(|b| b.workspace == vm_ws())
+        );
+        // The session reports every permission granted: the VM bot stays blocked.
+        tokio::time::sleep(HELPER_PROBE_EVERY * 3).await;
+        assert_eq!(r.bot().status, BotStatus::Blocked);
+        assert!(
+            !calls_in(&r, "status", &vm_ws()).is_empty(),
+            "the VM is probed"
+        );
+        // Its VM reports them granted: the block lifts.
+        r.helper.set_vm_status("vm_1", granted);
+        tokio::time::sleep(HELPER_PROBE_EVERY + Duration::from_secs(1)).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+    }
+
+    /// A VM that is not installed fails the entry once (no retry loop); the bot is not blocked.
+    #[tokio::test(start_paused = true)]
+    async fn uninstalled_vm_fails_the_entry() {
+        let r = rig_with(|b| b.workspace = vm_ws(), |_| {});
+        r.helper.push_reply(
+            "vm_status",
+            vm_running(|v| {
+                v["state"] = json!("created");
+                v["installed"] = json!(false);
+            }),
+        );
+        let e = r.push("x");
+        r.sup.start();
+        wait_until("failed", || r.state(&e.id) == InboxState::Failed).await;
+        wait_until("idle", || r.bot().status == BotStatus::Idle).await;
+        assert!(r.engine.contexts.lock().is_empty());
+        assert!(r.helper.calls_for("vm_start").is_empty());
+    }
+
+    /// The session's takeover pauses the session bot only; the VM's takeover pauses the VM
+    /// bot only, and its idle clock resumes it while the session stays busy.
+    #[tokio::test(start_paused = true)]
+    async fn vm_status_applies_only_to_its_bot() {
+        let r = rig();
+        let mut b = test_bot();
+        b.id = BOT_B.into();
+        b.name = "Bea".into();
+        b.home_thread_id = "thread_b".into();
+        b.workspace = vm_ws();
+        r.store.create_bot(&b).unwrap();
+        r.helper.push_reply("vm_status", vm_running(|_| {}));
+        r.helper.set_vm_status("vm_1", json!({"bootId": "g1"}));
+        let (a, b) = {
+            let (_a, _b, _ga, _gb) = two_turns(&r).await;
+            (_a, _b)
+        };
+        wait_until("vm ready", || b.vm_ready.load(Ordering::SeqCst)).await;
+        let now = r.sup.now_ms();
+        r.helper
+            .set_status(json!({"takeover": true, "lastUserEventMs": now}));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(
+            a.paused.load(Ordering::SeqCst),
+            "session takeover pauses the session bot"
+        );
+        assert!(!b.paused.load(Ordering::SeqCst), "and never the VM bot");
+        // The user keeps the session busy (events in the future of the test clock).
+        r.helper
+            .set_status(json!({"takeover": false, "lastUserEventMs": now + 3_600_000}));
+        let now = r.sup.now_ms();
+        r.helper.set_vm_status(
+            "vm_1",
+            json!({"bootId": "g1", "takeover": true, "lastUserEventMs": now}),
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(
+            b.paused.load(Ordering::SeqCst),
+            "the VM's takeover pauses the VM bot"
+        );
+        let bot_b = r.store.get_bot(BOT_B).unwrap().unwrap();
+        assert_eq!(bot_b.status, BotStatus::Paused);
+        // The paused banner went to the guest.
+        let last = calls_in(&r, "set_banner", &vm_ws()).pop().unwrap();
+        assert_eq!(last.args["state"], "paused");
+        // Idle in the VM for 120 s: the VM bot resumes, the session bot stays paused.
+        tokio::time::sleep(Duration::from_secs(AUTO_RESUME_IDLE_SECS + 2)).await;
+        wait_until("vm bot resumed", || !b.paused.load(Ordering::SeqCst)).await;
+        assert!(a.paused.load(Ordering::SeqCst));
+        // The resume acknowledged the VM's events: the same takeover does not pause it again.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert!(!b.paused.load(Ordering::SeqCst));
+        // A new guest boot id resyncs the guest's banners.
+        let resets = calls_in(&r, "reset_banners", &vm_ws()).len();
+        r.helper.set_vm_status(
+            "vm_1",
+            json!({"bootId": "g2", "takeover": false, "lastUserEventMs": now}),
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(calls_in(&r, "reset_banners", &vm_ws()).len(), resets + 1);
+        assert_eq!(
+            calls_in(&r, "set_banner", &vm_ws()).pop().unwrap().args["state"],
+            "running"
+        );
+        // Host banners only ever named the session bot.
+        for req in calls_in(&r, "set_banner", &BotWorkspace::Session) {
+            assert_eq!(req.args["botId"], BOT, "{}", req.args);
+        }
     }
 }

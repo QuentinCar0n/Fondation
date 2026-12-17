@@ -143,7 +143,9 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
 - `ToolSpec` : struct propre à `fondation-bots` (`computer/tools.rs`), champs `name`, `description`,
   `input_schema`, `is_action` (P1). `fondation_mcp::ToolSpec` n'a pas de schéma. P2 et P4 l'utilisent.
 - `BotsRuntime` : champs de P1 `host`, `paths`, `mcp_token`, `approvals`, `screens` ; P3 ajoute
-  `channels` ; P4 ajoute `team` et `vms`.
+  `channels` ; P4 ajoute `team`. Le service des VM n'est pas un champ : `BotSupervisor::vms()`
+  rend l'`Arc<VmService>` du superviseur (préparation des tours VM), que `bots_router` sert aussi
+  sous `/api/bots/vms`.
 - Vault : un seul trait `fondation_bots::secrets::SecretVault { get, put, delete }` dans
   `crates/fondation-bots/src/secrets.rs`, créé par la première phase livrée entre P2 et P3 et repris
   tel quel par l'autre (P2 : `VaultSecretSource`, P3 : `HubVault`, deux implémentations sur
@@ -208,3 +210,33 @@ Chaque plan liste ses propres ajouts en fin de document. Points communs tranché
 - Protocole du helper : P1 ajoute la requête `inspect` et le champ `thumbJpegB64` ; P3 ajoute
   `imessage_poll`, `imessage_send` (jamais exposés au MCP) ; P4 ajoute les requêtes `vm_*` et le
   protocole invité vsock (port 7100).
+- VM (P4, `crates/fondation-bots/src/vm.rs`) : `VmState`, `VmInfo` (le `VMStatus` du helper,
+  camelCase, plus `boundBotId` rempli par le démon ; `input_monitoring: Option<bool>`, clé
+  `inputMonitoring`, `#[serde(default, skip_serializing_if = "Option::is_none")]`, absente chez un
+  invité ancien), `VmSpec`, `VmPatch`, `ImageSource` (`{"kind":"latest"}` ou
+  `{"kind":"file","path":...}`), `VmHost`, `VmError { Helper, InUse, Code }` (`code()`,
+  `http_status()`, `message()`), `request_workspace`, `check_workspace_assignment`, `VmService`
+  (`host`, `list`, `get`, `create`, `update`, `install`, `start`, `stop`, `delete`, `show`,
+  `ensure_running`), `vm_router`, `GUEST_READY_TIMEOUT_SECS` (180), `GUEST_PERMISSION_TEXT`
+  (« The guest helper in the VM lacks Accessibility, Screen Recording or Input Monitoring. »).
+  `ensure_running` refuse `guest_unavailable` avec ce texte quand `guestReady` est faux ou qu'une
+  des trois permissions vaut `false`.
+  - Routes : `GET /api/bots/vms/host` ; `GET`, `POST /api/bots/vms` ; `GET`, `PATCH`, `DELETE`
+    `/api/bots/vms/{vm_id}` (`DELETE` : 204) ; `POST /api/bots/vms/{vm_id}/install` (corps
+    `ImageSource`), `start`, `stop` (rendent le `VmInfo`), `show` (204). Erreurs au format des
+    bots `{"error": "<texte>", "code": "<code>"}` : `vm_not_found` 404, `bad_request` 400,
+    `helper_unavailable` 503, `internal` 500, et en 409 `vm_in_use`, `vm_not_ready`,
+    `vm_not_running`, `vm_busy`, `vm_limit`, `vm_failed`, `guest_unavailable`, `guest_outdated`,
+    `unsupported_host` (tous dans `docs/bots/error-codes.json`).
+  - `PATCH /api/bots/{id}` accepte `{"kind":"vm","vmId":...}` ; une VM déjà espace de travail
+    d'un autre bot donne 409 `vm_in_use`.
+  - `HelperError::Vm { code, message }` : `from_body` garde `vm_not_found`, `vm_not_running`,
+    `vm_busy`, `vm_limit`, `vm_not_ready`, `guest_unavailable`, `guest_outdated`,
+    `unsupported_host` (`VM_ERROR_CODES`) ; le code générique `error` du helper devient
+    `vm_failed`. Les requêtes `vm_*` gardent le délai de 60 s.
+  - Tour d'un bot VM : `ActiveTurn.workspace` (espace du bot au début du tour) part dans chaque
+    requête du tour (`inspect`, outils, `status`, `set_banner`, `reset_banners`) ; `set_stopped`,
+    `never_capture` et `ack_user_events` restent sur l'hôte. Le statut d'une VM ne vaut que pour
+    son bot (pause de prise de main, reprise après inactivité, `bootId` propre, levée d'un blocage
+    de permission) ; la prise de main sur l'hôte ne met pas un bot VM en pause, et un bot VM ne
+    prend pas le bail d'écran de la session.

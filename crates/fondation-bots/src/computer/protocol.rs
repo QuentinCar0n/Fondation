@@ -120,7 +120,26 @@ pub enum HelperError {
     TargetChanged(String),
     #[error("protocol error: {0}")]
     Protocol(String),
+    /// A `vm_*` request, or a request for a VM workspace, failed (P4). `code` is one of
+    /// [`VM_ERROR_CODES`]; the helper's text for it is fixed and safe to show.
+    #[error("{code}: {message}")]
+    Vm { code: &'static str, message: String },
 }
+
+/// Codes of the helper's VM errors (`VMError.code` and `VMRouter` in FondationComputerHelper),
+/// kept as they are by [`HelperError::from_body`]. The helper's generic `error` (any other VM
+/// failure, `VMError.failed`) becomes `vm_failed`.
+pub const VM_ERROR_CODES: [&str; 9] = [
+    "vm_not_found",
+    "vm_not_running",
+    "vm_busy",
+    "vm_limit",
+    "vm_not_ready",
+    "vm_failed",
+    "guest_unavailable",
+    "guest_outdated",
+    "unsupported_host",
+];
 
 impl HelperError {
     pub fn code(&self) -> &'static str {
@@ -134,6 +153,7 @@ impl HelperError {
             Self::InvalidArgs(_) => "invalid_args",
             Self::TargetChanged(_) => "target_changed",
             Self::Protocol(_) => "protocol_error",
+            Self::Vm { code, .. } => code,
         }
     }
 
@@ -151,6 +171,18 @@ impl HelperError {
             // bot the helper is out of reach, never an argument error.
             "unauthorized" => Self::HelperUnavailable(format!("unauthorized: {m}")),
             "target_changed" => Self::TargetChanged(m),
+            "error" => Self::Vm {
+                code: "vm_failed",
+                message: m,
+            },
+            other if VM_ERROR_CODES.contains(&other) => Self::Vm {
+                code: VM_ERROR_CODES
+                    .iter()
+                    .find(|c| **c == other)
+                    .copied()
+                    .unwrap_or("vm_failed"),
+                message: m,
+            },
             other => Self::Protocol(format!("unknown helper error code {other}: {m}")),
         }
     }
@@ -218,6 +250,52 @@ mod tests {
         });
         assert!(matches!(e, HelperError::HelperUnavailable(_)), "{e:?}");
         assert_eq!(e.code(), "helper_unavailable");
+    }
+
+    #[test]
+    fn vm_codes_are_mapped() {
+        for code in VM_ERROR_CODES {
+            if code == "vm_failed" {
+                continue;
+            }
+            let e = HelperError::from_body(&HelperErrorBody {
+                code: code.into(),
+                message: "fixed text".into(),
+            });
+            assert_eq!(e.code(), code);
+            assert!(matches!(&e, HelperError::Vm { message, .. } if message == "fixed text"));
+        }
+        let failed = HelperError::from_body(&HelperErrorBody {
+            code: "error".into(),
+            message: "Not enough disk space.".into(),
+        });
+        assert_eq!(failed.code(), "vm_failed");
+        let unknown = HelperError::from_body(&HelperErrorBody {
+            code: "vm_whatever".into(),
+            message: String::new(),
+        });
+        assert_eq!(unknown.code(), "protocol_error");
+    }
+
+    /// `vm_stop` waits up to 30 s for the guest to shut down: every `vm_*` request keeps the
+    /// 60 s timeout of the tools.
+    #[test]
+    fn vm_requests_keep_the_long_timeout() {
+        for tool in [
+            "vm_host",
+            "vm_list",
+            "vm_status",
+            "vm_create",
+            "vm_update",
+            "vm_install",
+            "vm_start",
+            "vm_stop",
+            "vm_delete",
+            "vm_show",
+        ] {
+            assert!(!is_short_request(tool), "{tool}");
+            assert!(!is_control(tool), "{tool}");
+        }
     }
 
     #[test]

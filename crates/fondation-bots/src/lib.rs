@@ -27,6 +27,7 @@ pub mod team;
 pub mod templates;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod vm;
 
 pub use api::bots_router;
 pub use approvals::{Approvals, BOT_REQUEST_PREFIX, CardAnswer};

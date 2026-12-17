@@ -9,7 +9,7 @@ pub mod tools;
 
 pub use client::{
     HelperClient, ProcessHelperClient, SocketHelperClient, helper_client_from,
-    helper_client_from_env, helper_client_with, inspect, status,
+    helper_client_from_env, helper_client_with, inspect, inspect_in, status, status_in,
 };
 pub use protocol::*;
 pub use tools::{AX_FIRST_RULE, ToolSpec, computer_tool_specs};

@@ -20,7 +20,18 @@
     {"code": "bad_telegram_token", "status": 400, "swift": null, "meaning": "the Telegram token is not in the @BotFather format (digits, a colon, then 30 to 50 letters, digits, _ or -)"},
     {"code": "telegram_token_in_use", "status": 409, "swift": null, "meaning": "another bot already stores this Telegram token"},
     {"code": "sender_in_use", "status": 409, "swift": null, "meaning": "an iMessage sender in the list already talks to another bot"},
-    {"code": "channel_failed", "status": 502, "swift": null, "meaning": "Telegram or the Fondation helper could not be reached, or refused the message"}
+    {"code": "channel_failed", "status": 502, "swift": null, "meaning": "Telegram or the Fondation helper could not be reached, or refused the message"},
+    {"code": "helper_unavailable", "status": 503, "swift": null, "meaning": "VM routes: the Fondation Computer Helper is not running, refused the token, or did not answer"},
+    {"code": "vm_not_found", "status": 404, "swift": null, "meaning": "no such virtual machine"},
+    {"code": "vm_in_use", "status": 409, "swift": null, "meaning": "the virtual machine is another bot's workspace (PATCH of a bot's workspace, DELETE of the VM)"},
+    {"code": "vm_not_ready", "status": 409, "swift": null, "meaning": "the virtual machine is not installed, or its install failed"},
+    {"code": "vm_not_running", "status": 409, "swift": null, "meaning": "the virtual machine is not running (show)"},
+    {"code": "vm_busy", "status": 409, "swift": null, "meaning": "the virtual machine is busy (installing, starting or stopping)"},
+    {"code": "vm_limit", "status": 409, "swift": null, "meaning": "two virtual machines already run on this Mac (any app's)"},
+    {"code": "vm_failed", "status": 409, "swift": null, "meaning": "any other failure of the virtual machine; the text is fixed and safe to show"},
+    {"code": "guest_unavailable", "status": 409, "swift": null, "meaning": "the guest helper in the VM does not answer, or lacks one of its permissions"},
+    {"code": "guest_outdated", "status": 409, "swift": null, "meaning": "the guest helper in the VM is outdated"},
+    {"code": "unsupported_host", "status": 409, "swift": null, "meaning": "virtual machines need a Mac with Apple silicon"}
   ],
   "statusCodesAbout": "Stable lastErrorCode of a channel status (GET /api/bots/{id}/channels: telegram.status, imessage.status), set and cleared together with lastError. lastError is for people and may change; the apps decide on lastErrorCode. Absent (nil) when there is no error, or from an older daemon. Checked by crates/fondation-bots/src/error_codes.rs (status::ALL).",
   "statusCodes": [

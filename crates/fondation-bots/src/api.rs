@@ -308,6 +308,9 @@ async fn get_bot(
     })))
 }
 
+/// Serializes the workspace check and the write of `PATCH /api/bots/{id}`.
+static WORKSPACE_ASSIGN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn patch_bot(
     State(rt): State<BotsRuntime>,
     Coded(AxPath(id)): Coded<AxPath<String>>,
@@ -333,10 +336,13 @@ async fn patch_bot(
         thread_changed |= m != bot.mode;
         bot.mode = m;
     }
+    // Held from the check to the write: two bots never take one VM at once (P4).
+    let _assign = WORKSPACE_ASSIGN.lock().await;
     if let Some(w) = patch.workspace {
-        // P1 runs every bot in the user's session; no code drives a VM yet (M17).
-        if w != BotWorkspace::Session {
-            return Err(bad("Only the session workspace is available"));
+        // One VM is the workspace of one bot at most (P4).
+        let bots = rt.store.list_bots().map_err(store_err)?;
+        if let Err(e) = crate::vm::check_workspace_assignment(&bots, &id, &w) {
+            return Err(refuse(e.http_status(), e.code(), e.message()));
         }
         bot.workspace = w;
     }
@@ -1037,7 +1043,7 @@ async fn bench_turn(
     })))
 }
 
-/// All `/api/bots` routes plus `POST /mcp/computer/{thread_id}`.
+/// All `/api/bots` routes (`/api/bots/vms` included) plus `POST /mcp/computer/{thread_id}`.
 /// La route de banc s'y ajoute seulement si le binaire la contient (`BENCH_COMPILED`) et que le
 /// démon tourne avec `FONDATION_BOTS_BENCH=1`.
 pub fn bots_router(rt: BotsRuntime) -> Router {
@@ -1047,7 +1053,9 @@ pub fn bots_router(rt: BotsRuntime) -> Router {
     } else if bench {
         tracing::warn!("bots_bench_route_not_compiled");
     }
-    bots_router_with(rt, bench)
+    // VM workspaces (P4): `/api/bots/vms`, on the supervisor's VM service.
+    let vms = rt.supervisor.vms();
+    bots_router_with(rt, bench).merge(crate::vm::vm_router(vms))
 }
 
 /// `bots_router`, la route de banc montée selon `bench` (sans effet hors `BENCH_COMPILED`).
@@ -1883,17 +1891,42 @@ mod tests {
         }
     }
 
-    /// M17: P1 has only the session workspace.
+    /// P4: a bot may work in a VM, but one VM is the workspace of one bot at most.
     #[tokio::test]
-    async fn patch_refuses_a_vm_workspace() {
+    async fn patch_workspace_to_used_vm_is_refused() {
         let (_d, t) = rig();
+        let mut b = test_bot("bot_b", "thread_b");
+        b.workspace = BotWorkspace::Vm {
+            vm_id: "vm_1".into(),
+        };
+        t.rt.store.create_bot(&b).unwrap();
         let uri = format!("/api/bots/{BOT}");
-        let vm = json!({"workspace": {"kind": "vm", "vmId": "vm_1"}});
-        let (s, v) = call(&t, "PATCH", &uri, Some(vm)).await;
-        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        let vm1 = json!({"workspace": {"kind": "vm", "vmId": "vm_1"}});
+        let (s, v) = call(&t, "PATCH", &uri, Some(vm1)).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+        assert_eq!(v["code"], "vm_in_use");
         assert_eq!(
             t.rt.store.get_bot(BOT).unwrap().unwrap().workspace,
             BotWorkspace::Session
+        );
+        // The bot that owns the VM may keep it; another VM is free.
+        let (s, _) = call(
+            &t,
+            "PATCH",
+            "/api/bots/bot_b",
+            Some(json!({"workspace": {"kind": "vm", "vmId": "vm_1"}})),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let vm2 = json!({"workspace": {"kind": "vm", "vmId": "vm_2"}});
+        let (s, v) = call(&t, "PATCH", &uri, Some(vm2)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["workspace"], json!({"kind": "vm", "vmId": "vm_2"}));
+        let bad = json!({"workspace": {"kind": "vm", "vmId": "../x"}});
+        let (s, v) = call(&t, "PATCH", &uri, Some(bad)).await;
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("bad_request"))
         );
         let session = json!({"workspace": {"kind": "session"}});
         assert_eq!(

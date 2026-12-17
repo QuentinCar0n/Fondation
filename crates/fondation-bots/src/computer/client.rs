@@ -269,12 +269,18 @@ pub fn helper_client_from_env() -> Arc<dyn HelperClient> {
 }
 
 fn control_request(tool: &str, args: Value) -> HelperRequest {
+    control_request_in(&BotWorkspace::Session, tool, args)
+}
+
+/// A control request for `workspace`: the helper relays `status`, `inspect`, `set_banner` and
+/// `reset_banners` of a VM workspace to that VM's guest helper (P4).
+fn control_request_in(workspace: &BotWorkspace, tool: &str, args: Value) -> HelperRequest {
     HelperRequest {
         id: uuid::Uuid::new_v4().to_string(),
         token: String::new(),
         tool: tool.to_string(),
         args,
-        workspace: BotWorkspace::Session,
+        workspace: workspace.clone(),
     }
 }
 
@@ -291,14 +297,41 @@ pub async fn status(client: &dyn HelperClient) -> Result<HelperStatus, HelperErr
     )
 }
 
+/// The status of `workspace`: for a VM, the guest helper's status with the host's stop state
+/// laid over it (`resumeRequested` always false).
+pub async fn status_in(
+    client: &dyn HelperClient,
+    workspace: &BotWorkspace,
+) -> Result<HelperStatus, HelperError> {
+    decode(
+        client
+            .call(control_request_in(workspace, CONTROL_STATUS, json!({})))
+            .await?,
+    )
+}
+
 /// Asks the helper about the element a tool call targets, without acting.
 pub async fn inspect(
     client: &dyn HelperClient,
     tool: &str,
     args: &Value,
 ) -> Result<InspectResult, HelperError> {
+    inspect_in(client, &BotWorkspace::Session, tool, args).await
+}
+
+/// [`inspect`] in `workspace` (a VM's guest describes its own screen).
+pub async fn inspect_in(
+    client: &dyn HelperClient,
+    workspace: &BotWorkspace,
+    tool: &str,
+    args: &Value,
+) -> Result<InspectResult, HelperError> {
     let body = json!({ "tool": tool, "args": args });
-    decode(client.call(control_request(CONTROL_INSPECT, body)).await?)
+    decode(
+        client
+            .call(control_request_in(workspace, CONTROL_INSPECT, body))
+            .await?,
+    )
 }
 
 #[cfg(test)]

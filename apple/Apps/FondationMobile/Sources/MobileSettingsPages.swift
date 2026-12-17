@@ -73,6 +73,7 @@ struct MobileGeneralSettings: View {
     @AppStorage("fondation.mobile.workingSection") private var workingSection = true
     @AppStorage("fondation.mobile.useLastProject") private var useLastProject = true
     @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+    @AppStorage(Haptics.settingKey) private var haptics = true // read by `Haptics` before every vibration
     @UIModeSetting private var uiMode
 
     static let languages: [(String, String, String?)] = [
@@ -85,7 +86,7 @@ struct MobileGeneralSettings: View {
         ("separate", "Keep separate", "Show every workspace as its own project."),
     ]
 
-    /// Section 2 General (plan, 3.1) : Language, Appearance, Voice, Send with. Le reste : avancé.
+    /// Section 2 General (plan, 3.1) : Language, Appearance, Voice, Send with, Haptics. Le reste : avancé.
     var body: some View {
         MSPage {
             MSSection {
@@ -104,6 +105,9 @@ struct MobileGeneralSettings: View {
                 MSChoiceGroup(options: [(true, "Return", "Return sends the message. Shift-Return inserts a new line."),
                                         (false, "Command-Return", "Return inserts a new line. Command-Return sends the message.")],
                               selection: enterSends) { enterSends = $0 }
+            }
+            MSSection("Feedback") {
+                MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
             if uiMode == .advanced {
                 MSSection("Project grouping") {
@@ -419,7 +423,6 @@ struct MSCodePreview: View {
 struct MobileChatSettings: View {
     @AppStorage("fondation.mobile.followUp") private var followUp = "queue"
     @AppStorage("fondation.mobile.resizeImages") private var resize = true
-    @AppStorage(Haptics.settingKey) private var haptics = true // read by `Haptics` before every vibration
     @AppStorage(W4OpenThreads.key) private var openAtLastMessage = false
     @AppStorage(MobileModelPickerPrefs.style) private var modelPicker = "full"
     @AppStorage(MobileModelPickerPrefs.chipLabel) private var chipLabel = ""
@@ -450,9 +453,6 @@ struct MobileChatSettings: View {
             }
             MSSection("Attachments", footer: "Up to 2000 px on the longest edge.") {
                 MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
-            }
-            MSSection("Feedback") {
-                MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
         }
     }

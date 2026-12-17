@@ -284,63 +284,6 @@ final class AttachmentUploads {
     }
 }
 
-/// Vignettes et lignes des envois en cours ou en échec, sous la même forme que AttachmentStrip.
-struct AttachmentUploadsStrip: View {
-    @Environment(\.colorScheme) private var scheme
-    let store: FondationStoreViewModel
-    @State private var uploads = AttachmentUploads.shared
-
-    var body: some View {
-        if !uploads.entries.isEmpty {
-            HStack(spacing: 8) {
-                ForEach(uploads.entries) { e in
-                    ZStack(alignment: .bottomLeading) {
-                        Group {
-                            if e.mime.hasPrefix("image/"), let img = NSImage(contentsOf: e.url) {
-                                Image(nsImage: img).resizable().scaledToFill()
-                            } else {
-                                Color.secondary.opacity(0.12)
-                                Image(systemName: "doc").foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.secondary.opacity(0.3)))
-                        .accessibilityLabel(e.name)
-                        if e.failed {
-                            Button { uploads.retry(e, store: store) } label: {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .frame(width: 20, height: 20)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(4)
-                            .help("Attach the interrupted file again or remove it")
-                            .accessibilityLabel("Retry upload for \(e.name)")
-                        } else {
-                            Text("Preparing")
-                                .font(.system(size: 10))
-                                .frame(maxWidth: .infinity)
-                                .background(.regularMaterial)
-                        }
-                    }
-                    .frame(width: 64, height: 64)
-                    .overlay(alignment: .topTrailing) {
-                        Button { uploads.remove(e) } label: {
-                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
-                                .frame(width: 18, height: 18).background(Color.black.opacity(0.6), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(4)
-                        .accessibilityLabel("Remove \(e.name)")
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// One row of the composer attach panel: neutral icon tile and a single-line title, like a native menu.
 /// The detail line is the hover tooltip, so rows never clip.
 private struct AttachPanelRow: View {

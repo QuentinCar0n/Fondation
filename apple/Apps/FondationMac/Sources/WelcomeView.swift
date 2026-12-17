@@ -1111,66 +1111,6 @@ struct AgentLogo: View {
     }
 }
 
-/// Étoile à rayons irréguliers façon Claude.
-struct ClaudeBurst: Shape {
-    func path(in r: CGRect) -> Path {
-        let c = CGPoint(x: r.midX, y: r.midY)
-        let R = min(r.width, r.height) / 2
-        let lens: [CGFloat] = [1.0, 0.82, 0.96, 0.78, 1.0, 0.86, 0.94, 0.8, 1.0, 0.84, 0.92, 0.79]
-        var p = Path()
-        for (i, l) in lens.enumerated() {
-            let a = CGFloat(i) / CGFloat(lens.count) * 2 * .pi - .pi / 2 + 0.12
-            p.move(to: CGPoint(x: c.x + cos(a) * R * 0.18, y: c.y + sin(a) * R * 0.18))
-            p.addLine(to: CGPoint(x: c.x + cos(a) * R * l, y: c.y + sin(a) * R * l))
-        }
-        return p
-    }
-}
-
-/// Logo façon OpenAI / Codex : anneau, hexagone central et six rayons en tourbillon.
-struct CodexBlossom: Shape {
-    func path(in r: CGRect) -> Path {
-        let s = min(r.width, r.height)
-        let c = CGPoint(x: r.midX, y: r.midY)
-        let ro = s * 0.46, ri = s * 0.2
-        var p = Path()
-        p.addEllipse(in: CGRect(x: c.x - ro, y: c.y - ro, width: ro * 2, height: ro * 2))
-        var hex: [CGPoint] = []
-        for i in 0..<6 {
-            let a = (CGFloat(i) * 60 + 30) * .pi / 180
-            hex.append(CGPoint(x: c.x + cos(a) * ri, y: c.y + sin(a) * ri))
-        }
-        p.addLines(hex + [hex[0]])
-        for (i, v) in hex.enumerated() {
-            let a = (CGFloat(i) * 60 + 30 + 100) * .pi / 180
-            let u = CGVector(dx: cos(a), dy: sin(a))
-            let px = v.x - c.x, py = v.y - c.y
-            let b = px * u.dx + py * u.dy
-            let t = -b + sqrt(max(0, b * b - (px * px + py * py - ro * ro)))
-            p.move(to: v)
-            p.addLine(to: CGPoint(x: v.x + u.dx * t, y: v.y + u.dy * t))
-        }
-        return p
-    }
-}
-
-/// Arche en cloche façon Antigravity.
-struct AntigravityArch: Shape {
-    func path(in r: CGRect) -> Path {
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
-        var p = Path()
-        p.move(to: pt(0.0, 0.88))
-        p.addCurve(to: pt(0.5, 0.0), control1: pt(0.2, 0.78), control2: pt(0.28, 0.0))
-        p.addCurve(to: pt(1.0, 0.88), control1: pt(0.72, 0.0), control2: pt(0.8, 0.78))
-        p.addQuadCurve(to: pt(0.74, 0.98), control: pt(0.9, 1.06))
-        p.addCurve(to: pt(0.5, 0.42), control1: pt(0.64, 0.8), control2: pt(0.58, 0.42))
-        p.addCurve(to: pt(0.26, 0.98), control1: pt(0.42, 0.42), control2: pt(0.36, 0.8))
-        p.addQuadCurve(to: pt(0.0, 0.88), control: pt(0.1, 1.06))
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// Petites icônes des agents "Add more agents" (couleur ; la ligne repliée les passe en gris).
 struct MiniAgentGlyph: View {
     let id: String

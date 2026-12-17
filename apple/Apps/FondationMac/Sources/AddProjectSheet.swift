@@ -51,18 +51,6 @@ enum AddProjectSource: String, CaseIterable, Identifiable {
     }
 }
 
-/// Entrées du menu "Add project" (à placer dans un `Menu { }` de la sidebar ou de l'accueil).
-struct AddProjectMenuItems: View {
-    let onPick: (AddProjectSource) -> Void
-    var body: some View {
-        Section("Sources") {
-            ForEach(AddProjectSource.shown) { s in
-                Button { onPick(s) } label: { Label(s.shownTitle, systemImage: s.icon) }
-            }
-        }
-    }
-}
-
 enum AddProjectDefaults {
     /// Dossier parent proposé par défaut : ~/Developer, ~/Projects, ~/Code, sinon le dossier personnel.
     static var parentFolder: String {

@@ -704,30 +704,6 @@ extension Array {
 }
 
 
-/// "+" discret (ou pastille de couleur) qui ouvre le choix de la couleur d'accent, comme T3.
-struct SProviderAccentButton: View {
-    @Environment(\.colorScheme) private var scheme
-    let hasAccent: Bool
-    @Binding var color: Color
-    let label: String
-    @State private var open = false
-    var body: some View {
-        Button { open = true } label: {
-            Group {
-                if hasAccent { Circle().fill(color).frame(width: 12, height: 12) }
-                else { LucideIcon(name: "plus", size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
-            }
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            ColorPicker("Accent color", selection: $color, supportsOpacity: false).padding(12)
-        }
-    }
-}
-
 /// Pastille de couleur du compte (ou « + » sans couleur) : ouvre l'éditeur d'apparence partagé
 /// (palette, couleur libre, libellé du badge, typographie, aperçu). Enregistré à la fermeture.
 struct SProviderAppearanceButton: View {

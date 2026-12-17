@@ -251,10 +251,6 @@ impl MuxSession {
         }
     }
 
-    pub fn current_epoch(&self) -> Option<u64> {
-        self.inner.lock().link.as_ref().map(|a| a.epoch)
-    }
-
     /// Ends the session: every stream closes (its writer task stops, the TCP socket to the
     /// daemon router shuts down) and stream readers stop sending.
     pub fn close(&self) {

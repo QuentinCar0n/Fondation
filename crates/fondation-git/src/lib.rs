@@ -543,22 +543,6 @@ impl GitService {
         Ok(wts)
     }
 
-    pub fn remove_worktree(&self, repo_root: &Path, worktree_path: &Path) -> Result<(), GitError> {
-        let _lock = self.worktree_locks.lock();
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(repo_root)
-            .args(["worktree", "remove", "--force"])
-            .arg(worktree_path)
-            .output()?;
-        if !out.status.success() {
-            return Err(GitError::Command(
-                String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            ));
-        }
-        Ok(())
-    }
-
     /// Parses unified git diff for the workspace (or against a specific ref) into DiffFile hunks.
     pub fn workspace_diff(&self, root: &Path) -> Result<Vec<DiffFile>, GitError> {
         self.diff_against(root, "HEAD")

@@ -11,6 +11,7 @@ struct BotChannelsSettings: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.botQuietFooters) private var quiet
 
     @State private var channels: BotChannelsDTO?
     @State private var loadError: BotChannelError?
@@ -35,7 +36,7 @@ struct BotChannelsSettings: View {
     static let fullDiskAccessURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
     var body: some View {
-        SSection("Channels", subtitle: "Talk to this bot from Telegram or Messages. Only the senders listed here reach it.") {
+        SSection(quiet ? "" : "Channels", subtitle: quiet ? "" : "Talk to this bot from Telegram or Messages. Only the senders listed here reach it.") {
             if let loadError, loadError.needsLocalToken || channels == nil {
                 SBlock { errorText(loadError.message) }
             } else if channels == nil {

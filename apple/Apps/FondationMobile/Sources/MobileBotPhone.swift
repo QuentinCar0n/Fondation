@@ -79,9 +79,7 @@ struct MobileBotPhonePage: View {
     /// Open cards of the bot's home thread, oldest first: no decision yet, and the thread still
     /// waits on them (its run awaits input, or the bot says it waits for an OK).
     static func openCards(_ bot: Bot, page: TimelinePage?) -> [TurnItem] {
-        guard let page, page.thread.id == bot.homeThreadId else { return [] }
-        guard page.thread.runState.isAwaitingInput || bot.status == .waitingApproval else { return [] }
-        return page.items.filter { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
+        BotApprovalQueue.openCards(bot, page: page)
     }
 
     // MARK: Header
@@ -185,21 +183,7 @@ struct MobileBotStatusLine: View {
     }
 
     static func text(bot: Bot, feed: BotTodayFeed?, waiting: Bool, allStopped: Bool, now: Date) -> (text: String, waiting: Bool) {
-        if allStopped || bot.status == .stopped { return ("Stopped", false) }
-        switch bot.status {
-        case .waitingApproval: return ("Waiting for you", true)
-        case .paused: return ("Paused", false)
-        case .blocked: return ("Needs attention", false)
-        default: break
-        }
-        if waiting { return ("Waiting for you", true) }
-        if bot.status == .working { return ("Working", false) }
-        guard let feed, feed.proactive.enabled, let at = feed.proactive.nextCheckAt else { return ("Idle", false) }
-        if feed.proactive.quietNow { return ("Asleep until \(BotProactiveText.clock(at))", false) }
-        let mins = Int(((Double(at) / 1000 - now.timeIntervalSince1970) / 60).rounded(.up))
-        if mins <= 0 { return ("Checking now", false) }
-        if mins < 60 { return ("Next check in \(mins) min", false) }
-        return ("Next check at \(BotProactiveText.clock(at))", false)
+        BotStatusLine.text(bot: bot, feed: feed, waiting: waiting, allStopped: allStopped, now: now)
     }
 }
 
@@ -369,11 +353,7 @@ struct MobileBotApp: Equatable {
 
     /// "com.apple.TextEdit" gives "TextEdit", "com.example.my-app" gives "My app".
     static func displayName(_ bundleId: String) -> String {
-        if let k = known[bundleId.lowercased()] { return k.0 }
-        guard let last = bundleId.split(separator: ".").last, !last.isEmpty else { return bundleId }
-        var name = last.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-        if let first = name.first, first.isLowercase { name = first.uppercased() + name.dropFirst() }
-        return name
+        BotAppName.displayName(bundleId)
     }
 
     /// The app an approval's action names: a bundle ID in its text, or a known Apple app's name.

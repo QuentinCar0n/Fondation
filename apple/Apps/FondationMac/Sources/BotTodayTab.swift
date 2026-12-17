@@ -539,43 +539,16 @@ extension View {
     }
 }
 
-/// "✦ Proactive · next check in 12 min" in the bot's header; ticks every 30 seconds.
-struct ProactivePill: View {
-    let feed: BotTodayFeed
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            HStack(spacing: 5) {
-                Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 10, weight: .bold))
-                Text(BotProactiveText.pill(feed, now: context.date)).font(.system(size: 12, weight: .semibold))
-                    .contentTransition(.numericText())
-            }
-            .foregroundStyle(BotProactiveStyle.pinkText(scheme))
-            .padding(.horizontal, 10).frame(height: 24)
-            .background(Capsule().fill(BotProactiveStyle.pink.opacity(scheme == .dark ? 0.16 : 0.1)))
-            .overlay(Capsule().strokeBorder(BotProactiveStyle.pink.opacity(0.4), lineWidth: 1))
-        }
-        .help(feed.proactive.quietNow ? "Quiet hours: the bot checks again when they end"
-              : "The bot checks in every \(feed.proactive.heartbeatMinutes) minutes and only writes when something deserves you")
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// "✦ Proactive" above a reply the bot wrote on its own initiative, in its home thread.
+/// "On its own", in gray, above a reply the bot wrote on its own initiative, in its home thread.
 struct ProactiveMessageBadge: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: BotProactiveStyle.sparkle).font(.system(size: 9, weight: .bold))
-            Text("Proactive").font(.system(size: 11, weight: .semibold))
-        }
-        .foregroundStyle(BotProactiveStyle.pinkText(scheme))
-        .padding(.horizontal, 7).frame(height: 18)
-        .background(Capsule().fill(BotProactiveStyle.pink.opacity(scheme == .dark ? 0.14 : 0.09)))
-        .padding(.bottom, -10)
-        .accessibilityLabel("Written by the bot on its own initiative")
-        .help("The bot wrote this on its own, during a check")
+        Text("On its own")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(T3.textMuted(scheme))
+            .padding(.bottom, -8)
+            .accessibilityLabel("Written by the bot on its own initiative")
+            .help("The bot wrote this on its own, during a check")
     }
 }

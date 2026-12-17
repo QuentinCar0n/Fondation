@@ -630,7 +630,8 @@ struct MobileScreensCameraGate: ViewModifier {
                     scanning = false
                     denied = true
                 case .notDetermined:
-                    AVCaptureDevice.requestAccess(for: .video) { ok in
+                    // Bloc appelé sur une file quelconque : `@Sendable` pour qu'il n'hérite pas du main actor (sinon plantage Swift 6).
+                    AVCaptureDevice.requestAccess(for: .video) { @Sendable ok in
                         Task { @MainActor in if !ok { scanning = false; denied = true } }
                     }
                 default: break

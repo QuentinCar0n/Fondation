@@ -157,7 +157,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "schedule_task",
-        description: "Create or update a scheduled recurring task.",
+        description: "Create a scheduled recurring task (an existing id is refused). It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
         eager: false,
     },
     ToolSpec {
@@ -273,7 +273,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "project",
         name: "t3_thread_launch",
-        description: "Launch a new thread with an initial prompt.",
+        description: "Launch a new thread with an initial prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
         eager: false,
     },
     ToolSpec {

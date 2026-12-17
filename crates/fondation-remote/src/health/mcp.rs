@@ -13,11 +13,15 @@ use axum::response::{IntoResponse, Response};
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use serde_json::{Value, json};
 
-use super::{CATEGORIES, HealthStore, Read, category, period, store_of, summarize, today};
+use super::{
+    CATEGORIES, HealthStore, Read, SummaryRefusal, SummaryRequest, category, read_summary, store_of,
+};
 use crate::{FondationRuntime, now_ms};
 
 pub const SERVER_NAME: &str = "fondation-health";
 pub const NOTE: &str = "Fondation Health: the user shared daily summaries of their Apple Health data (read only) through the `fondation-health` MCP tools. Call health_categories to see what you may read, then health_summary for a category and range. Only read health data when the user's request is about their health or fitness. Every read is shown to the user. You are not a doctor: describe trends and suggest seeing a clinician for medical concerns; never diagnose.";
+
+const OFF_TEXT: &str = "Health is off in Fondation. The user can turn it on in the Health section.";
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/health/{thread_id}")
@@ -97,10 +101,7 @@ pub fn call(store: &HealthStore, thread_id: &str, name: &str, args: &Value) -> V
     };
     if !store.enabled() {
         log(Vec::new(), String::new(), false);
-        return text_result(
-            &json!("Health is off in Fondation. The user can turn it on in the Health section."),
-            true,
-        );
+        return text_result(&json!(OFF_TEXT), true);
     }
     let allowed = store.allowed_categories();
     match name {
@@ -128,42 +129,27 @@ pub fn call(store: &HealthStore, thread_id: &str, name: &str, args: &Value) -> V
             )
         }
         "health_summary" => {
-            let range = arg(args, "range").unwrap_or("7d").to_string();
-            let p = match period(&range, arg(args, "from"), arg(args, "to"), today()) {
-                Ok(p) => p,
-                Err(e) => return text_result(&json!(e), true),
+            let req = SummaryRequest {
+                range: arg(args, "range"),
+                from: arg(args, "from"),
+                to: arg(args, "to"),
+                category: arg(args, "category"),
+                granularity: arg(args, "granularity"),
             };
-            let granularity =
-                arg(args, "granularity").filter(|g| ["day", "week", "month"].contains(g));
-            let requested: Vec<&str> = match arg(args, "category") {
-                Some(id) => {
-                    if category(id).is_none() {
-                        return text_result(&json!(format!("Unknown category {id}.")), true);
-                    }
-                    if !allowed.contains(&id) {
-                        log(vec![id.to_string()], range, false);
-                        return text_result(
-                            &json!(format!(
-                                "The user has not allowed agents to read {id}. They can allow it in Health, Accounts."
-                            )),
-                            true,
-                        );
-                    }
-                    vec![id]
+            match read_summary(store, Some(thread_id), name, req) {
+                Ok(v) => text_result(&v, false),
+                Err(SummaryRefusal::Off) => text_result(&json!(OFF_TEXT), true),
+                Err(SummaryRefusal::NotAllowed(id)) => text_result(
+                    &json!(format!(
+                        "The user has not allowed agents to read {id}. They can allow it in Health, Accounts."
+                    )),
+                    true,
+                ),
+                Err(SummaryRefusal::UnknownCategory(id)) => {
+                    text_result(&json!(format!("Unknown category {id}.")), true)
                 }
-                None => allowed.clone(),
-            };
-            log(
-                requested.iter().map(|c| c.to_string()).collect(),
-                range,
-                true,
-            );
-            let list: Vec<Value> = requested
-                .iter()
-                .filter_map(|id| category(id))
-                .map(|c| summarize(c, &store.days(c.id), p, granularity))
-                .collect();
-            text_result(&json!({ "summaries": list }), false)
+                Err(SummaryRefusal::BadRange(e)) => text_result(&json!(e), true),
+            }
         }
         other => text_result(&json!(format!("Unknown tool {other}.")), true),
     }

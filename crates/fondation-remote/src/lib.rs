@@ -3077,6 +3077,23 @@ async fn api_terminal_statuses(
     Ok(Json(json!({ "terminals": rows })))
 }
 
+/// 400 for a terminal size past `fondation_pty::MAX_COLS` x `MAX_ROWS` (the PTY layer clamps
+/// too, for the WebSocket paths).
+fn terminal_size_ok(cols: u16, rows: u16) -> Result<(), (StatusCode, String)> {
+    if fondation_pty::size_in_bounds(cols, rows) {
+        return Ok(());
+    }
+    tracing::warn!(cols, rows, "terminal_size_refused");
+    Err((
+        StatusCode::BAD_REQUEST,
+        format!(
+            "Terminal size must be at most {} columns and {} rows.",
+            fondation_pty::MAX_COLS,
+            fondation_pty::MAX_ROWS
+        ),
+    ))
+}
+
 #[derive(Deserialize)]
 struct OpenTerminalReq {
     terminal_id: String,
@@ -3090,13 +3107,10 @@ async fn api_open_terminal(
     Json(req): Json<OpenTerminalReq>,
 ) -> Result<Json<TerminalSnapshot>, (StatusCode, String)> {
     let cwd = req.cwd.unwrap_or_else(|| ".".into());
+    let (cols, rows) = (req.cols.unwrap_or(100), req.rows.unwrap_or(28));
+    terminal_size_ok(cols, rows)?;
     rt.pty
-        .open(
-            req.terminal_id.clone(),
-            &cwd,
-            req.cols.unwrap_or(100),
-            req.rows.unwrap_or(28),
-        )
+        .open(req.terminal_id.clone(), &cwd, cols, rows)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
     rt.pty
         .snapshot(&req.terminal_id)
@@ -3141,6 +3155,7 @@ async fn api_terminal_resize(
     AxumPath(terminal_id): AxumPath<String>,
     Json(req): Json<ResizeTerminalReq>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    terminal_size_ok(req.cols, req.rows)?;
     rt.pty
         .resize(&terminal_id, req.cols, req.rows)
         .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
@@ -3879,6 +3894,7 @@ async fn handle_ws(
                         cols,
                         rows,
                     } => {
+                        // Sizes past the bounds are clamped by the PTY layer.
                         let resp = match rt.pty.open(terminal_id.clone(), &cwd, cols, rows) {
                             Ok(()) => match rt.pty.snapshot(&terminal_id) {
                                 Ok(snapshot) => FramePayload::TerminalSnapshotData { snapshot },
@@ -3903,6 +3919,7 @@ async fn handle_ws(
                         cols,
                         rows,
                     } => {
+                        // Clamped to `fondation_pty::MAX_COLS` x `MAX_ROWS` by the PTY layer.
                         let _ = rt.pty.resize(&terminal_id, cols, rows);
                     }
                     FramePayload::TerminalClose { terminal_id } => {
@@ -4207,6 +4224,52 @@ mod tests {
         ));
         assert_eq!(row["hasRunningSubprocess"], false);
         rt.pty.close("term_status_route");
+    }
+
+    #[tokio::test]
+    async fn terminal_routes_refuse_oversized_terminals() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        let post = |uri: &str, body: Value| {
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap()
+        };
+        let app = build_router(Arc::clone(&rt));
+        let open = json!({ "terminal_id": "term_big", "cols": 65535, "rows": 65535 });
+        let resp = app
+            .clone()
+            .oneshot(post("/api/terminals", open))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert!(rt.pty.snapshot("term_big").is_err(), "no terminal opened");
+        rt.pty.open("term_resize".into(), ".", 40, 10).unwrap();
+        let big = json!({ "cols": 2000, "rows": 24 });
+        let resp = app
+            .clone()
+            .oneshot(post("/api/terminals/term_resize/resize", big))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let snap = rt.pty.snapshot("term_resize").unwrap();
+        assert_eq!((snap.cols, snap.rows), (40, 10));
+        let ok = json!({ "cols": 120, "rows": 40 });
+        let resp = app
+            .oneshot(post("/api/terminals/term_resize/resize", ok))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let snap = rt.pty.snapshot("term_resize").unwrap();
+        assert_eq!((snap.cols, snap.rows), (120, 40));
+        rt.pty.close("term_resize");
     }
 
     #[tokio::test]

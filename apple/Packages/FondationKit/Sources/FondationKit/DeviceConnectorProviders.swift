@@ -271,17 +271,32 @@ public final class DeviceConnectorProviders {
             : events.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: lists)
         let iso = Self.iso
         let rows: [ReminderRow] = await withCheckedContinuation { c in
-            events.fetchReminders(matching: pred) { found in
-                let mapped = (found ?? []).map { r in
-                    ReminderRow(title: r.title ?? "",
-                                due: r.dueDateComponents?.date.map { iso.string(from: $0) },
-                                completed: r.isCompleted, priority: r.priority, list: r.calendar?.title ?? "")
-                }
-                c.resume(returning: mapped)
-            }
+            Self.fetchReminderRows(store: events, predicate: pred, iso: iso, into: c)
         }
         let out = Array(rows.prefix(limit))
         return RemindersResult(count: out.count, reminders: out)
+    }
+
+    /// EventKit appelle le bloc sur sa propre file (`com.apple.eventkit.reminders.search`) :
+    /// formé dans cette classe `@MainActor`, il hériterait de l'isolation main actor et le
+    /// contrôle d'isolation de Swift 6 ferait planter l'app. Fonction `nonisolated`, bloc
+    /// `@Sendable` qui ne capture que des valeurs Sendable.
+    nonisolated private static func fetchReminderRows(store: EKEventStore, predicate: NSPredicate, iso: ISO8601DateFormatter,
+                                                      into c: CheckedContinuation<[ReminderRow], Never>) {
+        let options = iso.formatOptions, zone = iso.timeZone
+        let done: @Sendable ([EKReminder]?) -> Void = { found in
+            // ISO8601DateFormatter n'est pas Sendable : copie locale dans le bloc.
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = options
+            iso.timeZone = zone
+            let mapped = (found ?? []).map { r in
+                ReminderRow(title: r.title ?? "",
+                            due: r.dueDateComponents?.date.map { iso.string(from: $0) },
+                            completed: r.isCompleted, priority: r.priority, list: r.calendar?.title ?? "")
+            }
+            c.resume(returning: mapped)
+        }
+        _ = store.fetchReminders(matching: predicate, completion: done)
     }
 
     struct ContactRow: Encodable, Sendable { let name: String; let organization: String?; let emails: [String]?; let phones: [String]? }

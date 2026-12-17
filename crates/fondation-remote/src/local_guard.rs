@@ -39,9 +39,36 @@ use serde_json::json;
 pub const TOKEN_FILE: &str = "api-token";
 
 /// Marks requests that reach the daemon through the Noise-authenticated Fondation Connect
-/// tunnel (relay or LAN direct path). Only `cloud_relay`'s private tunnel listener sets it.
+/// tunnel (relay or LAN direct path). Only `cloud_relay`'s private tunnel listener sets it, and
+/// only for a connection it opened itself or one that carries [`tunnel_secret`].
 #[derive(Debug, Clone, Copy)]
 pub struct TunnelPeer;
+
+/// Header that marks the daemon's own requests to its tunnel listener (held webhooks). Its value
+/// is [`tunnel_secret`], so another local process that connects to that loopback port cannot
+/// pass as the tunnel.
+pub const TUNNEL_SECRET_HEADER: &str = "x-fondation-tunnel-secret";
+
+/// Random secret of this daemon process, never written anywhere and never logged.
+pub fn tunnel_secret() -> &'static str {
+    static SECRET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SECRET.get_or_init(|| {
+        let bytes: [u8; 32] = rand::random();
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
+/// True when `req` carries [`tunnel_secret`] in [`TUNNEL_SECRET_HEADER`]. The header is removed
+/// either way, so no route and no log sees it.
+pub fn take_tunnel_secret(req: &mut Request) -> bool {
+    let ok = req
+        .headers()
+        .get(TUNNEL_SECRET_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| constant_eq(v.trim().as_bytes(), tunnel_secret().as_bytes()));
+    req.headers_mut().remove(TUNNEL_SECRET_HEADER);
+    ok
+}
 
 /// The paired device behind a tunnel request: its Fondation Connect id and name. Set by
 /// `cloud_relay`'s tunnel listener from the mux session that opened the stream; absent for the
@@ -50,11 +77,24 @@ pub struct TunnelPeer;
 pub struct TunnelDevice {
     pub id: String,
     pub name: String,
+    /// Platform the account reports for the device (`ios`, `ipados`, `macos`...), may be empty.
+    pub platform: String,
 }
 
-pub async fn mark_tunnel(mut req: Request, next: Next) -> Response {
+/// Marks every request as a tunnel request, without any check. Tests only: the daemon's tunnel
+/// listener marks a connection only once it knows the connection is its own
+/// (`cloud_relay::mark_tunnel_peer`).
+#[cfg(test)]
+pub(crate) async fn mark_tunnel(mut req: Request, next: Next) -> Response {
     req.extensions_mut().insert(TunnelPeer);
     next.run(req).await
+}
+
+/// Runs the route as if the guard had let the request in with the API token (tests of routes
+/// that need it).
+#[cfg(test)]
+pub(crate) async fn assume_token(req: Request, next: Next) -> Response {
+    REQUEST_AUTH.scope(RequestAuth::Token, next.run(req)).await
 }
 
 /// How the guard let the request in progress through, for checks further down the stack (the
@@ -769,6 +809,28 @@ mod tests {
             }),
             Ok(())
         );
+    }
+
+    #[test]
+    fn tunnel_secret_is_checked_and_stripped() {
+        let req = |v: Option<&str>| {
+            let mut b = Request::builder().uri("/api/hooks/x");
+            if let Some(v) = v {
+                b = b.header(TUNNEL_SECRET_HEADER, v);
+            }
+            b.body(axum::body::Body::empty()).unwrap()
+        };
+        assert_eq!(tunnel_secret().len(), 64);
+        assert_eq!(tunnel_secret(), tunnel_secret());
+        let mut good = req(Some(tunnel_secret()));
+        assert!(take_tunnel_secret(&mut good));
+        assert!(!good.headers().contains_key(TUNNEL_SECRET_HEADER));
+        let mut bad = req(Some(
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        ));
+        assert!(!take_tunnel_secret(&mut bad));
+        assert!(!bad.headers().contains_key(TUNNEL_SECRET_HEADER));
+        assert!(!take_tunnel_secret(&mut req(None)));
     }
 
     #[test]

@@ -16,6 +16,17 @@ struct HelperEventGuardTests {
         #expect(!HelperEventGuard.isHelper(userData: nil))
     }
 
+    /// Remote desktop input ("FDSK", `DesktopInputMarker` in the helper) is refused too: a viewer
+    /// must not answer an approval or a consent.
+    @Test func remoteDesktopMarkerIsRefused() throws {
+        #expect(HelperEventGuard.remoteDesktopMarker == 0x4644_534B)
+        #expect(HelperEventGuard.isHelper(userData: 0x4644_534B))
+        let remote = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                                          mouseCursorPosition: .zero, mouseButton: .left))
+        remote.setIntegerValueField(.eventSourceUserData, value: 0x4644_534B)
+        #expect(HelperEventGuard.shouldIgnore(current: NSEvent(cgEvent: remote)))
+    }
+
     @Test func readsTheMarkerFromAnEvent() throws {
         let marked = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
                                           mouseCursorPosition: .zero, mouseButton: .left))

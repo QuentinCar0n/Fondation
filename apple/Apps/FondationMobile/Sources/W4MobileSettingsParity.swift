@@ -220,7 +220,8 @@ final class W4RawAudio {
 
     private func start() {
         error = nil
-        AVAudioApplication.requestRecordPermission { granted in
+        // Bloc appelé sur une file quelconque : `@Sendable` pour qu'il n'hérite pas du main actor (sinon plantage Swift 6).
+        AVAudioApplication.requestRecordPermission { @Sendable granted in
             Task { @MainActor in
                 guard granted else { self.error = "Turn on microphone access for Fondation in Settings to use voice input."; return }
                 self.begin()

@@ -180,6 +180,8 @@ pub struct Page {
     last_frame: Mutex<Option<Frame>>,
     recording: Mutex<Option<Recording>>,
     seq: std::sync::atomic::AtomicU64,
+    /// Where the `upload` action may take files from (`set_upload_roots`). Empty: nowhere.
+    upload_roots: Mutex<Vec<PathBuf>>,
 }
 
 pub fn now_iso() -> String {
@@ -190,27 +192,72 @@ pub fn now_iso() -> String {
 }
 
 /// T3 `URL_GUIDANCE`: absolute http(s) URL, or a bare host (https; http for loopback).
+/// Nothing else: `file:` would read local files and `data:`, `javascript:`, `chrome:`,
+/// `blob:`, `view-source:` and the like are not web pages an agent should open.
 pub fn normalize_url(raw: &str) -> Result<String, String> {
     let s = raw.trim();
     if s.is_empty() {
         return Err("URL is empty.".into());
     }
-    if s == "about:blank"
-        || s.starts_with("http://")
-        || s.starts_with("https://")
-        || s.starts_with("data:")
-        || s.starts_with("file://")
-    {
+    let lower = s.to_ascii_lowercase();
+    if lower == "about:blank" {
+        return Ok("about:blank".into());
+    }
+    if lower.starts_with("http://") || lower.starts_with("https://") {
         return Ok(s.to_string());
     }
-    let lower = s.to_ascii_lowercase();
-    if s.contains("://") || lower.starts_with("javascript:") {
-        return Err(format!("Only http(s) URLs can be opened: {s}"));
+    let refused = || Err(format!("Only http(s) URLs can be opened: {s}"));
+    if s.contains("://") || s.starts_with("//") {
+        return refused();
+    }
+    // `scheme:rest` with a scheme that is not a host name (`localhost:3000` is a host).
+    if let Some((scheme, rest)) = lower.split_once(':') {
+        let port_like = rest
+            .split('/')
+            .next()
+            .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        let scheme_like = scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.');
+        if scheme_like && !port_like {
+            return refused();
+        }
     }
     let host = s.split(['/', ':']).next().unwrap_or("");
     let loopback =
         host == "localhost" || host.starts_with("127.") || host == "[::1]" || host == "0.0.0.0";
     Ok(format!("{}://{s}", if loopback { "http" } else { "https" }))
+}
+
+/// Paths an agent may attach with the `upload` action: regular files under one of `roots`
+/// once symlinks and `..` are resolved. Returns the canonical paths, which the page gets.
+pub fn confine_upload_paths(paths: &[String], roots: &[PathBuf]) -> Result<Vec<String>, String> {
+    if paths.is_empty() {
+        return Err("Provide paths.".into());
+    }
+    let roots: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|r| std::fs::canonicalize(r).ok())
+        .collect();
+    paths
+        .iter()
+        .map(|p| {
+            let refused = || {
+                format!("Only files of this thread's project or attachments can be uploaded: {p}")
+            };
+            if !Path::new(p).is_absolute() {
+                return Err(refused());
+            }
+            let real = std::fs::canonicalize(p).map_err(|_| format!("No such file: {p}"))?;
+            if !real.is_file() {
+                return Err(format!("No such file: {p}"));
+            }
+            if !roots.iter().any(|r| real.starts_with(r)) {
+                return Err(refused());
+            }
+            real.into_os_string().into_string().map_err(|_| refused())
+        })
+        .collect()
 }
 
 impl Page {
@@ -248,6 +295,7 @@ impl Page {
             last_frame: Mutex::new(None),
             recording: Mutex::new(None),
             seq: std::sync::atomic::AtomicU64::new(1),
+            upload_roots: Mutex::new(Vec::new()),
         });
         // Event loop before enabling domains so no event is missed.
         let events = cdp.subscribe();
@@ -1037,7 +1085,9 @@ impl Page {
                     Ok(json!({ "dragged": true }))
                 }
                 "upload" => {
-                    let paths: Vec<String> = args["paths"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                    let asked: Vec<String> = args["paths"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                    let roots = self.upload_roots.lock().clone();
+                    let paths = confine_upload_paths(&asked, &roots)?;
                     self.upload(&paths, args["locator"].as_str().or_else(|| args["selector"].as_str())).await?;
                     Ok(json!({ "uploaded": paths.len() }))
                 }
@@ -1045,6 +1095,12 @@ impl Page {
             }
         })
         .await
+    }
+
+    /// Folders the agent's `upload` action may read (the thread's workspace, attachments).
+    /// `Page::upload` itself, the user's own picker answer, is not confined.
+    pub fn set_upload_roots(&self, roots: Vec<PathBuf>) {
+        *self.upload_roots.lock() = roots;
     }
 
     pub async fn press(&self, key: &str, modifiers: i64) -> Result<(), String> {
@@ -1705,6 +1761,79 @@ mod tests {
         );
         assert!(normalize_url("javascript:alert(1)").is_err());
         assert!(normalize_url("ftp://x").is_err());
+        assert_eq!(normalize_url("about:blank").unwrap(), "about:blank");
+        assert_eq!(
+            normalize_url("HTTPS://Example.com/a").unwrap(),
+            "HTTPS://Example.com/a"
+        );
+        assert_eq!(
+            normalize_url("localhost:3000").unwrap(),
+            "http://localhost:3000"
+        );
+    }
+
+    #[test]
+    fn local_and_script_urls_are_refused() {
+        for url in [
+            "file:///Users/me/.ssh/id_ed25519",
+            "FILE:///etc/passwd",
+            "file:/etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "Data:text/plain,x",
+            "javascript:alert(1)",
+            " JavaScript:alert(1)",
+            "chrome://settings",
+            "chrome:settings",
+            "chrome-extension://abc/x.html",
+            "devtools://devtools/bundled/inspector.html",
+            "view-source:https://example.com",
+            "blob:https://example.com/uuid",
+            "filesystem:https://example.com/temporary/x",
+            "about:config",
+            "vbscript:x",
+            "//evil.example/x",
+        ] {
+            assert!(normalize_url(url).is_err(), "{url} should be refused");
+        }
+    }
+
+    #[test]
+    fn uploads_stay_inside_the_roots() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let ok = root.path().join("photo.png");
+        std::fs::write(&ok, b"png").unwrap();
+        let secret = outside.path().join("id_ed25519");
+        std::fs::write(&secret, b"key").unwrap();
+        std::fs::create_dir(root.path().join("sub")).unwrap();
+        let roots = vec![root.path().to_path_buf()];
+        let s = |p: &Path| p.display().to_string();
+
+        let got = confine_upload_paths(&[s(&ok)], &roots).unwrap();
+        assert_eq!(got, vec![s(&std::fs::canonicalize(&ok).unwrap())]);
+
+        // Outside every root, through `..`, relative, a folder, no roots at all.
+        assert!(confine_upload_paths(&[s(&secret)], &roots).is_err());
+        let dotdot = root
+            .path()
+            .join("sub/../..")
+            .join(outside.path().file_name().unwrap())
+            .join("id_ed25519");
+        assert!(confine_upload_paths(&[s(&dotdot)], &roots).is_err());
+        assert!(confine_upload_paths(&["photo.png".into()], &roots).is_err());
+        assert!(confine_upload_paths(&[s(&root.path().join("sub"))], &roots).is_err());
+        assert!(confine_upload_paths(&[s(&ok)], &[]).is_err());
+        assert!(confine_upload_paths(&[], &roots).is_err());
+        // One bad path refuses the whole upload.
+        assert!(confine_upload_paths(&[s(&ok), s(&secret)], &roots).is_err());
+
+        // A symlink inside the root that points outside it.
+        #[cfg(unix)]
+        {
+            let link = root.path().join("innocent.txt");
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            assert!(confine_upload_paths(&[s(&link)], &roots).is_err());
+        }
     }
 
     #[test]

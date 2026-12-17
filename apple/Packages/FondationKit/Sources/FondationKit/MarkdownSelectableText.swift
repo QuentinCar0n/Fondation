@@ -140,7 +140,10 @@ struct SelectableMarkdownText: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
-            guard let url, let openURL else { return false }
+            guard let url else { return false }
+            // Schéma non autorisé (fondation://auth, autre app) : clic absorbé, rien ne s'ouvre.
+            guard MarkdownView.isAllowedLink(url) else { return true }
+            guard let openURL else { return false }
             openURL(url)
             return true
         }

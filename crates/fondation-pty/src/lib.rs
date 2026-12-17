@@ -12,6 +12,21 @@ use vte::{Params, Parser, Perform};
 
 const MAX_SCROLLBACK: usize = 2000;
 
+/// Largest terminal the daemon serves. The grid holds `rows x cols` cells, so a client size
+/// of 65535 x 65535 would ask for about 17 GB; every size is clamped to these bounds.
+pub const MAX_COLS: u16 = 1000;
+pub const MAX_ROWS: u16 = 500;
+
+/// `cols` and `rows` within `1..=MAX_COLS` and `1..=MAX_ROWS`.
+pub fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
+    (cols.clamp(1, MAX_COLS), rows.clamp(1, MAX_ROWS))
+}
+
+/// True when a client size needs no clamping above (0 still counts as in bounds: it means 1).
+pub fn size_in_bounds(cols: u16, rows: u16) -> bool {
+    cols <= MAX_COLS && rows <= MAX_ROWS
+}
+
 #[derive(Debug, Error)]
 pub enum PtyError {
     #[error("pty spawn error: {0}")]
@@ -44,8 +59,8 @@ struct ScreenGrid {
 
 impl ScreenGrid {
     fn new(cols: u16, rows: u16) -> Self {
-        let c = cols.max(1) as usize;
-        let r = rows.max(1) as usize;
+        let (cols, rows) = clamp_size(cols, rows);
+        let (c, r) = (cols as usize, rows as usize);
         Self {
             cols: c,
             rows: r,
@@ -58,8 +73,8 @@ impl ScreenGrid {
     }
 
     fn resize(&mut self, cols: u16, rows: u16) {
-        let c = cols.max(1) as usize;
-        let r = rows.max(1) as usize;
+        let (cols, rows) = clamp_size(cols, rows);
+        let (c, r) = (cols as usize, rows as usize);
         self.cols = c;
         self.rows = r;
         self.cells.resize(r, vec![' '; c]);
@@ -472,6 +487,7 @@ impl PtyManager {
         if self.sessions.lock().contains_key(&terminal_id) {
             return Ok(());
         }
+        let (cols, rows) = clamp_size(cols, rows);
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -622,6 +638,7 @@ impl PtyManager {
             .get(terminal_id)
             .cloned()
             .ok_or_else(|| PtyError::NotFound(terminal_id.to_string()))?;
+        let (cols, rows) = clamp_size(cols, rows);
         s.master
             .lock()
             .resize(PtySize {
@@ -772,6 +789,39 @@ mod tests {
             "the foreground job outlived the manager"
         );
         assert!(gone_within(shell, 5), "the shell outlived the manager");
+    }
+
+    #[test]
+    fn sizes_are_clamped_to_the_bounds() {
+        assert_eq!(clamp_size(0, 0), (1, 1));
+        assert_eq!(clamp_size(100, 28), (100, 28));
+        assert_eq!(clamp_size(u16::MAX, u16::MAX), (MAX_COLS, MAX_ROWS));
+        assert!(size_in_bounds(0, 0));
+        assert!(size_in_bounds(MAX_COLS, MAX_ROWS));
+        assert!(!size_in_bounds(MAX_COLS + 1, 10));
+        assert!(!size_in_bounds(10, MAX_ROWS + 1));
+        // The grid never allocates past the bounds, at creation or on resize.
+        let mut g = ScreenGrid::new(u16::MAX, u16::MAX);
+        assert_eq!((g.cols, g.rows), (MAX_COLS as usize, MAX_ROWS as usize));
+        assert_eq!(g.cells.len(), MAX_ROWS as usize);
+        g.resize(80, 24);
+        assert_eq!((g.cols, g.rows), (80, 24));
+        g.resize(u16::MAX, u16::MAX);
+        assert_eq!(g.cells.len(), MAX_ROWS as usize);
+        assert!(g.cells.iter().all(|r| r.len() == MAX_COLS as usize));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn manager_clamps_open_and_resize() {
+        let m = PtyManager::default();
+        m.open("t_big".into(), ".", u16::MAX, u16::MAX).unwrap();
+        let snap = m.snapshot("t_big").unwrap();
+        assert_eq!((snap.cols, snap.rows), (MAX_COLS, MAX_ROWS));
+        m.resize("t_big", 0, u16::MAX).unwrap();
+        let snap = m.snapshot("t_big").unwrap();
+        assert_eq!((snap.cols, snap.rows), (1, MAX_ROWS));
+        m.close("t_big");
     }
 
     #[test]

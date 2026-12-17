@@ -203,7 +203,7 @@ struct AccountConnectSettingsPage: View {
                 if account.providers.github {
                     SButton("Sign in with GitHub", systemImage: AccountProviderStyle.iconToken("github")) {
                         Task {
-                            guard let back = try? await auth.webSignIn(account.api.githubStartURL) else { return }
+                            guard let back = try? await auth.webSignIn(account.beginGitHubSignIn()) else { return }
                             await account.handle(url: back)
                         }
                     }
@@ -347,7 +347,7 @@ struct AccountConnectSettingsPage: View {
             }
             SRow("Require approval for new Fondation Connect devices", "Devices that sign in to your Fondation account wait until someone already connected here approves them."
                  + (store.serverBinding(\.requireDeviceApproval, fallback: false).wrappedValue ? "" : " Approval for new devices is off, so a revoked device can connect again by signing in.")) {
-                SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false), label: "Require approval for new Fondation Connect devices")
+                SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false).ignoringHelperInput(), label: "Require approval for new Fondation Connect devices")
             }
         }
     }
@@ -363,8 +363,17 @@ struct AccountConnectSettingsPage: View {
                             Text(h.code).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
                             SMuted("Add it only if the machine shows this code.")
                             Spacer()
-                            SSmallButton("Reject", destructive: true) { Task { await account.rejectHostRequest(h) } }
-                            SSmallButton("Add machine", prominent: true) { Task { await account.approveHostRequest(h) } }
+                            SSmallButton("Reject", destructive: true) {
+                                guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                                Task { await account.rejectHostRequest(h) }
+                            }
+                            SSmallButton("Add machine", prominent: true) {
+                                guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                                Task {
+                                    guard await OwnerAuthentication.confirm(reason: "add \(h.name) to your Fondation account") else { return }
+                                    await account.approveHostRequest(h)
+                                }
+                            }
                         }
                     }
                 }
@@ -434,8 +443,19 @@ struct AccountConnectSettingsPage: View {
         if let d = m.device, m.isPending {
             HStack(spacing: 8) {
                 SMuted(d.approvalCode, mono: true)
-                SSmallButton("Deny", destructive: true) { Task { await account.deny(d) } }
-                SSmallButton("Approve", prominent: true) { Task { await account.approve(d) } }
+                // [notices] Answered through the notice center: banner, bell and notification follow.
+                SSmallButton("Deny", destructive: true) {
+                    guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                    Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.deny.id) { await account.deny(d) } }
+                }
+                SSmallButton("Approve", prominent: true) {
+                    // Helper or remote desktop click: nothing. Otherwise Touch ID first (NoticeCenter.confirmOwner).
+                    guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                    Task {
+                        await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id,
+                                                         kind: .deviceApproval) { await account.approve(d) }
+                    }
+                }
             }
         } else {
             let canRevoke = m.device.map { !$0.isCurrent && $0.id != account.profile?.rootDeviceID } ?? false
@@ -620,7 +640,11 @@ struct MacAccountLinkSheet: View {
                 SSmallButton("Cancel") { dismiss() }
                 if let h = candidate {
                     SSmallButton("Link machine", prominent: true) {
-                        Task { if await account.approveLinkCode(h) { dismiss() } }
+                        guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                        Task {
+                            guard await OwnerAuthentication.confirm(reason: "add \(h.name) to your Fondation account") else { return }
+                            if await account.approveLinkCode(h) { dismiss() }
+                        }
                     }
                     .disabled(account.busy || account.hostSpacesLeft == 0)
                 } else {

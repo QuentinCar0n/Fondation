@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::loops::{self, LoopAction, LoopError, LoopStatus};
 use super::suggestions;
 use crate::BotsRuntime;
+use crate::computer::ToolSpec;
 use crate::computer::gateway::text_result;
 use crate::model::Bot;
 
@@ -21,13 +22,14 @@ pub fn is_proactive_tool(name: &str) -> bool {
     TOOL_NAMES.contains(&name)
 }
 
-/// `tools/list` entries.
-pub fn tool_list() -> Vec<Value> {
+/// The five tools, for the provider engine's MCP server and the native engine's catalog.
+/// They touch only the bot's own files, so none counts as an action.
+pub fn tool_specs() -> Vec<ToolSpec> {
     vec![
-        json!({
-            "name": "loop_add",
-            "description": "Remember something to follow up on later (an open loop): a reply you wait for, a promise, a deadline. It comes back in your heartbeat checks when due.",
-            "inputSchema": {
+        ToolSpec {
+            name: "loop_add",
+            description: "Remember something to follow up on later (an open loop): a reply you wait for, a promise, a deadline. It comes back in your heartbeat checks when due.",
+            input_schema: json!({
                 "type": "object",
                 "properties": {
                     "title": {"type": "string", "description": "What to follow up on, short."},
@@ -35,31 +37,34 @@ pub fn tool_list() -> Vec<Value> {
                     "source_ref": {"type": "string", "description": "Where it came from (mail subject, thread, conversation). Optional."}
                 },
                 "required": ["title"]
-            }
-        }),
-        json!({
-            "name": "loop_list",
-            "description": "List your open loops (follow-ups).",
-            "inputSchema": {
+            }),
+            is_action: false,
+        },
+        ToolSpec {
+            name: "loop_list",
+            description: "List your open loops (follow-ups).",
+            input_schema: json!({
                 "type": "object",
                 "properties": {
                     "status": {"type": "string", "enum": ["open", "all"], "description": "open (default) or all."}
                 }
-            }
-        }),
-        json!({
-            "name": "loop_done",
-            "description": "Close an open loop once it is resolved.",
-            "inputSchema": {
+            }),
+            is_action: false,
+        },
+        ToolSpec {
+            name: "loop_done",
+            description: "Close an open loop once it is resolved.",
+            input_schema: json!({
                 "type": "object",
                 "properties": {"id": {"type": "string"}},
                 "required": ["id"]
-            }
-        }),
-        json!({
-            "name": "loop_snooze",
-            "description": "Put an open loop aside until later (tomorrow 09:00 without until or minutes).",
-            "inputSchema": {
+            }),
+            is_action: false,
+        },
+        ToolSpec {
+            name: "loop_snooze",
+            description: "Put an open loop aside until later (tomorrow 09:00 without until or minutes).",
+            input_schema: json!({
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
@@ -67,21 +72,31 @@ pub fn tool_list() -> Vec<Value> {
                     "minutes": {"type": "integer", "minimum": 1, "maximum": 43200}
                 },
                 "required": ["id"]
-            }
-        }),
-        json!({
-            "name": "memory_suggest",
-            "description": "Suggest a durable fact for your MEMORY.md. The user accepts or dismisses it in the app; do not write it yourself.",
-            "inputSchema": {
+            }),
+            is_action: false,
+        },
+        ToolSpec {
+            name: "memory_suggest",
+            description: "Suggest a durable fact for your MEMORY.md. The user accepts or dismisses it in the app; do not write it yourself.",
+            input_schema: json!({
                 "type": "object",
                 "properties": {
                     "text": {"type": "string", "description": "The fact, one sentence."},
                     "reason": {"type": "string", "description": "Why you think it is true and useful."}
                 },
                 "required": ["text", "reason"]
-            }
-        }),
+            }),
+            is_action: false,
+        },
     ]
+}
+
+/// `tools/list` entries.
+pub fn tool_list() -> Vec<Value> {
+    tool_specs()
+        .into_iter()
+        .map(|s| json!({ "name": s.name, "description": s.description, "inputSchema": s.input_schema }))
+        .collect()
 }
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
@@ -181,4 +196,18 @@ pub fn call(rt: &BotsRuntime, bot: &Bot, name: &str, args: &Value) -> Value {
         }
         _ => text_result(format!("Unknown tool: {name}"), true),
     }
+}
+
+/// The same call as [`call`], as the text the model reads and whether it is an error (native
+/// engine).
+pub fn call_text(rt: &BotsRuntime, bot: &Bot, name: &str, args: &Value) -> (String, bool) {
+    let r = call(rt, bot, name, args);
+    let text = r["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    (text, r["isError"].as_bool().unwrap_or(false))
 }

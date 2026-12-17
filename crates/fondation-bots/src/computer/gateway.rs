@@ -299,6 +299,16 @@ impl ToolGate for SupervisorToolGate {
         }
     }
 
+    fn proactive(&self, turn: &NativeTurnRef, tool: &str, args: &Value) -> Result<String, String> {
+        let Some(rt) = self.rt() else {
+            return Err(HELPER_UNAVAILABLE_TEXT.into());
+        };
+        match crate::proactive::tools::call_text(rt, &turn.bot, tool, args) {
+            (text, false) => Ok(text),
+            (text, true) => Err(text),
+        }
+    }
+
     fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {
         stored_turn_bot(self.rt()?, turn).ok()
     }
@@ -2235,6 +2245,54 @@ mod tests {
             JournalDecision::Blocked
         );
         assert_eq!(t.host.cards.lock().len(), 1);
+    }
+
+    /// The native engine's proactive tools run the MCP server's code on the bot's own files:
+    /// no card, no helper call, no action counted.
+    #[tokio::test]
+    async fn native_proactive_tools_write_the_bot_files() {
+        let (_d, t) = rig(|b| b.mode = BotMode::Supervised);
+        let gate = SupervisorToolGate::with_runtime(t.rt.clone());
+        let nt = native(&t);
+        let added = gate
+            .proactive(
+                &nt,
+                "loop_add",
+                &json!({"title": "Call the landlord", "due": "2026-12-17"}),
+            )
+            .unwrap();
+        assert!(added.contains("Call the landlord"), "{added}");
+        let now = t.rt.supervisor.now_ms();
+        let open = crate::proactive::loops::list(&t.rt.paths, BOT, now);
+        assert_eq!(open.len(), 1);
+        let listed = gate.proactive(&nt, "loop_list", &json!({})).unwrap();
+        assert!(listed.contains(&open[0].id));
+        gate.proactive(&nt, "loop_done", &json!({"id": open[0].id}))
+            .unwrap();
+        let missing = gate
+            .proactive(&nt, "loop_done", &json!({"id": "nope"}))
+            .unwrap_err();
+        assert!(missing.contains("loop_list"), "{missing}");
+        assert!(gate.proactive(&nt, "loop_add", &json!({})).is_err());
+        let s = gate
+            .proactive(
+                &nt,
+                "memory_suggest",
+                &json!({"text": "Prefers mornings", "reason": "said so"}),
+            )
+            .unwrap();
+        assert!(s.starts_with("Suggestion "), "{s}");
+        assert_eq!(
+            crate::proactive::suggestions::pending(&t.rt.paths, BOT).len(),
+            1
+        );
+        assert!(t.host.cards.lock().is_empty());
+        assert_eq!(t.helper.call_count(), 0);
+        assert!(
+            SupervisorToolGate::new()
+                .proactive(&nt, "loop_list", &json!({}))
+                .is_err()
+        );
     }
 
     #[tokio::test]

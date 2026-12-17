@@ -41,6 +41,7 @@ struct MobileBotSettingsTab: View {
             accessSection
             limitsSection
             channelsSection
+            MobileBotTeamSection(store: store, bot: bot)
             memorySection
             schedulesSection
             deleteSection

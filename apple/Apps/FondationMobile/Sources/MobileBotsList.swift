@@ -42,6 +42,7 @@ struct MobileBotsList: View {
                     }
                     .background(T3M.groupedCard)
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    MobileBotsRoomCard(store: store)
                 }
             }
             .padding(.horizontal, 16)

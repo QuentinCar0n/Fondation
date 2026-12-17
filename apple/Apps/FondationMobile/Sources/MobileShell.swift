@@ -2002,6 +2002,8 @@ struct MobileShellView: View {
                     MobileSubagentBar(store: store, thread: sub, embedded: embedded)
                 } else if MobileThreadBMoveModel.shared.departed(threadId) != nil {
                     EmptyView() // [threads-B] a moved thread's copy is read-only (ThreadHandoffCard)
+                } else if BotRoomState.shared.room?.isRoom(threadId: threadId) == true {
+                    MobileBotsRoomBar() // [bots] the team room is read-only (409 room_read_only)
                 } else {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
@@ -2012,6 +2014,8 @@ struct MobileShellView: View {
             .task(id: "\(threadId)|\(store.currentPage?.items.count ?? 0)|\(store.selectedThread?.runState.isWorking == true)") {
                 await MobileThreadB1ComposerState.shared.loadSuggestion(store, threadId: threadId) // [threads-B1]
             }
+            // [bots] The team room, read again on each daemon change and each thread opened.
+            .task(id: "\(store.baseURL.absoluteString)|\(threadId)") { await BotRoomState.shared.refresh(store) }
             MobileThreadB1OperateDenied(store: store).frame(width: colWidth) // [threads-B1]
                 .padding(.bottom, 12)
         }

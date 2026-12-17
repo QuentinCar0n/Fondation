@@ -419,6 +419,11 @@ struct ComposerShell<Content: View>: View {
         // "Preview media" d'un lien de fichier : aperçu agrandi (FondationKit ExpandedMediaView).
         .modifier(MediaPreviewHost(enabled: !newThread))
         .task(id: store.baseURL) { MacActiveDaemon.track(store) }
+        // The team room's read-only bar: the room as the daemon has it, read again on each daemon
+        // change and each thread opened (another device may have turned the room on).
+        .task(id: "\(store.baseURL.absoluteString)|\(store.selectedThreadId ?? "")") {
+            await BotRoomState.shared.refresh(store)
+        }
         .onChange(of: prompt) { _, new in
             if let held = cx.heldText, new != held { cx.cancelHeld() }
         }
@@ -657,9 +662,17 @@ struct ReadOnlyComposerBar: View {
     let via: String
     let working: Bool
 
+    /// `via` of the team room: the bar then says what the room is instead of where it runs.
+    static let roomVia = "bots"
+
     /// Thread d'une autre machine, ouvert en invité. Fondation ne sert pas encore de thread lié :
     /// la barre ne s'affiche que si `FONDATION_READONLY=<machine>` est posé.
+    /// The bots' team room is read-only too: the daemon refuses a human turn there (409
+    /// `room_read_only`), so the composer gives way to this bar.
     static func state(_ store: FondationStoreViewModel) -> (label: String, via: String, working: Bool)? {
+        if BotRoomState.shared.room?.isRoom(threadId: store.selectedThreadId) == true {
+            return ("Team room", roomVia, false)
+        }
         guard let machine = debugEnv["FONDATION_READONLY"], store.selectedThreadId != nil else { return nil }
         return (machine, debugEnv["FONDATION_READONLY_VIA"] ?? "link", store.selectedThread?.runState.isWorking == true)
     }
@@ -670,10 +683,11 @@ struct ReadOnlyComposerBar: View {
                 T3Icon(name: .lock, size: 16, color: T3.fgMuted(scheme))
                 Text("Read-only").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
             }
-            Text(working ? "On \(label) via \(via) · Working" : "On \(label) via \(via)")
+            Text(detail)
                 .font(.system(size: 14))
                 .foregroundStyle(T3.fgMuted(scheme))
-                .lineLimit(1)
+                .lineLimit(via == Self.roomVia ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: via == Self.roomVia)
             Spacer(minLength: 0)
         }
         .padding(.leading, 20)
@@ -684,6 +698,12 @@ struct ReadOnlyComposerBar: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(T3.newComposerBorder(scheme), lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Read-only")
+        .accessibilityValue(detail)
+    }
+
+    private var detail: String {
+        if via == Self.roomVia { return BotRoom.readOnlyBarText }
+        return working ? "On \(label) via \(via) · Working" : "On \(label) via \(via)"
     }
 }
 
@@ -965,6 +985,11 @@ struct TimelineExtras: ViewModifier {
                 withAnimation { proxy.scrollTo(item.id, anchor: .center) }
             }
             .task(id: store.baseURL) { MacActiveDaemon.track(store) }
+        // The team room's read-only bar: the room as the daemon has it, read again on each daemon
+        // change and each thread opened (another device may have turned the room on).
+        .task(id: "\(store.baseURL.absoluteString)|\(store.selectedThreadId ?? "")") {
+            await BotRoomState.shared.refresh(store)
+        }
             .task(id: store.currentPage?.thread.id) {
                 // Capture : remonte en haut du fil pour montrer "Scroll to end".
                 guard debugEnv["FONDATION_SCROLL_TOP"] == "1", let first = store.currentPage?.items.first?.id else { return }

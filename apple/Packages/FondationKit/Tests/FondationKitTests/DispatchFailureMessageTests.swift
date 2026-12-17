@@ -26,4 +26,23 @@ import Testing
             #expect(message(status) == "An error occurred.")
         }
     }
+
+    /// A bots error JSON shows its `error` text, never the raw body.
+    @Test func botsErrorJsonShowsItsText() {
+        #expect(message(409, #"{"error":"This thread is working.","code":"busy"}"#) == "This thread is working.")
+        #expect(message(401, #"{"error":"  Needs the API token.\n","code":"local_token_required"}"#) == "Needs the API token.")
+        #expect(message(400, #"{"error":"Bad request"}"#) == "Bad request")
+        #expect(message(400, #"{"error":"","code":"x"}"#) == "An error occurred.")
+    }
+
+    /// The room refusal is decided on its code: the daemon's text plays no part.
+    @Test func roomReadOnlyIsDecidedOnTheCode() {
+        #expect(message(409, #"{"error":"whatever the daemon says","code":"room_read_only"}"#) == BotRoom.readOnlyMessage)
+        #expect(message(409, #"{"error":"The team room is read-only","code":"other"}"#) == "The team room is read-only")
+    }
+
+    /// A JSON body that is not the bots shape stays as it was.
+    @Test func otherJsonStaysAsItIs() {
+        #expect(message(422, #"{"message":"nope"}"#) == #"{"message":"nope"}"#)
+    }
 }

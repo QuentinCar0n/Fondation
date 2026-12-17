@@ -210,6 +210,29 @@ struct BotsTeamTests {
         #expect(state.room == nil)
     }
 
+    /// Task 5 M1: a read that started before a write and answers after it is older than the
+    /// write's answer, and must not replace it (the first activation's room thread).
+    @Test func readStartedBeforeAWriteIsDropped() {
+        let state = BotRoomState()
+        let base = Self.local
+        let started = state.writes
+        let written = BotRoom(enabled: true, threadId: Self.roomThread, members: ["bot_a"])
+        state.applyWrite(written, from: base)
+        state.applyRead(200, Data(#"{"enabled":false,"threadId":null,"members":[]}"#.utf8), from: base, startedAt: started)
+        #expect(state.room == written)
+        // Nor does an older read's failure clear it.
+        state.applyRead(404, Data(), from: base, startedAt: started)
+        #expect(state.room == written)
+        // A read started after the write applies.
+        state.applyRead(200, Data(#"{"enabled":false,"threadId":"\#(Self.roomThread)","members":[]}"#.utf8), from: base, startedAt: state.writes)
+        #expect(state.room == BotRoom(enabled: false, threadId: Self.roomThread, members: []))
+    }
+
+    @Test func roomRefusalHasItsOwnText() {
+        let e = BotsAPIError(status: 409, message: "whatever", code: "room_read_only")
+        #expect(e.teamMessage == BotRoom.readOnlyMessage)
+    }
+
     @Test func failedReadForgetsAnotherDaemonsRoom() async throws {
         let (s, session) = try store()
         let state = BotRoomState()

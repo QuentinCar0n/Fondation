@@ -41,6 +41,13 @@ public struct BotRoom: Codable, Equatable, Sendable {
         self.members = members
     }
 
+    /// Code of the daemon's 409 when a human writes in the room (`docs/bots/error-codes.json`).
+    public static let readOnlyCode = "room_read_only"
+    /// What the apps show for that refusal.
+    public static let readOnlyMessage = "The team room is read-only. Write to a bot in its own thread."
+    /// The read-only composer bar of the room thread, on Mac and iOS.
+    public static let readOnlyBarText = "Team room: bots post their reports here. Write to a bot in its own thread."
+
     /// True when `threadId` is the room's thread. The daemon refuses human turns there even
     /// while the room is off, so `enabled` plays no part.
     public func isRoom(threadId: String?) -> Bool {
@@ -58,6 +65,9 @@ public final class BotRoomState {
     public var room: BotRoom?
     /// Daemon the room was read from: a failed read keeps the room only for the same daemon.
     @ObservationIgnored private var source: URL?
+    /// Bumped by every room write this app applied: a read that started before it is older than
+    /// the write's answer and is dropped.
+    @ObservationIgnored private(set) var writes = 0
 
     public init() {}
 
@@ -65,13 +75,26 @@ public final class BotRoomState {
     /// room; any other failure keeps the last room of the same daemon and forgets another's.
     public func refresh(_ store: FondationStoreViewModel) async {
         let base = store.baseURL
+        let started = writes
         let (code, data) = await store.botTeamRequest("api/bots/room")
         guard store.baseURL == base else { return }
+        applyRead(code, data, from: base, startedAt: started)
+    }
+
+    /// The answer of a read that started when `writes` was `startedAt`.
+    func applyRead(_ code: Int, _ data: Data, from base: URL, startedAt: Int) {
+        guard writes == startedAt else { return }
         if let room = FondationStoreViewModel.decodeRoom(code, data) {
             apply(room, from: base)
         } else if code == 404 || source != base {
             apply(nil, from: base)
         }
+    }
+
+    /// The room a write stored (`saveBotRoom`): newer than any read still in flight.
+    func applyWrite(_ room: BotRoom, from base: URL) {
+        writes &+= 1
+        apply(room, from: base)
     }
 
     func apply(_ room: BotRoom?, from base: URL) {
@@ -90,6 +113,7 @@ public extension BotsAPIError {
         case "local_token_required"?: return NativeRefusal.localTokenRequired.message
         case "operate_required"?: return "This connection cannot change bots."
         case "not_found"?: return "This bot no longer exists."
+        case BotRoom.readOnlyCode?: return BotRoom.readOnlyMessage
         case nil:
             return status == 404 ? "This Mac runs an older Fondation without bot teams. Update Fondation."
                 : "The Mac refused the change (\(status))."
@@ -151,7 +175,7 @@ public extension FondationStoreViewModel {
         guard let room = Self.decodeRoom(code, data) else {
             return .failure(BotsAPIError(status: code, message: "Unexpected answer from the daemon"))
         }
-        if baseURL == base { BotRoomState.shared.apply(room, from: base) }
+        if baseURL == base { BotRoomState.shared.applyWrite(room, from: base) }
         return .success(room)
     }
 

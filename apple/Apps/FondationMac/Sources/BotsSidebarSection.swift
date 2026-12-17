@@ -12,6 +12,8 @@ struct BotsSidebarSection: View {
     let onOpen: (Bot) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
+    @State private var roomState = BotRoomState.shared
+    @State private var showRoomSettings = false
 
     var body: some View {
         if !store.bots.isEmpty {
@@ -25,6 +27,15 @@ struct BotsSidebarSection: View {
                             .foregroundStyle(FondationPalette.diffRed)
                             .help("Every bot is stopped. Resume them from a bot's page or the menu bar.")
                     }
+                    Menu {
+                        Button("Team room settings…") { showRoomSettings = true }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 11, weight: .medium))
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Bots actions")
+                    .accessibilityLabel("Bots actions")
                     Button { BotsRouter.shared.request(.newBot, openWindow: openWindow) } label: {
                         Image(systemName: "plus").font(.system(size: 11, weight: .medium))
                             .frame(width: 18, height: 18).contentShape(Rectangle())
@@ -41,8 +52,19 @@ struct BotsSidebarSection: View {
                         if let bot = store.bots.first(where: { $0.id == item.id }) { onOpen(bot) }
                     }
                 }
+                if let room = roomState.room, room.enabled, let tid = room.threadId {
+                    TeamRoomSidebarRow(active: activeBotId == nil && store.selectedThreadId == tid) {
+                        Task { await store.loadThread(tid) }
+                    }
+                    .contextMenu { Button("Team room settings…") { showRoomSettings = true } }
+                }
             }
             .padding(.bottom, 6)
+            // The room as the daemon has it: on each daemon change and when the section shows.
+            .task(id: store.baseURL) { await BotRoomState.shared.refresh(store) }
+            .sheet(isPresented: $showRoomSettings) {
+                BotsRoomSheet(store: store) { showRoomSettings = false }
+            }
         }
     }
 
@@ -51,6 +73,44 @@ struct BotsSidebarSection: View {
         return store.bots.map { bot in
             BotSidebarItem.make(bot: bot, homeThread: threads.first { $0.id == bot.homeThreadId })
         }
+    }
+}
+
+/// "Team room" row under the bots while the room is on: opens its read-only thread.
+struct TeamRoomSidebarRow: View {
+    let active: Bool
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "person.3")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(T3.textMuted(scheme))
+                    .frame(width: 18, height: 18)
+                    .accessibilityHidden(true)
+                Text("Team room")
+                    .font(.system(size: 13.5, weight: active ? .medium : .regular))
+                    .foregroundStyle(active ? T3.fg(scheme) : T3.text(scheme))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.leading, 8).padding(.trailing, 10)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(T3.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .padding(.horizontal, 10)
+        .help("Team room: bots post their reports here")
+        .accessibilityLabel("Team room")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

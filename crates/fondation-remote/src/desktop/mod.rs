@@ -53,10 +53,27 @@ use crate::sim_stream::{Packet, Want};
 const MAX_WS_MESSAGE: usize = 1 << 20;
 
 /// The `/api/desktop/*` routes for the runtime's data directory.
+///
+/// The router is built twice per daemon (local listener and the private Connect tunnel
+/// listener), so both share one [`Desktop`] per data directory: otherwise a tunnel request
+/// lands in a hub the Mac settings never read, and an "Allow" never reaches the tunnel.
 pub fn desktop_router(rt: Arc<FondationRuntime>) -> Router {
-    desktop_routes(Desktop::new(DesktopConfig::for_data_dir(
-        rt.store.data_dir(),
-    )))
+    desktop_routes(shared_desktop(rt.store.data_dir()))
+}
+
+fn shared_desktop(data_dir: &std::path::Path) -> Arc<Desktop> {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+    static HUBS: OnceLock<Mutex<HashMap<PathBuf, Arc<Desktop>>>> = OnceLock::new();
+    let mut hubs = HUBS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    Arc::clone(
+        hubs.entry(data_dir.to_path_buf())
+            .or_insert_with(|| Desktop::new(DesktopConfig::for_data_dir(data_dir))),
+    )
 }
 
 /// The routes over a given [`Desktop`] (tests give one with a fake helper).

@@ -1071,3 +1071,21 @@ fn allowed_devices_are_deduplicated_renamed_and_capped() {
         .allows("a")
     );
 }
+
+#[test]
+fn every_router_of_a_data_dir_shares_one_desktop() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = super::shared_desktop(dir.path());
+    let b = super::shared_desktop(dir.path());
+    assert!(
+        Arc::ptr_eq(&a, &b),
+        "the tunnel and local routers must share one hub"
+    );
+    a.note_request(super::settings::AllowedDevice {
+        id: "dev_1".into(),
+        name: "iPad".into(),
+    });
+    assert_eq!(b.status()["requests"][0]["id"], "dev_1");
+    let other = tempfile::tempdir().unwrap();
+    assert!(!Arc::ptr_eq(&a, &super::shared_desktop(other.path())));
+}

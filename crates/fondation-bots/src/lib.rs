@@ -23,6 +23,7 @@ pub mod screen;
 pub mod secrets;
 pub mod store;
 pub mod supervisor;
+pub mod team;
 pub mod templates;
 #[cfg(test)]
 pub(crate) mod test_support;

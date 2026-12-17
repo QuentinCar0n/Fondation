@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 
 // Onglet Chats iPad : `NavigationSplitView` natif. Colonne : la liste des fils (ligne ouverte surlignée,
-// filtre de projet de la barre latérale). Détail : l'accueil composer sans sélection, sinon le fil, le
+// menu de filtre de projet). Détail : l'accueil composer sans sélection, sinon le fil, le
 // brouillon, la page d'un bot ou « Thread not found ». En largeur compacte (Split View 1/3), le split se
 // replie en pile avec le retour natif.
 
@@ -29,6 +29,7 @@ struct PadChatsTab: View {
                                       onProjectScope: { nav.chatsProjectFilter = $0 })
             }
             .environment(\.mobileScreensSelectedDetail, selectedThreadId.map { AnyHashable($0) })
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { projectMenu } }
             .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
         } detail: {
             NavigationStack(path: $nav.chatsPath) {
@@ -44,6 +45,26 @@ struct PadChatsTab: View {
         }
         // Une sélection venue d'ailleurs (push, lien, palette) montre le détail en pile repliée.
         .onChange(of: nav.chatsSelection) { _, _ in compactColumn = .detail }
+    }
+
+    /// Filtre de projet de la liste (`nav.chatsProjectFilter`) : « All chats » et les 8 projets les plus récents.
+    private var projectMenu: some View {
+        @Bindable var nav = nav
+        let all = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads)
+        var shown = Array(all.prefix(8))
+        if let f = nav.chatsProjectFilter, !shown.contains(where: { $0.id == f }), let p = all.first(where: { $0.id == f }) {
+            shown.append(p) // projet filtré hors des 8 : reste visible et coché
+        }
+        let title = nav.chatsProjectFilter.flatMap { f in all.first { $0.id == f }?.name } ?? "All chats"
+        return Menu {
+            Picker("Project", selection: $nav.chatsProjectFilter) {
+                Text("All chats").tag(String?.none)
+                ForEach(shown) { p in Text(p.name).tag(Optional(p.id)) }
+            }
+        } label: {
+            Label(title, systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(T3M.fg)
+        }
+        .accessibilityLabel("Project filter, \(title)")
     }
 
     /// Fil ouvert, pour le surlignage de sa ligne.
@@ -110,7 +131,7 @@ struct PadChatsTab: View {
         }
     }
 
-    /// Projet de l'accueil : celui filtré dans la barre latérale, sinon le dernier projet (ou le brouillon non envoyé).
+    /// Projet de l'accueil : celui du filtre de la liste, sinon le dernier projet (ou le brouillon non envoyé).
     static func homeProjectId(filter: String?) -> String? {
         if let f = filter, f != Project.noProjectId { return f }
         return MobileLaunchRoute.homeProjectId

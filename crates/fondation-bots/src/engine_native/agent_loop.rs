@@ -523,7 +523,7 @@ impl Run<'_, '_> {
             Routed::WriteFile { path, .. } => {
                 file_change_row(self.turn, Path::new(path), &NO_WRITE)
             }
-            Routed::Invalid(_) => return,
+            Routed::Invalid(_) | Routed::Team { .. } => return,
         };
         set_status(&mut row, RowStatus::Stopped, None, None);
         self.emit(&row);
@@ -536,6 +536,14 @@ impl Run<'_, '_> {
                 CallResult::error(m)
             }
             Routed::Wait(d) => self.wait(d).await,
+            Routed::Team { tool, args } => {
+                let (text, is_error) = self.deps.gate.team(self.turn, &tool, args).await;
+                if is_error {
+                    CallResult::error(text)
+                } else {
+                    CallResult::ok(text)
+                }
+            }
             Routed::Computer { tool, args, repeat } => self.computer(&tool, args, repeat).await,
             Routed::Shell {
                 command,

@@ -86,4 +86,11 @@ pub trait ToolGate: Send + Sync {
     /// `max_actions_per_turn`, the same counter as the computer actions. Call it once the
     /// action is allowed, right before it runs.
     fn take_action(&self, turn: &NativeTurnRef) -> ActionGrant;
+    /// `bot_list` or `bot_send` (P4) for the turn's bot: `(text, is_error)`. Not a computer
+    /// action: no policy, card, journal row or action counted. The default (a gate without the
+    /// team) refuses.
+    async fn team(&self, turn: &NativeTurnRef, tool: &str, args: Value) -> (String, bool) {
+        let _ = (turn, args);
+        (format!("{tool}: team tools are not available here"), true)
+    }
 }

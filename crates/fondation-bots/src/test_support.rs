@@ -453,6 +453,12 @@ pub fn runtime(dir: &Path) -> TestRuntime {
         telegram_api_url: "http://127.0.0.1:9".into(),
         imessage_supported: false,
     });
+    let team = Arc::new(crate::team::TeamService::new(
+        store.fondation().clone(),
+        store.clone(),
+        Arc::new(crate::team::DetachedTeamHost),
+    ));
+    supervisor.set_team(team.clone());
     TestRuntime {
         rt: BotsRuntime {
             store,
@@ -466,6 +472,7 @@ pub fn runtime(dir: &Path) -> TestRuntime {
             screens: Arc::new(ScreenSlots::new()),
             ledger,
             channels,
+            team,
         },
         helper,
         host,

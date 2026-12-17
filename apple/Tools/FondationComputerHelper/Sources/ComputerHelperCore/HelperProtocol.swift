@@ -165,6 +165,13 @@ public struct HelperErrorBody: Codable, Sendable, Equatable {
         self.code = code.rawValue
         self.message = message
     }
+
+    /// A code outside `HelperErrorCode`: the VM codes of the P4 relay (`vm_not_found`,
+    /// `vm_not_running`, `guest_unavailable`, ..., `VMError.code`).
+    public init(rawCode: String, message: String) {
+        self.code = rawCode
+        self.message = message
+    }
 }
 
 /// One reply line. `nil` fields are left out, like `skip_serializing_if = "Option::is_none"`.
@@ -198,6 +205,10 @@ public struct HelperResponse: Codable, Sendable, Equatable {
         -> HelperResponse
     {
         HelperResponse(id: id, ok: false, error: HelperErrorBody(code: code, message: message))
+    }
+
+    public static func failure(id: String, rawCode: String, _ message: String) -> HelperResponse {
+        HelperResponse(id: id, ok: false, error: HelperErrorBody(rawCode: rawCode, message: message))
     }
 }
 
@@ -373,5 +384,20 @@ public enum HelperTools {
         "scroll", "drag", "app_open", "window_focus",
     ]
 
+    /// What a request with `workspace.kind == "vm"` sends to the VM's guest helper (P4): the
+    /// twelve tools and `inspect`, plus `status`, `set_banner` and `reset_banners` (controller
+    /// ruling T9: the takeover detection runs in the guest; the guest uses the banner only to
+    /// arm it and shows none). Never `set_stopped`, `never_capture`, `ack_user_events` (the
+    /// global stop and approvals stay on the host), never an extra request (`imessage_*`),
+    /// never `app_register_child`.
+    public static let vmRelayed: Set<String> = Set(all).union([inspect, status, setBanner, resetBanners])
+
     public static func isAction(_ tool: String) -> Bool { !reads.contains(tool) }
+
+    /// VM control requests (P4), served by the host helper's `VMControl` with the token like
+    /// the other control requests; never relayed to a guest, never tools a model can call.
+    public static let vmControl: Set<String> = [
+        "vm_host", "vm_list", "vm_status", "vm_create", "vm_update", "vm_install", "vm_start",
+        "vm_stop", "vm_delete", "vm_show",
+    ]
 }

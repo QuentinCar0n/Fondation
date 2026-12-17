@@ -67,7 +67,7 @@ public enum BotStatus: BotWireEnum {
         case .working: "Working"
         case .waitingApproval: "Needs your OK"
         case .paused: "Paused"
-        case .blocked: "Blocked"
+        case .blocked: "Needs attention"
         case .stopped: "Stopped"
         case .unknown(let raw): botWireLabel(raw)
         }
@@ -78,9 +78,9 @@ public enum BotStatus: BotWireEnum {
         switch self {
         case .idle, .unknown: Color.gray
         case .working: FondationPalette.workingBlue
-        case .waitingApproval: FondationPalette.amber
+        case .waitingApproval, .blocked: FondationPalette.amber
         case .paused: FondationPalette.terracotta
-        case .blocked, .stopped: FondationPalette.diffRed
+        case .stopped: FondationPalette.diffRed
         }
     }
 }

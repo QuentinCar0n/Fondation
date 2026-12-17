@@ -423,6 +423,8 @@ async fn delete_bot(
     }
     rt.ledger.forget_bot(&id);
     rt.screens.remove(&id);
+    // Out of every other bot's reachable list and of the room members.
+    rt.team.forget_bot(&id).await;
     // Captures and card previews go with the bot (I8). `work/` stays: it is the root of the
     // archived project, and MEMORY.md is the user's.
     match std::fs::remove_dir_all(rt.paths.journal_dir(&id)) {
@@ -1964,6 +1966,42 @@ mod tests {
         let (s, _) = call(&t, "POST", "/api/bots/resume-all", None).await;
         assert_eq!(s, StatusCode::NO_CONTENT);
         assert!(!t.rt.store.stopped());
+    }
+
+    /// P4: a global stop fails every pending `bot` entry (no chain resumes after Resume);
+    /// entries from the user stay queued.
+    #[tokio::test]
+    async fn stop_all_fails_pending_bot_entries() {
+        let (_d, t) = rig();
+        let push = |source: InboxSource, source_ref: Option<&str>| {
+            t.rt.store
+                .push_inbox(
+                    NewInboxEntry {
+                        bot_id: BOT.into(),
+                        source,
+                        source_ref: source_ref.map(str::to_string),
+                        coalesce_key: None,
+                        body: "x".into(),
+                        origin: crate::inbox::InboxOrigin::Local,
+                    },
+                    1,
+                )
+                .unwrap()
+                .entry()
+                .clone()
+        };
+        let from_bot = push(InboxSource::Bot, Some("bot_other"));
+        let from_app = push(InboxSource::App, None);
+        let (s, _) = call(&t, "POST", "/api/bots/stop-all", None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        let pending = t.rt.store.pending(BOT).unwrap();
+        assert!(pending.iter().all(|e| e.source != InboxSource::Bot));
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].id, from_app.id);
+        assert_eq!(
+            t.rt.store.get_inbox(&from_bot.id).unwrap().unwrap().state,
+            crate::inbox::InboxState::Failed
+        );
     }
 
     fn entry(id: &str, at: i64, inbox: &str, thumb: Option<String>) -> JournalEntry {

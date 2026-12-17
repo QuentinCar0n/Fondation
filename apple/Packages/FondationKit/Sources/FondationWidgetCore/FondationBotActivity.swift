@@ -16,7 +16,7 @@ public enum FondationBotText {
         case "working": "Working"
         case "waiting_approval": "Needs your OK"
         case "paused": "Paused"
-        case "blocked": "Blocked"
+        case "blocked": "Needs attention"
         case "stopped": "Stopped"
         default: humanized(status) ?? "Unknown"
         }

@@ -44,7 +44,8 @@ pub fn merge_conflicts_router() -> Router<Arc<FondationRuntime>> {
         .route("/api/threads/{thread_id}/conflicts/start", post(api_start))
 }
 
-fn map_err(e: GitError) -> ApiErr {
+/// HTTP status of a git failure: a bad ref or path is the caller's (4xx), not a server fault.
+pub(crate) fn git_error_status(e: GitError) -> ApiErr {
     let code = match &e {
         GitError::Conflict(_) => StatusCode::CONFLICT,
         GitError::PathEscape(_) | GitError::Repo(_) => StatusCode::BAD_REQUEST,
@@ -66,7 +67,7 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map(Json)
-        .map_err(map_err)
+        .map_err(git_error_status)
 }
 
 async fn api_state(

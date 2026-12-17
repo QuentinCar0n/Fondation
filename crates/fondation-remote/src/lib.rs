@@ -2379,7 +2379,7 @@ async fn api_thread_diff(
         })
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(merge_conflicts::git_error_status)?;
         return Ok(([("x-fondation-diff-base", label)], Json(diffs)));
     };
     let checkpoints: Vec<String> = if scope == "turn" {

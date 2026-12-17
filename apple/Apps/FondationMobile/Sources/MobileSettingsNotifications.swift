@@ -35,6 +35,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     private enum Category {
         static let approval = "fondation.approval"
+        /// [bots] A bot's card: "Go" and "Not now" (design v4).
+        static let botApproval = "fondation.approval.bot"
         static let question = "fondation.question"
         static let finished = "fondation.finished"
         static let failed = "fondation.failed"
@@ -84,7 +86,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let nc = NoticeCenter.shared
         deliverer.categoryIdentifier = { r in
             switch r.category {
-            case .approval: return Category.approval
+            case .approval:
+                return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return Category.question
             case .turnFinished: return Category.finished
             case .failed, .error: return Category.failed
@@ -123,8 +126,15 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
         let read = UNNotificationAction(identifier: Action.read, title: "Mark as read", options: [],
                                         icon: UNNotificationActionIcon(systemImageName: "envelope.open"))
+        // [bots] Same action ids as Approve / Deny: "Go" answers approve_session (the rest of the
+        // task), "Not now" answers deny (MobileBotActivity.respond).
+        let go = UNNotificationAction(identifier: Action.approve, title: "Go", options: [.authenticationRequired],
+                                      icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let notNow = UNNotificationAction(identifier: Action.deny, title: "Not now", options: [.authenticationRequired],
+                                          icon: UNNotificationActionIcon(systemImageName: "xmark"))
         return [
             UNNotificationCategory(identifier: Category.approval, actions: [approve, deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.botApproval, actions: [go, notNow], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.failed, actions: [reply, read], intentIdentifiers: []),
@@ -294,7 +304,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let threadId = info["threadId"] as? String
         let key = info["noticeKey"] as? String
         let text = (response as? UNTextInputNotificationResponse)?.userText
-        // [bots] A card in a bot's home thread: Approve / Deny answer the notified card only,
+        // [bots] A card in a bot's home thread: Go / Not now answer the notified card only,
         // never the latest open one (MobileBotActivity.respond).
         if action == Action.approve || action == Action.deny, info["botCard"] != nil {
             if let key { await MainActor.run { NoticeCenter.shared.setRead(key, true) } }

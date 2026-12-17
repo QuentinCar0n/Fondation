@@ -2,13 +2,13 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-/// [bots] Settings tab of a bot, same content as the Mac (BotSettingsTab.swift): name, avatar and
+/// [bots] Settings tab of a bot, same content as the Mac (BotSettingsTab.swift): name and
 /// persona, provider and model, mode, allowed apps and folders, approvals, limits, `MEMORY.md`,
 /// the scheduled tasks aimed at it, and Delete. Each change goes to `PATCH /api/bots/{id}` at once,
 /// one at a time, re-reading the bot first (`MobileBotSettingsWriter`); memory goes to
 /// `PUT .../memory` on Save, guarded by the version it was read at (`If-Match`).
 ///
-/// iPad shows every part in one page. The iPhone profile (MobileBotProfile.swift) shows a few parts
+/// iPad shows every part in one page. The iPhone settings sheet (MobileBotSheet.swift) shows a few parts
 /// per pushed page (`parts`), without the explanatory footers (`mobileBotQuietFooters`).
 struct MobileBotSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
@@ -18,7 +18,6 @@ struct MobileBotSettingsTab: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.mobileBotQuietFooters) private var quiet
     @State private var name = ""
-    @State private var avatar = ""
     @State private var persona = ""
     @State private var memory = ""
     @State private var memorySaved: String?
@@ -37,7 +36,7 @@ struct MobileBotSettingsTab: View {
     @State private var notices = MobileBotNotices.shared
     @FocusState private var focus: Field?
 
-    private enum Field: Hashable { case name, avatar, persona, app, folder, memory }
+    private enum Field: Hashable { case name, persona, app, folder, memory }
 
     var body: some View {
         MSPage(spacing: 18) {
@@ -62,7 +61,6 @@ struct MobileBotSettingsTab: View {
         .scrollDismissesKeyboard(.interactively)
         .task(id: bot.id) {
             name = bot.name
-            avatar = bot.avatar
             persona = bot.persona
             if parts.contains(.engine), store.providers.isEmpty { await store.refreshProviders() }
             if parts.contains(.memory) { await loadMemory() }
@@ -70,7 +68,6 @@ struct MobileBotSettingsTab: View {
             if parts.contains(.folders), macHome == nil { macHome = await MobileAddProjectAPI.browse(store.baseURL, path: nil)?.home }
         }
         .onChange(of: bot.name) { old, new in if name == old || focus != .name { name = new } }
-        .onChange(of: bot.avatar) { old, new in if avatar == old || focus != .avatar { avatar = new } }
         .onChange(of: bot.persona) { old, new in if persona == old { persona = new } }
         // The bot writes MEMORY.md during its turns: shown again when a turn ends, unless the user
         // is editing it.
@@ -108,15 +105,6 @@ struct MobileBotSettingsTab: View {
                     .multilineTextAlignment(.trailing)
             }
             MSSeparator()
-            fieldRow("Avatar", detail: "An emoji") {
-                TextField("Emoji", text: $avatar)
-                    .focused($focus, equals: .avatar)
-                    .submitLabel(.done)
-                    .onSubmit(saveAvatar)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 80)
-            }
-            MSSeparator()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Persona").font(MSType.body).foregroundStyle(T3M.fg)
                 Text("Who the bot is and how it works. Sent at the start of every turn.")
@@ -144,7 +132,6 @@ struct MobileBotSettingsTab: View {
         }
         .onChange(of: focus) { old, _ in
             if old == .name { saveName() }
-            if old == .avatar { saveAvatar() }
         }
     }
 
@@ -152,11 +139,6 @@ struct MobileBotSettingsTab: View {
         let v = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if v.isEmpty { name = bot.name; return }
         if v != bot.name { apply(.name(v)) }
-    }
-
-    private func saveAvatar() {
-        let v = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        if v != bot.avatar { apply(.avatar(v)) }
     }
 
     private func fieldRow<F: View>(_ label: String, detail: String? = nil, @ViewBuilder field: () -> F) -> some View {
@@ -201,19 +183,20 @@ struct MobileBotSettingsTab: View {
     private var modeSection: some View {
         MSSection(quiet ? nil : "Mode", footer: quiet ? nil : modeFooter) {
             ForEach(Array(BotMode.allCases.enumerated()), id: \.offset) { i, mode in
-                MSChoice(label: mode.title, description: Self.modeDetail(mode), selected: bot.mode == mode, separated: i > 0) {
+                MSChoice(label: Self.modeSentence(mode), description: mode.title, selected: bot.mode == mode, separated: i > 0) {
                     setMode(mode)
                 }
             }
         }
     }
 
-    static func modeDetail(_ mode: BotMode) -> String {
+    /// Design v4: each mode as what the bot does.
+    static func modeSentence(_ mode: BotMode) -> String {
         switch mode {
-        case .supervised: "Asks for your OK before each action"
-        case .auto: "Acts alone in its allowed apps and folders"
-        case .fullAccess: "Acts without asking"
-        case .unknown: ""
+        case .supervised: "Ask me before every action"
+        case .auto: "Act inside allowed apps, ask for the rest"
+        case .fullAccess: "Act on its own"
+        case .unknown: mode.title
         }
     }
 
@@ -781,7 +764,7 @@ enum MobileBotSettingsPart: CaseIterable, Hashable {
 }
 
 extension EnvironmentValues {
-    /// [bots] iPhone profile pages: the bot settings leave out their explanatory footers. A footer
+    /// [bots] iPhone settings sheet pages: the bot settings leave out their explanatory footers. A footer
     /// that prevents a mistake (VM warnings, the team's chain limit) stays.
     @Entry var mobileBotQuietFooters = false
 }

@@ -2,23 +2,21 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [bots] A bot's page on iPhone (compact width), in the style of Messages: the chat with the bot
-// under a centered header (round face, name, one gray status line). A tap on the header pushes the
-// bot's profile (MobileBotProfile.swift). An open approval card rises from the bottom in place of
-// the composer (MobileBotApprovalPanel); once answered, the thread keeps one gray line for it.
-// iPad keeps MobileBotPage's segmented layout.
+// [bots] A bot's page on iPhone (compact width), design v4: the chat with the bot under a slim
+// header (back, the mascot on its tint, the name, one live status word or the current action, a
+// gear). The gear or a tap on the face opens the bot's settings sheet (MobileBotSheet.swift). An
+// open approval card sits in the thread itself, with Go and Not now (MobileBotApprovalItem in
+// FondationKit); the composer stays visible. iPad keeps MobileBotPage's segmented layout.
 
 struct MobileBotPhonePage: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
-    /// Page pushed over the chat at launch: `.settings` is the profile, `.today`, `.screen` and
-    /// `.journal` the profile with that page pushed. Nil: the chat alone.
+    /// Sheet opened at launch (`FONDATION_BOT_TAB=settings|today|screen|journal`). Nil: the chat alone.
     let start: MobileBotTab?
     @State private var proactive = BotProactiveStore.shared
     @State private var notices = MobileBotNotices.shared
     @State private var selection = MobileBotsSelection.shared
-    @State private var showProfile = false
-    @State private var profileStart: MobileBotTab?
+    @State private var showSettings = false
     @State private var listChecked = false
     @State private var startedOnce = false
     /// Read-aloud controller of the thread view, only when the app has none yet (as MobileBotPage).
@@ -30,20 +28,12 @@ struct MobileBotPhonePage: View {
     var body: some View {
         Group {
             if let bot {
-                let cards = Self.openCards(bot, page: store.currentPage)
                 VStack(spacing: 0) {
-                    header(bot, waiting: !cards.isEmpty)
+                    header(bot)
                     conversation(bot)
-                        .environment(\.timelineBotApprovalPanel, Set(cards.compactMap(\.kind.requestId)))
+                        .environment(\.timelineBotThread, bot.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
-                .overlay(alignment: .bottom) {
-                    if !cards.isEmpty {
-                        MobileBotApprovalPanel(store: store, bot: bot, cards: cards)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: cards.map(\.id))
                 .id(bot.id)
             } else {
                 missing
@@ -53,74 +43,70 @@ struct MobileBotPhonePage: View {
         .background(T3M.screen.ignoresSafeArea())
         .toolbar(bot == nil ? .visible : .hidden, for: .navigationBar)
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
-        .navigationDestination(isPresented: $showProfile) {
-            MobileBotProfile(store: store, botId: botId, start: profileStart) { showProfile = false }
+        .sheet(isPresented: $showSettings) {
+            MobileBotSheet(store: store, botId: botId, close: { showSettings = false }, onDeleted: { dismiss() })
         }
         .task(id: botId) {
             listChecked = false
             if bot == nil { await store.refreshBots() }
             listChecked = true
-            if !startedOnce, let start, bot != nil {
+            if !startedOnce, start != nil, bot != nil {
                 startedOnce = true
-                profileStart = start == .settings ? nil : start
-                showProfile = true
+                showSettings = true
             }
             await proactive.refresh(botId, store: store)
             proactive.startPolling(store: store)
         }
-        .onChange(of: showProfile) { _, shown in if !shown { profileStart = nil } }
-        // The tab bar and the app's dock would cover the composer and the approval panel, as on a thread.
+        // The tab bar and the app's dock would cover the composer, as on a thread.
         .toolbar(.hidden, for: .tabBar)
         .modifier(MobileHidesDock())
         .onAppear { selection.activeBotId = botId }
         .onDisappear { if selection.activeBotId == botId { selection.activeBotId = nil } }
     }
 
-    /// Open cards of the bot's home thread, oldest first: no decision yet, and the thread still
-    /// waits on them (its run awaits input, or the bot says it waits for an OK).
-    static func openCards(_ bot: Bot, page: TimelinePage?) -> [TurnItem] {
-        BotApprovalQueue.openCards(bot, page: page)
-    }
-
     // MARK: Header
 
-    private func header(_ bot: Bot, waiting: Bool) -> some View {
-        VStack(spacing: 8) {
-            ZStack(alignment: .top) {
-                HStack {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
-                            .modifier(FilesGlassCircle(enabled: true))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                    Spacer()
+    private func header(_ bot: Bot) -> some View {
+        let waiting = !BotApprovalQueue.openCards(bot, page: store.currentPage).isEmpty || MobileBotsData.waiting(bot, store: store) > 0
+        let word = BotStatusWord.of(bot, waiting: waiting, allStopped: store.botsStopped)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
+                        .modifier(FilesGlassCircle(enabled: true))
                 }
-                .padding(.top, 2)
-                Button { showProfile = true } label: {
-                    VStack(spacing: 3) {
-                        MobileBotRoundAvatar(bot: bot, size: 44)
-                        HStack(spacing: 2) {
-                            Text(bot.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(T3M.muted)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                Button { showSettings = true } label: {
+                    HStack(spacing: 10) {
+                        BotAvatar(bot: bot, size: 32)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(bot.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                            MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot), size: 12)
                         }
-                        MobileBotStatusLine(bot: bot, feed: proactive.feed(bot.id), waiting: waiting, allStopped: store.botsStopped)
                     }
-                    .frame(maxWidth: 220)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Shows the bot's profile and settings")
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens the bot's settings")
+                Spacer(minLength: 8)
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(T3M.fg).frame(width: 34, height: 34)
+                        .modifier(FilesGlassCircle(enabled: true))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
             }
             if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
-                MobileBotIssuePill(issue: issue) { showProfile = true }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                MobileBotIssuePill(issue: issue) { showSettings = true }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 2)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
         .background(T3M.screen)
         .overlay(alignment: .bottom) { Rectangle().fill(T3M.borderSubtle).frame(height: 0.5) }
     }
@@ -134,7 +120,7 @@ struct MobileBotPhonePage: View {
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let voice = VoiceController.active ?? spareVoice {
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
-                .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar))
+                .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar, id: bot.id))
                 .id(bot.homeThreadId)
         } else {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -159,154 +145,29 @@ struct MobileBotPhonePage: View {
     }
 }
 
-// MARK: - Status line
+// MARK: - Status word
 
-/// The gray line under the bot's name: "Asleep until 08:00", "Next check in 12 min", "Working",
-/// or "Waiting for you" with a small amber dot (the only colored case).
-struct MobileBotStatusLine: View {
-    let bot: Bot
-    let feed: BotTodayFeed?
-    let waiting: Bool
-    let allStopped: Bool
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            let line = Self.text(bot: bot, feed: feed, waiting: waiting, allStopped: allStopped, now: ctx.date)
-            HStack(spacing: 4) {
-                if line.waiting { Circle().fill(FondationPalette.amber).frame(width: 6, height: 6) }
-                Text(line.text).font(.system(size: 11.5)).foregroundStyle(T3M.muted).lineLimit(1)
-                    .contentTransition(.numericText())
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(line.text)
-        }
-    }
-
-    static func text(bot: Bot, feed: BotTodayFeed?, waiting: Bool, allStopped: Bool, now: Date) -> (text: String, waiting: Bool) {
-        BotStatusLine.text(bot: bot, feed: feed, waiting: waiting, allStopped: allStopped, now: now)
-    }
-}
-
-/// The bot's face in a round tile: its emoji on a soft disc, or its initial.
-struct MobileBotRoundAvatar: View {
-    let bot: Bot
-    var size: CGFloat = 44
+/// The bot's one status word ("Needs you", "Working", "Sleeping", "Paused"), or what it does right
+/// now while it works. Gray; amber with a small dot only for "Needs you"; "Working" shimmers.
+struct MobileBotStatusText: View {
+    let word: BotStatusWord
+    var action: String? = nil
+    var size: CGFloat = 12
 
     var body: some View {
-        let emoji = bot.avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        Group {
-            if !emoji.isEmpty && emoji.count <= 2 {
-                Text(emoji).font(.system(size: size * 0.55))
-                    .frame(width: size, height: size)
-                    .background(Circle().fill(T3M.fg.opacity(0.1)))
-            } else {
-                MobileBotAvatar(avatar: bot.avatar, name: bot.name, size: size)
-            }
+        let text = word == .working ? (action ?? word.label) : word.label
+        HStack(spacing: 5) {
+            if word.isNeedsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
+            Text(text)
+                .font(.system(size: size, weight: word.isNeedsYou ? .semibold : .regular))
+                .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3M.muted)
+                .lineLimit(1)
+                .botShimmer(word == .working)
+                .contentTransition(.opacity)
         }
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Approval panel
-
-/// Bottom panel of an open card, over the composer: what the bot wants to do, Allow (primary) and
-/// Decline stacked under the thumb, "Allow for this session" as a small link. The same answers as
-/// the thread's card (`respondApproval` with "once", "deny" or "session").
-struct MobileBotApprovalPanel: View {
-    @Bindable var store: FondationStoreViewModel
-    let bot: Bot
-    /// Open cards, oldest first; the panel answers the first one.
-    let cards: [TurnItem]
-    @State private var responding: Set<String> = []
-
-    private var card: TurnItem? { cards.first }
-    private var canOperate: Bool { MobileThreadB2Scopes.shared.canOperateThread }
-
-    var body: some View {
-        if let card, let reqId = card.kind.requestId {
-            let raw = card.kind.command ?? card.kind.title ?? card.kind.name ?? "Approve an action"
-            let busy = responding.contains(reqId) || !canOperate
-            VStack(spacing: 0) {
-                Capsule().fill(T3M.fg.opacity(0.22)).frame(width: 36, height: 5)
-                    .padding(.top, 8).padding(.bottom, 14)
-                    .accessibilityHidden(true)
-                if let path = card.kind.previewPath {
-                    BotApprovalPreview(path: path, target: card.kind.previewTarget, maxHeight: 110)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, 14)
-                }
-                HStack(alignment: .center, spacing: 12) {
-                    MobileBotAppTile(app: MobileBotApp.inAction(raw), size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(bot.name) wants to").font(.system(size: 13)).foregroundStyle(T3M.muted)
-                        Text(BotApprovalText.humanize(raw))
-                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    if cards.count > 1 {
-                        Text("1 of \(cards.count)").font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .foregroundStyle(T3M.muted)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .padding(.bottom, 16)
-                VStack(spacing: 8) {
-                    bigButton("Allow", fill: T3M.primary, label: T3M.onPrimary, disabled: busy) { respond(reqId, "once") }
-                    bigButton("Decline", fill: T3M.fg.opacity(0.12), label: T3M.fg, disabled: busy) { respond(reqId, "deny") }
-                }
-                Button { respond(reqId, "session") } label: {
-                    Text("Allow for this session").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                if !canOperate {
-                    Text("This connection cannot respond to approvals.")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted).padding(.bottom, 4)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 2)
-            .frame(maxWidth: .infinity)
-            .background {
-                UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
-                    .fill(T3M.groupedCard)
-                    .shadow(color: .black.opacity(0.35), radius: 24, y: -6)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-            .environment(\.timelineStore, store)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Approval needed")
-            .onChange(of: cards.compactMap(\.kind.requestId)) { _, ids in responding.formIntersection(ids) }
-        }
-    }
-
-    private func bigButton(_ title: String, fill: Color, label: Color, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(label)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(MT3LikePressStyle())
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
-        .accessibilityLabel(title)
-    }
-
-    private func respond(_ reqId: String, _ mode: String) {
-        guard !responding.contains(reqId) else { return }
-        responding.insert(reqId)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        Task { await store.respondApproval(threadId: bot.homeThreadId, requestId: reqId, mode: mode) }
-    }
-}
-
-/// Dims a pressed button, like the thread's cards.
-private struct MT3LikePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+        .animation(.snappy, value: text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 }
 
@@ -371,7 +232,8 @@ struct MobileBotApp: Equatable {
     }
 }
 
-/// Rounded-square icon tile of an app; a raised hand when the action names no app.
+/// Rounded-square icon tile of an app; a raised hand when the action names no app. Monochrome
+/// (design v4): the bot screens keep color for "Needs you" only.
 struct MobileBotAppTile: View {
     let app: MobileBotApp?
     var size: CGFloat = 40
@@ -379,9 +241,9 @@ struct MobileBotAppTile: View {
     var body: some View {
         Image(systemName: app?.symbol ?? "hand.raised.fill")
             .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(T3M.fg)
             .frame(width: size, height: size)
-            .background(app?.tint ?? FondationPalette.amber,
+            .background(T3M.fg.opacity(0.1),
                         in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .accessibilityHidden(true)
     }

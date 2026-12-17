@@ -202,6 +202,8 @@ struct Opts {
     token: &'static str,
     connect_wait: Duration,
     consent_timeout: Duration,
+    /// What the account's device list age reads (`None`: never pulled).
+    device_list_age: Option<i64>,
 }
 
 impl Default for Opts {
@@ -214,6 +216,7 @@ impl Default for Opts {
             token: TOKEN,
             connect_wait: Duration::from_secs(2),
             consent_timeout: Duration::from_secs(5),
+            device_list_age: Some(60_000),
         }
     }
 }
@@ -235,6 +238,8 @@ async fn harness(o: Opts) -> Harness {
     cfg.launcher = Arc::new(CountingLauncher(Arc::clone(&launches)));
     cfg.connect_wait = o.connect_wait;
     cfg.consent_timeout = o.consent_timeout;
+    let age = o.device_list_age;
+    cfg.device_list_age = Arc::new(move |_| age);
     let desk = Desktop::new(cfg);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1409,8 +1414,9 @@ fn devices_allowed_before_always_allow_keep_asking() {
 #[test]
 fn every_router_of_a_data_dir_shares_one_desktop() {
     let dir = tempfile::tempdir().unwrap();
-    let a = super::shared_desktop(dir.path());
-    let b = super::shared_desktop(dir.path());
+    let never: super::DeviceListAge = Arc::new(|_| None);
+    let a = super::shared_desktop(dir.path(), Arc::clone(&never));
+    let b = super::shared_desktop(dir.path(), Arc::clone(&never));
     assert!(
         Arc::ptr_eq(&a, &b),
         "the tunnel and local routers must share one hub"
@@ -1422,5 +1428,11 @@ fn every_router_of_a_data_dir_shares_one_desktop() {
     .unwrap();
     assert!(b.settings().allows("dev_1"));
     let other = tempfile::tempdir().unwrap();
-    assert!(!Arc::ptr_eq(&a, &super::shared_desktop(other.path())));
+    assert!(!Arc::ptr_eq(
+        &a,
+        &super::shared_desktop(other.path(), never)
+    ));
 }
+
+// Proof of presence (trusted devices with Face ID).
+mod presence;

@@ -15,6 +15,7 @@
 //! - [`Presence::verify`] checks a signature against the stored key and opens a 5 minute grace
 //!   for the device and purpose (a reconnection does not ask again).
 //! - A challenge is removed on its first use, whether the use succeeds or fails.
+//! - Routes: [`presence_routes`].
 //! - Logs: `presence_registered`, `presence_verified`, `presence_rejected` (with `reason`).
 //!   Never a key, a nonce or a signature.
 
@@ -23,6 +24,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use axum::extract::{Path as AxumPath, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, post};
+use axum::{Extension, Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::signature::Verifier as _;
@@ -30,6 +36,10 @@ use p256::ecdsa::{Signature, VerifyingKey};
 use parking_lot::Mutex;
 use rand::RngCore as _;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::FondationRuntime;
+use crate::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
 
 /// First line of every signed challenge.
 pub const CONTEXT: &str = "fondation-presence/1";
@@ -370,6 +380,165 @@ fn check(key: &VerifyingKey, message: &str, signature_b64: &str) -> Result<(), P
     let sig = Signature::from_der(&der).map_err(|_| PresenceError::BadSignature)?;
     key.verify(message.as_bytes(), &sig)
         .map_err(|_| PresenceError::BadSignature)
+}
+
+// ── Routes ──
+
+#[derive(Clone)]
+struct Ctx {
+    presence: Arc<Presence>,
+    host_id: Arc<str>,
+}
+
+/// `/api/presence/*` for the runtime's data directory. Merged into both the local and the
+/// Connect tunnel routers; only a tunnel device may ask for, register or answer a challenge.
+pub fn presence_router(rt: Arc<FondationRuntime>) -> Router {
+    presence_routes(
+        shared(rt.store.data_dir()),
+        crate::cloud_relay::host_id_of(&rt),
+    )
+}
+
+/// The routes over a given [`Presence`] and host id (tests give their own).
+///
+/// - `POST /api/presence/challenge` `{"purpose": "desktop"}` gives
+///   `{"challenge_id", "message", "expires_ms", "registered"}`; `registered` says whether this
+///   Mac already holds a key for the device.
+/// - `POST /api/presence/register` `{"public_key", "challenge_id", "signature"}` gives
+///   `{"ok": true}`.
+/// - `POST /api/presence/verify` `{"challenge_id", "signature"}` gives `{"ok": true}` and opens
+///   the grace window.
+/// - `DELETE /api/presence/{device_id}`: the Mac app only (API token); forgets the device's key
+///   and grace (Revoke).
+///
+/// The device is the one the Connect tunnel authenticated (`TunnelDevice`), never a field of
+/// the body. Anything else gets 403 `{"error": "not_tunnel"}`. A refused proof gets 401
+/// `{"error": code}` ([`PresenceError::code`]); an unknown purpose gets 400.
+pub fn presence_routes(presence: Arc<Presence>, host_id: String) -> Router {
+    Router::new()
+        .route("/api/presence/challenge", post(api_challenge))
+        .route("/api/presence/register", post(api_register))
+        .route("/api/presence/verify", post(api_verify))
+        .route("/api/presence/{device_id}", delete(api_forget))
+        .with_state(Ctx {
+            presence,
+            host_id: host_id.into(),
+        })
+}
+
+fn error(status: StatusCode, code: &str) -> Response {
+    (status, Json(json!({ "error": code }))).into_response()
+}
+
+fn refused(e: PresenceError) -> Response {
+    let status = match e {
+        PresenceError::UnknownPurpose => StatusCode::BAD_REQUEST,
+        _ => StatusCode::UNAUTHORIZED,
+    };
+    error(status, e.code())
+}
+
+/// The paired device behind a Connect tunnel request, or the 403 for anything else.
+fn tunnel_device(device: Option<Extension<TunnelDevice>>) -> Result<TunnelDevice, Response> {
+    let device = device.map(|Extension(d)| d).filter(|d| !d.id.is_empty());
+    match (current_request_auth(), device) {
+        (Some(RequestAuth::Tunnel), Some(d)) => Ok(d),
+        _ => Err(error(StatusCode::FORBIDDEN, "not_tunnel")),
+    }
+}
+
+#[derive(Deserialize)]
+struct ChallengeBody {
+    purpose: String,
+}
+
+async fn api_challenge(
+    State(c): State<Ctx>,
+    device: Option<Extension<TunnelDevice>>,
+    Json(b): Json<ChallengeBody>,
+) -> Response {
+    let d = match tunnel_device(device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    match c
+        .presence
+        .challenge(&c.host_id, &d.id, &b.purpose, crate::now_ms())
+    {
+        Ok(ch) => Json(json!({
+            "challenge_id": ch.id,
+            "message": ch.message,
+            "expires_ms": ch.expires_ms,
+            "registered": c.presence.has_key(&d.id),
+        }))
+        .into_response(),
+        Err(e) => refused(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct RegisterBody {
+    public_key: String,
+    challenge_id: String,
+    signature: String,
+}
+
+async fn api_register(
+    State(c): State<Ctx>,
+    device: Option<Extension<TunnelDevice>>,
+    Json(b): Json<RegisterBody>,
+) -> Response {
+    let d = match tunnel_device(device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    match c.presence.register(
+        &d.id,
+        &b.public_key,
+        &b.challenge_id,
+        &b.signature,
+        crate::now_ms(),
+    ) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => refused(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct VerifyBody {
+    challenge_id: String,
+    signature: String,
+}
+
+async fn api_verify(
+    State(c): State<Ctx>,
+    device: Option<Extension<TunnelDevice>>,
+    Json(b): Json<VerifyBody>,
+) -> Response {
+    let d = match tunnel_device(device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    match c
+        .presence
+        .verify(&d.id, &b.challenge_id, &b.signature, crate::now_ms())
+    {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => refused(e),
+    }
+}
+
+/// Revoke on the Mac: only the Mac app (API token). 403 `mac_only` through the tunnel, 401
+/// `token_required` without the token.
+async fn api_forget(State(c): State<Ctx>, AxumPath(device_id): AxumPath<String>) -> Response {
+    match current_request_auth() {
+        Some(RequestAuth::Token) => {
+            c.presence.forget(&device_id);
+            Json(json!({ "ok": true })).into_response()
+        }
+        Some(RequestAuth::Tunnel) => error(StatusCode::FORBIDDEN, "mac_only"),
+        Some(RequestAuth::NoToken) | None => error(StatusCode::UNAUTHORIZED, "token_required"),
+    }
 }
 
 #[cfg(test)]

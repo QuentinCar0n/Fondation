@@ -1,7 +1,9 @@
 //! `<data>/desktop.json`: the remote desktop master switch, the ask on the Mac option and the
 //! paired devices allowed to control the Mac through Fondation Connect (spec section 4).
-//! Missing or unreadable means the defaults: off, ask each time, no device. Written atomically
-//! (temporary file in the same folder, then rename), mode 0600.
+//! Missing or unreadable means the defaults: ask each time, no device, and off unless the Mac
+//! is linked to Fondation Connect (a file without `enabled` follows the link; turning it off
+//! on the Mac is written and wins). Written atomically (temporary file in the same folder, then
+//! rename), mode 0600.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -67,7 +69,8 @@ pub struct Settings {
     /// token) wait for an answer on the Mac. Connect devices follow their own `ask`.
     pub ask_each_time: bool,
     /// Devices allowed through the Connect tunnel (`desktop:control`, per device, none by
-    /// default). Local and API token viewers do not need to be listed.
+    /// default). A device that shows a proof of presence (presence.rs) is added with `ask`
+    /// off. Local and API token viewers do not need to be listed.
     pub devices: Vec<AllowedDevice>,
 }
 
@@ -151,19 +154,38 @@ fn path(dir: &Path) -> PathBuf {
     dir.join(SETTINGS_FILE)
 }
 
+/// The settings alone (tests; the hub also needs [`load_with_flag`]'s flag).
+#[cfg(test)]
 pub fn load(dir: &Path) -> Settings {
+    load_with_flag(dir).0
+}
+
+/// The settings, and whether the file says `enabled`. When it does not, `enabled` is
+/// [`linked`]: on once the Mac is linked to Fondation Connect.
+pub fn load_with_flag(dir: &Path) -> (Settings, bool) {
     let p = path(dir);
-    match std::fs::read(&p) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "desktop_settings_unreadable");
-            Settings::default()
-        }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Settings::default(),
-        Err(e) => {
-            tracing::warn!(error = %e, "desktop_settings_unreadable");
-            Settings::default()
-        }
+    let parsed = match std::fs::read(&p) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+            .and_then(|v| Ok((v.get("enabled").is_some(), serde_json::from_value(v)?))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((false, Settings::default())),
+        Err(e) => Err(serde_json::Error::io(e)),
+    };
+    let (set, mut s) = parsed.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "desktop_settings_unreadable");
+        (false, Settings::default())
+    });
+    if !set {
+        s.enabled = linked(dir);
     }
+    (s, set)
+}
+
+/// The Mac is linked to Fondation Connect (`<data>/cloud.json`, `status: "linked"`).
+pub fn linked(dir: &Path) -> bool {
+    std::fs::read(dir.join("cloud.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v["status"] == "linked")
 }
 
 pub fn save(dir: &Path, s: &Settings) -> io::Result<()> {

@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -99,7 +99,15 @@ pub struct DesktopConfig {
     pub consent_timeout: Duration,
     /// This Mac's name, shown on the device that waits for an answer.
     pub mac_name: String,
+    /// Proof of presence keys of the Connect devices (presence.rs).
+    pub presence: Arc<crate::presence::Presence>,
+    /// Time since the account's device list was last pulled, `None` when never. A proof of
+    /// presence counts only while it is fresh, so a revocation has reached this Mac.
+    pub device_list_age: DeviceListAge,
 }
+
+/// `now_ms -> age_ms` of the account's device list (`CloudState::device_list_age_ms`).
+pub type DeviceListAge = Arc<dyn Fn(i64) -> Option<i64> + Send + Sync>;
 
 impl DesktopConfig {
     pub fn for_data_dir(dir: &std::path::Path) -> Self {
@@ -112,6 +120,8 @@ impl DesktopConfig {
             idle: Duration::from_secs(30),
             consent_timeout: Duration::from_secs(120),
             mac_name: crate::cloud_relay::machine_name(),
+            presence: crate::presence::shared(dir),
+            device_list_age: Arc::new(|_| None),
         }
     }
 }
@@ -281,6 +291,8 @@ fn unix_ms() -> u64 {
 pub struct Desktop {
     cfg: DesktopConfig,
     settings: Mutex<Settings>,
+    /// `desktop.json` says `enabled`; until then `enabled` follows the Connect link.
+    enabled_set: AtomicBool,
     state: Mutex<State>,
     packets: broadcast::Sender<Packet>,
     connect_lock: tokio::sync::Mutex<()>,
@@ -289,11 +301,12 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn new(cfg: DesktopConfig) -> Arc<Self> {
-        let settings = settings::load(&cfg.data_dir);
+        let (settings, enabled_set) = settings::load_with_flag(&cfg.data_dir);
         let (packets, _) = broadcast::channel(8);
         Arc::new(Desktop {
             cfg,
             settings: Mutex::new(settings),
+            enabled_set: AtomicBool::new(enabled_set),
             state: Mutex::new(State::default()),
             packets,
             connect_lock: tokio::sync::Mutex::new(()),
@@ -302,7 +315,30 @@ impl Desktop {
     }
 
     pub fn settings(&self) -> Settings {
-        self.settings.lock().clone()
+        self.current().clone()
+    }
+
+    /// The settings, with `enabled` following the Connect link while the file does not say.
+    fn current(&self) -> parking_lot::MutexGuard<'_, Settings> {
+        let mut s = self.settings.lock();
+        if !self.enabled_set.load(Ordering::Relaxed) {
+            s.enabled = settings::linked(&self.cfg.data_dir);
+        }
+        s
+    }
+
+    fn saved(&self, next: &Settings) -> std::io::Result<()> {
+        settings::save(&self.cfg.data_dir, next)?;
+        self.enabled_set.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn presence(&self) -> &crate::presence::Presence {
+        &self.cfg.presence
+    }
+
+    pub fn device_list_age_ms(&self, now_ms: i64) -> Option<i64> {
+        (self.cfg.device_list_age)(now_ms)
     }
 
     pub fn mac_name(&self) -> &str {
@@ -316,7 +352,7 @@ impl Desktop {
 
     /// Records the start of a session of an allowed Connect device (`last_ms`, its name).
     pub fn touch_device(&self, device_id: &str, name: &str) {
-        let mut s = self.settings.lock();
+        let mut s = self.current();
         let Some(i) = s.devices.iter().position(|d| d.id == device_id) else {
             return;
         };
@@ -325,19 +361,20 @@ impl Desktop {
         if !name.is_empty() {
             next.devices[i].name = name.to_string();
         }
-        match settings::save(&self.cfg.data_dir, &next) {
+        match self.saved(&next) {
             Ok(()) => *s = next,
             Err(e) => tracing::warn!(error = %e, "desktop_settings_save_failed"),
         }
     }
 
-    /// Applies and saves a settings change. Turning `enabled` off ends every session.
+    /// Applies and saves a settings change. Turning `enabled` off ends every session; a
+    /// revoked device also loses its proof of presence key.
     pub fn update_settings(&self, patch: SettingsPatch) -> std::io::Result<Settings> {
         let (old, new) = {
-            let mut s = self.settings.lock();
+            let mut s = self.current();
             let old = s.clone();
             let new = old.apply(patch);
-            settings::save(&self.cfg.data_dir, &new)?;
+            self.saved(&new)?;
             *s = new.clone();
             (old, new)
         };
@@ -351,6 +388,7 @@ impl Desktop {
         }
         for gone in old.devices.iter().filter(|d| !new.allows(&d.id)) {
             self.stop_device(&gone.id);
+            self.cfg.presence.forget(&gone.id);
         }
         Ok(new)
     }

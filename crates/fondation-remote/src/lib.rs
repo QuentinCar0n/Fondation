@@ -1857,6 +1857,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
     let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
     let desktop_routes = desktop::desktop_router(Arc::clone(&rt));
+    let presence_routes = presence::presence_router(Arc::clone(&rt));
     let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
     let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
@@ -2125,6 +2126,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(agent_browser_routes)
         .merge(agent_devices_routes)
         .merge(desktop_routes)
+        .merge(presence_routes)
         .merge(schedule_options_routes)
         .merge(mcp_oauth_routes)
         .merge(observability_routes)

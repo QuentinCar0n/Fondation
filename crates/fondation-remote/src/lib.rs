@@ -59,6 +59,7 @@ pub mod peer_link_map;
 pub mod peer_threads;
 pub mod pr_code;
 pub mod pr_poll;
+pub mod presence;
 pub mod preview_browser;
 pub mod preview_control;
 pub mod preview_host;

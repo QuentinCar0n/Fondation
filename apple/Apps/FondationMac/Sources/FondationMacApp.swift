@@ -92,6 +92,8 @@ struct FondationMacApp: App {
     }()
 
     init() {
+        // Debug only, inert without FONDATION_AUTOMATIONS_SNAPSHOT; runs before SwiftUI builds the scene.
+        AutomationsSnapshot.runIfRequested()
         _ = Self.captureActivity
         // T3 (Chromium) dessine le texte sans lissage renforcé : même rendu, traits plus fins.
         // Réglage "Font smoothing" (activé par défaut, comme T3). Sur un écran 1x (pas Retina),
@@ -315,6 +317,9 @@ struct FondationMacRootView: View {
     /// Bot page (BotPage.swift): the bot shown and its open tab.
     @State private var selectedBotId: String?
     @State private var botTab: BotTab = .conversation
+    /// Automation page (AutomationPage.swift): the automation shown and its open tab.
+    @State private var selectedAutomationId: String?
+    @State private var automationTab: AutomationTab = .overview
     @State private var showAddProject = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "addproject"
     @State private var addSource: AddProjectSource?
     /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
@@ -777,7 +782,7 @@ struct FondationMacRootView: View {
             // Pied : sur une page (PR, Issues, Usage), T3 affiche "Back" à la place des raccourcis.
             if columnPage != nil {
                 HStack {
-                    Button { if page == .bot { closeBot() } else { page = nil } } label: {
+                    Button { if page == .bot { closeBot() } else if page == .automation { closeAutomation() } else { page = nil } } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.left").font(.system(size: 12))
                             Text("Back").font(T3.body)
@@ -963,6 +968,7 @@ struct FondationMacRootView: View {
             // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
             // Pinned, Chats without a project, then Projects (3 latest chats each), Snoozed and Settled below.
             draftRow
+            automationsSection
             botsSection
             if !pinnedThreads.isEmpty { sectionLabel("Pinned") }
             ForEach(pinnedThreads) { cardRow($0) }
@@ -980,6 +986,7 @@ struct FondationMacRootView: View {
             Spacer(minLength: 12)
             sidebarShelves
         } else {
+            automationsSection
             botsSection
             if store.shell != nil && sidebarProjects.isEmpty && pinnedThreads.isEmpty && activeThreads.isEmpty {
                 // T3 : état vide sans projet, bouton "Add project".
@@ -1078,6 +1085,11 @@ struct FondationMacRootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Automations section (AutomationsSidebarSection.swift), above the bots.
+    private var automationsSection: some View {
+        AutomationsSidebarSection(store: store, activeId: page == .automation ? selectedAutomationId : nil) { openAutomation($0.id) }
     }
 
     /// Bots section (BotsSidebarSection.swift), above the projects.
@@ -1259,6 +1271,9 @@ struct FondationMacRootView: View {
 
     /// Title of a page in the column header; a bot page shows the bot's name.
     private var columnPageTitle: String? {
+        if columnPage == .automation {
+            return AutomationsStore.shared.automations.first { $0.id == selectedAutomationId }?.name ?? columnPage?.title
+        }
         guard columnPage == .bot else { return columnPage?.title }
         return store.bots.first { $0.id == selectedBotId }?.name ?? columnPage?.title
     }
@@ -1284,6 +1299,18 @@ struct FondationMacRootView: View {
                   store.selectedThreadId != home else { return }
             if let t = store.shell?.activeThreads.first(where: { $0.id == home }) { open(t) } else { await store.loadThread(home) }
         }
+    }
+
+    /// Opens an automation's page (Overview tab when switching automation).
+    private func openAutomation(_ id: String) {
+        if selectedAutomationId != id { automationTab = .overview }
+        selectedAutomationId = id
+        page = .automation
+    }
+
+    private func closeAutomation() {
+        page = nil
+        selectedAutomationId = nil
     }
 
     /// The bot was deleted from its page.
@@ -1973,6 +2000,7 @@ struct FondationMacRootView: View {
                         case .usage: EmptyView()
                         case .workflows: WorkflowsPage(store: store)
                         case .bot: BotPage(store: store, botId: selectedBotId ?? "", tab: $botTab, onClose: closeBot)
+                        case .automation: AutomationPage(automationId: selectedAutomationId ?? "", tab: $automationTab, onClose: closeAutomation)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4076,6 +4104,7 @@ struct GroupDialogState {
 enum MainPage: String {
     case pullRequests, issues, usage, workflows
     case bot
+    case automation
     var title: String {
         switch self {
         case .pullRequests: return "Pull requests"
@@ -4083,6 +4112,7 @@ enum MainPage: String {
         case .usage: return "Usage"
         case .workflows: return "Workflows"
         case .bot: return "Bot"
+        case .automation: return "Automations"
         }
     }
 }

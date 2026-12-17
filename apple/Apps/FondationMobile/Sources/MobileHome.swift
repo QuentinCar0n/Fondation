@@ -180,8 +180,10 @@ struct MobileChatsPageCloseItem: ViewModifier {
 
 // MARK: - Bottom tab bar
 
-/// Claude style tab bar of the home: icons only, the selected one in a soft pill. Same destinations as
-/// the old floating dock (Chats, Pull requests, Usage); Settings stays behind the account bubble.
+/// Floating Liquid Glass tab bar of the home (iOS 26): one glass capsule over the content, icons only,
+/// the selected tab in an interactive glass pill that slides from tab to tab. Same destinations as the
+/// old floating dock (Chats, Pull requests, Usage); Settings stays behind the account bubble.
+/// iOS 18: thin material capsule with a hairline border.
 struct MobileHomeTabBar: View {
     @Binding var selection: MobileTab
     /// Chats tapped while already on Chats: back to the home (new chat).
@@ -189,8 +191,9 @@ struct MobileHomeTabBar: View {
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Height of the bar above the home indicator; the home keeps this room under its composer.
-    static let height: CGFloat = 56
+    /// Room the bar takes above the home indicator (capsule + gap); the home keeps it under its composer.
+    static let height: CGFloat = 66
+    private static let capsuleHeight: CGFloat = 58
 
     private struct Item: Identifiable {
         let tab: MobileTab
@@ -210,6 +213,22 @@ struct MobileHomeTabBar: View {
     }
 
     var body: some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                GlassEffectContainer(spacing: 0) { bar(glass: true) }
+            } else {
+                bar(glass: false)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(height: Self.height, alignment: .top)
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tabs")
+    }
+
+    @ViewBuilder
+    private func bar(glass: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(items) { item in
                 let on = selection == item.tab
@@ -222,35 +241,47 @@ struct MobileHomeTabBar: View {
                         .resizable()
                         .renderingMode(.template)
                         .scaledToFit()
-                        .frame(width: 23, height: 23)
+                        .frame(width: 22, height: 22)
                         .foregroundStyle(on ? T3M.fg : T3M.muted)
-                        .frame(width: 68, height: 44)
-                        .background {
-                            if on {
-                                Capsule().fill(T3M.fg.opacity(0.1))
-                                    .matchedGeometryEffect(id: "pill", in: pill)
-                            }
-                        }
                         .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
+                        .frame(height: Self.capsuleHeight - 10)
+                        .background {
+                            if on { selectedPill(glass: glass).matchedGeometryEffect(id: "pill", in: pill) }
+                        }
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(MobileTabPressStyle())
                 .accessibilityLabel(item.label)
                 .accessibilityAddTraits(on ? [.isSelected] : [])
             }
         }
-        .padding(.horizontal, 18)
-        .frame(height: Self.height)
-        .background(alignment: .bottom) {
-            // Content scrolls under the bar on the list tabs: fade it into the screen colour.
-            LinearGradient(colors: [T3M.screen.opacity(0), T3M.screen.opacity(0.92), T3M.screen], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.height + 40)
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
+        .padding(5)
+        .frame(height: Self.capsuleHeight)
+        .modifier(MobileTabBarSurface(glass: glass))
+    }
+
+    @ViewBuilder
+    private func selectedPill(glass: Bool) -> some View {
+        if #available(iOS 26.0, *), glass {
+            Capsule().fill(T3M.fg.opacity(0.08)).glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            Capsule().fill(T3M.fg.opacity(0.12))
         }
-        .sensoryFeedback(.selection, trigger: selection)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tabs")
+    }
+}
+
+/// Surface of the tab bar capsule: Liquid Glass on iOS 26, thin material and hairline before.
+private struct MobileTabBarSurface: ViewModifier {
+    let glass: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), glass {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(T3M.border))
+                .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        }
     }
 }
 

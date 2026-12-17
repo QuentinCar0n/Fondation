@@ -39,6 +39,7 @@ struct MobileBotSettingsTab: View {
             engineSection
             modeSection
             accessSection
+            MobileBotWorkspaceSection(store: store, bot: bot)
             limitsSection
             channelsSection
             MobileBotTeamSection(store: store, bot: bot)

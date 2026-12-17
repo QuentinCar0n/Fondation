@@ -106,6 +106,7 @@ struct BotPageHeader: View {
                     }
                     Text("·").foregroundStyle(T3.textDim(scheme))
                     Text(bot.mode.title).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    BotVMHeaderStatus(store: store, bot: bot)
                 }
                 .accessibilityElement(children: .combine)
             }

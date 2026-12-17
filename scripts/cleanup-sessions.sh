@@ -44,7 +44,13 @@ echo "== stale agent temp folders"
 tmp_root="/private/tmp/claude-$(id -u)"
 [ -d "$tmp_root" ] || exit 0
 find "$tmp_root" -mindepth 2 -maxdepth 2 -type d | while read -r d; do
-  [ -n "$(find "$d" -newermt '-24 hours' -print -quit 2>/dev/null)" ] && continue
-  lsof +D "$d" >/dev/null 2>&1 && { echo "keep $d (in use)"; continue; }
+  # Anything written in the last 24 h keeps the folder. If find itself fails, keep it too:
+  # a failed check must never read as "stale".
+  recent=$(find "$d" -mmin -1440 -print -quit 2>/dev/null) || { echo "keep $d (cannot check)"; continue; }
+  [ -n "$recent" ] && continue
+  # A live session or process naming the folder (or its session id) keeps it.
+  if pgrep -f -- "$d" >/dev/null || pgrep -f -- "$(basename "$d")" >/dev/null; then
+    echo "keep $d (in use)"; continue
+  fi
   run rm -rf "$d"
 done

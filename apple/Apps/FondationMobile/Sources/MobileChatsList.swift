@@ -169,8 +169,8 @@ enum MobileRowMetrics {
     static func apply(_ data: inout MobileListRowData) {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let t = data.thread
-        // Screen width minus 20 pt padding each side, 20 pt badge and 8 pt spacing.
-        var available = UIScreen.main.bounds.width - 40 - 28
+        // List width minus 20 pt padding each side, 20 pt badge and 8 pt spacing.
+        var available = MobileChatsListWidth.shared.width - 40 - 28
         if data.shelf == .snoozed {
             available -= 8 + 17 + width(data.timeLabel, UIFont.systemFont(ofSize: 15))
         } else if let s = data.status {
@@ -278,6 +278,11 @@ struct MobileChatsListScreen: View {
     let onCompose: () -> Void
     /// [ios-screens] Barre latérale iPad (ThreadNavigationSidebar.tsx) : états vides discrets, "Fondation, Threads".
     var sidebar = false
+    /// [iPad] Fil ouvert dans le détail : sa ligne est surlignée. nil sur iPhone.
+    var selectedThreadId: String? = nil
+    /// [iPad] Projet choisi dans la barre latérale (filtre de la liste) et retour du filtre de la liste.
+    var projectFilter: String? = nil
+    var onProjectScope: ((String?) -> Void)? = nil
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
@@ -343,6 +348,7 @@ struct MobileChatsListScreen: View {
 
     private func list(_ model: MobileChatsListModel) -> some View {
         List { listContent(model) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { MobileChatsListWidth.shared.width = $0 }
             // [motion] Insertions et retraits de fils animés (ressort court).
             // Every shelf: a thread that settles or snoozes slides from one to the other.
             .animation(MobileMotion.snappy, value: model.active.map(\.id) + model.snoozed.map(\.id) + model.settled.map(\.id))
@@ -520,6 +526,8 @@ struct MobileChatsListScreen: View {
             .onChange(of: projectScope, initial: true) { _, scope in
                 MobileNewChat.filterProjectId = scope == "all" || scope == Project.noProjectId ? nil : scope
             }
+            .onChange(of: projectScope) { _, scope in onProjectScope?(scope == "all" ? nil : scope) }
+            .onChange(of: projectFilter, initial: true) { old, f in if f != nil || old != nil { projectScope = f ?? "all" } }
     }
 
     private var environmentsSheet: some View {
@@ -1088,7 +1096,7 @@ struct MobileChatsListScreen: View {
             }
             .buttonStyle(MobileRowPressStyle())
             .listRowInsets(EdgeInsets())
-            .listRowBackground(T3M.screen)
+            .mobileSelectedRowBackground(selectedThreadId == row.id) // [iPad] ligne ouverte surlignée
             // Native UIKit separator (no SwiftUI overlay per row): 1 pt, inset 20 like T3's hairline.
             .listRowSeparator(row.shelf == .active && style == nil ? .visible : .hidden, edges: .bottom)
             .listRowSeparator(.hidden, edges: .top)

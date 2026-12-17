@@ -195,6 +195,19 @@ extension EnvironmentValues {
     /// Barre latérale d'un onglet à colonnes : une ligne ouvre sa page dans le détail au lieu de pousser
     /// dans la barre latérale (useOpenWorkspaceDetail.ts).
     @Entry var mobileScreensOpenDetail: MobileScreensDetailOpener? = nil
+    /// [iPad] Valeur ouverte dans le détail : sa ligne (`MobileScreensDetailLink`) est surlignée.
+    @Entry var mobileScreensSelectedDetail: AnyHashable? = nil
+}
+
+extension View {
+    /// [iPad] Fond de ligne de liste : surlignage de sélection (accent 18 %, coins 10) et trait `.isSelected`.
+    func mobileSelectedRowBackground(_ selected: Bool) -> some View {
+        listRowBackground(ZStack {
+            T3M.screen
+            if selected { RoundedRectangle(cornerRadius: 10).fill(T3M.primary.opacity(0.18)).padding(.horizontal, 8) }
+        })
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 struct MobileScreensDetailOpener {
@@ -206,14 +219,20 @@ struct MobileScreensDetailLink<V: Hashable, Label: View>: View {
     let value: V
     @ViewBuilder let label: () -> Label
     @Environment(\.mobileScreensOpenDetail) private var opener
+    @Environment(\.mobileScreensSelectedDetail) private var selectedDetail
 
     var body: some View {
-        if let opener {
-            Button { opener.open(value) } label: { label().contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-        } else {
-            NavigationLink(value: value) { label() }
+        let selected = selectedDetail != nil && selectedDetail == AnyHashable(value)
+        Group {
+            if let opener {
+                Button { opener.open(value) } label: { label().contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: value) { label() }
+            }
         }
+        .background { if selected { RoundedRectangle(cornerRadius: 10).fill(T3M.primary.opacity(0.18)) } }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

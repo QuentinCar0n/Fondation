@@ -9,28 +9,17 @@ import SwiftUI
 struct PadChatsTab: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
-    /// false : une autre entrée de la barre latérale est affichée ; rien de lourd (fil, accueil) ne reste en vie.
-    var active = true
     @Environment(PadNavigationModel.self) private var nav
     /// Pile repliée : le détail au premier plan (l'accueil, comme sur iPhone) ; Back ramène à la liste.
     @State private var compactColumn: NavigationSplitViewColumn = .detail
     @State private var share = MobileThreadB1ShareInbox.shared
 
-    init(store: FondationStoreViewModel, voice: VoiceController, active: Bool = true) {
+    init(store: FondationStoreViewModel, voice: VoiceController) {
         self.store = store
         self.voice = voice
-        self.active = active
     }
 
     var body: some View {
-        if active {
-            split
-        } else {
-            T3M.screen.ignoresSafeArea()
-        }
-    }
-
-    private var split: some View {
         @Bindable var nav = nav
         return NavigationSplitView(preferredCompactColumn: $compactColumn) {
             MobileScreensRenderGuard(title: "The sidebar couldn't be displayed",
@@ -104,12 +93,15 @@ struct PadChatsTab: View {
     /// Sans sélection : « No environments connected », « Choose project » pour un partage entrant
     /// (comme `compose()` sur iPhone), sinon l'accueil composer centré.
     @ViewBuilder private var home: some View {
-        if MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
+        if let id = nav.lastUnavailableThread {
+            // Fil sélectionné introuvable : la sélection est effacée, l'écran le dit (spec 5.4).
+            MobileThreadBUnavailableScreen(store: store, threadId: id, reason: .notFound(store.environmentLabel))
+        } else if MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
             MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { nav.route(.openSettings) })
         } else if share.current != nil {
             MobileChooseProjectScreen(store: store) { nav.route(.draft(projectId: $0)) }
         } else {
-            let pid = homeProjectId
+            let pid = Self.homeProjectId(filter: nav.chatsProjectFilter)
             MobileHomeScreen(store: store, voice: voice, projectId: pid)
                 .id(pid ?? "")
                 .frame(maxWidth: 720)
@@ -119,8 +111,8 @@ struct PadChatsTab: View {
     }
 
     /// Projet de l'accueil : celui filtré dans la barre latérale, sinon le dernier projet (ou le brouillon non envoyé).
-    private var homeProjectId: String? {
-        if let f = nav.chatsProjectFilter, f != Project.noProjectId { return f }
+    static func homeProjectId(filter: String?) -> String? {
+        if let f = filter, f != Project.noProjectId { return f }
         return MobileLaunchRoute.homeProjectId
     }
 }
@@ -131,6 +123,7 @@ struct PadThreadDetail: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     let route: MobileRoute
+    @Environment(PadNavigationModel.self) private var nav
 
     init(store: FondationStoreViewModel, voice: VoiceController, route: MobileRoute) {
         self.store = store
@@ -139,6 +132,23 @@ struct PadThreadDetail: View {
     }
 
     var body: some View {
+        content
+            // [ios-pr] Texte d'un « Start a thread » (PR) : inséré une fois le composer monté, sans délai fixe.
+            // Clé : la route et le texte en attente (un même fil resélectionné reçoit aussi son texte).
+            .task(id: [AnyHashable(route), AnyHashable(nav.pendingInsert?.text)]) {
+                await Task.yield()
+                let target: (String?, String?) = switch route {
+                case .thread(let id): (id, nil)
+                case .draft(let pid): (nil, pid)
+                default: (nil, nil)
+                }
+                if let text = nav.takePendingInsert(threadId: target.0, projectId: target.1) {
+                    NotificationCenter.default.post(name: .fondationAddToChat, object: text)
+                }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         switch route {
         case .thread(let id):
             MobileShellView(store: store, voice: voice, embeddedThreadId: id, embedded: true).id(id)
@@ -173,12 +183,18 @@ struct PadLaunchRouteTracker: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 let path = nav.chatsSelection.map { [$0] } ?? []
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
-                if phase == .active, MobileLaunchRoute.resumeState(current: path) != nil { nav.route(.compose) }
+                guard phase == .active, let r = MobileLaunchRoute.resumeState(current: path) else { return }
+                // Même écran qu'un lancement à froid (comme le retour d'arrière-plan de l'iPhone).
+                switch r.path.last {
+                case .thread(let id)?: nav.route(.openThread(id))
+                case .draft(let pid)?: nav.route(.draft(projectId: pid))
+                default: nav.route(.compose)
+                }
             }
     }
 
     private func record(_ selection: MobileRoute?) {
         MobileLaunchRoute.record(path: selection.map { [$0] } ?? [], chatsOpen: false,
-                                 homeProjectId: MobileLaunchRoute.homeProjectId, store: store)
+                                 homeProjectId: PadChatsTab.homeProjectId(filter: nav.chatsProjectFilter), store: store)
     }
 }

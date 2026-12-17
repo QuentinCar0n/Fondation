@@ -166,4 +166,22 @@ final class PadNavigationModelTests: XCTestCase {
         XCTAssertEqual(m.tab, .chats)
         XCTAssertNil(m.chatsProjectFilter)
     }
+
+    func test_threadNotFound_setsLastUnavailable_clearedByCompose() {
+        let m = PadNavigationModel()
+        m.chatsSelection = .thread("t1")
+        m.route(.threadNotFound("t0")) // not the selection: nothing to show
+        XCTAssertNil(m.lastUnavailableThread)
+        m.route(.threadNotFound("t1"))
+        XCTAssertEqual(m.lastUnavailableThread, "t1")
+        m.route(.compose)
+        XCTAssertNil(m.lastUnavailableThread)
+        for next: PadEntry in [.openThread("t2"), .draft(projectId: "p")] {
+            m.chatsSelection = .thread("t1")
+            m.route(.threadNotFound("t1"))
+            XCTAssertEqual(m.lastUnavailableThread, "t1")
+            m.route(next)
+            XCTAssertNil(m.lastUnavailableThread)
+        }
+    }
 }

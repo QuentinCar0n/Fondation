@@ -27,6 +27,8 @@ struct PadRoot: View {
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
     @State private var paletteSheet: MobilePaletteSheet?
+    /// Chats partagé par toutes ses entrées de barre latérale (PadChatsHost.swift).
+    @State private var chatsHost = PadChatsHost()
 
     init(store: FondationStoreViewModel, voice: VoiceController) {
         self.store = store
@@ -130,8 +132,8 @@ struct PadRoot: View {
         return item
     }
 
-    /// Chats : la liste et son détail (`PadChatsTab`), ou « All sections are hidden ». Seule l'entrée
-    /// affichée garde un détail en vie (une entrée par projet partage le même modèle de navigation).
+    /// Chats : la liste et son détail (`PadChatsTab`), ou « All sections are hidden ». Une seule instance
+    /// de `PadChatsTab` sert toutes les entrées : l'entrée affichée l'héberge, le fil ouvert reste le même.
     @ViewBuilder private func chatsTab(_ item: PadSidebarItem, _ current: PadSidebarItem) -> some View {
         if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
             // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
@@ -141,7 +143,8 @@ struct PadRoot: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
         } else {
-            PadChatsTab(store: store, voice: voice, active: item == current)
+            PadChatsSlot(host: chatsHost, active: item == current) { PadChatsTab(store: store, voice: voice) }
+                .ignoresSafeArea()
         }
     }
 

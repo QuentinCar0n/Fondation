@@ -456,6 +456,8 @@ async fn api_all_issues(
             })
             .collect();
         items.sort_by(|a, b| b.issue.updated_at.cmp(&a.issue.updated_at));
+        // Labeled issues join the automation queues (automations_glue.rs).
+        crate::automations_glue::on_issues_listed(&rt, &items);
         Ok(AggregatedList {
             items,
             errors,

@@ -7,6 +7,11 @@
 //! the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
 //! request until it is approved, denied, or expires (5 minutes, like T3's `remainingMs`).
 //! When the setting is off the request is approved at once.
+//!
+//! A Fondation Connect device whose certificate chains to the account root and that is approved
+//! on the account no longer files a request here (the gate in `cloud_relay`): the account
+//! already approved it, and it proves its owner is there with Face ID or Touch ID for each
+//! sensitive session (presence.rs). Pairing links still go through this toast.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -141,11 +146,6 @@ impl DeviceRequests {
 /// A Fondation Connect device waits for approval on this machine (cloud_relay.rs).
 pub fn file_relay_request(device: &str, code: &str, now: i64) -> DeviceRequest {
     requests().file_with_code(device, code, now)
-}
-
-#[cfg(test)]
-pub fn decide_for_test(id: &str, approve: bool) {
-    let _ = requests().decide(id, approve, now_ms());
 }
 
 /// Status of a request filed by `file_relay_request`.

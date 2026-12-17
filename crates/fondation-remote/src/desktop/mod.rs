@@ -17,13 +17,21 @@
 //!   rule: only the Mac app (API token) approves.
 //! - A local stream without the API token always waits for an answer on the Mac, whatever
 //!   `ask_each_time` says.
+//! - Proof of presence (`docs/superpowers/specs/2026-12-17-trusted-device-biometric-design.md`):
+//!   a Connect device that passes `presence=<challenge_id>.<signature>` with a valid proof
+//!   (presence.rs: Face ID or Touch ID on the device), or that proved itself less than 5
+//!   minutes ago, goes live with no answer on the Mac and is added to the allowed list with
+//!   `ask` off. Only while the account's device list was pulled less than 24 h ago (so a
+//!   revocation has reached this Mac); otherwise, and for a missing or bad proof, the approval
+//!   below applies. The master switch is on by default once the Mac is linked to Connect.
 //! - Approval: a paired Connect device that is not allowed yet no longer gets `not_allowed`.
 //!   Its stream waits (`waiting_consent` with `remaining_ms`, `timeout_ms`, `mac`, `known`) for
 //!   one answer on the Mac (helper panel, Mac app notification or banner); "Always allow" adds
 //!   it to the allowed list without asking again. Nobody answering in `consent_timeout`
 //!   (120 s) closes with `denied` and `reason: "timeout"`.
 //! - `POST /api/desktop/stop`: ends every session.
-//! - `GET /api/desktop/stream?display=&fps=&bitrate=&scale=&codec=&device=` (WebSocket).
+//! - `GET /api/desktop/stream?display=&fps=&bitrate=&scale=&codec=&device=&presence=`
+//!   (WebSocket).
 //!   Binary messages are `[u8 kind]` plus the helper payload: `1` format, `2` frame, `4`
 //!   cursor position (u16 x, u16 y, big endian, 0 to 65535 over the captured display), `5`
 //!   clipboard. Text messages from the server: `hello`, `state`, `pong`. Text messages from
@@ -53,10 +61,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use self::hub::{Ctl, Decision, Desktop, DesktopConfig, NOT_ALLOWED, Source, ViewerRequest};
+use self::hub::{
+    Ctl, Decision, Desktop, DesktopConfig, DeviceListAge, NOT_ALLOWED, Source, ViewerRequest,
+};
 use self::hub::{NO_ANSWER, state_text};
 use self::protocol::{Admit, Gate, Via};
-use self::settings::SettingsPatch;
+use self::settings::{AllowedDevice, SettingsPatch};
 use crate::FondationRuntime;
 use crate::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
 use crate::sim_stream::{Packet, Want};
@@ -64,16 +74,21 @@ use crate::sim_stream::{Packet, Want};
 /// Largest viewer message: a 256 KiB clipboard, JSON escaped.
 const MAX_WS_MESSAGE: usize = 1 << 20;
 
+/// A proof of presence counts only while the account's device list is younger than this.
+pub const MAX_DEVICE_LIST_AGE_MS: i64 = 24 * 3_600_000;
+
 /// The `/api/desktop/*` routes for the runtime's data directory.
 ///
 /// The router is built twice per daemon (local listener and the private Connect tunnel
 /// listener), so both share one [`Desktop`] per data directory: otherwise a tunnel request
 /// lands in a hub the Mac settings never read, and an "Allow" never reaches the tunnel.
 pub fn desktop_router(rt: Arc<FondationRuntime>) -> Router {
-    desktop_routes(shared_desktop(rt.store.data_dir()))
+    let cloud = crate::cloud_relay::state(&rt);
+    let age: DeviceListAge = Arc::new(move |now| cloud.device_list_age_ms(now));
+    desktop_routes(shared_desktop(rt.store.data_dir(), age))
 }
 
-fn shared_desktop(data_dir: &std::path::Path) -> Arc<Desktop> {
+fn shared_desktop(data_dir: &std::path::Path, age: DeviceListAge) -> Arc<Desktop> {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock};
@@ -82,10 +97,11 @@ fn shared_desktop(data_dir: &std::path::Path) -> Arc<Desktop> {
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    Arc::clone(
-        hubs.entry(data_dir.to_path_buf())
-            .or_insert_with(|| Desktop::new(DesktopConfig::for_data_dir(data_dir))),
-    )
+    Arc::clone(hubs.entry(data_dir.to_path_buf()).or_insert_with(|| {
+        let mut cfg = DesktopConfig::for_data_dir(data_dir);
+        cfg.device_list_age = age;
+        Desktop::new(cfg)
+    }))
 }
 
 /// The routes over a given [`Desktop`] (tests give one with a fake helper).
@@ -207,6 +223,8 @@ pub struct StreamQuery {
     scale: Option<f64>,
     codec: Option<String>,
     device: Option<String>,
+    /// `<challenge_id>.<signature_b64url>` (presence.rs), Connect devices only.
+    presence: Option<String>,
 }
 
 async fn ws_stream(
@@ -248,6 +266,25 @@ async fn close_with(socket: &mut WebSocket, state: &str, message: Option<&str>) 
     let _ = socket.send(Message::Close(None)).await;
 }
 
+/// A Connect device proved its owner is there: a valid proof in the query, or one less than
+/// 5 minutes old. Never while the account's device list is stale or was never pulled.
+fn proven(desk: &Desktop, device_id: &str, proof: Option<&str>) -> bool {
+    let now = crate::now_ms();
+    let age = desk.device_list_age_ms(now);
+    if !age.is_some_and(|a| a <= MAX_DEVICE_LIST_AGE_MS) {
+        if proof.is_some() {
+            tracing::info!(pulled = age.is_some(), "presence_ignored_device_list_stale");
+        }
+        return false;
+    }
+    let p = desk.presence();
+    if let Some((id, sig)) = proof.and_then(|t| t.split_once('.')) {
+        // A refusal is logged there (`presence_rejected`); the grace may still apply.
+        let _ = p.verify(device_id, id, sig, now);
+    }
+    p.in_grace(device_id, crate::presence::PURPOSES[0], now)
+}
+
 /// `waiting_consent`, with what the device shows while it waits: the Mac's name, how long the
 /// request stays open and whether the device is allowed already.
 fn waiting_text(desk: &Desktop, known: bool) -> String {
@@ -272,9 +309,9 @@ async fn serve(
         return;
     }
     // Through the Connect tunnel, only a paired device gets in (a stream without a known device
-    // fails closed). Its verified name is the one shown on the Mac. A device not allowed yet,
-    // or allowed but set to ask, waits for an answer on the Mac; others ask when
-    // `ask_each_time`.
+    // fails closed). Its verified name is the one shown on the Mac. A device with a proof of
+    // presence goes live and is allowed from then on. Otherwise a device not allowed yet, or
+    // allowed but set to ask, waits for an answer on the Mac; others ask when `ask_each_time`.
     let mut device = protocol::device_name(q.device.as_deref());
     let mut device_id = None;
     let mut platform = String::new();
@@ -294,10 +331,25 @@ async fn serve(
         let allowed = settings.device(&d.id);
         known = allowed.is_some();
         ask = allowed.is_none_or(|a| a.ask);
-        if !known {
+        platform = d.platform.trim().chars().take(32).collect();
+        if proven(&desk, &d.id, q.presence.as_deref()) {
+            if ask {
+                let mut entry = AllowedDevice::new(d.id.clone(), device.clone());
+                entry.platform = platform.clone();
+                entry.ask = false;
+                let patch = SettingsPatch {
+                    allow_device: Some(entry),
+                    ..Default::default()
+                };
+                if let Err(e) = desk.update_settings(patch) {
+                    tracing::warn!(error = %e, "desktop_settings_save_failed");
+                }
+            }
+            known = true;
+            ask = false;
+        } else if !known {
             tracing::info!(device = %device, "desktop_device_not_allowed_asking");
         }
-        platform = d.platform.trim().chars().take(32).collect();
         device_id = Some(d.id);
     }
     if let Err(message) = desk.ensure_helper().await {

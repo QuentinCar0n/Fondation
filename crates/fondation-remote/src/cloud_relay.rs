@@ -127,6 +127,8 @@ pub struct CloudState {
     relay: Mutex<String>,
     last_error: Mutex<Option<String>>,
     devices: Mutex<HashMap<String, AccountDevice>>,
+    /// When `devices` was last pulled (or the copy restored at start was saved).
+    devices_pulled_ms: Mutex<Option<i64>>,
     connected: Mutex<HashMap<String, (String, i64)>>,
     approvals: Mutex<HashMap<String, Pending>>,
     noise_private: Vec<u8>,
@@ -193,6 +195,7 @@ impl CloudState {
             relay: Mutex::new("disabled".into()),
             last_error: Mutex::new(None),
             devices: Mutex::new(HashMap::new()),
+            devices_pulled_ms: Mutex::new(None),
             connected: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             noise_private: private,
@@ -235,6 +238,11 @@ impl CloudState {
     /// Relay link state: disabled | connecting | online | offline.
     pub(crate) fn relay_state(&self) -> String {
         self.relay.lock().clone()
+    }
+
+    /// Time since the device list (with its revocations) was last pulled; `None`: never.
+    pub(crate) fn device_list_age_ms(&self, now_ms: i64) -> Option<i64> {
+        self.devices_pulled_ms.lock().map(|t| now_ms - t)
     }
 
     /// Loopback listener that serves the daemon router to remote devices.
@@ -690,6 +698,7 @@ pub async fn refresh(rt: &FondationRuntime, st: &CloudState) -> Result<(), Strin
     let mut cfg = st.config();
     let verified = verified_devices(rt, st, &cfg, &v)?;
     *st.devices.lock() = verified.devices;
+    *st.devices_pulled_ms.lock() = Some(now_ms());
     // A daemon that restarts while the account service is out of reach (network still coming
     // up, VPN reconnecting, service redeploying) still knows which devices it trusts: without
     // this copy it refused every device, on the relay and on the LAN alike, until the service
@@ -858,6 +867,7 @@ pub(crate) fn restore_cached_devices(rt: &FondationRuntime, st: &CloudState) -> 
             // A live refresh that landed meanwhile wins.
             if devices.is_empty() {
                 *devices = verified.devices;
+                *st.devices_pulled_ms.lock() = v["saved_ms"].as_i64();
             }
             n
         }
@@ -1412,7 +1422,10 @@ impl FrameRouter {
             .get_settings()
             .map(|s| s.require_device_approval)
             .unwrap_or(false);
-        let allowed = self.st.config().allowed_devices.contains(&device.id);
+        // A device approved on the account (checked above) needs no second approval here: it
+        // proves presence with Face ID per sensitive session instead (presence.rs).
+        let account_approved = device.verified && device.status == "approved";
+        let allowed = account_approved || self.st.config().allowed_devices.contains(&device.id);
         let (status, code) = if !require || allowed || self.approval_state(&device) {
             ("ok", String::new())
         } else {

@@ -187,8 +187,10 @@ async fn approved_device_streams_through_noise_and_unknown_key_is_refused() {
     assert!(router.channels.lock().get(&ch2).is_none());
 }
 
+/// "Require approval for new devices" no longer asks on the Mac for a device that the account
+/// approved (certificate chained to the root, status approved): it proves presence instead.
 #[tokio::test]
-async fn host_level_approval_files_a_request_then_lets_the_device_in() {
+async fn verified_account_device_needs_no_machine_approval() {
     let dir = tempfile::tempdir().unwrap();
     let rt = test_runtime(dir.path());
     let mut settings = rt.store.get_settings().unwrap();
@@ -230,39 +232,20 @@ async fn host_level_approval_files_a_request_then_lets_the_device_in() {
     let mut p = vec![0u8; 256];
     let n = init.read_message(&reply[16..], &mut p).unwrap();
     let v: Value = serde_json::from_slice(&p[..n]).unwrap();
-    assert_eq!(v["status"], "approval_required");
-    assert_eq!(v["code"], dev.account_device(true).approval_code);
-
-    // The Mac toast approves the request (same path as POST /api/pair/requests/{id}/approve).
-    let req_id = st
-        .approvals
-        .lock()
-        .get(&dev.id())
-        .unwrap()
-        .request_id
-        .clone();
-    assert!(device_approval::relay_request_status(&req_id).as_deref() == Some("pending"));
-    approve_for_test(&req_id);
-
-    let ch = [2u8; 16];
-    let _ = rx.try_recv();
-    router
-        .on_text(&json!({"type": "open", "channel": hex16(&ch), "device": dev.id()}).to_string())
-        .await;
-    let (mut init, wire) = attempt(ch).await;
-    router.on_binary(&wire).await;
-    let reply = next_binary(&mut rx).await.unwrap();
-    let n = init.read_message(&reply[16..], &mut p).unwrap();
-    let v: Value = serde_json::from_slice(&p[..n]).unwrap();
-    assert_eq!(
-        v["status"], "ok",
-        "approved on this machine, so the next attempt gets in"
-    );
-    assert!(st.config().allowed_devices.contains(&dev.id()));
+    assert_eq!(v["status"], "ok", "{v}");
+    assert_eq!(v["code"], "");
+    // No toast was filed on the Mac, and nothing was added to this machine's list.
+    assert!(st.approvals.lock().get(&dev.id()).is_none());
+    assert!(!st.config().allowed_devices.contains(&dev.id()));
 }
 
-fn approve_for_test(id: &str) {
-    device_approval::decide_for_test(id, true);
+#[test]
+fn device_list_age_follows_the_last_pull() {
+    let dir = tempfile::tempdir().unwrap();
+    let st = CloudState::load(dir.path());
+    assert_eq!(st.device_list_age_ms(5_000), None, "never pulled");
+    *st.devices_pulled_ms.lock() = Some(1_000);
+    assert_eq!(st.device_list_age_ms(5_000), Some(4_000));
 }
 
 #[test]

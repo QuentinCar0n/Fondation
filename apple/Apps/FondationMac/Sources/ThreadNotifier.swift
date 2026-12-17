@@ -162,17 +162,17 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // [notices] Actionable notices: the in-app banner speaks while the app is in front.
+        if let options = NoticeCenter.foregroundPresentation(notification.request.content.userInfo) { return options }
         // NoticeCenter only posts system notifications while the app is in the background.
-        [.banner, .sound, .list]
+        return [.banner, .sound, .list]
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        if let device = info[DeviceApprovalNotifier.deviceKey] as? String {
-            let action = response.actionIdentifier
-            await DeviceApprovalNotifier.shared.handle(action: action, deviceId: device)
-            return
-        }
+        // [notices] Approve / Deny / Allow on an actionable notice: answered once, everywhere.
+        if await NoticeCenter.shared.handleSystemResponse(actionIdentifier: response.actionIdentifier,
+                                                          noticeId: NoticeCenter.noticeId(info)) { return }
         let key = info["noticeKey"] as? String
         let thread = info["threadId"] as? String
         await MainActor.run {

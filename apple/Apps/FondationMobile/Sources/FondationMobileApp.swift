@@ -76,6 +76,8 @@ struct FondationMobileApp: App {
                     MobileNativeRoot(store: store, voice: voice)
                 }
             }
+            // [notices] One place for requests: banner at the top, inbox sheet (FondationKit).
+            .overlay { NoticeSurfaceHost() }
             .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
             .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
             // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
@@ -97,6 +99,8 @@ struct FondationMobileApp: App {
                 store.startSync()
                 MobileDictation.shared.bind(store) // [voice] moteurs Mac et cloud via l'environnement connecté
                 MSNotifier.shared.start(store)
+                // [notices] Device approvals, pairing requests, connection: one notice center.
+                AppNoticeSources.start(store: store) { [store] in store.shell?.environment.name ?? "your Mac" }
                 MSTurnActivity.shared.start(store) // [connect] Live Activity locale du tour en cours
                 MobileBotActivity.shared.start(store) // [bots] Live Activity of a bot at work, Stop = global stop
                 // [browser] "Prendre la main" ouvre l'écran Browser sur l'onglet ; notification d'intervention.

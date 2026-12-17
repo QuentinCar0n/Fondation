@@ -35,6 +35,7 @@ struct BotSettingsTab: View {
             VStack(alignment: .leading, spacing: 0) {
                 if parts.contains(.identity) { identitySection }
                 if parts.contains(.engine) || parts.contains(.mode) { engineSection }
+                if parts.contains(.modeChoices) { modeChoicesSection }
                 if parts.contains(.access) { accessSection }
                 if parts.contains(.approvals) && !quiet { approvalsSection }
                 if parts.contains(.workspace) { BotWorkspaceSection(store: store, bot: bot) }
@@ -185,6 +186,32 @@ struct BotSettingsTab: View {
                         .accessibilityLabel("Add folder")
                     SSmallButton("Choose…", icon: "folder") { chooseFolder() }
                 }
+            }
+        }
+    }
+
+    /// "Ask me before every action", "Act inside allowed apps, ask for the rest", "Act on its own".
+    /// Full access asks first.
+    private var modeChoicesSection: some View {
+        SSection("Before acting") {
+            ForEach(BotMode.allCases, id: \.wire) { mode in
+                let selected = bot.mode == mode
+                Button { setMode(mode.wire) } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(BotMode.sentence(mode)).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                            Text(mode.settingsDetail).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(T3.fg(scheme)).opacity(selected ? 1 : 0)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
@@ -479,6 +506,8 @@ struct BotSettingsTab: View {
 /// `.memory` holds MEMORY.md and USER.md.
 enum BotSettingsPart: CaseIterable, Hashable {
     case identity, engine, mode, access, approvals, workspace, limits, channels, team, proactive, memory, schedules, delete
+    /// Design v4: the mode as three sentences to pick from (the settings sheet's Approvals page).
+    case modeChoices
 }
 
 /// Saves the Settings tab changes one at a time. `PATCH /api/bots/{id}` replaces `policy` and

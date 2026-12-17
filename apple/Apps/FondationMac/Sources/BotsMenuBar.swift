@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 
 /// Menu bar extra of the bots (SPEC 8.1 and 4.2): Fondation icon, one row per bot with its
-/// status, who holds the screen, "Stop all" or "Resume", and "New bot…". Shown once a bot
+/// status word (design v4: "Needs you", "Working", "Sleeping", "Paused"), who holds the screen, "Stop all" or "Resume", and "New bot…". Shown once a bot
 /// exists (or while bots are stopped), like the sidebar's Bots section.
 struct BotsMenuBarExtra: Scene {
     @Bindable var store: FondationStoreViewModel
@@ -33,7 +33,9 @@ struct BotsMenuBarContent: View {
         Text(Self.screenLine(holder: store.botScreenHolder, bots: store.bots))
         Divider()
         ForEach(store.bots) { bot in
-            Button(Self.row(bot)) { BotsRouter.shared.request(.openBot(bot.id), openWindow: openWindow) }
+            Button(Self.row(bot, word: MacBotStatus.word(bot, store: store))) {
+                BotsRouter.shared.request(.openBot(bot.id), openWindow: openWindow)
+            }
         }
         Divider()
         if store.botsStopped {
@@ -57,15 +59,9 @@ struct BotsMenuBarContent: View {
         return "\(name) is using the screen"
     }
 
-    /// "🧭 Inbox Helper: Working" (the status reason when blocked).
-    static func row(_ bot: Bot) -> String {
-        let avatar = bot.avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        let prefix = !avatar.isEmpty && avatar.count <= 2 ? avatar + " " : ""
-        var s = "\(prefix)\(bot.name): \(bot.status.label)"
-        if bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty {
-            s += " (\(BotPermission(reason: reason).map { "\($0.title) is off" } ?? reason))"
-        }
-        return s
+    /// "Inbox Helper: Needs you", the same words as the sidebar. No emoji, no colored mark.
+    static func row(_ bot: Bot, word: BotStatusWord) -> String {
+        "\(bot.name): \(word.label)"
     }
 
     /// The Fondation mark as a template image, sized for the menu bar.

@@ -1,0 +1,101 @@
+import XCTest
+@testable import FondationMobile
+
+@MainActor
+final class PadNavigationModelTests: XCTestCase {
+    func test_openThread_selectsChatsAndThread() {
+        let m = PadNavigationModel()
+        m.tab = .bots
+        m.route(.openThread("t1"))
+        XCTAssertEqual(m.tab, .chats)
+        XCTAssertEqual(m.chatsSelection, .thread("t1"))
+        XCTAssertEqual(m.chatsPath, [])
+    }
+
+    func test_compose_clearsSelection() {
+        let m = PadNavigationModel()
+        m.route(.openThread("t1"))
+        m.route(.compose)
+        XCTAssertNil(m.chatsSelection)
+        XCTAssertEqual(m.tab, .chats)
+    }
+
+    func test_screen_pushesOnTopOfSelection() {
+        let m = PadNavigationModel()
+        m.route(.openThread("t1"))
+        let r = MobileScreensRoute.terminal(threadId: "t1", terminalId: nil)
+        m.route(.screen(r))
+        XCTAssertEqual(m.chatsPath, [.screen(r)])
+        XCTAssertEqual(m.chatsSelection, .thread("t1"))
+    }
+
+    func test_replaceScreen_root_replacesPath() {
+        let m = PadNavigationModel()
+        m.route(.openThread("t1"))
+        m.route(.screen(.addProject))
+        let r = MobileScreensRoute.review(threadId: "t1")
+        m.route(.replaceScreen(r, root: true))
+        XCTAssertEqual(m.chatsPath, [.screen(r)])
+    }
+
+    func test_replaceDraftInstant_keepsInspectorState() {
+        let m = PadNavigationModel()
+        m.chatsSelection = .draft("p")
+        m.setInspector(.init(isOpen: true, surface: .files), for: "draft:p")
+        m.route(.replaceTop(threadId: "t2", instant: true))
+        XCTAssertEqual(m.chatsSelection, .thread("t2"))
+        XCTAssertEqual(m.inspector(for: "t2"), .init(isOpen: true, surface: .files))
+    }
+
+    func test_replaceTopInstant_ignoredWhenNotOnDraft() {
+        let m = PadNavigationModel()
+        m.chatsSelection = .thread("t1")
+        m.route(.replaceTop(threadId: "t2", instant: true))
+        XCTAssertEqual(m.chatsSelection, .thread("t1"))
+    }
+
+    func test_threadNotFound_clearsSelection() {
+        let m = PadNavigationModel()
+        m.chatsSelection = .thread("t1")
+        m.route(.threadNotFound("t0"))
+        XCTAssertEqual(m.chatsSelection, .thread("t1"))
+        m.route(.threadNotFound("t1"))
+        XCTAssertNil(m.chatsSelection)
+        XCTAssertTrue(m.unavailableThreads.contains("t1"))
+    }
+
+    func test_hidingCurrentTab_fallsBackToChats() {
+        let m = PadNavigationModel()
+        m.tab = .pullRequests
+        m.applyHiddenTabs("PRs")
+        XCTAssertEqual(m.tab, .chats)
+        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: "PRs,Issues"), [.chats, .bots, .usage, .settings])
+    }
+
+    func test_pendingInsert_onlyForTargetThread() {
+        let m = PadNavigationModel()
+        m.route(.prStartThread(projectId: "p", threadId: "t9", text: "hello"))
+        XCTAssertEqual(m.chatsSelection, .thread("t9"))
+        XCTAssertNil(m.takePendingInsert(threadId: "t1", projectId: "p"))
+        XCTAssertEqual(m.takePendingInsert(threadId: "t9", projectId: "p"), "hello")
+        XCTAssertNil(m.takePendingInsert(threadId: "t9", projectId: "p"))
+
+        m.route(.prStartThread(projectId: "p", threadId: nil, text: "hello"))
+        XCTAssertEqual(m.chatsSelection, .draft("p"))
+        XCTAssertEqual(m.takePendingInsert(threadId: nil, projectId: "p"), "hello")
+    }
+
+    func test_twoModels_independentInspector() {
+        let a = PadNavigationModel()
+        let b = PadNavigationModel()
+        a.toggleInspector(for: "t1")
+        XCTAssertTrue(a.inspector(for: "t1").isOpen)
+        XCTAssertFalse(b.inspector(for: "t1").isOpen)
+    }
+
+    func test_openSettings_selectsSettingsTab() {
+        let m = PadNavigationModel()
+        m.route(.openSettings)
+        XCTAssertEqual(m.tab, .settings)
+    }
+}

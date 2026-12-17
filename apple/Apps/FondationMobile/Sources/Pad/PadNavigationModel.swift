@@ -1,0 +1,123 @@
+import FondationKit
+import Foundation
+import Observation
+
+// État de navigation du shell iPad : testable, sans code de vue.
+
+/// Onglets de la barre latérale iPad.
+enum PadTab: String, Hashable, CaseIterable { case chats, bots, pullRequests, issues, usage, settings }
+
+/// État de l'inspecteur (colonne de droite) d'un fil.
+struct PadInspectorState: Equatable { var isOpen = false; var surface: MobileSurface = .diff }
+
+/// Intentions de navigation que les points d'entrée (push, deep link, raccourcis) envoient au modèle.
+enum PadEntry: Equatable {
+    case openThread(String)
+    case draft(projectId: String?)
+    case compose
+    case screen(MobileScreensRoute)
+    case replaceScreen(MobileScreensRoute, root: Bool)
+    case replaceTop(threadId: String, instant: Bool)
+    case threadNotFound(String)
+    case prStartThread(projectId: String, threadId: String?, text: String)
+    case openSettings
+}
+
+@MainActor @Observable final class PadNavigationModel {
+    /// Onglet courant de la barre latérale.
+    var tab: PadTab = .chats
+    /// Fil ou brouillon sélectionné dans Chats ; nil = accueil composer.
+    var chatsSelection: MobileRoute?
+    /// Pages poussées au-dessus de la sélection (`.screen`).
+    var chatsPath: [MobileRoute] = []
+    /// Bot sélectionné dans l'onglet Bots.
+    var botSelection: String?
+    /// Pull request sélectionnée dans l'onglet PRs.
+    var pullRequestSelection: MobilePullRequest.ID?
+    /// Issue sélectionnée dans l'onglet Issues.
+    var issueSelection: AnyHashable?
+    /// Page sélectionnée dans les réglages.
+    var settingsSelection: String?
+    /// Fils introuvables (ouverts via push ou lien, absents du serveur).
+    var unavailableThreads: Set<String> = []
+    /// Texte à insérer dans le composer de sa cible ; consommé par `takePendingInsert`.
+    private(set) var pendingInsert: (threadId: String?, projectId: String, text: String)?
+
+    private var inspectors: [String: PadInspectorState] = [:]
+
+    init() {}
+
+    /// Applique une intention de navigation.
+    func route(_ entry: PadEntry) {
+        switch entry {
+        case .openThread(let id):
+            select(.thread(id))
+        case .draft(let projectId):
+            select(.draft(projectId))
+        case .compose:
+            tab = .chats
+            chatsSelection = nil
+            chatsPath = []
+        case .screen(let r):
+            tab = .chats
+            chatsPath.append(.screen(r))
+        case .replaceScreen(let r, let root):
+            tab = .chats
+            if root || chatsPath.isEmpty { chatsPath = [.screen(r)] } else { chatsPath[chatsPath.count - 1] = .screen(r) }
+        case .replaceTop(let threadId, let instant):
+            guard instant, case .draft(let pid) = chatsSelection else { return }
+            if let state = inspectors.removeValue(forKey: Self.draftKey(pid)) { inspectors[threadId] = state }
+            chatsSelection = .thread(threadId)
+            chatsPath = []
+        case .threadNotFound(let id):
+            unavailableThreads.insert(id)
+            if chatsSelection == .thread(id) { chatsSelection = nil; chatsPath = [] }
+        case .prStartThread(let projectId, let threadId, let text):
+            pendingInsert = (threadId, projectId, text)
+            select(threadId.map { .thread($0) } ?? .draft(projectId))
+        case .openSettings:
+            tab = .settings
+        }
+    }
+
+    /// Onglets affichés, dans l'ordre de `PadTab.allCases` ; Bots et Réglages restent toujours visibles.
+    func visibleTabs(hiddenTabsRaw: String) -> [PadTab] {
+        let enabled = Set(MobileScreensNavigationSections.enabled(hiddenTabsRaw))
+        let named: [PadTab: String] = [.chats: "Chats", .pullRequests: "PRs", .issues: "Issues", .usage: "Usage"]
+        return PadTab.allCases.filter { tab in named[tab].map(enabled.contains) ?? true }
+    }
+
+    /// Replie sur Chats si l'onglet courant vient d'être masqué.
+    func applyHiddenTabs(_ hiddenTabsRaw: String) {
+        if !visibleTabs(hiddenTabsRaw: hiddenTabsRaw).contains(tab) { tab = .chats }
+    }
+
+    /// État de l'inspecteur d'un fil (clé `draft:<projet>` pour un brouillon).
+    func inspector(for threadId: String) -> PadInspectorState { inspectors[threadId] ?? PadInspectorState() }
+
+    /// Remplace l'état de l'inspecteur d'un fil.
+    func setInspector(_ state: PadInspectorState, for threadId: String) { inspectors[threadId] = state }
+
+    /// Ouvre ou ferme l'inspecteur d'un fil.
+    func toggleInspector(for threadId: String) {
+        var s = inspector(for: threadId)
+        s.isOpen.toggle()
+        inspectors[threadId] = s
+    }
+
+    /// Rend et consomme le texte en attente si la cible correspond, sinon nil.
+    func takePendingInsert(threadId: String?, projectId: String?) -> String? {
+        guard let p = pendingInsert, p.threadId == threadId, projectId == nil || projectId == p.projectId else { return nil }
+        pendingInsert = nil
+        return p.text
+    }
+
+    /// Clé d'inspecteur d'un brouillon.
+    static func draftKey(_ projectId: String?) -> String { "draft:\(projectId ?? "")" }
+
+    private func select(_ route: MobileRoute) {
+        tab = .chats
+        chatsSelection = route
+        chatsPath = []
+    }
+}

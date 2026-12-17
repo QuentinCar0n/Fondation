@@ -29,7 +29,6 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-rustls.workspace = true
 async-trait.workspace = true
 # Native bot turns (bots_native.rs): the engine's cancel tokens.
 tokio-util.workspace = true

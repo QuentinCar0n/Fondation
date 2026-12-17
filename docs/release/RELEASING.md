@@ -104,7 +104,6 @@ The workflow uses the API key when its three secrets are set, otherwise the Appl
 | --- | --- | --- |
 | `MACOS_RUNNER` | `macos-26` | macOS runner label. The apps use recent SDK APIs: pick an image whose Xcode matches the one you build with locally, or a self-hosted runner label. |
 | `XCODE_VERSION` | (runner default) | Selects `/Applications/Xcode_<version>.app` on the runner. |
-| `CI_STRICT_LINT` | unset | Set to `true` to make `cargo fmt --check` and `clippy -D warnings` blocking in CI (see "Lint debt" below). |
 
 ```sh
 gh variable set MACOS_RUNNER --body macos-26
@@ -229,12 +228,10 @@ APPLE_TEAM_ID=XXXXXXXXXX scripts/release/archive-ios.sh
 The version and build number come from `project.yml` (same `bump-version.sh`); App Store
 Connect rejects a build number it has already seen.
 
-## Lint debt
+## Lint
 
-`cargo fmt --all --check` currently reports differences in most crates and clippy reports
-warnings, from code written before the CI existed. The CI runs both but does not block on them
-until you run `cargo fmt --all` once (a large formatting-only commit), fix the clippy warnings,
-then set the repository variable `CI_STRICT_LINT=true`.
+`cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` block CI.
+The pre-commit hook (`scripts/githooks/pre-commit`) runs rustfmt on the staged Rust files.
 
 ## Reference
 

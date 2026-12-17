@@ -697,10 +697,12 @@ Erreurs : codes génériques du contrat (`not_found`, `bad_request`, `conflict`,
 - **Conversation** : la réponse d'un battement ou d'un briefing porte un badge discret
   « ✦ Proactive » ; l'invite du battement et les réponses `NOTHING` sont repliées.
 - **Réglages** : section « Proactive » (13.1) et section « Memory » (`MEMORY.md` et `USER.md`).
-- **Notifications (Mac)** : à la fin d'un tour du fil d'accueil d'un bot proactif, l'app relit le
+- **Notifications (Mac, iPhone et iPad)** : à la fin d'un tour du fil d'accueil d'un bot proactif, l'app relit le
   flux du jour et le compare à ce qu'elle a déjà compté : un battement silencieux ne notifie pas,
   un message proactif ou un briefing notifie « ✦ <bot> » avec son texte, le reste notifie comme
-  un tour ordinaire. Aucun nouvel événement côté démon.
+  un tour ordinaire. Aucun nouvel événement côté démon. Sur iPhone et iPad, la même règle passe
+  par le suivi local des fils (premier plan, ~30 s après la mise en veille, rafraîchissement
+  d'arrière-plan) ; les heures calmes et la sourdine de l'appareil s'appliquent ensuite.
 - **Nouveau bot** : les modèles proactifs portent un ✦ ; un interrupteur « Proactive » montre le
   résumé (fréquence, sources, briefing, heures calmes) et, s'il diffère du modèle, les réglages
   sont écrits juste après la création.

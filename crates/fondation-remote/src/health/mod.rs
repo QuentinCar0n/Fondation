@@ -978,6 +978,21 @@ async fn api_context(
     Json(json!({ "text": context_text(&store, &cats, p), "categories": cats })).into_response()
 }
 
+/// The app routes need the API token (Mac app) or the tunnel (phone). Without the guard any
+/// local process, an agent's shell included, read every category (refused ones too) and could
+/// turn access on for itself. Agents read through `/mcp/health`, which checks `allowed`.
+async fn require_app(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    if crate::local_guard::current_request_auth() == Some(crate::local_guard::RequestAuth::NoToken)
+    {
+        tracing::warn!(path = %req.uri().path(), "health_route_refused_without_token");
+        return bad(
+            StatusCode::UNAUTHORIZED,
+            "Health data needs the Fondation API token (Authorization: Bearer).",
+        );
+    }
+    next.run(req).await
+}
+
 pub fn health_router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()
         .route("/api/health-data", get(api_state))
@@ -986,6 +1001,7 @@ pub fn health_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/health-data/data", axum::routing::delete(api_delete))
         .route("/api/health-data/summary", get(api_summary))
         .route("/api/health-data/context", get(api_context))
+        .route_layer(axum::middleware::from_fn(require_app))
         .route(
             "/mcp/health/{thread_id}",
             post(mcp::handle).get(mcp::no_stream).delete(mcp::no_stream),

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "feat/**"]
   pull_request:
   workflow_dispatch:
 
@@ -28,6 +28,8 @@ jobs:
         run: scripts/release/check-version.sh
       - name: shellcheck
         run: shellcheck -x scripts/*.sh scripts/release/*.sh
+      - name: Source files stay under 1500 lines (scripts/check-file-size.sh)
+        run: scripts/check-file-size.sh
       - name: actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.7

@@ -1,5 +1,4 @@
 pub mod bots;
-pub mod automations;
 pub mod queue_ops;
 pub mod thread_archive;
 pub mod usage;
@@ -2322,3 +2321,6 @@ mod tests {
         assert_eq!(store.pop_queued_turn("t1").unwrap(), Some(later));
     }
 }
+
+// Automations tables (automations.rs), declared apart from the bots modules above.
+pub mod automations;

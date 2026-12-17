@@ -145,6 +145,7 @@ impl SwrCache {
     }
 
     /// Entrée connue pour `key`, quel que soit son âge (au plus `MAX_STALE`).
+    #[cfg(test)]
     pub fn cached(&self, key: &str) -> Option<(Value, CacheMeta)> {
         let e = self.peek(key)?;
         let age = (self.now)().saturating_sub(e.fetched_at_ms);

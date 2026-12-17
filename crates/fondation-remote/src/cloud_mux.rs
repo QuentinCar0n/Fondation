@@ -25,7 +25,6 @@ use tokio_tungstenite::tungstenite::Message;
 pub const FRAME_OPEN: u8 = 1;
 pub const FRAME_DATA: u8 = 2;
 pub const FRAME_CLOSE: u8 = 3;
-pub const FRAME_CONTROL: u8 = 4;
 pub const FRAME_ACK: u8 = 5;
 /// Highest mux version this daemon speaks.
 pub const MUX_VERSION: u64 = 2;

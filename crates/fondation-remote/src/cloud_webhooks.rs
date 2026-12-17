@@ -79,10 +79,7 @@ pub fn open(private: &[u8], host_id: &str, sealed: &[u8]) -> Result<Vec<u8>, Str
 /// The request as it reached the account service.
 #[derive(Debug, Deserialize)]
 pub struct Envelope {
-    pub v: u32,
     pub token: String,
-    #[serde(default)]
-    pub method: String,
     #[serde(default)]
     pub query: String,
     #[serde(default)]
@@ -382,13 +379,6 @@ pub fn status_json(rt: &FondationRuntime, st: &CloudState) -> Value {
         "last_held_ms": l.last_held_ms,
         "relay_online": st.relay_state() == "online",
     })
-}
-
-/// Public URL of a webhook task through Fondation Connect, when this machine is linked.
-pub fn relay_url(token: &str) -> Option<String> {
-    account_info()["webhook_base"]
-        .as_str()
-        .map(|b| format!("{b}/{token}"))
 }
 
 // ── CLI routes ──

@@ -38,7 +38,6 @@ use serde_json::{Map, Value, json};
 pub const POLICY_JSON_PATH: &str = "/Library/Application Support/Fondation/policy.json";
 pub const LEGACY_POLICY_JSON_PATH: &str =
     "/Library/Application Support/Fondation/managed-policy.json";
-pub const PROFILE_DOMAIN: &str = "com.ultra.fondation.policy";
 pub const PROFILE_PLIST_PATH: &str =
     "/Library/Managed Preferences/com.ultra.fondation.policy.plist";
 const PLUTIL: &str = "/usr/bin/plutil";
@@ -743,28 +742,12 @@ pub fn capability_denial(cap: Capability) -> Option<String> {
     }
 }
 
-pub fn runtime_mode_denial(mode: RuntimeMode) -> Option<String> {
-    match current() {
-        PolicyState::Active(p) => p.runtime_mode_denial(mode),
-        s @ PolicyState::Invalid { .. } => s.invalid_message(),
-        PolicyState::None => None,
-    }
-}
-
 /// Where a scheduled run above the ceiling switches down to (T3 `clampManagedRuntimeMode`).
 pub fn clamp_runtime_mode(mode: RuntimeMode) -> RuntimeMode {
     match current() {
         PolicyState::Active(p) => p.clamp(mode),
         PolicyState::Invalid { .. } => RuntimeMode::Supervised,
         PolicyState::None => mode,
-    }
-}
-
-pub fn updates_denial() -> Option<String> {
-    match current() {
-        PolicyState::Active(p) => p.updates_denial(),
-        s @ PolicyState::Invalid { .. } => s.invalid_message(),
-        PolicyState::None => None,
     }
 }
 

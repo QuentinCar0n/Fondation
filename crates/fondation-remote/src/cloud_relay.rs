@@ -111,8 +111,6 @@ pub struct AccountDevice {
     pub platform: String,
     #[serde(skip)]
     pub noise: Vec<u8>,
-    #[serde(skip)]
-    pub sign: Vec<u8>,
     pub approval_code: String,
     pub status: String,
     pub verified: bool,
@@ -825,7 +823,6 @@ fn verified_devices(
                 name,
                 platform,
                 noise: d.noise.clone(),
-                sign: d.sign.clone(),
                 approval_code,
                 status,
                 verified,

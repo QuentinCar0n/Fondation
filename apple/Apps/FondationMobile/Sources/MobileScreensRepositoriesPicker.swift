@@ -83,7 +83,7 @@ struct MobileScreensRepositoriesPicker: View {
                     VStack(spacing: 12) {
                         if model.choices == nil { ProgressView() }
                         Text(model.choices == nil ? "Loading repositories…" : "This project tracks no repositories")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding(16)
                 }
@@ -99,7 +99,7 @@ struct MobileScreensRepositoriesPicker: View {
     private func header(_ choices: [MSProjectRepo]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(model.needsChoice ? "Choose the repositories this thread works on." : "Each gets its own worktree on the thread's branch.")
-                .font(.system(size: 13)).foregroundStyle(T3M.muted).textCase(nil)
+                .font(.scaled(13)).foregroundStyle(T3M.muted).textCase(nil)
             HStack(spacing: 8) {
                 Button("Select all") { model.set(choices.map(\.repositoryPath), store: store, projectId: projectId) }
                     .disabled(model.selected.count == choices.count)
@@ -122,7 +122,7 @@ struct MobileScreensRepositoriesPicker: View {
                 Image(systemName: "folder").foregroundStyle(T3M.muted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(c.name).foregroundStyle(T3M.fg)
-                    if c.relativePath != c.name { Text(c.relativePath).font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                    if c.relativePath != c.name { Text(c.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted) }
                 }
                 Spacer()
                 Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? T3M.primary : T3M.muted)
@@ -147,9 +147,9 @@ struct MobileScreensRepositoriesChip: View {
             if (model.choices?.count ?? 0) > 1 {
                 Button { open = true } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "folder.badge.plus").font(.system(size: 12))
-                        Text(model.selectionLabel).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "folder.badge.plus").font(.scaled(12))
+                        Text(model.selectionLabel).font(.scaled(13, weight: .medium)).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold))
                     }
                     .foregroundStyle(model.needsChoice ? T3M.warning : T3M.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
                 }

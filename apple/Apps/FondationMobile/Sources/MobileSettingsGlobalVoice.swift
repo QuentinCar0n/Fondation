@@ -131,7 +131,7 @@ struct MSVoiceSettingsButton: View {
 
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "gearshape").font(.system(size: 17)).foregroundStyle(T3M.muted)
+            Image(systemName: "gearshape").font(.scaled(17)).foregroundStyle(T3M.muted)
                 .frame(width: 36, height: 40).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -165,18 +165,18 @@ struct MSGlobalVoicePill: View {
             let label = voice.label ?? "Draft"
             HStack(spacing: 4) {
                 if let err = dictation.error, err == .noSpeech {
-                    Text(err.shortLabel).font(.system(size: 12)).foregroundStyle(T3M.danger).padding(.horizontal, 10)
-                    Button { dictation.dismissError() } label: { Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30) }
+                    Text(err.shortLabel).font(.scaled(12)).foregroundStyle(T3M.danger).padding(.horizontal, 10)
+                    Button { dictation.dismissError() } label: { Image(systemName: "xmark").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30) }
                         .buttonStyle(.plain).accessibilityLabel("Dismiss voice input error")
                 } else {
                     Button { if dictation.error != nil { dictation.dismissError() } else { dictation.cancel() } } label: {
-                        Image(systemName: "xmark").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                        Image(systemName: "xmark").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(dictation.error != nil ? "Dismiss voice input error" : "Cancel dictation")
                     if let err = dictation.error {
                         Button { openDraft() } label: {
-                            Text(err.shortLabel).font(.system(size: 12)).foregroundStyle(T3M.danger).lineLimit(1)
+                            Text(err.shortLabel).font(.scaled(12)).foregroundStyle(T3M.danger).lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain).accessibilityLabel(err.shortLabel)
@@ -187,7 +187,7 @@ struct MSGlobalVoicePill: View {
                                     dictation.cancel()
                                     if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                                 } else { voice.retry() }
-                            } label: { Image(systemName: "mic").font(.system(size: 16)).foregroundStyle(T3M.primary).frame(width: 30, height: 30) }
+                            } label: { Image(systemName: "mic").font(.scaled(16)).foregroundStyle(T3M.primary).frame(width: 30, height: 30) }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(settings ? "Open microphone settings" : "Retry dictation")
                         }
@@ -196,16 +196,16 @@ struct MSGlobalVoicePill: View {
                             let st = status(at: ctx.date)
                             Button { openDraft() } label: {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "waveform").font(.system(size: 15)).foregroundStyle(T3M.primary)
+                                    Image(systemName: "waveform").font(.scaled(15)).foregroundStyle(T3M.primary)
                                         .symbolEffect(.variableColor.iterative, isActive: dictation.recording)
-                                    Text(st).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(1)
+                                    Text(st).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted).lineLimit(1)
                                 }
                                 .padding(.horizontal, 8).frame(height: 30)
                             }
                             .buttonStyle(.plain).accessibilityLabel("\(st), dictating into \(label)")
                         }
                         if dictation.recording {
-                            Button { dictation.stop() } label: { Image(systemName: "stop.fill").font(.system(size: 14)).foregroundStyle(T3M.primary).frame(width: 30, height: 30) }
+                            Button { dictation.stop() } label: { Image(systemName: "stop.fill").font(.scaled(14)).foregroundStyle(T3M.primary).frame(width: 30, height: 30) }
                                 .buttonStyle(.plain).accessibilityLabel("Stop voice input")
                         } else {
                             ProgressView().controlSize(.small).frame(width: 30, height: 30).accessibilityLabel("Preparing voice input")

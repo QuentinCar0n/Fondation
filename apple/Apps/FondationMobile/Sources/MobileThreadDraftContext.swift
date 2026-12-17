@@ -64,7 +64,7 @@ struct MobileDraftContextRow: View {
                 if ctx.worktree && store.gitStatus?.isRepo == false {
                     // [w4] T3 NewTaskDraftScreen : dossier à plusieurs dépôts, chaque worktree part de sa branche par défaut.
                     Text("Each repository starts from its own default branch")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted).lineLimit(1)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
                         .padding(.horizontal, 8).frame(minHeight: 32)
                 } else {
                 Button { showBranches = true } label: { chip("arrow.triangle.branch", shownBranch, chevron: true) }
@@ -93,9 +93,9 @@ struct MobileDraftContextRow: View {
 
     private func chip(_ icon: String, _ title: String, chevron: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 12))
-            Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            if chevron { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)) }
+            Image(systemName: icon).font(.scaled(12))
+            Text(title).font(.scaled(13, weight: .medium)).lineLimit(1).fixedSize()
+            if chevron { Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold)) }
         }
         .foregroundStyle(T3M.muted)
         .padding(.horizontal, 8).frame(height: 30)
@@ -146,7 +146,7 @@ struct MobileDraftBranchSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(T3M.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.system(size: 11, weight: .medium)).textCase(.uppercase).foregroundStyle(T3M.muted)
+                                        Text(badge).font(.scaled(11, weight: .medium)).textCase(.uppercase).foregroundStyle(T3M.muted)
                                     }
                                 }
                                 Spacer()
@@ -219,7 +219,7 @@ struct MobileDraftBranchSheet: View {
                 dismiss()
             } catch {
                 switching = nil
-                let msg = error.localizedDescription
+                let msg = FondationErrorText.describe(error)
                 failure = msg.isEmpty || msg == "The host did not answer." ? "The branch could not be checked out." : msg
             }
         }

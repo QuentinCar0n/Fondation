@@ -17,6 +17,8 @@ struct MobileBotJournalTab: View {
     @State private var knownTurns: [String] = []
     @State private var turnStarts: [String: Int64] = [:]
     @State private var loading = false
+    /// The last page could not be read: the journal is unknown, not empty.
+    @State private var loadFailed = false
     @State private var loaded = false
     @State private var hasMore = false
     /// Bumped by each reload from the top: a page that comes back after a newer reload is dropped.
@@ -29,7 +31,7 @@ struct MobileBotJournalTab: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if !queue.isEmpty { queueSection }
                 HStack(spacing: 10) {
-                    Text("Actions").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.muted)
+                    Text("Actions").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     turnMenu
@@ -50,7 +52,7 @@ struct MobileBotJournalTab: View {
                             Button { Task { await loadPage(reset: false) } } label: {
                                 HStack(spacing: 6) {
                                     if loading { ProgressView() }
-                                    Text("Load older actions").font(.system(size: 14, weight: .medium))
+                                    Text("Load older actions").font(.scaled(14, weight: .medium))
                                 }
                                 .foregroundStyle(T3M.primary)
                                 .frame(maxWidth: .infinity, minHeight: 46)
@@ -93,8 +95,8 @@ struct MobileBotJournalTab: View {
     private var queueSection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Text("Queue").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.muted)
-                Text("\(queue.count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary)
+                Text("Queue").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted)
+                Text("\(queue.count)").font(.scaled(13).monospacedDigit()).foregroundStyle(T3M.tertiary)
             }
             .padding(.horizontal, 4)
             .accessibilityElement(children: .combine)
@@ -105,15 +107,15 @@ struct MobileBotJournalTab: View {
                         HStack(spacing: 6) {
                             MobileBotTag(text: entry.state == .running ? "Running" : "Waiting",
                                          color: entry.state == .running ? FondationPalette.workingBlue : T3M.muted)
-                            Text(MobileBotsData.sourceLabel(entry.source)).font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.muted)
+                            Text(MobileBotsData.sourceLabel(entry.source)).font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
                             if entry.origin == .webhook {
                                 MobileBotTag(text: "Webhook", color: FondationPalette.amber)
                                     .accessibilityHint("Sent by a webhook request: each action of this turn needs your OK")
                             }
                             Spacer(minLength: 6)
-                            Text(T3.relative(entry.createdAt)).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text(T3.relative(entry.createdAt)).font(.scaled(12)).foregroundStyle(T3M.muted)
                         }
-                        Text(Self.firstLine(entry.body)).font(.system(size: 15)).foregroundStyle(T3M.fg).lineLimit(2)
+                        Text(Self.firstLine(entry.body)).font(.scaled(15)).foregroundStyle(T3M.fg).lineLimit(2)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 11)
                     .overlay(alignment: .top) {
@@ -143,9 +145,9 @@ struct MobileBotJournalTab: View {
         } label: {
             HStack(spacing: 5) {
                 Text(turnFilter.map(turnTitle) ?? "All turns").lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(11, weight: .semibold))
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.scaled(13, weight: .medium))
             .foregroundStyle(T3M.fg)
             .padding(.horizontal, 12).frame(height: 32)
             .background(Capsule().fill(T3M.fg.opacity(0.08)))
@@ -191,10 +193,12 @@ struct MobileBotJournalTab: View {
         let gen = generation
         loading = true
         let before = reset ? nil : entries.last?.createdAt
-        let page = await store.botJournal(bot.id, before: before, limit: Self.pageSize, inboxId: turnFilter)
+        let fetched = await store.botJournalPage(bot.id, before: before, limit: Self.pageSize, inboxId: turnFilter)
         // A newer reload owns the list (and `loading`) now.
         guard gen == generation else { return }
         loading = false
+        loadFailed = fetched == nil
+        let page = fetched ?? []
         if reset { entries = [] }
         for e in page where !entries.contains(where: { $0.id == e.id }) {
             entries.append(e)
@@ -209,18 +213,27 @@ struct MobileBotJournalTab: View {
         VStack(spacing: 8) {
             if !loaded {
                 ProgressView()
+            } else if loadFailed {
+                Image(systemName: "exclamationmark.triangle").font(.scaled(26, weight: .light)).foregroundStyle(T3M.tertiary)
+                    .accessibilityHidden(true)
+                Text("Can't load the journal").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Check that your Mac is awake and Fondation is open.")
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .multilineTextAlignment(.center).frame(maxWidth: 320)
+                Button("Try again") { Task { await loadPage(reset: true) } }
+                    .buttonStyle(.bordered).padding(.top, 4)
             } else {
-                Image(systemName: "list.bullet.rectangle").font(.system(size: 26, weight: .light)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "list.bullet.rectangle").font(.scaled(26, weight: .light)).foregroundStyle(T3M.tertiary)
                     .accessibilityHidden(true)
                 Text(turnFilter == nil ? "No actions yet" : "No actions in this turn")
-                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                 Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here with its decision and result.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
                     .multilineTextAlignment(.center).frame(maxWidth: 320)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 200)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 }
 
@@ -235,23 +248,23 @@ struct MobileBotJournalRow: View {
             MobileBotJournalThumb(url: thumbURL)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(entry.tool).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(T3M.fg)
+                    Text(entry.tool).font(.scaled(14, weight: .medium, design: .monospaced)).foregroundStyle(T3M.fg)
                         .lineLimit(1)
                     Spacer(minLength: 6)
                     Text(Self.timeLabel(entry.createdAt))
-                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        .font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
                 }
                 let target = Self.targetSummary(entry.target)
                 if !target.isEmpty {
-                    Text(target).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(2)
+                    Text(target).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(2)
                 }
                 HStack(spacing: 6) {
                     MobileBotTag(text: entry.decision.label, color: MobileBotsData.decisionTint(entry.decision))
                     MobileBotTag(text: entry.outcome.label, color: MobileBotsData.outcomeTint(entry.outcome))
-                    Text(T3.duration(entry.durationMs)).font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                    Text(T3.duration(entry.durationMs)).font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
                         .lineLimit(1)
                     if running {
-                        Text("Current turn").font(.system(size: 12)).foregroundStyle(FondationPalette.workingBlue).lineLimit(1)
+                        Text("Current turn").font(.scaled(12)).foregroundStyle(FondationPalette.workingBlue).lineLimit(1)
                     }
                 }
             }
@@ -313,7 +326,7 @@ struct MobileBotJournalThumb: View {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
                     Image(systemName: url != nil ? "photo" : "minus")
-                        .font(.system(size: 12, weight: .light)).foregroundStyle(T3M.tertiary.opacity(0.6))
+                        .font(.scaled(12, weight: .light)).foregroundStyle(T3M.tertiary.opacity(0.6))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

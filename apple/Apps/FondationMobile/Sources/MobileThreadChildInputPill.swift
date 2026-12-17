@@ -36,10 +36,10 @@ struct MobileThreadChildInputPill: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: first.pendingApprovals > 0 ? "checkmark.shield" : "questionmark.bubble")
-                        .font(.system(size: 13)).foregroundStyle(FondationPalette.amber)
+                        .font(.scaled(13)).foregroundStyle(FondationPalette.amber)
                     Text(Self.title(children))
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 14).frame(height: 44)
                 .background(.regularMaterial, in: Capsule())

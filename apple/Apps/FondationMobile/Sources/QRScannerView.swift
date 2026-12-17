@@ -107,7 +107,7 @@ private struct CameraQRPreview: UIViewControllerRepresentable {
                   let str = obj.stringValue else { return }
             delivered = true
             session.stopRunning()
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Haptics.confirm()
             onFound?(str)
         }
     }

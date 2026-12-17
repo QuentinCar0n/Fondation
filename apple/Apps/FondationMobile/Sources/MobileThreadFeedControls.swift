@@ -17,9 +17,9 @@ struct MobileFeedHistoryButton: View {
                 if loading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                    Image(systemName: icon).font(.scaled(12, weight: .semibold))
                 }
-                Text(loading ? loadingTitle : title).font(.system(size: 14, weight: .medium))
+                Text(loading ? loadingTitle : title).font(.scaled(14, weight: .medium))
             }
             .foregroundStyle(T3M.fg)
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -94,12 +94,12 @@ struct MobileLifecycleLine: View {
             }
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: icon).font(.system(size: 12))
-                    Text(label).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Image(systemName: icon).font(.scaled(12))
+                    Text(label).font(.scaled(12, weight: .medium)).lineLimit(1)
                 }
                 .foregroundStyle(T3M.muted)
                 .accessibilityElement(children: .combine)
-                Text("·").font(.system(size: 12)).foregroundStyle(T3M.muted).accessibilityHidden(true)
+                Text("·").font(.scaled(12)).foregroundStyle(T3M.muted).accessibilityHidden(true)
                 Button {
                     pending = true
                     Task {
@@ -118,7 +118,7 @@ struct MobileLifecycleLine: View {
                         }
                     }
                 } label: {
-                    Text(pending ? busy : action).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(pending ? busy : action).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg)
                 }
                 .buttonStyle(.plain)
                 .disabled(pending)

@@ -16,9 +16,9 @@ struct MobileScreensSpeedBar: View {
         let total = max(segments.reduce(0) { $0 + $1.1 }, 0.000_001)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("By speed").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("By speed").font(.scaled(14)).foregroundStyle(T3M.muted)
                 Spacer()
-                Text("\(usd(premium)) premium").font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                Text("\(usd(premium)) premium").font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
             }
             .accessibilityElement(children: .combine)
             GeometryReader { geo in
@@ -33,9 +33,9 @@ struct MobileScreensSpeedBar: View {
             ForEach(segments, id: \.0) { s in
                 HStack {
                     Circle().fill(T3M.primary.opacity(s.2)).frame(width: 8, height: 8)
-                    Text(s.0).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text(s.0).font(.scaled(14)).foregroundStyle(T3M.muted)
                     Spacer()
-                    Text(usd(s.1)).font(.system(size: 14)).monospacedDigit().foregroundStyle(T3M.fg)
+                    Text(usd(s.1)).font(.scaled(14)).monospacedDigit().foregroundStyle(T3M.fg)
                 }
                 .accessibilityElement(children: .combine)
             }

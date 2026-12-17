@@ -94,17 +94,24 @@ public extension FondationStoreViewModel {
     /// Bot list, global stop and screen holder (`GET /api/bots/state`; KV `bots.stopped` on a
     /// daemon older than that route).
     func refreshBots() async {
+        _ = await refreshBotsReporting()
+    }
+
+    /// Like `refreshBots`, and says whether the bot list could be read: false when the Mac did not
+    /// answer, so a screen does not take "no answer" for "no bots".
+    func refreshBotsReporting() async -> Bool {
         let base = baseURL
         async let list = loadBots()
         async let state = botsRequest("api/bots/state")
-        _ = await list
+        let loadedList = await list != nil
         let (code, data) = await state
-        guard baseURL == base else { return }
+        guard baseURL == base else { return loadedList }
         if !applyBotsState(code: code, data: data) {
             let (kvCode, kvData) = await fetchKVStatus("bots.stopped")
-            guard baseURL == base else { return }
+            guard baseURL == base else { return loadedList }
             applyStoppedKV(code: kvCode, data: kvData)
         }
+        return loadedList
     }
 
     /// Decoded `GET /api/bots` answer: 404 (no bots runtime) is an empty list, other failures nil.
@@ -264,11 +271,16 @@ public extension FondationStoreViewModel {
 
     /// Newest first. `before` is an exclusive `createdAt` cursor; `inboxId` keeps one turn.
     func botJournal(_ id: String, before: Int64? = nil, limit: Int = 50, inboxId: String? = nil) async -> [BotJournalEntry] {
+        await botJournalPage(id, before: before, limit: limit, inboxId: inboxId) ?? []
+    }
+
+    /// Like `botJournal`, nil when the Mac did not answer (an empty page is a real empty journal).
+    func botJournalPage(_ id: String, before: Int64? = nil, limit: Int = 50, inboxId: String? = nil) async -> [BotJournalEntry]? {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
         if let inboxId { query.append(URLQueryItem(name: "inbox", value: inboxId)) }
         let (code, data) = await botsRequest("api/bots/\(id)/journal", query: query)
-        guard (200..<300).contains(code) else { return [] }
+        guard (200..<300).contains(code) else { return nil }
         return (try? JSONDecoder().decode(LossyList<BotJournalEntry>.self, from: data).items) ?? []
     }
 

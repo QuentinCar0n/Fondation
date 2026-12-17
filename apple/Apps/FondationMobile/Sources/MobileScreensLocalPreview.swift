@@ -115,8 +115,8 @@ struct MobileScreensLocalPreview: View {
     var body: some View {
         VStack(spacing: 0) {
             if compact {
-                Button { withAnimation(.easeOut(duration: 0.2)) { compact = false } } label: {
-                    Text(MobileLocalPreviewURL.host(model.url)).font(.system(size: 12)).foregroundStyle(T3M.fg).lineLimit(1)
+                Button { withAnimation(MobileMotion.snappy) { compact = false } } label: {
+                    Text(MobileLocalPreviewURL.host(model.url)).font(.scaled(12)).foregroundStyle(T3M.fg).lineLimit(1)
                         .padding(.horizontal, 14).frame(height: 28)
                         .mobileScreensGlass(Capsule())
                 }
@@ -131,9 +131,9 @@ struct MobileScreensLocalPreview: View {
                 if tunnelOff {
                     VStack(spacing: 10) {
                         Text("\(envName) doesn't share its localhost")
-                            .font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                         Text("The preview tunnel is off there, so its local servers only open in the streamed browser.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,9 +141,9 @@ struct MobileScreensLocalPreview: View {
                 } else if model.failed && outdated && connected {
                     VStack(spacing: 10) {
                         Text("Update Fondation on \(envName)")
-                            .font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                         Text("\(envName) runs a version of Fondation that can't open its localhost pages on this device. Update it there, then try again.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
@@ -153,11 +153,11 @@ struct MobileScreensLocalPreview: View {
                 } else if model.failed {
                     VStack(spacing: 10) {
                         Text(connected ? "Can't reach \(MobileLocalPreviewURL.host(model.url))" : "Not connected to \(envName)")
-                            .font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                         Text(connected
                              ? "Nothing is listening on port \(MobileLocalPreviewURL.port(model.url)) on \(envName). Start the server there, then try again."
                              : "Pages on \(envName)’s localhost load through its connection. Try again once it reconnects.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
@@ -185,7 +185,7 @@ struct MobileScreensLocalPreview: View {
     private var bar: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -193,7 +193,7 @@ struct MobileScreensLocalPreview: View {
             HStack(spacing: 0) {
                 TextField("Enter a URL", text: Binding(get: { draft ?? MobileLocalPreviewURL.host(model.url) }, set: { draft = $0 }))
                     .focused($editing)
-                    .font(.system(size: 15)).foregroundStyle(T3M.fg)
+                    .font(.scaled(15)).foregroundStyle(T3M.fg)
                     .multilineTextAlignment(draft == nil ? .center : .leading)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL).submitLabel(.go)
@@ -202,7 +202,7 @@ struct MobileScreensLocalPreview: View {
                     .onSubmit { let v = draft ?? model.url; draft = nil; model.open(v, daemon: daemon) }
                     .accessibilityLabel("Address")
                 Button { model.reload(daemon: daemon) } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 16)).foregroundStyle(T3M.fg.opacity(0.85))
+                    Image(systemName: "arrow.clockwise").font(.scaled(16)).foregroundStyle(T3M.fg.opacity(0.85))
                         .frame(width: 36, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -210,8 +210,8 @@ struct MobileScreensLocalPreview: View {
             }
             .frame(height: 44)
             .mobileScreensGlass(Capsule())
-            Button { withAnimation(.easeOut(duration: 0.2)) { compact = true } } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15)).foregroundStyle(T3M.fg)
+            Button { withAnimation(MobileMotion.snappy) { compact = true } } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(15)).foregroundStyle(T3M.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)

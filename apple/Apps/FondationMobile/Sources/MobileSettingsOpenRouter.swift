@@ -59,8 +59,8 @@ struct MSOpenRouterSignIn: View {
         VStack(alignment: .leading, spacing: 12) {
             Button { Task { await start() } } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "arrow.triangle.branch").font(.system(size: 14))
-                    Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "arrow.triangle.branch").font(.scaled(14))
+                    Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").font(.scaled(15, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .foregroundStyle(Color.black)

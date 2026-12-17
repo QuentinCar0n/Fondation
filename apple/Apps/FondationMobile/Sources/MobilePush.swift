@@ -64,7 +64,7 @@ final class MSPush {
     }
 
     func didFail(_ error: Error) {
-        AccountRelayTunnel.appendDiagnostic("[push] no APNs token: \(error.localizedDescription)")
+        AccountRelayTunnel.appendDiagnostic("[push] no APNs token: \(FondationErrorText.describe(error))")
     }
 
     /// Brings the service up to date: register, rotate, refresh daily, or remove the token.

@@ -75,7 +75,7 @@ final class MobileUsageStore {
             let report = try JSONDecoder().decode(Report.self, from: d)
             guard self.base == base else { return }
             try? d.write(to: MobileScreensUsageLimits.cacheURL(for: base), options: .atomic)
-            withAnimation(.smooth(duration: 0.35)) {
+            withAnimation(MobileMotion.snappy) {
                 pools = Self.providers(report.pools)
                 observedAt = report.observedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? Date()
                 failure = nil
@@ -83,7 +83,7 @@ final class MobileUsageStore {
         } catch {
             guard self.base == base, !(error is CancellationError) else { return }
             if (error as? URLError)?.code == .cancelled { return }
-            failure = error.localizedDescription
+            failure = FondationErrorText.describe(error)
         }
     }
 
@@ -178,7 +178,7 @@ struct MobileUsageRingGlyph: View {
         switch level {
         case .normal: T3M.primary
         case .warning: .orange
-        case .critical: .red
+        case .critical: T3M.danger
         }
     }
 
@@ -193,7 +193,7 @@ struct MobileUsageRingGlyph: View {
                 .rotationEffect(.degrees(-90))
             if let ring {
                 Text("\(Int(ring.usedPercent.rounded()))")
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded)).monospacedDigit()
+                    .font(.scaled(8.5, weight: .bold, design: .rounded)).monospacedDigit()
                     .minimumScaleFactor(0.6).lineLimit(1)
                     .foregroundStyle(T3M.fg)
                     .contentTransition(.numericText(value: ring.usedPercent))
@@ -295,7 +295,7 @@ struct MobileUsagePage: View {
         let title = offline ? "\(machine) unreachable" : "Couldn't refresh"
         return Section {
             Label {
-                Text("\(title) — showing last known values\(when)")
+                Text("\(title): showing last known values\(when)")
                     .font(.subheadline).foregroundStyle(T3M.fg)
             } icon: {
                 Image(systemName: offline ? "wifi.slash" : "exclamationmark.arrow.triangle.2.circlepath")
@@ -397,9 +397,7 @@ struct MobileUsagePage: View {
 
     /// "10:02" today, "Tue 10:02" otherwise.
     static func clock(_ date: Date, now: Date) -> String {
-        Calendar.current.isDate(date, inSameDayAs: now)
-            ? date.formatted(.dateTime.hour().minute())
-            : date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        MobileDateText.exact(date, now: now)
     }
 }
 

@@ -84,14 +84,14 @@ struct MobileBotProactiveSection: View {
             MSSection("Standing instructions", footer: quiet ? nil : "Read at every check: what matters to you, what never to bother you with.") {
                 VStack(alignment: .leading, spacing: 10) {
                     TextEditor(text: $instructions)
-                        .font(.system(size: 15))
+                        .font(.scaled(15))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 96)
                         .padding(6)
                         .msInnerField()
                         .accessibilityLabel("Standing instructions")
                     HStack(spacing: 8) {
-                        Text("\(instructions.count) / 4000").font(.system(size: 12).monospacedDigit())
+                        Text("\(instructions.count) / 4000").font(.scaled(12).monospacedDigit())
                             .foregroundStyle(instructions.count > 4000 ? FondationPalette.diffRed : T3M.muted)
                         Spacer()
                         if instructions != s.instructions {
@@ -179,7 +179,7 @@ struct MobileBotProactiveSection: View {
 
     private func save(_ next: BotProactiveSettings) {
         let previous = saving
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { settings = next }
+        withAnimation(MobileMotion.spring) { settings = next }
         saving = Task {
             await previous?.value
             switch await store.saveBotProactiveSettings(bot.id, next) {
@@ -221,22 +221,22 @@ struct MobileBotUserFileSection: View {
                 } else {
                     if conflict {
                         HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
-                            Text("USER.md changed meanwhile").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                            Image(systemName: "exclamationmark.triangle.fill").font(.scaled(12)).foregroundStyle(FondationPalette.amber)
+                            Text("USER.md changed meanwhile").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                             Spacer()
                             MobileBotPillButton(title: "Reload") { Task { await load() } }
                             MobileBotPillButton(title: "Overwrite", prominent: true) { save(overwrite: true) }
                         }
                     }
                     TextEditor(text: $text)
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.scaled(13, design: .monospaced))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 140)
                         .padding(6)
                         .msInnerField()
                         .accessibilityLabel("USER.md")
                     HStack(spacing: 8) {
-                        Text("\(text.utf8.count.formatted()) bytes").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text("\(text.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
                         Spacer()
                         MobileBotPillButton(title: "Save", prominent: text != saved && !conflict,
                                             disabled: text == saved || conflict) { save(overwrite: false) }
@@ -291,7 +291,7 @@ struct MobileBotLocalDataAccess: View {
                 ForEach(status.lines, id: \.label) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: line.ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-                            .font(.system(size: 13))
+                            .font(.scaled(13))
                             .foregroundStyle(line.ok ? BotProactiveStyle.green : BotProactiveStyle.amber)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(line.label).font(MSType.footnoteMedium).foregroundStyle(T3M.fg)

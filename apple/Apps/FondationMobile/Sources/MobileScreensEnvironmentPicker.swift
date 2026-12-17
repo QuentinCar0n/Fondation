@@ -24,10 +24,10 @@ struct MobileScreensEnvironmentChip: View {
     var body: some View {
         Button { MobileScreens.push(.environmentPicker) } label: {
             HStack(spacing: 5) {
-                Image(systemName: "desktopcomputer").font(.system(size: 12))
-                Text(label).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Image(systemName: "desktopcomputer").font(.scaled(12))
+                Text(label).font(.scaled(13, weight: .medium)).lineLimit(1)
                 if !store.isConnected { Circle().fill(T3M.danger).frame(width: 6, height: 6) }
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold))
             }
             .foregroundStyle(T3M.muted)
             .padding(.horizontal, 8).frame(height: 30)
@@ -67,7 +67,7 @@ struct MobileScreensEnvironmentPicker: View {
 
     private func section(_ title: String, _ items: [MobileSavedEnvironment]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+            Text(title.uppercased()).font(.scaled(12, weight: .bold)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
             surface(items)
         }
     }
@@ -98,17 +98,17 @@ struct MobileScreensEnvironmentPicker: View {
             HStack(spacing: 0) {
                 Button { choose(env) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "desktopcomputer").font(.system(size: 18)).foregroundStyle(T3M.muted).frame(width: 24)
+                        Image(systemName: "desktopcomputer").font(.scaled(18)).foregroundStyle(T3M.muted).frame(width: 24)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(env.label).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                             HStack(spacing: 6) {
                                 Circle().fill(st.color).frame(width: 6, height: 6)
-                                Text(st.text).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(2)
+                                Text(st.text).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(2)
                             }
                         }
                         Spacer(minLength: 4)
                         if switching == env.id { ProgressView().controlSize(.small) }
-                        else if selected { Image(systemName: "checkmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                        else if selected { Image(systemName: "checkmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .frame(minHeight: 64)
@@ -119,8 +119,8 @@ struct MobileScreensEnvironmentPicker: View {
                 .accessibilityLabel("\(env.label), \(st.text)")
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
 
-                Button { envs.setPinned(env.id, !env.pinned); UISelectionFeedbackGenerator().selectionChanged() } label: {
-                    Image(systemName: "pin").font(.system(size: 14))
+                Button { envs.setPinned(env.id, !env.pinned); Haptics.select() } label: {
+                    Image(systemName: "pin").font(.scaled(14))
                         .foregroundStyle(env.pinned ? T3M.fg : T3M.muted)
                         .opacity(env.pinned ? 1 : 0.45)
                         .frame(minWidth: 40, minHeight: 44)
@@ -130,7 +130,7 @@ struct MobileScreensEnvironmentPicker: View {
                 .accessibilityAddTraits(env.pinned ? .isSelected : [])
 
                 Button { if open { expanded.remove(env.id) } else { expanded.insert(env.id) } } label: {
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 13)).foregroundStyle(T3M.muted)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.scaled(13)).foregroundStyle(T3M.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -138,10 +138,10 @@ struct MobileScreensEnvironmentPicker: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(env.url).font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+                    Text(env.url).font(.scaled(14)).foregroundStyle(T3M.muted).textSelection(.enabled)
                     if !(selected && store.isConnected) {
                         Button { if let u = URL(string: env.url) { store.reconnect(to: u) } } label: {
-                            Text("Reconnect now").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            Text("Reconnect now").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(T3M.primary, in: Capsule())
                         }
@@ -154,7 +154,7 @@ struct MobileScreensEnvironmentPicker: View {
     }
 
     private func choose(_ env: MobileSavedEnvironment) {
-        UISelectionFeedbackGenerator().selectionChanged()
+        Haptics.select()
         guard env.url != store.baseURL.absoluteString else { dismiss(); return }
         guard let u = URL(string: env.url) else { return }
         switching = env.id

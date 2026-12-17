@@ -65,7 +65,7 @@ struct MobilePRCompletionSuggestions: View {
                         .accessibilityLabel(c.label)
                     } else {
                         Text(loading ? c.pending : failed ? c.failed : c.none)
-                            .font(.system(size: 12)).foregroundStyle(T3M.tertiary)
+                            .font(.scaled(12)).foregroundStyle(T3M.tertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14).padding(.vertical, 10)
                     }
@@ -79,13 +79,13 @@ struct MobilePRCompletionSuggestions: View {
     private func row(_ item: MobilePRCompletion) -> some View {
         HStack(spacing: 10) {
             if item.token.hasPrefix("@") {
-                Image(systemName: "person.crop.circle.fill").font(.system(size: 18)).foregroundStyle(T3M.muted)
+                Image(systemName: "person.crop.circle.fill").font(.scaled(18)).foregroundStyle(T3M.muted)
             }
-            Text(item.token).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1).fixedSize()
-            Text(item.title).font(.system(size: item.token.hasPrefix("@") ? 12 : 14)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(item.token).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1).fixedSize()
+            Text(item.title).font(.scaled(item.token.hasPrefix("@") ? 12 : 14)).foregroundStyle(T3M.muted).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let s = item.state {
-                Text(s == "merged" ? "Merged" : s == "closed" ? "Closed" : "Open").font(.system(size: 12)).foregroundStyle(T3M.tertiary)
+                Text(s == "merged" ? "Merged" : s == "closed" ? "Closed" : "Open").font(.scaled(12)).foregroundStyle(T3M.tertiary)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)

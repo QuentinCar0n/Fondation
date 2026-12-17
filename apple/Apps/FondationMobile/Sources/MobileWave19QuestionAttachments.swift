@@ -51,7 +51,7 @@ struct MobileWave19QuestionAnswerField: View {
                     Button { showFiles = true } label: { Label("Choose Files", systemImage: "folder") }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.scaled(15, weight: .semibold))
                         .foregroundStyle(T3M.fg)
                         .frame(width: 36, height: 36)
                         .background(T3M.groupedCard, in: Circle())
@@ -60,7 +60,7 @@ struct MobileWave19QuestionAnswerField: View {
                 .accessibilityLabel("Add attachment")
                 if uploading > 0 {
                     ProgressView().controlSize(.small)
-                    Text("Preparing attachment").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    Text("Preparing attachment").font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -77,7 +77,7 @@ struct MobileWave19QuestionAnswerField: View {
             .frame(minHeight: 44, maxHeight: 120)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .disabled(disabled)
         }
         .onAppear {
@@ -103,10 +103,10 @@ struct MobileWave19QuestionAnswerField: View {
 
     private func chip(_ file: AssetRef) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").font(.system(size: 12))
-            Text(file.filename).font(.system(size: 13)).lineLimit(1)
+            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").font(.scaled(12))
+            Text(file.filename).font(.scaled(13)).lineLimit(1)
             Button { drafts.remove(requestId, hash: file.hashBlake3) } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                Image(systemName: "xmark").font(.scaled(10, weight: .bold))
             }
             .buttonStyle(.plain)
             .disabled(disabled)

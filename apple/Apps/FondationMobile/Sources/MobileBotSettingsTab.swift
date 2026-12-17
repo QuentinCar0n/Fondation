@@ -111,7 +111,7 @@ struct MobileBotSettingsTab: View {
                     .font(MSType.footnote).foregroundStyle(T3M.muted)
                 TextEditor(text: $persona)
                     .focused($focus, equals: .persona)
-                    .font(.system(size: 15))
+                    .font(.scaled(15))
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 110)
                     .padding(6)
@@ -260,9 +260,9 @@ struct MobileBotSettingsTab: View {
             MobileBotFlowLayout(spacing: 6) {
                 ForEach(items, id: \.self) { item in
                     HStack(spacing: 5) {
-                        Text(item).font(.system(size: 13)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                        Text(item).font(.scaled(13)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
                         Button { remove(item) } label: {
-                            Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.muted)
+                            Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(T3M.muted)
                                 .frame(width: 22, height: 22).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -280,7 +280,7 @@ struct MobileBotSettingsTab: View {
     private func addRow(placeholder: String, text: Binding<String>, field: Field, fieldLabel: String, label: String, add: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             TextField(placeholder, text: text)
-                .font(.system(size: 15))
+                .font(.scaled(15))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: field)
@@ -288,7 +288,7 @@ struct MobileBotSettingsTab: View {
                 .onSubmit(add)
                 .accessibilityLabel(fieldLabel)
             Button(action: add) {
-                Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(T3M.primary)
+                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(T3M.primary)
             }
             .buttonStyle(.plain)
             .disabled(text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -389,14 +389,14 @@ struct MobileBotSettingsTab: View {
                     if memoryConflict { conflictBanner }
                     TextEditor(text: $memory)
                         .focused($focus, equals: .memory)
-                        .font(.system(size: 13, design: .monospaced))
+                        .font(.scaled(13, design: .monospaced))
                         .scrollContentBackground(.hidden)
                         .frame(minHeight: 180)
                         .padding(6)
                         .msInnerField()
                         .accessibilityLabel("MEMORY.md")
                     HStack(spacing: 8) {
-                        Text("\(memory.utf8.count.formatted()) bytes").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text("\(memory.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
                         Spacer()
                         MobileBotPillButton(title: "Reload") { Task { await loadMemory() } }
                         MobileBotPillButton(title: "Save memory", prominent: memory != memorySaved && !memoryConflict,
@@ -411,8 +411,8 @@ struct MobileBotSettingsTab: View {
     private var conflictBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
-                Text("MEMORY.md changed while you were editing").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(12)).foregroundStyle(FondationPalette.amber)
+                Text("MEMORY.md changed while you were editing").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
             }
             HStack(spacing: 8) {
                 MobileBotPillButton(title: "Copy my text") {
@@ -619,7 +619,7 @@ struct MobileBotNumberField: View {
     var body: some View {
         TextField("", text: $draft)
             .keyboardType(.numberPad)
-            .font(.system(size: 16).monospacedDigit())
+            .font(.scaled(16).monospacedDigit())
             .foregroundStyle(T3M.fg)
             .multilineTextAlignment(.center)
             .frame(width: 72, height: 34)
@@ -723,13 +723,13 @@ struct MobileBotFolderPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(path.isEmpty ? "Loading folders" : path)
-                        .font(.system(size: 14, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .font(.scaled(14, design: .monospaced)).foregroundStyle(T3M.fg)
                         .lineLimit(2).truncationMode(.middle)
                         .padding(.horizontal, 16)
                         .accessibilityLabel("Selected folder, \(path)")
                     if tooBroad && !path.isEmpty {
                         Text("Open a folder inside it. The whole home folder or disk can't be allowed.")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted)
                             .padding(.horizontal, 16)
                     }
                     MobileFolderBrowser(base: base, path: $path)

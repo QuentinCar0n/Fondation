@@ -82,8 +82,8 @@ struct MobileThreadB2QuoteSourceSheet: View {
                             dismiss()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Occurrence \(c.index + 1) of \(c.count)").font(.system(size: 15)).foregroundStyle(T3M.fg)
-                                Text(c.before + choices.quote + c.after).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                Text("Occurrence \(c.index + 1) of \(c.count)").font(.scaled(15)).foregroundStyle(T3M.fg)
+                                Text(c.before + choices.quote + c.after).font(.scaled(12)).foregroundStyle(T3M.muted)
                                     .lineLimit(3)
                             }
                         }

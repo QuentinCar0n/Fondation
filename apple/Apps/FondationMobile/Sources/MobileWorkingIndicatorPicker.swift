@@ -26,15 +26,15 @@ struct MobileWorkingIndicatorPicker: View {
         return Button { select(s) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text(s.title).font(.system(size: 15, weight: sel ? .semibold : .regular)).foregroundStyle(T3M.fg)
+                    Text(s.title).font(.scaled(15, weight: sel ? .semibold : .regular)).foregroundStyle(T3M.fg)
                     if s == .auto {
-                        Text(autoResolved.title).font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                        Text(autoResolved.title).font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .background(T3M.fg.opacity(0.08), in: Capsule())
                     }
                     Spacer(minLength: 0)
                     Image(systemName: sel ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 18))
+                        .font(.scaled(18))
                         .foregroundStyle(sel ? T3M.primary : T3M.chevron)
                 }
                 WorkingIndicatorPreview(style: s == .auto ? autoResolved : s,
@@ -56,7 +56,7 @@ struct MobileWorkingIndicatorPicker: View {
     }
 
     private func select(_ s: WorkingIndicatorStyle) {
-        withAnimation(.easeOut(duration: 0.2)) { themes.workingIndicator = s }
+        withAnimation(MobileMotion.snappy) { themes.workingIndicator = s }
         guard let store else { return }
         Task { await store.pushTheme() }
     }

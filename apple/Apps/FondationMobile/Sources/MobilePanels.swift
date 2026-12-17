@@ -23,7 +23,7 @@ struct MobileSidebar: View {
                 MobileIconButton(icon: .sidebarLeft, label: "Toggle main sidebar", active: isDrawer, action: onToggle)
                 if !isDrawer {
                     Text("Fondation")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.scaled(14, weight: .semibold))
                         .foregroundStyle(T3.textStrong(scheme))
                         .accessibilityLabel("Fondation home")
                         .onTapGesture { onNewThread(nil) }
@@ -63,7 +63,7 @@ struct MobileSidebar: View {
                 T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme))
                 TextField("Search", text: $searchQuery)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.scaled(14))
                     .foregroundStyle(T3.fg(scheme))
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -115,13 +115,13 @@ struct MobileSidebar: View {
             ForEach(hits) { threadRow($0) }
             let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
             if !messageHits.isEmpty {
-                Text("In messages").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                Text("In messages").font(.scaled(12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
                     .padding(.horizontal, 18).frame(height: 26)
                 ForEach(messageHits.prefix(12)) { h in
                     if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
                         Button { onOpen(t) } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(h.threadTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                Text(h.threadTitle).font(.scaled(13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
                                 SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,11 +140,11 @@ struct MobileSidebar: View {
             let active = visibleThreads.filter { $0.pinned != true }
             if pinned.isEmpty && active.isEmpty {
                 Text(scope == "all" ? "No threads yet" : "No threads in this project")
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.scaled(12)).foregroundStyle(T3.textMuted(scheme))
                     .frame(maxWidth: .infinity).frame(height: 64)
                 if scope != "all" {
                     Button("Show all projects") { scope = "all" }.buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).frame(maxWidth: .infinity)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).frame(maxWidth: .infinity)
                 }
             }
             ForEach(pinned) { threadRow($0) }
@@ -172,7 +172,7 @@ struct MobileSidebar: View {
                 Text(title).font(T3.small)
                 Spacer()
                 Text("\(count)").font(T3.small)
-                Image(systemName: showSettled ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
+                Image(systemName: showSettled ? "chevron.down" : "chevron.right").font(.scaled(9.5, weight: .semibold))
             }
             .foregroundStyle(T3.text(scheme))
             .padding(.horizontal, 18)
@@ -190,7 +190,7 @@ struct MobileSidebar: View {
             HStack(spacing: 10) {
                 if let project { MobileProjectBadge(name: project.name, size: 16) } else { NoProjectGlyph(size: 16) }
                 Text(t.title)
-                    .font(.system(size: 14))
+                    .font(.scaled(14))
                     .foregroundStyle(settled ? T3.fgMuted(scheme) : T3.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -208,7 +208,7 @@ struct MobileSidebar: View {
         .contextMenu {
             Button(t.pinned == true ? "Unpin" : "Pin") { Task { await store.updateThread(threadId: t.id, pinned: !(t.pinned == true)) } }
             Button(settled ? "Un-settle thread" : "Settle thread") { Task { await store.settleThread(t.id, settled: !settled) } }
-            Button("Copy thread ID") { UIPasteboard.general.string = t.id }
+            Button("Copy thread ID") { MobileCopy.copy(t.id) }
         }
     }
 
@@ -237,19 +237,19 @@ struct MobileThreadStatus: View {
     var body: some View {
         Group {
             if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
-                HStack(spacing: 4) { Image(systemName: "circle.dashed").font(.system(size: 11)); Text("Waiting") }
+                HStack(spacing: 4) { Image(systemName: "circle.dashed").font(.scaled(11)); Text("Waiting") }
                     .foregroundStyle(T3.textMuted(scheme))
             } else if thread.runState.isWorking {
                 HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(T3.working); Text("Working") }
                     .foregroundStyle(T3.working)
             } else if thread.runState.kind == "completed" && Int64(Date().timeIntervalSince1970 * 1000) - thread.updatedAtMs < 120_000 {
-                HStack(spacing: 4) { Image(systemName: "checkmark.circle").font(.system(size: 11)); Text("Done") }
+                HStack(spacing: 4) { Image(systemName: "checkmark.circle").font(.scaled(11)); Text("Done") }
                     .foregroundStyle(T3.done)
             } else {
                 Text(T3.relative(thread.updatedAtMs)).foregroundStyle(T3.textMuted(scheme))
             }
         }
-        .font(.system(size: 12.5))
+        .font(.scaled(12.5))
     }
 }
 
@@ -275,7 +275,7 @@ struct MobileRightPanel: View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     T3Icon(name: surface.icon, size: 13, color: T3.fg(scheme))
-                    Text(surface.displayTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text(surface.displayTitle).font(.scaled(13, weight: .medium)).foregroundStyle(T3.fg(scheme))
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)
@@ -360,9 +360,9 @@ struct MobileThreadDetails: View {
                 if let pid = store.activeProject?.id { Task { await store.openInEditor(projectId: pid) } }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.system(size: 12)).foregroundStyle(T3.hex(0x3B9DED))
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.scaled(12)).foregroundStyle(T3.hex(0x3B9DED))
                         .frame(width: 16)
-                    Text("Open in VS Code").font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                    Text("Open in VS Code").font(.scaled(14)).foregroundStyle(T3.fg(scheme))
                     Spacer()
                     T3Icon(name: .chevronDown, size: 14, color: T3.fgMuted(scheme))
                 }
@@ -387,7 +387,7 @@ struct MobileThreadDetails: View {
     private func detailRow(icon: T3IconName, text: String, muted: Bool, trailing: T3IconName?) -> some View {
         HStack(spacing: 10) {
             T3Icon(name: icon, size: 16, color: T3.fgMuted(scheme))
-            Text(text).font(.system(size: 14)).foregroundStyle(muted ? T3.fgMuted(scheme) : T3.fg(scheme)).lineLimit(1)
+            Text(text).font(.scaled(14)).foregroundStyle(muted ? T3.fgMuted(scheme) : T3.fg(scheme)).lineLimit(1)
             Spacer()
             if let trailing { T3Icon(name: trailing, size: 16, color: T3.fgMuted(scheme)) }
         }
@@ -466,7 +466,7 @@ struct MobilePageSheet: View {
             }
         }
         .task {
-            do { usage = try await store.fetchUsage() } catch { usageError = error.localizedDescription }
+            do { usage = try await store.fetchUsage() } catch { usageError = FondationErrorText.describe(error) }
         }
     }
 }

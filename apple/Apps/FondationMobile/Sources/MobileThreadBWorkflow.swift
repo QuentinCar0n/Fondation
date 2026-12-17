@@ -88,11 +88,11 @@ struct MobileThreadBWorkflowCard: View {
                     selected = open == nil ? current : nil
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 15)).foregroundStyle(T3M.primary)
-                        Text(wf.title).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                        Text(statusLabel).font(.system(size: 12, weight: .medium)).foregroundStyle(status == "failed" ? T3M.danger : T3M.muted)
+                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.scaled(15)).foregroundStyle(T3M.primary)
+                        Text(wf.title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(statusLabel).font(.scaled(12, weight: .medium)).foregroundStyle(status == "failed" ? T3M.danger : T3M.muted)
                         Spacer(minLength: 4)
-                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").font(.system(size: 12)).foregroundStyle(T3M.chevron)
+                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").font(.scaled(12)).foregroundStyle(T3M.chevron)
                     }
                     .padding(.vertical, 12).contentShape(Rectangle())
                 }
@@ -116,7 +116,7 @@ struct MobileThreadBWorkflowCard: View {
                 let members = phases[o].members
                 if members.isEmpty {
                     Rectangle().fill(T3M.border).frame(height: 0.5)
-                    Text("No agents yet").font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.vertical, 12).padding(.leading, 40)
+                    Text("No agents yet").font(.scaled(13)).foregroundStyle(T3M.muted).padding(.vertical, 12).padding(.leading, 40)
                 } else {
                     ForEach(members) { m in
                         Rectangle().fill(T3M.border).frame(height: 0.5)
@@ -142,8 +142,8 @@ struct MobileThreadBWorkflowCard: View {
         let icon = ["working": "circle.dotted", "completed": "checkmark", "failed": "xmark", "stopped": "stop.fill"][tone] ?? "clock"
         return Button { self.selected = selected ? nil : i } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(count.map { "\($0) \(title)" } ?? title).font(.system(size: 13, weight: .medium))
+                Image(systemName: icon).font(.scaled(11))
+                Text(count.map { "\($0) \(title)" } ?? title).font(.scaled(13, weight: .medium))
             }
             .foregroundStyle(selected ? T3M.fg : T3M.muted)
             .padding(.horizontal, 10).frame(height: 30)
@@ -160,8 +160,8 @@ struct MobileThreadBWorkflowCard: View {
             HStack(spacing: 10) {
                 Circle().fill(m.status == "completed" ? T3.hex(0x22C55E) : m.status == "failed" ? T3M.danger : m.status == "running" ? T3M.primary : T3M.muted)
                     .frame(width: 7, height: 7)
-                Text(m.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
+                Text(m.title).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
                 Spacer(minLength: 4)
             }
             .padding(.vertical, 11).padding(.leading, 40).padding(.trailing, 14).contentShape(Rectangle())
@@ -174,7 +174,7 @@ struct MobileThreadBWorkflowCard: View {
 
     private func stopButton(_ label: String, members: [MobileThreadBWorkflowMember]) -> some View {
         Button { if stopPhase == 0 { stopPhase = 1 } } label: {
-            Image(systemName: "stop.circle").font(.system(size: 18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
+            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .disabled(stopPhase != 0)

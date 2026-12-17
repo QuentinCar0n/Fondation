@@ -57,7 +57,7 @@ final class CustomWidgetsModel {
             }
             error = nil
         } catch {
-            self.error = error.localizedDescription
+            self.error = FondationErrorText.describe(error)
         }
         if withTemplates || templates.isEmpty, let t = try? await client.templates() {
             templates = t
@@ -74,7 +74,7 @@ final class CustomWidgetsModel {
             replace(w)
             return w
         } catch {
-            self.error = error.localizedDescription
+            self.error = FondationErrorText.describe(error)
             return nil
         }
     }
@@ -315,7 +315,7 @@ struct MobileWidgetGalleryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Text("Start from a template, then ask an agent to change anything: the data, the colors, the layout.")
-                    .font(.system(size: 15)).foregroundStyle(T3M.muted)
+                    .font(.scaled(15)).foregroundStyle(T3M.muted)
                     .padding(.horizontal, 4)
                 if model.templates.isEmpty {
                     if model.loading || store.isConnected {
@@ -354,11 +354,11 @@ struct MobileWidgetGalleryScreen: View {
             .allowsHitTesting(false)
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                    Text(t.description).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text(t.name).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(t.description).font(.scaled(14)).foregroundStyle(T3M.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
         }
         .contentShape(Rectangle())
@@ -387,9 +387,9 @@ struct MobileWidgetTemplateSheet: View {
                     CustomWidgetCard(widget: template.widget, family: family, interactive: false)
                         .shadow(color: .black.opacity(0.16), radius: 16, y: 8)
                         .frame(height: 382, alignment: .center)
-                        .animation(.snappy, value: family)
-                    Text(template.description).font(.system(size: 15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                    if let e = model.error { Text(e).font(.system(size: 13)).foregroundStyle(T3M.danger) }
+                        .animation(MobileMotion.snappy, value: family)
+                    Text(template.description).font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    if let e = model.error { Text(e).font(.scaled(13)).foregroundStyle(T3M.danger) }
                 }
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
             }
@@ -403,7 +403,7 @@ struct MobileWidgetTemplateSheet: View {
                             if model.busyTemplate == template.id { ProgressView().tint(T3M.screen) }
                             Text("Add widget")
                         }
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.scaled(17, weight: .semibold))
                         .foregroundStyle(T3M.screen)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(T3M.fg, in: Capsule())
@@ -416,7 +416,7 @@ struct MobileWidgetTemplateSheet: View {
                         dismiss()
                     } label: {
                         Label("Customize in chat", systemImage: "bubble.left.and.text.bubble.right")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.scaled(16, weight: .medium))
                             .foregroundStyle(T3M.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -463,7 +463,7 @@ struct MobileMyWidgetsScreen: View {
                     howTo
                 }
                 if let e = model.error, !model.widgets.isEmpty {
-                    Text(e).font(.system(size: 13)).foregroundStyle(T3M.danger)
+                    Text(e).font(.scaled(13)).foregroundStyle(T3M.danger)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
@@ -494,13 +494,13 @@ struct MobileMyWidgetsScreen: View {
 
     private var empty: some View {
         VStack(spacing: 14) {
-            Image(systemName: "square.grid.2x2").font(.system(size: 34, weight: .medium)).foregroundStyle(T3M.muted)
+            Image(systemName: "square.grid.2x2").font(.scaled(34, weight: .medium)).foregroundStyle(T3M.muted)
                 .padding(.top, 60)
-            Text("No widgets yet").font(.system(size: 20, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text("No widgets yet").font(.scaled(20, weight: .semibold)).foregroundStyle(T3M.fg)
             Text("Pick a template, or ask any agent: \"Make me a widget that shows...\"")
-                .font(.system(size: 15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             Button { showGallery = true } label: {
-                Text("Browse templates").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.screen)
+                Text("Browse templates").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.screen)
                     .padding(.horizontal, 22).frame(minHeight: 44).background(T3M.fg, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -524,13 +524,13 @@ struct MobileMyWidgetsScreen: View {
             .scrollIndicators(.hidden)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(w.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(w.name).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     if !w.description.isEmpty {
-                        Text(w.description).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text(w.description).font(.scaled(14)).foregroundStyle(T3M.muted)
                     }
                     if let e = w.errorSummary {
                         Label(e, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 13)).foregroundStyle(T3M.warning).lineLimit(3)
+                            .font(.scaled(13)).foregroundStyle(T3M.warning).lineLimit(3)
                     }
                 }
                 Spacer()
@@ -549,7 +549,7 @@ struct MobileMyWidgetsScreen: View {
                     } label: { Label("Change in chat", systemImage: "wand.and.stars") }
                     Button(role: .destructive) { confirmDelete = w } label: { Label("Delete", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 20)).foregroundStyle(T3M.muted)
+                    Image(systemName: "ellipsis").font(.scaled(20)).foregroundStyle(T3M.muted)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("More for \(w.name)")

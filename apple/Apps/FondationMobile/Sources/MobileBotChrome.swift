@@ -32,10 +32,10 @@ struct MobileBotEmptyThread: View {
         VStack(spacing: 14) {
             BotAvatar(botId: bot.id, size: 64)
             Text(bot.name)
-                .font(.system(size: 30, weight: .semibold, design: .serif))
+                .font(.scaled(30, weight: .semibold, design: .serif))
                 .foregroundStyle(T3M.fg)
             Text(working ? "Getting ready…" : "Tell \(bot.name) what to do. It works on your Mac and asks before anything sensitive.")
-                .font(.system(size: 15))
+                .font(.scaled(15))
                 .foregroundStyle(T3M.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 290)

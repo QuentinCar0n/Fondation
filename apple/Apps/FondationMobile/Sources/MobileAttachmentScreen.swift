@@ -91,8 +91,8 @@ struct MobileAttachmentScreen: View {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
                             // [w4] Enregistrement « Raw audio » : titre « Audio » (T3 AttachmentFileScreen).
-                            Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                            Text(subtitle).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).font(.scaled(16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                            Text(subtitle).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
@@ -117,7 +117,7 @@ struct MobileAttachmentScreen: View {
                     .ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .topLeading) {
                         Button("Done") { nativeViewer = nil }
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.scaled(17, weight: .semibold))
                             .padding(.horizontal, 16).padding(.vertical, 14)
                     }
             }
@@ -138,9 +138,9 @@ struct MobileAttachmentScreen: View {
             VStack(spacing: 0) {
                 if text.truncated {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Partial file").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text("Partial file").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                         Text("Preview limited to the first 1 MB. Save or share the file to read it in full.")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -181,7 +181,7 @@ struct MobileAttachmentScreen: View {
     private func loadingView(_ message: String) -> some View {
         VStack(spacing: 10) {
             ProgressView()
-            Text(message).font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text(message).font(.scaled(14)).foregroundStyle(T3M.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -214,7 +214,7 @@ struct MobileAttachmentScreen: View {
                 if let text = textContent {
                     Button(text.truncated ? "Copy preview" : "Copy contents", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = text.text
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        Haptics.success()
                         show("Copied")
                     }
                 }
@@ -234,7 +234,7 @@ struct MobileAttachmentScreen: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("File actions")
     }

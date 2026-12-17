@@ -119,7 +119,7 @@ final class MobileBotActivity {
                     tracked[bot.id] = t
                 } catch {
                     failedStart.insert(bot.id)
-                    AccountRelayTunnel.appendDiagnostic("[bot-activity] request failed: \(error.localizedDescription)")
+                    AccountRelayTunnel.appendDiagnostic("[bot-activity] request failed: \(FondationErrorText.describe(error))")
                 }
             } else {
                 failedStart.remove(bot.id)

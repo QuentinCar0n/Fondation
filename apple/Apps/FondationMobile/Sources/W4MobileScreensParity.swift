@@ -16,11 +16,11 @@ struct W4BrowserUnavailable: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Browser").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Browser").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -77,7 +77,7 @@ struct W4BrowserDownloadOffer: ViewModifier {
             try FileManager.default.moveItem(at: tmp, to: dest)
             share = MobileShareItem(url: dest)
         } catch {
-            failed = error.localizedDescription
+            failed = FondationErrorText.describe(error)
         }
     }
 }
@@ -209,7 +209,7 @@ struct W4ThreadPRBadge: View {
                 } label: {
                     HStack(spacing: 5) {
                         T3Icon(name: .pullRequests, size: 13, color: first.isOpen ? T3M.emerald : T3M.muted, strokeScale: 0.9)
-                        Text(single ? "#\(first.number)" : "\(m.lines.count) PRs").font(.system(size: 12, weight: .medium))
+                        Text(single ? "#\(first.number)" : "\(m.lines.count) PRs").font(.scaled(12, weight: .medium))
                             .foregroundStyle(T3M.fg).monospacedDigit()
                     }
                     .padding(.horizontal, 10).frame(height: 26)
@@ -239,8 +239,8 @@ struct W4SettledShowMore: View {
     var body: some View {
         Button(action: onPress) {
             HStack(spacing: 10) {
-                Image(systemName: "chevron.down").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                Text("Show \(min(hidden, Self.page)) more").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.down").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("Show \(min(hidden, Self.page)) more").font(.scaled(15)).foregroundStyle(T3M.muted)
                 Spacer()
             }
             .padding(.horizontal, 20).frame(minHeight: 36).contentShape(Rectangle())
@@ -272,7 +272,7 @@ struct W4ResumeThreadButton: View {
         } label: {
             Group {
                 if resuming { ProgressView().controlSize(.small).tint(.white) }
-                else { Image(systemName: "play.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(.white) }
+                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(.white) }
             }
             .frame(width: 36, height: 36)
             .background(T3M.primary, in: Circle())

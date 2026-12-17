@@ -26,7 +26,7 @@ struct MSProjectOverridesSection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if !pending && !overridden.isEmpty {
                         Button("Use defaults") { Task { await clear(pid) } }
-                            .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.primary)
+                            .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
                             .buttonStyle(.plain)
                             .accessibilityHint("Use environment defaults for this project")
                     }

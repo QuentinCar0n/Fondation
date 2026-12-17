@@ -117,7 +117,7 @@ struct MobileLinkedThreadView: View {
                     .disabled(loadingEarlier)
                     if earlierFailed {
                         Text("Could not load earlier turns. Try again.")
-                            .font(.caption).foregroundStyle(.red)
+                            .font(.caption).foregroundStyle(T3M.danger)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -161,7 +161,7 @@ struct MobileLinkedThreadView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Self.summary(item))
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(item.kind.status == "failed" ? Color.red : Color.secondary)
+                        .foregroundStyle(item.kind.status == "failed" ? T3M.danger : Color.secondary)
                         .lineLimit(open ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if open, let body = Self.detail(item) {
@@ -213,11 +213,11 @@ struct MobileLinkedThreadView: View {
                     .padding(.top, 6)
             }
         }
-        .foregroundStyle(Color.red)
+        .foregroundStyle(T3M.danger)
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color.red.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(T3M.danger.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(T3M.danger.opacity(0.35)))
     }
 
     private var composer: some View {
@@ -231,10 +231,10 @@ struct MobileLinkedThreadView: View {
                     Text("Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.")
                         .font(.subheadline)
                 }
-                .foregroundStyle(Color.red)
+                .foregroundStyle(T3M.danger)
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 16).fill(Color.red.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: 16).fill(T3M.danger.opacity(0.1)))
                 .accessibilityElement(children: .combine)
             case .idle:
                 EmptyView()

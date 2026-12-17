@@ -24,24 +24,34 @@ struct MobileReconnectBanner: View {
 struct MobileErrorBanner: View {
     @Environment(\.colorScheme) private var scheme
     let message: String
+    /// Reloads what failed; shown as Try again when set.
+    var onRetry: (() -> Void)? = nil
     let onDismiss: () -> Void
 
     var body: some View {
-        let red = T3.hex(0xF87171)
+        let red = T3M.danger
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(red)
+            Image(systemName: "exclamationmark.circle").font(.scaled(13)).foregroundStyle(red)
                 .padding(.top, 7)
-            Text(message).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(4)
+            Text(message).font(.scaled(13)).foregroundStyle(T3.fg(scheme)).lineLimit(4)
                 .padding(.vertical, 6)
             Spacer(minLength: 0)
             Button {
-                UIPasteboard.general.string = "Fondation error: \(message)"
+                MobileCopy.copy("Fondation error: \(message)")
             } label: {
-                Image(systemName: "doc.on.doc").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                Image(systemName: "doc.on.doc").font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme))
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Copy request for admin")
+            if let onRetry {
+                Button("Try again", action: onRetry)
+                    .font(.scaled(13, weight: .semibold))
+                    .foregroundStyle(T3M.primary)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 28)
+                    .padding(.horizontal, 4)
+            }
             Button(action: onDismiss) {
                 T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
             }
@@ -66,10 +76,10 @@ struct MobileFreshSessionBanner: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.clockwise").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).padding(.top, 2)
+            Image(systemName: "arrow.clockwise").font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme)).padding(.top, 2)
             // T3 mobile (FreshSessionNotice) : un seul message.
             Text("Your next message starts a fresh session. The agent won't see earlier messages in this thread.")
-                .font(.system(size: 13)).foregroundStyle(T3.fg(scheme))
+                .font(.scaled(13)).foregroundStyle(T3.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button(action: onKeep) {
@@ -103,10 +113,10 @@ struct MobileUsageLimitCard: View {
         let auto = thread.runState.autoResume == true && !passed
         let snoozed = (thread.snoozedUntilMs ?? 0) > now && !passed
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "gauge.with.dots.needle.100percent").font(.system(size: 13)).foregroundStyle(amber).padding(.top, 2)
+            Image(systemName: "gauge.with.dots.needle.100percent").font(.scaled(13)).foregroundStyle(amber).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 Text(message(reset: reset, passed: passed, auto: auto))
-                    .font(.system(size: 14)).foregroundStyle(amber)
+                    .font(.scaled(14)).foregroundStyle(amber)
                 if reset != nil {
                     HStack(spacing: 16) {
                         link(auto ? "Cancel auto-resume" : passed ? "Resume now" : "Resume at reset") {
@@ -132,7 +142,7 @@ struct MobileUsageLimitCard: View {
                     .frame(minHeight: 44)
                 }
                 if let error {
-                    Text(error).font(.system(size: 14)).foregroundStyle(T3M.danger).accessibilityAddTraits(.isStaticText)
+                    Text(error).font(.scaled(14)).foregroundStyle(T3M.danger).accessibilityAddTraits(.isStaticText)
                 }
             }
             Spacer(minLength: 0)
@@ -154,7 +164,7 @@ struct MobileUsageLimitCard: View {
 
     private func link(_ label: String, action: @escaping () async -> Void) -> some View {
         Button { error = nil; Task { @MainActor in await action() } } label: {
-            Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.primary)
+            Text(label).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.primary)
         }
         .buttonStyle(.plain)
     }

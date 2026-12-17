@@ -34,7 +34,7 @@ struct MobileConnectorRowLabel: View {
         let status = service.status(for: kind)
         HStack(spacing: MSMetrics.iconGap) {
             DeviceConnectorIcon(kind: kind, size: MSMetrics.appIcon)
-            Text(kind.title).font(.system(size: 17)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(kind.title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
             Spacer(minLength: 8)
             Text(status.label)
                 .font(T3.status(16))
@@ -231,7 +231,7 @@ struct MobileConnectorDetail: View {
                          ? "Agents can read all your \(noun), including new ones. Turn this off to choose."
                          : "Only the \(noun) turned on here are shared.") {
             MSSwitch(label: "All \(noun)", isOn: Binding(get: { selected == nil }, set: { all in
-                withAnimation(.snappy(duration: 0.3)) { apply(all ? nil : sources.map(\.id)) }
+                withAnimation(MobileMotion.snappy) { apply(all ? nil : sources.map(\.id)) }
             }))
             if let selected {
                 ForEach(sources) { src in
@@ -261,7 +261,7 @@ struct MobileConnectorDetail: View {
                 MSSeparator()
                 ScrollView(.horizontal) {
                     Text(preview.count > 4000 ? String(preview.prefix(4000)) + "\n…" : preview)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.scaled(12, design: .monospaced))
                         .foregroundStyle(T3M.fg)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -310,7 +310,7 @@ struct MobileConnectorDetail: View {
         .task { await service.refreshPasswordSources() }
         MSSection("Fondation vault", footer: "Stored in the Mac's Keychain, never on this iPhone.",
                   info: "Values live in the macOS Keychain of the Mac running Fondation, never on this iPhone and never in a chat. An agent asks for a secret by name and gets it only after you approve that use.", trailing: {
-            Button { addingSecret = true } label: { Image(systemName: "plus").font(.system(size: 15, weight: .semibold)) }
+            Button { addingSecret = true } label: { Image(systemName: "plus").font(.scaled(15, weight: .semibold)) }
                 .accessibilityLabel("Add secret")
                 .padding(.trailing, MSMetrics.hig.textInset)
         }) {
@@ -419,7 +419,7 @@ struct MobilePasswordSourceDetail: View {
             if let s = source {
                 MSConnectorHeader(title: s.title, explanation: Self.explanation(id), tracker: titleTracker) {
                     Image(systemName: id == "onepass" ? "lock.shield.fill" : "key.horizontal.fill")
-                        .font(.system(size: 30, weight: .semibold))
+                        .font(.scaled(30, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 64, height: 64)
                         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(id == "onepass" ? T3.hex(0x30B05A) : T3.hex(0x1A73E8)))
@@ -526,7 +526,7 @@ struct MSConnectorHeader<Icon: View>: View {
         VStack(spacing: 10) {
             VStack(spacing: 10) {
                 icon.accessibilityHidden(true)
-                Text(title).font(.system(size: 22, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(22, weight: .semibold)).foregroundStyle(T3M.fg)
                     .accessibilityAddTraits(.isHeader)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -553,13 +553,13 @@ struct MSLargeHeaderNavTitle: ViewModifier {
                 g.contentOffset.y + g.contentInsets.top > tracker.threshold
             } action: { _, past in
                 guard past != tracker.showsInline else { return }
-                withAnimation(.easeInOut(duration: 0.18)) { tracker.showsInline = past }
+                withAnimation(MobileMotion.snappy) { tracker.showsInline = past }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                         .lineLimit(1)
                         .opacity(tracker.showsInline ? 1 : 0)
                         .accessibilityHidden(!tracker.showsInline)
@@ -602,10 +602,10 @@ struct MSInfoRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.glyphGap) {
             Image(systemName: included ? "checkmark" : "minus")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.scaled(14, weight: .semibold))
                 .foregroundStyle(included ? T3M.fg.opacity(0.7) : T3M.tertiary)
                 .frame(width: Self.glyphWidth)
-            Text(text).font(.system(size: 15)).foregroundStyle(T3M.muted)
+            Text(text).font(.scaled(15)).foregroundStyle(T3M.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -627,11 +627,11 @@ struct MSEmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.system(size: 26, weight: .regular))
+                .font(.scaled(26, weight: .regular))
                 .foregroundStyle(T3M.tertiary)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
-            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
             Text(message).font(MSType.footnote).foregroundStyle(T3M.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

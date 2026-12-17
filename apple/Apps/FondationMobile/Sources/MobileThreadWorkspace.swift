@@ -91,9 +91,9 @@ struct MobileMissingWorkspaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Workspace folder missing").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.warning)
+            Text("Workspace folder missing").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.warning)
                 .accessibilityAddTraits(.isHeader)
-            Text(info.path).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.warning)
+            Text(info.path).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.warning)
                 .textSelection(.enabled)
             if canMove {
                 VStack(alignment: .leading, spacing: 8) {
@@ -102,7 +102,7 @@ struct MobileMissingWorkspaceCard: View {
                 }
             }
             Button(action: onCheckAgain) {
-                Text(checking ? "Checking…" : "Check again").font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.primary)
+                Text(checking ? "Checking…" : "Check again").font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
                     .padding(.horizontal, 24).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -118,7 +118,7 @@ struct MobileMissingWorkspaceCard: View {
 
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).fixedSize()
+            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).fixedSize()
                 .padding(.horizontal, 24).frame(minHeight: 44)
                 .background(T3M.groupedCard, in: Capsule()).contentShape(Capsule())
         }
@@ -151,11 +151,11 @@ struct MobileThreadWorkspaceSheet: View {
                     Text(mode == .scratch
                          ? "This thread will continue in an empty folder. Its conversation stays here."
                          : "The conversation stays with the thread. Files stay in their current folder.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted)
                     if mode == .project, let currentFolder {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Current folder").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-                            Text(currentFolder).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted)
+                            Text("Current folder").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                            Text(currentFolder).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted)
                         }
                     }
                     if mode == .project {
@@ -165,13 +165,13 @@ struct MobileThreadWorkspaceSheet: View {
                         }
                     }
                     if let error {
-                        Text(error).font(.system(size: 14)).foregroundStyle(T3M.danger)
+                        Text(error).font(.scaled(14)).foregroundStyle(T3M.danger)
                             .accessibilityAddTraits(.isStaticText)
                     }
                     Button { Task { await submit() } } label: {
                         Group {
                             if pending { ProgressView() } else {
-                                Text(mode == .scratch ? "Continue" : "Move thread").font(.system(size: 16, weight: .medium))
+                                Text(mode == .scratch ? "Continue" : "Move thread").font(.scaled(16, weight: .medium))
                             }
                         }
                         .foregroundStyle(.white)
@@ -200,8 +200,8 @@ struct MobileThreadWorkspaceSheet: View {
         let checked = selection == id
         return Button { selection = id } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-                if let detail { Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1) }
+                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                if let detail { Text(detail).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1) }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

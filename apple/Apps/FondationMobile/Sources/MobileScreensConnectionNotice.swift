@@ -57,11 +57,11 @@ struct MobileScreensConnectionNotice: View {
             if phase == .connecting || phase == .reconnecting {
                 ProgressView().tint(T3M.muted)
             } else {
-                Image(systemName: "bolt.horizontal.circle").font(.system(size: 24)).foregroundStyle(T3M.muted)
+                Image(systemName: "bolt.horizontal.circle").font(.scaled(24)).foregroundStyle(T3M.muted)
             }
-            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
                 .multilineTextAlignment(.center)
-            Text(detail).font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text(detail).font(.scaled(14)).foregroundStyle(T3M.muted)
                 .multilineTextAlignment(.center)
             Button("Retry now", action: onRetry)
                 .buttonStyle(.bordered)
@@ -107,7 +107,7 @@ struct MobileAfterDisconnectDelay<Content: View>: View {
         ZStack { if shown { content().transition(transition) } }
             .task {
                 try? await Task.sleep(for: .seconds(delay))
-                if !Task.isCancelled { withAnimation(.spring(duration: 0.35, bounce: 0.12)) { shown = true } }
+                if !Task.isCancelled { withAnimation(MobileMotion.spring) { shown = true } }
             }
     }
 }
@@ -159,7 +159,7 @@ struct MobileConnectionPill: View {
             // Same status mark as the capsule above the composer (StatusCapsule).
             StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(offline ? "Offline" : "Reconnecting")
-                .font(.system(size: 12, weight: .medium))
+                .font(.scaled(12, weight: .medium))
                 .foregroundStyle(T3M.muted)
                 .lineLimit(1)
         }

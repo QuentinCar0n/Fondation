@@ -35,7 +35,7 @@ struct MobileScreensLimitWindow: Decodable, Identifiable, Equatable {
         if s < 60 { return "↻ +\(percent)% Resets momentarily" }
         let i = Int(s), d = i / 86400, h = (i % 86400) / 3600, mi = (i % 3600) / 60
         let duration = d > 0 ? "\(d)d \(h)h" : h > 0 ? "\(h)h \(mi)m" : "\(max(1, mi))m"
-        return "↻ +\(percent)% in \(duration)"
+        return "↻ +\(percent)% in \(duration) · \(MobileDateText.exact(ms: r, now: now))"
     }
 
     /// T3 "Even pace" : part qu'un rythme régulier aurait consommée (ou laissée) à cet instant.
@@ -49,9 +49,10 @@ struct MobileScreensLimitWindow: Decodable, Identifiable, Equatable {
         let s = Int(Double(r) / 1000 - now.timeIntervalSince1970)
         if s <= 0 { return "Resets now" }
         let d = s / 86400, h = (s % 86400) / 3600, mi = (s % 3600) / 60
-        if d > 0 { return "Resets in \(d)d \(h)h" }
-        if h > 0 { return "Resets in \(h)h \(mi)m" }
-        return "Resets in \(max(1, mi))m"
+        let at = MobileDateText.exact(ms: r, now: now)
+        if d > 0 { return "Resets in \(d)d \(h)h · \(at)" }
+        if h > 0 { return "Resets in \(h)h \(mi)m · \(at)" }
+        return "Resets in \(max(1, mi))m · \(at)"
     }
 }
 
@@ -88,7 +89,7 @@ struct MobileScreensResetCredits: Decodable, Equatable {
             let s = max(0, Int(Double(e) / 1000 - now.timeIntervalSince1970))
             let d = s / 86400, h = (s % 86400) / 3600
             let left = d > 0 ? "\(d)d \(h)h" : "\(max(1, h))h"
-            return "\(availableCount) \(noun) banked · next expires in \(left)"
+            return "\(availableCount) \(noun) banked · next expires in \(left), \(MobileDateText.exact(ms: e, now: now))"
         }
         return "\(availableCount) \(noun) banked"
     }
@@ -102,12 +103,12 @@ struct MobileScreensAccountLabel: View {
     var body: some View {
         if value.contains("@") {
             Button { revealed.toggle() } label: {
-                Text("· \(revealed ? value : "••••••@••••••")").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text("· \(revealed ? value : "••••••@••••••")").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(revealed ? "Hide account label" : "Reveal account label")
         } else {
-            Text("· \(value)").font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text("· \(value)").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
         }
     }
 }
@@ -125,15 +126,15 @@ struct MobileScreensResetCreditsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Reset credits").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text("Reset credits").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
             if let p = credits.restoresPercent {
-                Text("Restores \(p)% of the pool").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("Restores \(p)% of the pool").font(.scaled(14)).foregroundStyle(T3M.muted)
             }
             HStack(spacing: 12) {
-                Text(credits.summary(now: .now)).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
+                Text(credits.summary(now: .now)).font(.scaled(12)).monospacedDigit().foregroundStyle(T3M.muted)
                 if credits.availableCount > 0 && canManage {
                     Button { confirming = true } label: {
-                        Text(busy ? "Using…" : "Use reset").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text(busy ? "Using…" : "Use reset").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 12).frame(minHeight: 44)
                             .background(T3M.fg.opacity(0.12), in: Capsule())
                     }
@@ -142,13 +143,13 @@ struct MobileScreensResetCreditsCard: View {
                 }
             }
             if !canManage {
-                Text("This connection cannot manage provider accounts.").font(.system(size: 12)).foregroundStyle(T3M.tertiary)
+                Text("This connection cannot manage provider accounts.").font(.scaled(12)).foregroundStyle(T3M.tertiary)
             }
-            if let status { Text(status).font(.system(size: 14)).foregroundStyle(T3M.fg) }
+            if let status { Text(status).font(.scaled(14)).foregroundStyle(T3M.fg) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
         .alert("Use a reset credit?", isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
             Button("Use credit") { Task { await redeem() } }
@@ -232,16 +233,16 @@ struct MobileScreensUsageLimits: View {
         VStack(spacing: 16) {
             if store.shell == nil && pools == nil {
                 Text("Select an environment to see limits.")
-                    .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools, pools.isEmpty {
                 Text("No provider on the selected environments reports subscription limits.")
-                    .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     .padding(.vertical, 48)
             } else if let pools {
                 if let staleFrom {
                     Text("\(staleFrom) could not refresh limits. Showing the last known values.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // Parité Mac (UsageLimitsList) : un groupe par fournisseur, une carte par fenêtre,
                 // une barre colorée par compte.
@@ -249,14 +250,14 @@ struct MobileScreensUsageLimits: View {
             } else if let error {
                 VStack(spacing: 12) {
                     Text("Could not load limits from \(store.environmentLabel).")
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-                    Text(error).font(.system(size: 13)).foregroundStyle(T3M.muted)
+                        .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(error).font(.scaled(13)).foregroundStyle(T3M.muted)
                     Button {
                         if !store.isConnected { store.retryConnectionNow() }
                         self.error = nil
                         Task { await load() }
                     } label: {
-                        Text("Retry").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 20).frame(height: 36).background(Color.white.opacity(0.1), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -287,7 +288,7 @@ struct MobileScreensUsageLimits: View {
                     .mobileZoomDestination(.usage(t.pool)) // [motion]
             } else {
                 Text("This account is no longer reporting limits on the selected environments.")
-                    .font(.system(size: 16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(T3M.screen.ignoresSafeArea())
             }
@@ -306,13 +307,13 @@ struct MobileScreensUsageLimits: View {
             let report = try JSONDecoder().decode(MobileScreensLimitsReport.self, from: d)
             try? d.write(to: Self.cacheURL(for: store.baseURL), options: .atomic)
             canManage = report.canManageProviders ?? true
-            withAnimation(.smooth(duration: 0.35)) { pools = report.pools }
+            withAnimation(MobileMotion.snappy) { pools = report.pools }
             staleFrom = nil
         } catch {
             if pools != nil {
                 staleFrom = store.shell?.environment.name ?? "This environment"
             } else {
-                self.error = error.localizedDescription
+                self.error = FondationErrorText.describe(error)
             }
         }
     }
@@ -405,18 +406,18 @@ struct MobileScreensUsageLimits: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 MobileProviderLogo(provider: g.driver, size: 18).frame(width: 18, height: 18).accessibilityHidden(true)
-                Text(g.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(g.label).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
             }
             .padding(.horizontal, 4)
             .accessibilityAddTraits(.isHeader)
             ForEach(g.windows) { windowCard($0) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             }
         }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -434,17 +435,17 @@ struct MobileScreensUsageLimits: View {
             let avgPace = pace.isEmpty ? nil : Double(pace.reduce(0, +)) / Double(pace.count)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(g.label).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(g.label).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("\(Int(shown.rounded()))%").font(.system(size: 22, weight: .semibold)).monospacedDigit()
+                    Text("\(Int(shown.rounded()))%").font(.scaled(22, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(T3M.fg)
                         .contentTransition(.numericText(value: shown))
-                        .animation(.spring(duration: 0.3), value: shown)
-                    Text(showUsed ? "used" : "left").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .animation(MobileMotion.spring, value: shown)
+                    Text(showUsed ? "used" : "left").font(.scaled(14)).foregroundStyle(T3M.muted)
                     if let avgPace {
                         // Moins de quota restant que de temps restant : la consommation va plus vite que le rythme régulier.
                         Image(systemName: left < avgPace ? "arrow.up.right" : "arrow.down.right")
-                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                            .font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
                             .accessibilityLabel(left < avgPace ? "Using faster than an even pace" : "Using slower than an even pace")
                     }
                 }
@@ -464,14 +465,14 @@ struct MobileScreensUsageLimits: View {
                     }
                 }
                 if es.count > 1, let refill = Self.nextRefill(es.map(\.window), now: now) {
-                    Text(refill).font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text(refill).font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
                 } else if es.count == 1, let reset = es.first?.window.resetLabel(now: now) {
-                    Text(reset).font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Text(reset).font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
                 }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .contextMenu {
                 Button(showUsed ? "Show percent left" : "Show percent used") { showUsed.toggle() }
             }
@@ -556,19 +557,19 @@ struct MobileLimitBar: View {
                 HStack(spacing: 6) {
                     Text(entry.name).font(entry.pool.appearance.nameFont(size: 13, base: .medium))
                         .foregroundStyle(T3M.fg.opacity(0.92)).lineLimit(1)
-                    Text("\(value)%").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(T3M.fg)
+                    Text("\(value)%").font(.scaled(13, weight: .semibold)).monospacedDigit().foregroundStyle(T3M.fg)
                         .contentTransition(.numericText(value: Double(value)))
                     Spacer(minLength: 6)
                     if let reset = Self.countdown(w, now: now) {
                         HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .semibold))
-                            Text(reset).font(.system(size: 11)).monospacedDigit()
+                            Image(systemName: "arrow.clockwise").font(.scaled(9, weight: .semibold))
+                            Text(reset).font(.scaled(11)).monospacedDigit()
                         }
                         .foregroundStyle(T3M.fg.opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)
                         .background(Capsule().fill(Color.black.opacity(0.5)))
                     }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.chevron)
                 }
                 .padding(.leading, 10).padding(.trailing, 8)
             }
@@ -577,7 +578,7 @@ struct MobileLimitBar: View {
         .frame(height: 34)
         .contentShape(shape)
         .animation(.spring(duration: 0.7, bounce: 0.12), value: shown)
-        .animation(.spring(duration: 0.3), value: value)
+        .animation(MobileMotion.spring, value: value)
         .onAppear { shown = true }
     }
 }
@@ -636,34 +637,34 @@ struct MobileScreensUsageAccountScreen: View {
         let shown: String = revealed ? address : String(repeating: "•", count: max(6, address.count))
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(pool.label).font(.system(size: 22, weight: .bold)).foregroundStyle(T3M.fg)
+                Text(pool.label).font(.scaled(22, weight: .bold)).foregroundStyle(T3M.fg)
                 Spacer()
                 Button { revealed.toggle() } label: {
-                    Image(systemName: icon).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                    Image(systemName: icon).font(.scaled(15)).foregroundStyle(T3M.muted)
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(a11y)
             }
             Text(shown)
-                .font(.system(size: 14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+                .font(.scaled(14)).foregroundStyle(T3M.muted).textSelection(.enabled)
         }
     }
 
     private func windowCard(_ w: MobileScreensLimitWindow) -> some View {
         let value: String = showUsed ? "\(w.used)% used" : "\(w.remaining)% left"
         return VStack(alignment: .leading, spacing: 4) {
-            Text(w.label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(w.label).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
             Text(value)
-                .font(.system(size: 30, weight: .bold)).monospacedDigit().foregroundStyle(T3M.fg)
-            if let r = w.resetLabel(now: .now) { Text(r).font(.system(size: 14)).foregroundStyle(T3M.muted) }
+                .font(.scaled(30, weight: .bold)).monospacedDigit().foregroundStyle(T3M.fg)
+            if let r = w.resetLabel(now: .now) { Text(r).font(.scaled(14)).foregroundStyle(T3M.muted) }
             if let pace = w.evenPaceLabel(now: .now, showUsed: showUsed) {
-                Text(pace).font(.system(size: 14)).monospacedDigit().foregroundStyle(T3M.muted)
+                Text(pace).font(.scaled(14)).monospacedDigit().foregroundStyle(T3M.muted)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 
     static func sourceName(_ driver: String) -> String {
@@ -679,10 +680,10 @@ struct MobileScreensUsageAccountScreen: View {
         let observed: Date = Date(timeIntervalSince1970: Double(account.observedAtMs) / 1000)
         let updated: String = observed.formatted(.relative(presentation: .named))
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Source").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
-            Text("\(environment) · \(Self.sourceName(pool.driver))").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text("Source").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text("\(environment) · \(Self.sourceName(pool.driver))").font(.scaled(14)).foregroundStyle(T3M.muted)
             Text("Updated \(updated)")
-                .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .font(.scaled(14)).foregroundStyle(T3M.muted)
         }
     }
 }
@@ -706,18 +707,18 @@ struct MobileScreensChatGptUsageSummary: View {
                     HStack(spacing: 12) {
                         HStack(spacing: 8) {
                             MobileProviderLogo(provider: "openai", size: 16).frame(width: 16, height: 16)
-                            Text("ChatGPT shared usage").font(.system(size: 14)).foregroundStyle(T3M.fg)
+                            Text("ChatGPT shared usage").font(.scaled(14)).foregroundStyle(T3M.fg)
                         }
                         Spacer()
                         Button { openURL(Self.usageURL) } label: {
-                            Text("Manage usage").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.primary)
+                            Text("Manage usage").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.primary)
                                 .frame(minHeight: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(.isLink)
                     }
                     Text("Codex on \(store.shell?.environment.name ?? "this environment"). Open ChatGPT with the account you connected.")
-                        .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        .font(.scaled(12)).foregroundStyle(T3M.muted)
                 }
             }
         }
@@ -762,7 +763,7 @@ struct MobileLimitsSkeleton: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                     }
                 }
             }

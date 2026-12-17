@@ -31,24 +31,24 @@ struct MobileThreadHandoffSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.bottom, 8)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted).padding(.bottom, 8)
                     if outboxWaiting {
                         Text("A message is still waiting to send from this device. Send or discard it first.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.danger).padding(.top, 8)
+                            .font(.scaled(14)).foregroundStyle(T3M.danger).padding(.top, 8)
                     }
                     if let options {
                         if options.isEmpty {
                             Text("This machine has no linked machines. Link one in Settings on desktop or web.")
-                                .font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.top, 16)
+                                .font(.scaled(14)).foregroundStyle(T3M.muted).padding(.top, 16)
                         } else {
                             ForEach(options) { o in row(o) }
                         }
                     } else {
-                        Text(optionsError ?? "Asking linked machines…").font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.top, 16)
+                        Text(optionsError ?? "Asking linked machines…").font(.scaled(14)).foregroundStyle(T3M.muted).padding(.top, 16)
                     }
                     if let o = chosen, o.projectSelectionRequired {
                         if !o.projectChoices.isEmpty {
-                            Text("Choose a project").font(.system(size: 13, weight: .medium)).foregroundStyle(T3M.muted)
+                            Text("Choose a project").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
                                 .padding(.top, 16).padding(.bottom, 6)
                             VStack(spacing: 0) {
                                 ForEach(o.projectChoices) { p in projectRow(p) }
@@ -57,13 +57,13 @@ struct MobileThreadHandoffSheet: View {
                         }
                         Button { start(o.environmentId, projectId: projectId, addProject: projectId == nil) } label: {
                             Text(projectId == nil ? "Add project and move" : "Move")
-                                .font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
+                                .font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
                                 .foregroundStyle(.black).background(T3M.fg, in: Capsule())
                         }
                         .buttonStyle(.plain).disabled(starting != nil || outboxWaiting).padding(.top, 16)
                     }
                     if let error {
-                        Text(error).font(.system(size: 14)).foregroundStyle(T3M.danger).padding(.top, 12)
+                        Text(error).font(.scaled(14)).foregroundStyle(T3M.danger).padding(.top, 12)
                             .accessibilityAddTraits(.isStaticText)
                     }
                 }
@@ -88,8 +88,8 @@ struct MobileThreadHandoffSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(starting == o.environmentId ? "Moving to \(o.label)…" : o.label)
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
-                if let r = o.reason { Text(r).font(.system(size: 12)).foregroundStyle(T3M.muted) }
+                    .font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg)
+                if let r = o.reason { Text(r).font(.scaled(12)).foregroundStyle(T3M.muted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14).contentShape(Rectangle())
             .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
@@ -105,7 +105,7 @@ struct MobileThreadHandoffSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.name).foregroundStyle(T3M.fg)
-                    Text(p.rootPath).font(.system(size: 11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                    Text(p.rootPath).font(.scaled(11)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
                 if projectId == p.id { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }

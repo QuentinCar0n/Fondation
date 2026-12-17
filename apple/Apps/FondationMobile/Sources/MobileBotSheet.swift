@@ -50,7 +50,7 @@ struct MobileBotSheet: View {
         NavigationStack(path: $path) {
             Group {
                 if let bot { root(bot) } else {
-                    Text("This bot no longer exists").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text("This bot no longer exists").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -81,14 +81,14 @@ struct MobileBotSheet: View {
                     BotAvatar(bot: bot, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         TextField("Name", text: $name)
-                            .font(.system(size: 19, weight: .bold))
+                            .font(.scaled(19, weight: .bold))
                             .foregroundStyle(T3M.fg)
                             .focused($naming)
                             .submitLabel(.done)
                             .onSubmit { naming = false }
                             .accessibilityLabel("Name")
                             .accessibilityHint("Edit to rename the bot")
-                        Text(engineLabel(bot)).font(.system(size: 12.5)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(engineLabel(bot)).font(.scaled(12.5)).foregroundStyle(T3M.muted).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -247,7 +247,7 @@ struct MobileBotMorePage: View {
             }
             Section {
                 Button(role: .destructive) { confirmDelete = true } label: {
-                    Text("Delete bot").font(.system(size: 17)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    Text("Delete bot").font(.scaled(17)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .listRowBackground(T3M.groupedCard)
             } footer: {
@@ -282,12 +282,12 @@ struct MobileBotMorePage: View {
         Button { open(d) } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(d.title).font(.system(size: 17)).foregroundStyle(T3M.fg).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(2) }
+                    Text(d.title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+                    if let subtitle { Text(subtitle).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(2) }
                 }
                 Spacer(minLength: 8)
-                if let value { Text(value).font(.system(size: 15)).foregroundStyle(T3M.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                if let value { Text(value).font(.scaled(15)).foregroundStyle(T3M.muted).lineLimit(1) }
+                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -300,7 +300,7 @@ struct MobileBotMorePage: View {
     private func plainButton(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 17)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(17)).foregroundStyle(T3M.fg)
                 Spacer()
                 if busy { ProgressView() }
             }
@@ -371,10 +371,10 @@ struct MobileBotSheetRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Text(label).font(.system(size: 15)).foregroundStyle(T3M.fg)
+                Text(label).font(.scaled(15)).foregroundStyle(T3M.fg)
                 Spacer(minLength: 8)
-                Text(value).font(.system(size: 14)).foregroundStyle(T3M.muted).lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Text(value).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 46)

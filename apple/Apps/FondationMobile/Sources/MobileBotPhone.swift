@@ -72,7 +72,7 @@ struct MobileBotPhonePage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold))
+                    Image(systemName: "chevron.left").font(.scaled(16, weight: .semibold))
                         .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
                         .modifier(FilesGlassCircle(enabled: true))
                 }
@@ -82,7 +82,7 @@ struct MobileBotPhonePage: View {
                     HStack(spacing: 10) {
                         BotAvatar(bot: bot, size: 32)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(bot.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(bot.name).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
                             MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot), size: 12)
                         }
                     }
@@ -93,7 +93,7 @@ struct MobileBotPhonePage: View {
                 .accessibilityHint("Opens the bot's settings")
                 Spacer(minLength: 8)
                 Button { showSettings = true } label: {
-                    Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+                    Image(systemName: "gearshape").font(.scaled(15, weight: .medium))
                         .foregroundStyle(T3M.fg).frame(width: 34, height: 34)
                         .modifier(FilesGlassCircle(enabled: true))
                 }
@@ -116,7 +116,7 @@ struct MobileBotPhonePage: View {
     @ViewBuilder
     private func conversation(_ bot: Bot) -> some View {
         if bot.homeThreadId.isEmpty {
-            Text("This bot has no conversation yet.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(T3M.muted)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let voice = VoiceController.active ?? spareVoice {
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
@@ -132,12 +132,12 @@ struct MobileBotPhonePage: View {
     private var missing: some View {
         VStack(spacing: 8) {
             if listChecked {
-                Text("This bot no longer exists").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
                 Text("It was deleted, or this device is connected to another environment.")
-                    .font(.system(size: 14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             } else {
                 ProgressView()
-                Text("Loading bot…").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("Loading bot…").font(.scaled(14)).foregroundStyle(T3M.muted)
             }
         }
         .padding(32)
@@ -159,13 +159,13 @@ struct MobileBotStatusText: View {
         HStack(spacing: 5) {
             if word.isNeedsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
             Text(text)
-                .font(.system(size: size, weight: word.isNeedsYou ? .semibold : .regular))
+                .font(.scaled(size, weight: word.isNeedsYou ? .semibold : .regular))
                 .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3M.muted)
                 .lineLimit(1)
                 .botShimmer(word == .working)
                 .contentTransition(.opacity)
         }
-        .animation(.snappy, value: text)
+        .animation(MobileMotion.snappy, value: text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
     }
@@ -240,7 +240,7 @@ struct MobileBotAppTile: View {
 
     var body: some View {
         Image(systemName: app?.symbol ?? "hand.raised.fill")
-            .font(.system(size: size * 0.45, weight: .semibold))
+            .font(.scaled(size * 0.45, weight: .semibold))
             .foregroundStyle(T3M.fg)
             .frame(width: size, height: size)
             .background(T3M.fg.opacity(0.1),

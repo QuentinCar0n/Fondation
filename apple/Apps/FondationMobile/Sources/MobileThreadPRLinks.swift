@@ -29,9 +29,18 @@ enum MobileThreadPRLinks {
         return vc
     }
 
-    static func alert(_ title: String, _ message: String) {
+    /// A failure alert. With `retry`, it offers Try again next to Cancel, so the user is never left
+    /// with only OK after something did not happen.
+    static func alert(_ title: String, _ message: String, retry: (@MainActor () -> Void)? = nil) {
         let a = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default))
+        if let retry {
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            let again = UIAlertAction(title: "Try again", style: .default) { _ in MainActor.assumeIsolated { retry() } }
+            a.addAction(again)
+            a.preferredAction = again
+        } else {
+            a.addAction(UIAlertAction(title: "OK", style: .default))
+        }
         top?.present(a, animated: true)
     }
 
@@ -67,7 +76,7 @@ enum MobileThreadPRLinks {
             if code == 404 { return "This thread no longer exists." }
             return (200..<300).contains(code) ? nil : "Try again."
         } catch {
-            return error.localizedDescription.isEmpty ? "Try again." : error.localizedDescription
+            return FondationErrorText.describe(error).isEmpty ? "Try again." : FondationErrorText.describe(error)
         }
     }
 }

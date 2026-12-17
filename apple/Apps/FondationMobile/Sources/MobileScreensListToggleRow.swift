@@ -27,7 +27,7 @@ struct MobileScreensListToggleRow: View {
                 MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
                     Button { picked.toggle(); onChange(picked) } label: {
                         Text(picked ? "Mixed · Set off" : "Mixed · Set on")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                            .font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(T3M.fg.opacity(0.08), in: Capsule())
                     }

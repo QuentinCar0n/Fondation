@@ -195,7 +195,7 @@ struct FondationMobileRootView: View {
                         mobileSettingsForm
                             .navigationTitle("Appairage")
                     }
-                    .tabItem { Label("Réglages", systemImage: "gear") }
+                    .tabItem { Label("Réglages", systemImage: "gearshape") }
                 }
             }
         }
@@ -357,11 +357,11 @@ struct FondationMobileRootView: View {
                                 liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
                                 callbacks: TurnItemCallbacks(
                                     onApprove: { reqId, mode, fb in
-                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                        Haptics.confirm()
                                         Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) }
                                     },
                                     onAnswerQuestion: { reqId, ans in
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        Haptics.tap()
                                         Task { await store.respondUserInput(requestId: reqId, answer: ans) }
                                     },
                                     onSubmitSecret: { reqId, sec, kc in
@@ -441,7 +441,7 @@ struct FondationMobileRootView: View {
                             Task { await store.cancelRun(threadId: threadId) }
                         } label: {
                             Image(systemName: "stop.circle.fill")
-                                .font(.system(size: 28))
+                                .font(.scaled(28))
                                 .foregroundStyle(FondationPalette.diffRed)
                         }
                     }
@@ -458,7 +458,7 @@ struct FondationMobileRootView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 28))
+                            .font(.scaled(28))
                             .foregroundStyle(FondationPalette.terracotta)
                     }
                     .disabled(promptText.trimmingCharacters(in: .whitespaces).isEmpty)

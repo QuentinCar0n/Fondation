@@ -92,7 +92,7 @@ struct MobileSettingsDiagnostics: View {
                             Text(rec.timestamp.formatted(date: .abbreviated, time: .shortened)).font(MSType.footnote).foregroundStyle(T3M.muted)
                             Text(rec.description).font(MSType.body).lineLimit(3)
                             ForEach(rec.frames.prefix(3), id: \.self) { f in
-                                Text(f).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1)
+                                Text(f).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1)
                             }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -105,7 +105,7 @@ struct MobileSettingsDiagnostics: View {
                     MSActionRow(icon: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy crash report",
                                 disabled: { if case .ready = state { return false } else { return true } }(), chevron: false) {
                         UIPasteboard.general.string = MSCrashLog.report(records)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        Haptics.success()
                         copied = true
                     }
                 }
@@ -134,7 +134,7 @@ struct MobileSettingsDiagnostics: View {
 
     private func empty(_ icon: String, _ title: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 28)).foregroundStyle(T3M.muted)
+            Image(systemName: icon).font(.scaled(28)).foregroundStyle(T3M.muted)
             Text(title).font(MSType.body)
             Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
         }

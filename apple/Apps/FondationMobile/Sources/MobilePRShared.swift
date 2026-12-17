@@ -114,13 +114,13 @@ struct MobilePRGlyph: View {
             ZStack {
                 T3Icon(name: .gitPullRequest, size: size, color: status.tint, strokeScale: 0.9)
                 if status.icon == "closed" {
-                    Image(systemName: "xmark").font(.system(size: size * 0.32, weight: .bold)).foregroundStyle(status.tint)
+                    Image(systemName: "xmark").font(.scaled(size * 0.32, weight: .bold)).foregroundStyle(status.tint)
                         .offset(x: size * 0.3, y: -size * 0.28)
                 }
             }
             .frame(width: size, height: size)
         } else {
-            Image(systemName: status.icon).font(.system(size: size * 0.8)).foregroundStyle(status.tint).frame(width: size, height: size)
+            Image(systemName: status.icon).font(.scaled(size * 0.8)).foregroundStyle(status.tint).frame(width: size, height: size)
         }
     }
 }
@@ -131,7 +131,7 @@ struct MobilePRAvatar: View {
     var size: CGFloat = 16
     var body: some View {
         Circle().fill(MobilePR.subtleStrong)
-            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.system(size: size * 0.55, weight: .semibold)).foregroundStyle(T3M.muted))
+            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).font(.scaled(size * 0.55, weight: .semibold)).foregroundStyle(T3M.muted))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -146,7 +146,7 @@ struct MobilePRDiffStats: View {
             Text("+\(additions)").foregroundStyle(MobilePR.emerald)
             Text("-\(deletions)").foregroundStyle(T3M.danger)
         }
-        .font(.system(size: 11, weight: .medium).monospacedDigit())
+        .font(.scaled(11, weight: .medium).monospacedDigit())
         .accessibilityLabel("\(additions) additions, \(deletions) deletions")
     }
 }
@@ -159,7 +159,7 @@ struct MobilePRLabelPill: View {
         let color = MobilePR.labelColor(label.color)
         HStack(spacing: large ? 6 : 4) {
             if let color { Circle().fill(color).frame(width: large ? 6 : 5, height: large ? 6 : 5) }
-            Text(label.name).font(.system(size: large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+            Text(label.name).font(.scaled(large ? 13 : 11, weight: large ? .regular : .medium)).foregroundStyle(T3M.muted).lineLimit(1)
         }
         .padding(.horizontal, large ? 12 : 6).padding(.vertical, large ? 4 : 2)
         .background((color?.opacity(0.125) ?? (large ? T3M.groupedCard : MobilePR.subtle)), in: RoundedRectangle(cornerRadius: large ? 16 : 6))
@@ -173,7 +173,7 @@ struct MobilePRCardGroup<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 16))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 }
@@ -195,20 +195,20 @@ struct MobilePRCardRow<Trailing: View>: View {
 
     var body: some View {
         let row = HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(destructive ? T3M.danger : tint).frame(width: 20)
+            Image(systemName: icon).font(.scaled(16)).foregroundStyle(destructive ? T3M.danger : tint).frame(width: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(destructive ? T3M.danger : T3M.fg).lineLimit(2)
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(2) }
+                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(destructive ? T3M.danger : T3M.fg).lineLimit(2)
+                if let detail { Text(detail).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(2) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
-            if let value { Text(value).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let value { Text(value).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1) }
             if let expanded {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
             } else if menu {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
             } else if onPress != nil {
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, compact ? 10 : 12)
@@ -258,7 +258,7 @@ extension View {
 
 /// Message d'une erreur `gh` lisible (« fake gh: write refused … » devient la phrase T3 si besoin).
 func mobilePRErrorText(_ error: Error, fallback: String = "Try again.") -> String {
-    let raw = (error as? ActivityAPIError)?.message ?? error.localizedDescription
+    let raw = (error as? ActivityAPIError)?.message ?? FondationErrorText.describe(error)
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? fallback : trimmed
 }
@@ -331,7 +331,7 @@ struct MobilePRAttachmentTile: View {
         switch attachment.kind {
         case "unknown":
             Button { if let u = URL(string: attachment.url) { UIApplication.shared.open(u) } } label: {
-                Text(attachment.caption).font(.system(size: 15)).foregroundStyle(T3M.primary).lineLimit(1)
+                Text(attachment.caption).font(.scaled(15)).foregroundStyle(T3M.primary).lineLimit(1)
             }
             .accessibilityAddTraits(.isLink)
         default:
@@ -340,7 +340,7 @@ struct MobilePRAttachmentTile: View {
                     ZStack {
                         AsyncImage(url: attachment.kind == "image" ? URL(string: attachment.url) : nil) { phase in
                             if let img = phase.image { img.resizable().scaledToFit() }
-                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.system(size: 34)).foregroundStyle(T3M.fg) }
+                            else if attachment.kind == "video" { Image(systemName: "play.circle.fill").font(.scaled(34)).foregroundStyle(T3M.fg) }
                             else { Color.clear }
                         }
                     }
@@ -348,7 +348,7 @@ struct MobilePRAttachmentTile: View {
                     .background(T3M.groupedCard)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.borderSubtle, lineWidth: 1))
-                    Text(attachment.caption).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(attachment.caption).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
                 }
                 .frame(width: 176, alignment: .leading)
             }
@@ -439,14 +439,14 @@ struct MobilePRRoutingSettings: View {
                 VStack(spacing: 0) {
                     ForEach(environments) { env in
                         let selected = permissions[env.id] ?? "off"
-                        Button { withAnimation(.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
+                        Button { withAnimation(MobileMotion.snappy) { expanded = expanded == env.id ? nil : env.id } } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(env.label).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg)
+                                    Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.system(size: 15)).foregroundStyle(T3M.muted)
-                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                                Text(MobilePRRouting.options.first { $0.value == selected }?.label ?? "").font(.scaled(15)).foregroundStyle(T3M.muted)
+                                Image(systemName: expanded == env.id ? "chevron.up" : "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.muted)
                             }
                             .padding(16).contentShape(Rectangle())
                         }
@@ -458,8 +458,8 @@ struct MobilePRRoutingSettings: View {
                                 Button { choose(env.id, o.value) } label: {
                                     HStack(alignment: .top, spacing: 12) {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(o.label).font(.system(size: 16)).foregroundStyle(T3M.fg)
-                                            Text(o.description).font(.system(size: 13)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
+                                            Text(o.label).font(.scaled(16)).foregroundStyle(T3M.fg)
+                                            Text(o.description).font(.scaled(13)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         if selected == o.value { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
@@ -473,10 +473,10 @@ struct MobilePRRoutingSettings: View {
                         }
                     }
                 }
-                .background(T3M.groupedCard).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(T3M.groupedCard).clipShape(RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Text("Trusted environments share PR data and source control access. This device only.")
-                    .font(.system(size: 13)).foregroundStyle(T3M.tertiary).padding(.horizontal, 7)
+                    .font(.scaled(13)).foregroundStyle(T3M.tertiary).padding(.horizontal, 7)
             }
             .mobilePRAlert($alert)
         }
@@ -531,17 +531,17 @@ struct MobileListErrorsSummary: View {
 
     var body: some View {
         if !errors.isEmpty {
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+            Button { withAnimation(MobileMotion.snappy) { expanded.toggle() } } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Image(systemName: "exclamationmark.triangle").font(.scaled(14)).foregroundStyle(T3M.muted)
                         Text(errors.count == 1 ? "\(errors[0].project) couldn't load" : "\(errors.count) projects couldn't load")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 11)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11)).foregroundStyle(T3M.muted)
                     }
                     if expanded {
                         ForEach(Array(errors.enumerated()), id: \.offset) { _, e in
-                            Text("\(e.project): \(e.message)").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("\(e.project): \(e.message)").font(.scaled(12)).foregroundStyle(T3M.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                         }
                     }

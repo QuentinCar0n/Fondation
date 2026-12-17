@@ -95,7 +95,7 @@ struct MobileUsageScreen: View {
                             }
                         } label: {
                             let customized = !envSelected || (view != "limits" && !hiddenProviders.isEmpty)
-                            Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.system(size: 17, weight: .medium))
+                            Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.scaled(17, weight: .medium))
                                 .foregroundStyle(T3M.fg)
                         }
                         .accessibilityLabel(filterTitle)
@@ -139,9 +139,9 @@ struct MobileUsageScreen: View {
                 let r = try await store.fetchUsage(days: days, includeAgents: agents, progress: agents)
                 guard reportKey == key else { return }
                 if r.pending == true {
-                    withAnimation(.smooth(duration: 0.3)) { scan = r.progress }
+                    withAnimation(MobileMotion.snappy) { scan = r.progress }
                 } else {
-                    withAnimation(.smooth(duration: 0.35)) {
+                    withAnimation(MobileMotion.snappy) {
                         report = r
                         scan = nil
                     }
@@ -153,7 +153,7 @@ struct MobileUsageScreen: View {
             }
         } catch is CancellationError {
         } catch {
-            self.error = error.localizedDescription
+            self.error = FondationErrorText.describe(error)
         }
     }
 
@@ -171,7 +171,7 @@ struct MobileUsageScreen: View {
                 note("Select an environment to see usage.")
             } else if let r = report {
                 // [ios-parity2] T3 environmentNotice : échec d'actualisation, derniers totaux gardés.
-                if let error { Text("\(error) Showing saved totals.").font(.system(size: 13)).foregroundStyle(T3M.muted) }
+                if let error { Text("\(error) Showing saved totals.").font(.scaled(13)).foregroundStyle(T3M.muted) }
                 summary(r)
                 chartCard(r)
                 providers(r)
@@ -191,38 +191,38 @@ struct MobileUsageScreen: View {
     private var usageAccessCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(spacing: 6) {
-                Text("Show agent usage?").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Show agent usage?").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                 Text("Fondation reads these from each agent, system-wide. Pick which agents to allow.")
-                    .font(.system(size: 15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(15)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     MobileProviderLogo(provider: "claude", size: 20)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Claude Code").font(.system(size: 16)).foregroundStyle(T3M.fg)
+                        Text("Claude Code").font(.scaled(16)).foregroundStyle(T3M.fg)
                         // UsageAccessCard.tsx:129 : « <environnement> · <détail> » dès que plusieurs environnements existent.
                         Text(MobileEnvironmentStore.shared.saved.count > 1 ? "\(store.shell?.environment.name ?? "This environment") · Session history" : "Session history")
-                            .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(T3M.muted)
                     }
                     Spacer()
                     Toggle("Claude Code", isOn: $allowClaude).labelsHidden().accessibilityLabel("Claude Code")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 Text("Your choice is saved on this device.")
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
+                    .font(.scaled(13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
                 Text("You can change this for each agent in web or desktop Settings → Providers.") // [ios-parity2] UsageAccessCard footer
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
+                    .font(.scaled(13)).foregroundStyle(T3M.muted).padding(.horizontal, 16)
             }
             VStack(spacing: 10) {
                 Button { answer(allowClaude) } label: {
-                    Text("Allow").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    Text("Allow").font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 48).background(T3M.primary, in: Capsule())
                 }
                 .buttonStyle(.plain).disabled(!allowClaude).opacity(allowClaude ? 1 : 0.5)
                 Button { answer(false) } label: {
-                    Text("Don't allow").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text("Don't allow").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                         .frame(maxWidth: .infinity).frame(height: 48).background(Color.white.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -246,13 +246,13 @@ struct MobileUsageScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).tint(T3M.muted)
-                Text("Scanning provider transcripts…").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                Text("Scanning provider transcripts…").font(.scaled(15)).foregroundStyle(T3M.muted)
             }
             if let scan, scan.filesTotal > 0 {
                 ProgressView(value: scan.fraction).tint(T3M.primary)
-                    .animation(.smooth(duration: 0.3), value: scan.fraction)
+                    .animation(MobileMotion.snappy, value: scan.fraction)
                 Text("\(scan.filesDone.formatted()) of \(scan.filesTotal.formatted()) files · \(Int((scan.fraction * 100).rounded()))%")
-                    .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                    .font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
                     .contentTransition(.numericText())
             }
         }
@@ -269,10 +269,10 @@ struct MobileUsageScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             let total = metric == "cost" ? Self.usd(r.totals.costUsd) : Self.compact(Self.processed(r.totals))
             Text(total)
-                .font(.system(size: 34, weight: .semibold)).monospacedDigit().foregroundStyle(T3M.fg)
+                .font(.scaled(34, weight: .semibold)).monospacedDigit().foregroundStyle(T3M.fg)
                 .contentTransition(.numericText()).animation(MobileMotion.snappy, value: total) // [motion] chiffres qui roulent
             Text("\(sessions) \(sessions == 1 ? "session" : "sessions")\(metric == "cost" ? " · API estimate" : "")")
-                .font(.system(size: 13)).foregroundStyle(T3M.tertiary)
+                .font(.scaled(13)).foregroundStyle(T3M.tertiary)
         }
         .padding(.top, 4)
     }
@@ -299,9 +299,9 @@ struct MobileUsageScreen: View {
         let title = days == 1 ? (metric == "cost" ? "Hourly cost" : "Hourly processed tokens")
                               : (metric == "cost" ? "Daily cost" : "Daily processed tokens")
         return VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(title).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
             if pts.isEmpty {
-                Text("No activity in this window.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("No activity in this window.").font(.scaled(14)).foregroundStyle(T3M.muted)
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else {
                 Chart(pts) { p in
@@ -317,7 +317,7 @@ struct MobileUsageScreen: View {
                     AxisMarks(values: [0, pts.count / 2, max(pts.count - 1, 0)]) { v in
                         AxisValueLabel {
                             if let i = v.as(Int.self), pts.indices.contains(i) {
-                                Text(pts[i].label).font(.system(size: 11)).foregroundStyle(T3M.tertiary)
+                                Text(pts[i].label).font(.scaled(11)).foregroundStyle(T3M.tertiary)
                             }
                         }
                     }
@@ -328,7 +328,7 @@ struct MobileUsageScreen: View {
                         AxisValueLabel {
                             if let d = v.as(Double.self) {
                                 Text(metric == "cost" ? Self.usd(d) : Self.compact(UInt64(max(d, 0))))
-                                    .font(.system(size: 11)).foregroundStyle(T3M.tertiary)
+                                    .font(.scaled(11)).foregroundStyle(T3M.tertiary)
                             }
                         }
                     }
@@ -338,7 +338,7 @@ struct MobileUsageScreen: View {
             }
         }
         .padding(16)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 
     // MARK: Totals
@@ -377,10 +377,10 @@ struct MobileUsageScreen: View {
                       alignment: .leading, spacing: 16) {
                 ForEach(items, id: \.0) { item in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.0).font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        Text(item.1).font(.system(size: 20, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
+                        Text(item.0).font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text(item.1).font(.scaled(20, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
                         if let detail = item.2 {
-                            Text(detail).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(2)
+                            Text(detail).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(2)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -401,7 +401,7 @@ struct MobileUsageScreen: View {
         let total = max(segments.reduce(0) { $0 + $1.1 }, 0.000_001)
         return section(metric == "cost" ? "Cost" : "Tokens") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("By type").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                Text("By type").font(.scaled(14)).foregroundStyle(T3M.muted)
                 GeometryReader { geo in
                     HStack(spacing: 2) {
                         ForEach(segments, id: \.0) { s in
@@ -415,10 +415,10 @@ struct MobileUsageScreen: View {
                 ForEach(segments, id: \.0) { s in
                     HStack {
                         Circle().fill(Color.white.opacity(s.2)).frame(width: 8, height: 8)
-                        Text(s.0).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text(s.0).font(.scaled(14)).foregroundStyle(T3M.muted)
                         Spacer()
                         Text(metric == "cost" ? Self.usd(s.1) : Self.compact(UInt64(s.1)))
-                            .font(.system(size: 14)).monospacedDigit().foregroundStyle(T3M.fg)
+                            .font(.scaled(14)).monospacedDigit().foregroundStyle(T3M.fg)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -474,14 +474,14 @@ struct MobileUsageScreen: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 MobileProviderLogo(provider: p.id, size: 16)
-                                Text(Self.providerLabel(p.id)).font(.system(size: 16)).foregroundStyle(T3M.fg)
+                                Text(Self.providerLabel(p.id)).font(.scaled(16)).foregroundStyle(T3M.fg)
                                 Spacer()
                                 Text(cost ? Self.usd(p.cost) : Self.compact(p.tokens))
-                                    .font(.system(size: 16)).monospacedDigit().foregroundStyle(T3M.fg)
+                                    .font(.scaled(16)).monospacedDigit().foregroundStyle(T3M.fg)
                             }
                             Text(cost ? "\(pct) of cost · \(Self.compact(p.tokens)) \(p.tokens == 1 ? "token" : "tokens")"
                                       : "\(pct) of tokens · \(Self.usd(p.cost))")
-                                .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                                .font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .overlay(alignment: .top) { if i > 0 { Divider().overlay(T3M.borderSubtle) } }
@@ -512,16 +512,16 @@ struct MobileUsageScreen: View {
                             let value = metric == "cost" ? m.costUsd : Double(Self.tokens(m))
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(m.model).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                                    Text(m.model).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
                                     Spacer()
                                     Text(metric == "cost" ? (m.priceSource == "unpriced" ? "Unpriced" : Self.usd(m.costUsd)) : Self.compact(Self.tokens(m)))
-                                        .font(.system(size: 16, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
+                                        .font(.scaled(16, weight: .medium)).monospacedDigit().foregroundStyle(T3M.fg)
                                 }
                                 HStack {
-                                    Text(String(format: "%.1f%% of %@", value / total * 100, metric == "cost" ? "cost" : "tokens")).font(.system(size: 14)).monospacedDigit()
+                                    Text(String(format: "%.1f%% of %@", value / total * 100, metric == "cost" ? "cost" : "tokens")).font(.scaled(14)).monospacedDigit()
                                         .foregroundStyle(T3M.muted)
                                     Spacer()
-                                    Text("\(Self.compact(Self.tokens(m))) tokens").font(.system(size: 14)).monospacedDigit()
+                                    Text("\(Self.compact(Self.tokens(m))) tokens").font(.scaled(14)).monospacedDigit()
                                         .foregroundStyle(T3M.muted)
                                 }
                                 GeometryReader { geo in
@@ -551,12 +551,12 @@ struct MobileUsageScreen: View {
                     ForEach(Array(threads.enumerated()), id: \.element.id) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(t.title).font(.system(size: 16)).foregroundStyle(t.isDeleted ? T3M.muted : T3M.fg).lineLimit(1)
+                                Text(t.title).font(.scaled(16)).foregroundStyle(t.isDeleted ? T3M.muted : T3M.fg).lineLimit(1)
                                 Text("\(t.runs) \(t.runs == 1 ? "turn" : "turns") · \(Self.compact(t.totalTokens)) tokens")
-                                    .font(.system(size: 13)).monospacedDigit().foregroundStyle(T3M.muted)
+                                    .font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
                             }
                             Spacer()
-                            Text(Self.usd(t.costUsd)).font(.system(size: 16)).monospacedDigit().foregroundStyle(T3M.fg)
+                            Text(Self.usd(t.costUsd)).font(.scaled(16)).monospacedDigit().foregroundStyle(T3M.fg)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .overlay(alignment: .top) { if i > 0 { Divider().overlay(T3M.borderSubtle) } }
@@ -571,10 +571,10 @@ struct MobileUsageScreen: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.muted).padding(.leading, 4)
+            Text(title).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted).padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             c().frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
         }
     }
 
@@ -582,14 +582,14 @@ struct MobileUsageScreen: View {
     private func errorCard(_ message: String) -> some View {
         VStack(spacing: 12) {
             Text("Could not load usage from \(store.environmentLabel).")
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
-            Text(message).font(.system(size: 13)).foregroundStyle(T3M.muted)
+                .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(message).font(.scaled(13)).foregroundStyle(T3M.muted)
             Button {
                 if !store.isConnected { store.retryConnectionNow() }
                 error = nil
                 Task { await load() }
             } label: {
-                Text("Retry").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                     .padding(.horizontal, 20).frame(height: 36).background(Color.white.opacity(0.1), in: Capsule())
             }
             .buttonStyle(.plain)
@@ -599,7 +599,7 @@ struct MobileUsageScreen: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size: 15)).foregroundStyle(T3M.muted)
+        Text(text).font(.scaled(15)).foregroundStyle(T3M.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 64)
     }
 
@@ -672,10 +672,10 @@ struct MobileUsageSegments<Value: Hashable>: View {
                 let o = options[i]
                 let on = o.value == selection
                 Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { selection = o.value }
+                    withAnimation(MobileMotion.spring) { selection = o.value }
                 } label: {
                     Text(o.label)
-                        .font(.system(size: height > 34 ? 15 : 14, weight: on ? .semibold : .medium))
+                        .font(.scaled(height > 34 ? 15 : 14, weight: on ? .semibold : .medium))
                         .foregroundStyle(on ? T3M.fg : T3M.muted)
                         .frame(maxWidth: .infinity).frame(height: height)
                         .background {

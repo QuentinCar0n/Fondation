@@ -35,8 +35,8 @@ struct MobileReadAloudBar: View {
                 if voice.awayFromCurrent {
                     Button { voice.jumpToCurrent() } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.down").font(.system(size: 12, weight: .semibold))
-                            Text("Jump to current").font(.system(size: 14, weight: .medium)).lineLimit(1)
+                            Image(systemName: "arrow.down").font(.scaled(12, weight: .semibold))
+                            Text("Jump to current").font(.scaled(14, weight: .medium)).lineLimit(1)
                         }
                         .frame(height: 44)
                     }
@@ -44,7 +44,7 @@ struct MobileReadAloudBar: View {
                     .accessibilityLabel("Jump to current")
                 } else {
                     Text(preparing ? "Preparing to read" : voice.isPaused ? "Paused" : "Reading aloud")
-                        .font(.system(size: 14, weight: .medium)).lineLimit(1)
+                        .font(.scaled(14, weight: .medium)).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,8 +59,8 @@ struct MobileReadAloudBar: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(MSReadAloud.label(voice.speed)).font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.muted)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text(MSReadAloud.label(voice.speed)).font(.scaled(14, weight: .medium)).monospacedDigit().foregroundStyle(T3M.muted)
+                    Image(systemName: "chevron.up.chevron.down").font(.scaled(10, weight: .semibold)).foregroundStyle(T3M.muted)
                 }
                 .frame(width: 68, height: 44, alignment: .trailing)
             }
@@ -81,7 +81,7 @@ struct MobileReadAloudBar: View {
 
     private func barButton(_ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 15)).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: icon).font(.scaled(15)).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

@@ -91,11 +91,11 @@ struct MobileScreensUploadChips: View {
     var body: some View {
         ForEach(queue.items) { item in
             HStack(spacing: 4) {
-                Text(item.filename).font(.system(size: 12)).lineLimit(1).foregroundStyle(T3M.fg)
+                Text(item.filename).font(.scaled(12)).lineLimit(1).foregroundStyle(T3M.fg)
                 Button { if item.failed != nil { onRetry(item.id) } } label: {
                     HStack(spacing: 2) {
-                        Image(systemName: item.failed != nil ? "arrow.clockwise" : "arrow.up").font(.system(size: 9, weight: .bold))
-                        Text(item.failed != nil ? "Retry" : "\(MobileScreensUploadQueue.percent(item.progress))%").font(.system(size: 10))
+                        Image(systemName: item.failed != nil ? "arrow.clockwise" : "arrow.up").font(.scaled(9, weight: .bold))
+                        Text(item.failed != nil ? "Retry" : "\(MobileScreensUploadQueue.percent(item.progress))%").font(.scaled(10))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5).padding(.vertical, 2)

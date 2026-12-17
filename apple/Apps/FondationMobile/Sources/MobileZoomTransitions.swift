@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Transitions zoom natives (iOS 18+) partagées par toute l'app mobile.
 // MobileNativeRoot pose un seul Namespace dans l'environnement : l'élément touché porte
@@ -23,12 +24,16 @@ enum MobileZoomID: Hashable {
 
 /// Courbes de l'app : rapides, à peine rebondies.
 enum MobileMotion {
-    /// Bascules, apparitions de contenu, insertions de liste.
-    static let snappy = Animation.snappy(duration: 0.28)
-    /// Ressort des pastilles et des changements de taille.
-    static let spring = Animation.spring(duration: 0.3, bounce: 0.12)
+    /// Bascules, apparitions de contenu, insertions de liste. Fondu si Réduire les animations.
+    static var snappy: Animation { reduced ? fade : .snappy(duration: 0.28) }
+    /// Ressort des pastilles et des changements de taille. Fondu si Réduire les animations.
+    static var spring: Animation { reduced ? fade : .spring(duration: 0.3, bounce: 0.12) }
+    /// Petit rebond des moments de réussite (coche, « Added »). Fondu si Réduire les animations.
+    static var bounce: Animation { reduced ? fade : .spring(duration: 0.35, bounce: 0.3) }
     /// Fondu léger (changement d'onglet, Réduire les animations).
     static let fade = Animation.easeInOut(duration: 0.18)
+
+    private static var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
 
     /// Animation à utiliser selon Réduire les animations.
     static func pick(_ reduceMotion: Bool, _ animation: Animation = snappy) -> Animation {

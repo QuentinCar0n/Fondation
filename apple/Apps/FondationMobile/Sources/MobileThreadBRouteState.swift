@@ -123,9 +123,9 @@ struct MobileThreadBUnavailableScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Thread").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text("Thread").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     if let sub = subtitle {
-                        Text(sub).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(sub).font(.scaled(12)).foregroundStyle(T3M.muted)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -143,9 +143,9 @@ struct MobileThreadBUnavailableScreen: View {
     private func message<B: View>(title: String, detail: String, @ViewBuilder buttons: () -> B) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text(title).font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg)
                     .multilineTextAlignment(.center)
-                Text(detail).font(.system(size: 17)).foregroundStyle(T3M.muted)
+                Text(detail).font(.scaled(17)).foregroundStyle(T3M.muted)
                     .multilineTextAlignment(.center).padding(.top, 6)
                 HStack(spacing: 8) { buttons() }.padding(.top, 24)
             }
@@ -159,7 +159,7 @@ struct MobileThreadBUnavailableScreen: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy { ProgressView().controlSize(.mini).tint(primary ? .black : T3M.fg) }
-                Text(label).font(.system(size: 13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(label).font(.scaled(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(primary ? Color.black : T3M.fg)
             }
             .padding(.horizontal, 12)
@@ -181,13 +181,13 @@ struct MobileThreadBCreationFailedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Could not start task".uppercased()).font(.system(size: 11, weight: .bold)).kerning(1.1)
+            Text("Could not start task".uppercased()).font(.scaled(11, weight: .bold)).kerning(1.1)
                 .foregroundStyle(T3M.danger)
                 .accessibilityLabel("Could not start task")
-            Text(reason).font(.system(size: 14)).foregroundStyle(T3M.fg.opacity(0.8))
-            Text("Your prompt was kept in the project draft.").font(.system(size: 12)).foregroundStyle(T3M.fg.opacity(0.8))
+            Text(reason).font(.scaled(14)).foregroundStyle(T3M.fg.opacity(0.8))
+            Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(T3M.fg.opacity(0.8))
             Button(action: onEditTask) {
-                Text("Edit task").font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(Color.white))
             }
             .buttonStyle(.plain)

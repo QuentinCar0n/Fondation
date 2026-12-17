@@ -160,7 +160,7 @@ struct MobilePictureInPictureButton: View {
 
     var body: some View {
         Button { pip.toggle() } label: {
-            Image(systemName: pip.active ? "pip.exit" : "pip.enter").font(.system(size: 15)).foregroundStyle(T3M.fg)
+            Image(systemName: pip.active ? "pip.exit" : "pip.enter").font(.scaled(15)).foregroundStyle(T3M.fg)
                 .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
         }
         .buttonStyle(.plain)

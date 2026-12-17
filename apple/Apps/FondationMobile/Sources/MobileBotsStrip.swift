@@ -19,7 +19,7 @@ struct MobileBotsStrip: View {
                 Spacer()
                 if store.botsStopped {
                     Button { resumeAll() } label: {
-                        Text("All stopped · Resume").font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text("All stopped · Resume").font(.scaled(12.5, weight: .medium)).foregroundStyle(T3M.fg)
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -62,9 +62,9 @@ struct MobileBotsStrip: View {
                 BotAvatar(bot: bot, size: 58, needsYou: word.isNeedsYou, ringGap: T3M.screen)
                     .padding(4)
                 VStack(spacing: 1) {
-                    Text(bot.name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(bot.name).font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     Text(word.label)
-                        .font(.system(size: 10.5, weight: word.isNeedsYou ? .semibold : .regular))
+                        .font(.scaled(10.5, weight: word.isNeedsYou ? .semibold : .regular))
                         .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3M.muted)
                         .lineLimit(1)
                         .botShimmer(word == .working)
@@ -104,12 +104,12 @@ struct MobileBotsStrip: View {
         Button { showNewBot = true } label: {
             VStack(spacing: 6) {
                 Image(systemName: "plus")
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.scaled(22, weight: .regular))
                     .foregroundStyle(T3M.muted)
                     .frame(width: 58, height: 58)
                     .background(T3M.groupedCard, in: Circle())
                     .padding(4)
-                Text("New bot").font(.system(size: 11.5, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text("New bot").font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
                     .padding(.top, -4)
             }
             .frame(width: 70)
@@ -140,7 +140,7 @@ struct MobileBotsStrip: View {
 private struct MobileBotsStripHeader: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 12, weight: .medium))
+            .font(.scaled(12, weight: .medium))
             .foregroundStyle(T3M.muted)
             .textCase(.uppercase)
             .tracking(0.5)

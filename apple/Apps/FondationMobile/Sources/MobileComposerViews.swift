@@ -26,7 +26,7 @@ struct MobileTriggerMenu: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let text = controller.placeholderText {
                     Text(text)
-                        .font(.system(size: 12))
+                        .font(.scaled(12))
                         .foregroundStyle(secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -38,7 +38,7 @@ struct MobileTriggerMenu: View {
                             ForEach(Array(controller.items.enumerated()), id: \.element.id) { idx, item in
                                 if let header = SkillSourceKind.groupHeader(controller.items, at: idx, query: trigger.query) {
                                     Text(header)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(.scaled(12, weight: .medium))
                                         .foregroundStyle(secondary)
                                         .padding(.horizontal, 8)
                                         .frame(height: 28, alignment: .bottomLeading)
@@ -74,16 +74,16 @@ struct MobileTriggerMenu: View {
             HStack(spacing: 8) {
                 glyph(item.glyph)
                 (Text(item.titlePrefix ?? "").foregroundColor(secondary) + Text(item.title).foregroundColor(T3.fg(scheme)))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.scaled(12, weight: .medium))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let sub = item.subtitle {
-                    Text(sub).font(.system(size: 12)).foregroundStyle(secondary).lineLimit(1).truncationMode(.tail)
+                    Text(sub).font(.scaled(12)).foregroundStyle(secondary).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
                 if let badge = item.badge {
                     Text(kind == .skill ? badge.skillLabel : badge.label)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.scaled(11, weight: .medium))
                         .foregroundStyle(secondary)
                         .padding(.horizontal, 6)
                         .frame(height: 18)
@@ -113,7 +113,7 @@ struct MobileTriggerMenu: View {
         case .folder: T3Icon(name: .folder, size: 16, color: secondary)
         case .file(let token):
             let tint = FileIconToken.colors[token] ?? FileIconToken.colors["default"]!
-            Image(systemName: "doc.fill").font(.system(size: 13))
+            Image(systemName: "doc.fill").font(.scaled(13))
                 .foregroundStyle(T3.hex(scheme == .dark ? tint.1 : tint.0))
                 .frame(width: 16, height: 16)
         case .pullRequest(let state):
@@ -140,7 +140,7 @@ struct MobileInstructionsSheet: View {
         NavigationStack {
             ScrollView {
                 Text((try? String(contentsOfFile: path, encoding: .utf8)) ?? path)
-                    .font(.system(size: 13, design: .monospaced))
+                    .font(.scaled(13, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                     .textSelection(.enabled)
@@ -390,7 +390,7 @@ struct MobileModelPicker: View {
                 T3Icon(name: .search, size: 14, color: T3.fgMuted(scheme).opacity(0.7))
                 TextField("", text: $query, prompt: Text("Search models...").foregroundColor(T3.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .font(.scaled(14))
                     .foregroundStyle(T3.fg(scheme))
                     .focused($searchFocused)
                     .accessibilityLabel("Search models")
@@ -409,14 +409,14 @@ struct MobileModelPicker: View {
                     let currentId = current?.id
                     if all.isEmpty {
                         Text(favoritesOnly ? "No favorite models" : "No models found.")
-                            .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                            .font(.scaled(13)).foregroundStyle(T3.fgMuted(scheme))
                             .padding(8)
                     }
                     ForEach(visible) { m in modelRow(m, currentId: currentId, favorites: favs) }
                     if query.isEmpty && all.count > head {
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : minimal ? "More models" : "Show more")
-                                .font(.system(size: 14))
+                                .font(.scaled(14))
                                 .foregroundStyle(T3.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
@@ -448,10 +448,10 @@ struct MobileModelPicker: View {
             } label: {
                 HStack(spacing: 8) {
                     MobileOptionLogo(option: m, size: 16)
-                    Text(m.label).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(m.label).font(.scaled(14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    if let u = m.upstream { Text(u).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
-                    if m.unavailable { Text("Unavailable").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)) } // [w4]
+                    if let u = m.upstream { Text(u).font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
+                    if m.unavailable { Text("Unavailable").font(.scaled(11)).foregroundStyle(T3.fgMuted(scheme)) } // [w4]
                     if selected { T3Icon(name: .check, size: 14, color: T3.fgMuted(scheme)) }
                     Spacer(minLength: 0)
                 }
@@ -479,9 +479,9 @@ struct MobileModelPicker: View {
     private var reasoning: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Reasoning").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                Text("Reasoning").font(.scaled(14)).foregroundStyle(T3.fgMuted(scheme))
                 Spacer()
-                Text(current?.shortLabel ?? "").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                Text(current?.shortLabel ?? "").font(.scaled(12)).foregroundStyle(T3.fgMuted(scheme))
             }
             .frame(height: 33)
             .overlay(alignment: .bottom) { Rectangle().fill(line).frame(height: 1) }
@@ -491,7 +491,7 @@ struct MobileModelPicker: View {
                 ForEach(current?.effortChoices ?? MobileEffort.allCases) { e in
                     Button { effort = e.rawValue } label: {
                         HStack {
-                            Text(e.title).font(.system(size: 14)).foregroundStyle(T3.fg(scheme))
+                            Text(e.title).font(.scaled(14)).foregroundStyle(T3.fg(scheme))
                             Spacer()
                             if e == effortValue { T3Icon(name: .check, size: 14, color: T3.fg(scheme)) }
                         }
@@ -523,7 +523,7 @@ struct MobileModelPicker: View {
             } label: {
                 HStack(spacing: 6) {
                     T3Icon(name: .shieldOff, size: 13, color: T3.fgMuted(scheme))
-                    Text(permissionLabel).font(.system(size: 12))
+                    Text(permissionLabel).font(.scaled(12))
                     T3Icon(name: .chevronUp, size: 11, color: T3.fgMuted(scheme))
                 }
                 .foregroundStyle(T3.fgMuted(scheme))
@@ -617,16 +617,16 @@ struct MobileComposerModelChip: View {
                     }
             } else {
                 Text(name)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.scaled(14, weight: .medium))
                     .foregroundStyle(T3M.fg)
             }
             if detailShown {
                 Text(detail)
-                    .font(.system(size: 12))
+                    .font(.scaled(12))
                     .foregroundStyle(T3M.muted)
             }
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
+                .font(.scaled(9, weight: .bold))
                 .foregroundStyle(T3M.muted)
         }
         .lineLimit(1)
@@ -835,16 +835,16 @@ struct MobileVoiceErrorPill: View {
     }
 
     @ViewBuilder private var t3Body: some View {
-        let red = T3.hex(0xF87171)
+        let red = T3M.danger
         HStack(spacing: 6) {
             Text(error.shortLabel)
-                .font(.system(size: 12, weight: .medium))
+                .font(.scaled(12, weight: .medium))
                 .foregroundStyle(red)
                 .lineLimit(1)
                 .padding(.leading, 8)
             Button(action: onAction) {
                 Text(error.action.text)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.scaled(12, weight: .medium))
                     .foregroundStyle(red)
                     .padding(.horizontal, 8)
                     .frame(height: 24)
@@ -1064,11 +1064,11 @@ struct MobileThreadSettingsSheet: View {
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(opt?.shortLabel ?? selected.map(MobileModelOption.short) ?? "Choose model")
-                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    .font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     .lineLimit(1)
                 Text([opt?.groupName, effortTitle, (opt?.supportsFast == true && fastMode) ? "Fast" : nil]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                    .font(.scaled(13)).foregroundStyle(T3M.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -1085,14 +1085,14 @@ struct MobileThreadSettingsSheet: View {
     private var effortChips: some View {
         let choices = selectedOption?.effortChoices ?? MobileEffort.allCases
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Reasoning").font(.system(size: 15)).foregroundStyle(T3M.fg)
+            Text("Reasoning").font(.scaled(15)).foregroundStyle(T3M.fg)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(choices) { e in
                         let on = e.rawValue == draftEffort
-                        Button { withAnimation(.snappy(duration: 0.15)) { draftEffort = e.rawValue } } label: {
+                        Button { withAnimation(MobileMotion.snappy) { draftEffort = e.rawValue } } label: {
                             Text(e == .xhigh ? "X-High" : e.title)
-                                .font(.system(size: 14, weight: on ? .semibold : .regular))
+                                .font(.scaled(14, weight: on ? .semibold : .regular))
                                 .foregroundStyle(on ? T3M.onPrimary : T3M.fg)
                                 .padding(.horizontal, 12)
                                 .frame(height: 32)
@@ -1121,12 +1121,12 @@ struct MobileThreadSettingsSheet: View {
                     Section {
                         ForEach(suggestedModels) { m in modelRow(m, showProvider: true) }
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) { showAllModels.toggle() }
+                            withAnimation(MobileMotion.snappy) { showAllModels.toggle() }
                         } label: {
                             HStack {
                                 Text(showAllModels ? "Fewer models" : "More models").foregroundStyle(T3M.fg)
                                 Spacer()
-                                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+                                Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold))
                                     .foregroundStyle(T3M.muted)
                                     .rotationEffect(.degrees(showAllModels ? 180 : 0))
                             }
@@ -1144,8 +1144,8 @@ struct MobileThreadSettingsSheet: View {
                         }
                     } header: {
                         sectionHeader(key: "__favorites", count: favoriteModels.count) {
-                            Image(systemName: "star.fill").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                            Text("Favorites").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                            Image(systemName: "star.fill").font(.scaled(14)).foregroundStyle(T3M.muted)
+                            Text("Favorites").font(.scaled(15)).foregroundStyle(T3M.muted)
                         }
                     }
                 }
@@ -1156,8 +1156,8 @@ struct MobileThreadSettingsSheet: View {
                         }
                     } header: {
                         sectionHeader(key: "__recent", count: recentModels.count, name: "Recent") {
-                            Image(systemName: "clock").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                            Text("Recent").font(.system(size: 15)).foregroundStyle(T3M.muted)
+                            Image(systemName: "clock").font(.scaled(14)).foregroundStyle(T3M.muted)
+                            Text("Recent").font(.scaled(15)).foregroundStyle(T3M.muted)
                         }
                     }
                 }
@@ -1167,7 +1167,7 @@ struct MobileThreadSettingsSheet: View {
                         Text(favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
                              ? "No favorite models"
                              : !isUnfiltered ? "No matching models" : "No available models")
-                            .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                            .font(.scaled(14)).foregroundStyle(T3M.muted)
                             .frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
                     .listRowBackground(Color.clear)
@@ -1318,14 +1318,14 @@ struct MobileThreadSettingsSheet: View {
     private func sectionHeader<L: View>(key: String, count: Int, name: String = "Favorites",
                                         @ViewBuilder label: () -> L) -> some View {
         Button {
-            withAnimation(.snappy(duration: 0.2)) {
+            withAnimation(MobileMotion.snappy) {
                 if collapsed.contains(key) { collapsed.remove(key) } else { collapsed.insert(key) }
             }
         } label: {
             HStack(spacing: 8) {
                 label()
                 Spacer()
-                Image(systemName: "chevron.up").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "chevron.up").font(.scaled(13, weight: .semibold))
                     .foregroundStyle(T3M.muted)
                     .rotationEffect(.degrees(collapsed.contains(key) ? 180 : 0))
             }
@@ -1352,16 +1352,16 @@ struct MobileThreadSettingsSheet: View {
                 }
             } label: {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.scaled(19, weight: .medium))
                     .foregroundStyle(favoritesOnly || providerFilter != nil || showLegacy ? T3M.primary : T3M.fg)
                     .frame(width: 48, height: 48)
                     .mobileComposerGlass(Circle(), fallback: T3.hex(0x2A2A2A), border: T3.hex(0x3A3A3A))
             }
             .accessibilityLabel("Model filters")
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(T3M.fg)
+                Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(T3M.fg)
                 TextField("", text: $query, prompt: Text("Find a model").foregroundStyle(T3M.muted))
-                    .font(.system(size: 17))
+                    .font(.scaled(17))
                     .foregroundStyle(T3M.fg)
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -1404,17 +1404,17 @@ struct MobileThreadSettingsSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     if showProvider { MobileOptionLogo(option: m, size: 16) }
-                    Text(m.label).font(.system(size: 17)).foregroundStyle(T3M.fg)
-                    if let u = m.upstream { Text(u).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1) }
-                    if hidden.contains(m.id) { Text("Hidden").font(.system(size: 12)).foregroundStyle(T3M.muted) }
-                    if m.unavailable { Text("Unavailable").font(.system(size: 12)).foregroundStyle(T3M.fg) } // [w4]
+                    Text(m.label).font(.scaled(17)).foregroundStyle(T3M.fg)
+                    if let u = m.upstream { Text(u).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1) }
+                    if hidden.contains(m.id) { Text("Hidden").font(.scaled(12)).foregroundStyle(T3M.muted) }
+                    if m.unavailable { Text("Unavailable").font(.scaled(12)).foregroundStyle(T3M.fg) } // [w4]
                     if m.id == fallbackModel {
-                        Text("Default").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                        Text("Default").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.muted)
                             .padding(.horizontal, 6).padding(.vertical, 3)
                             .background(T3M.screen, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     Spacer(minLength: 4)
-                    if isSelected { Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.primary) }
+                    if isSelected { Image(systemName: "checkmark").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.primary) }
                 }
                 .contentShape(Rectangle())
             }
@@ -1426,7 +1426,7 @@ struct MobileThreadSettingsSheet: View {
             if manageHidden {
                 let isHidden = hidden.contains(m.id)
                 Button { toggle(&hiddenRaw, m.id) } label: {
-                    Image(systemName: isHidden ? "eye.slash" : "eye").font(.system(size: 17))
+                    Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(17))
                         .foregroundStyle(isHidden ? T3M.muted : T3M.fg)
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -1434,7 +1434,7 @@ struct MobileThreadSettingsSheet: View {
                 .accessibilityLabel(isHidden ? "Show model: \(m.provider), \(m.label)" : "Hide model: \(m.provider), \(m.label)")
             }
             Button { toggle(&favoritesRaw, m.id) } label: {
-                Image(systemName: isFavorite ? "star.fill" : "star").font(.system(size: 17)).foregroundStyle(T3M.muted)
+                Image(systemName: isFavorite ? "star.fill" : "star").font(.scaled(17)).foregroundStyle(T3M.muted)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isFavorite ? "Remove from favorites: \(m.provider), \(m.label)" : "Add to favorites: \(m.provider), \(m.label)")

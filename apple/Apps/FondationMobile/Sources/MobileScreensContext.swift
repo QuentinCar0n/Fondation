@@ -37,7 +37,7 @@ struct MobileScreensContextSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let r = record, r.kind == "terminal", let a = r.lineStart, let b = r.lineEnd {
-                        Text("Lines \(a)–\(b)").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text("Lines \(a)–\(b)").font(.scaled(14)).foregroundStyle(T3M.muted)
                     }
                     if record == nil {
                         Text("Context unavailable. The reference was copied without its payload. Copy it again from the original message or remove it.")
@@ -48,7 +48,7 @@ struct MobileScreensContextSheet: View {
                     } else if let r = record {
                         if r.unavailable == true {
                             Text("This reference is unavailable. Reconnect to the source environment and copy it again.")
-                                .font(.system(size: 14)).foregroundStyle(T3M.warning)
+                                .font(.scaled(14)).foregroundStyle(T3M.warning)
                         }
                         fields(r)
                     }
@@ -91,7 +91,7 @@ struct MobileScreensContextSheet: View {
         switch r.kind {
         case "terminal":
             ScrollView(.horizontal) {
-                Text(r.text ?? "").font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+                Text(r.text ?? "").font(.scaled(13, design: .monospaced)).textSelection(.enabled)
                     .foregroundStyle(T3M.fg).padding(12)
             }
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
@@ -149,7 +149,7 @@ struct MobileScreensContextSheet: View {
     @ViewBuilder private func field(_ label: String, _ value: String?, code: Bool = false) -> some View {
         if let value, !value.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                Text(label).font(.scaled(12)).foregroundStyle(T3M.muted)
                 Text(value).font(code ? .system(size: 14, design: .monospaced) : .system(size: 16))
                     .foregroundStyle(T3M.fg).textSelection(.enabled)
             }
@@ -159,7 +159,7 @@ struct MobileScreensContextSheet: View {
 
     private func secondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(label).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
         }
@@ -209,7 +209,7 @@ struct MobileScreensContextAttachment: View {
                     if sharing { ProgressView().controlSize(.small) }
                     Text(sharing ? "Opening attachment…" : "Open or share attachment")
                 }
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
                 .frame(maxWidth: .infinity).frame(height: 44)
                 .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
             }
@@ -231,7 +231,7 @@ struct MobileScreensContextAttachment: View {
                 if let imageURL, let ui = UIImage(contentsOfFile: imageURL.path) {
                     Image(uiImage: ui).resizable().scaledToFit().accessibilityLabel(record.name ?? "")
                 }
-                Button { previewOpen = false } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).padding(16) }
+                Button { previewOpen = false } label: { Image(systemName: "xmark").font(.scaled(17, weight: .semibold)).padding(16) }
                     .accessibilityLabel("Close")
             }
         }

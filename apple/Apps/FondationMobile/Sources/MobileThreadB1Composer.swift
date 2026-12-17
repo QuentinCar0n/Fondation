@@ -127,8 +127,8 @@ struct MobileThreadB1CompactControl: View {
                 if keep { state.keepFullHistory.remove(threadId) } else { state.keepFullHistory.insert(threadId) }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 12))
-                    Text(t).font(.system(size: 13, weight: .medium)).monospacedDigit()
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").font(.scaled(12))
+                    Text(t).font(.scaled(13, weight: .medium)).monospacedDigit()
                 }
                 .foregroundStyle(keep ? T3M.muted : T3M.fg)
                 .padding(.horizontal, 8).frame(height: 30)
@@ -156,7 +156,7 @@ struct MobileThreadB1OperateDenied: View {
             Color.clear.frame(height: 0) // keeps the view alive so the task below runs
             if store.isConnected && !scopes.canOperateThread {
                 Text("This connection cannot control this task. You can still edit your draft.")
-                    .font(.system(size: 12)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12)).foregroundStyle(T3M.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8).padding(.horizontal, 4)
             }

@@ -80,6 +80,7 @@ struct MobileNativeRoot: View {
             if phone, new == .chats, old != .chats, path.isEmpty { chatsOpen = true } else if chatsOpen { chatsOpen = false }
         }
         .tint(T3M.primary)
+        .mobileActionFailures(store)
         // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
         .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
         .preferredColorScheme(.dark)
@@ -159,7 +160,7 @@ struct MobileNativeRoot: View {
                 }
                 // iPhone : barre d'onglets système (Liquid Glass) dans la liste des chats, jamais sur l'accueil ni dans un fil.
                 .toolbar(phone && showsTabBarInChats ? .visible : .hidden, for: .tabBar)
-                .animation(.easeOut(duration: 0.2), value: chatsOpen)
+                .animation(MobileMotion.snappy, value: chatsOpen)
                 .modifier(MobileDockInset(visible: dockVisible && !phone))
                 .onReceive(NotificationCenter.default.publisher(for: MobileScreensIPadEvents.openSettingsName)) { _ in showSettings() }
                 // Thread inconnu du démon (ex. FONDATION_THREAD resté dans les préférences) : retour à la liste.
@@ -220,7 +221,7 @@ struct MobileNativeRoot: View {
                 MobileUsageScreen(store: store).toolbar(phone ? .visible : .hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible && !phone))
             } label: {
                 if phone { Label("Usage", systemImage: "chart.bar") }
-                else { MobileTabGlyph.symbol("chart.bar.xaxis").accessibilityLabel("Usage") }
+                else { (tab == .usage ? Image(systemName: "chart.bar.fill") : MobileTabGlyph.symbol("chart.bar")).accessibilityLabel("Usage") }
             }
             Tab(value: MobileTab.settings) {
                 MobileSettingsTab(store: store, onClose: { tab = .chats }).toolbar(.hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible))
@@ -424,7 +425,7 @@ struct MobileNativeRoot: View {
     /// « Choose project », qui réserve le partage au projet choisi.
     private func compose() {
         if tab != .chats { composing = true }
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) { chatsOpen = false }
+        withAnimation(MobileMotion.spring) { chatsOpen = false }
         tab = .chats
         if MobileThreadB1ShareInbox.shared.current != nil { path = [.chooseProject]; return }
         if !path.isEmpty { path = [] }
@@ -467,8 +468,8 @@ struct MobileChatsScreen: View {
         List {
             if store.shell == nil {
                 VStack(spacing: 8) {
-                    Text("Loading environments").font(.system(size: 18, weight: .bold)).foregroundStyle(T3M.fg)
-                    Text("Checking saved environments on this device.").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text("Checking saved environments on this device.").font(.scaled(14)).foregroundStyle(T3M.muted)
                         .multilineTextAlignment(.center)
                     ProgressView().padding(.top, 20)
                 }
@@ -488,7 +489,7 @@ struct MobileChatsScreen: View {
                 }
                 if model.active.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 {
                     Text(query.isEmpty ? "No threads yet" : "No matching threads")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity).padding(.top, 80)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
@@ -549,8 +550,8 @@ struct MobileChatsScreen: View {
 
     private func chip(_ title: String) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 15)).lineLimit(1)
-            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+            Text(title).font(.scaled(15)).lineLimit(1)
+            Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold))
         }
         .foregroundStyle(T3M.muted)
         .padding(.horizontal, 11)
@@ -640,16 +641,16 @@ struct MobileChatsScreen: View {
         Button { Task { await store.updateThread(threadId: t.id, pinned: !(t.pinned == true)) } } label: {
             Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin")
         }
-        Button { UIPasteboard.general.string = t.title } label: { Label("Copy thread", systemImage: "text.bubble") }
-        Button { UIPasteboard.general.string = t.id } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
+        Button { MobileCopy.copy(t.title) } label: { Label("Copy thread", systemImage: "text.bubble") }
+        Button { MobileCopy.copy(t.id) } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
     }
 
     private func shelf(_ label: String, count: Int, expanded: Binding<Bool>) -> some View {
-        Button { withAnimation(.snappy(duration: 0.25)) { expanded.wrappedValue.toggle() } } label: {
+        Button { withAnimation(MobileMotion.snappy) { expanded.wrappedValue.toggle() } } label: {
             HStack(spacing: 8) {
-                Text(label).font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(.system(size: 13).monospacedDigit())
-                Image(systemName: "chevron.down").font(.system(size: 12))
+                Text(label).font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(count)").font(.scaled(13).monospacedDigit())
+                Image(systemName: "chevron.down").font(.scaled(12))
                     .rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90))
             }
             .foregroundStyle(T3M.muted)
@@ -684,10 +685,10 @@ struct MobileAccountBubble: View {
                 Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill()
                     .frame(width: 28, height: 28).clipShape(Circle())
             } else if initials.isEmpty {
-                Image(systemName: "person.crop.circle").font(.system(size: 19, weight: .regular)).foregroundStyle(T3M.fg)
+                Image(systemName: "person.crop.circle").font(.scaled(19, weight: .regular)).foregroundStyle(T3M.fg)
             } else {
                 Circle().fill(T3M.primary.opacity(0.9)).frame(width: 28, height: 28)
-                Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
                     .minimumScaleFactor(0.7).lineLimit(1)
             }
         }
@@ -704,11 +705,11 @@ struct MobileBrandTitle: View {
         HStack(spacing: 5) {
             // T3 : mot-symbole "T3" plein + "Code" 21 pt moyen atténué ; version production sans badge de stade.
             Text("Fondation")
-                .font(.system(size: 20, weight: .heavy))
+                .font(.scaled(20, weight: .heavy))
                 .kerning(-0.6)
                 .foregroundStyle(T3M.fg)
             Text("Ultra")
-                .font(.system(size: 21, weight: .medium))
+                .font(.scaled(21, weight: .medium))
                 .kerning(-0.5)
                 .foregroundStyle(T3M.muted)
         }
@@ -810,43 +811,43 @@ struct MobileThreadRow: View, Equatable {
             HStack(spacing: 8) {
                 if let name = data.projectName { MobileScreensProjectIcon(projectId: t.projectId, name: name, size: 20) } else { NoProjectGlyph(size: 20) }
                 Text(data.projectName ?? "No project")
-                    .font(.system(size: 13))
+                    .font(.scaled(13))
                     .foregroundStyle(T3M.tertiary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if t.pinned == true {
-                    Image(systemName: "pin").font(.system(size: 11)).foregroundStyle(T3M.tertiary)
+                    Image(systemName: "pin").font(.scaled(11)).foregroundStyle(T3M.tertiary)
                 }
                 if let s = data.status {
                     HStack(spacing: 4) {
-                        Image(systemName: s.symbol).font(.system(size: 13, weight: .semibold))
-                        Text(s.label).font(.system(size: 13, weight: .bold))
+                        Image(systemName: s.symbol).font(.scaled(13, weight: .semibold))
+                        Text(s.label).font(.scaled(13, weight: .bold))
                     }
                     .foregroundStyle(s.color)
                 } else {
-                    Text(data.timeLabel).font(.system(size: 13)).foregroundStyle(T3M.tertiary)
+                    Text(data.timeLabel).font(.scaled(13)).foregroundStyle(T3M.tertiary)
                 }
             }
             .frame(minHeight: 20)
             Text(t.title)
-                .font(.system(size: 16, weight: faded ? .regular : .medium))
+                .font(.scaled(16, weight: faded ? .regular : .medium))
                 .foregroundStyle(T3M.fg)
                 .lineLimit(1)
                 .threadTitleFade(t.title)
                 .frame(minHeight: 23, alignment: .leading)
             HStack(spacing: 4) {
                 if let branch = t.branch, !branch.isEmpty {
-                    Text(branch).font(.system(size: 13, design: .monospaced)).lineLimit(1)
+                    Text(branch).font(.scaled(13, design: .monospaced)).lineLimit(1)
                     Text("·")
                 }
                 if let m = data.machine { Text(m).lineLimit(1) }
                 if t.worktreePath?.isEmpty == false {
-                    Image(systemName: "rectangle.split.3x1").font(.system(size: 10))
+                    Image(systemName: "rectangle.split.3x1").font(.scaled(10))
                 }
                 Spacer(minLength: 8)
                 MobileInstanceLogo(instanceId: t.providerInstanceId, size: 16).opacity(0.8)
             }
-            .font(.system(size: 13))
+            .font(.scaled(13))
             .foregroundStyle(T3M.tertiary)
             .frame(minHeight: 17)
         }
@@ -973,7 +974,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                             MobileToolbarGap()
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose") } label: {
-                                    Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                                    Image(systemName: "square.and.pencil").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
                                 }
                                 .accessibilityLabel("New chat")
                             }
@@ -993,7 +994,7 @@ struct MobileThreadToolbarGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 16, weight: .regular))
+            .font(.scaled(16, weight: .regular))
             .imageScale(.medium)
             .foregroundStyle(T3M.fg)
             .frame(width: 28, height: 28)
@@ -1146,7 +1147,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         let items: [(MobileTab, String, UIImage?, UIImage?)] = [
             (.chats, "Chats", UIImage(systemName: "text.bubble"), UIImage(systemName: "text.bubble.fill")),
             (.pullRequests, "Pull requests", Self.pullRequestImage, nil),
-            (.usage, "Usage", UIImage(systemName: "chart.bar.xaxis"), nil),
+            (.usage, "Usage", UIImage(systemName: "chart.bar"), UIImage(systemName: "chart.bar.fill")),
         ]
         tabBar.items = items.enumerated().map { i, t in
             let item = UITabBarItem(title: nil, image: Self.icon(t.2), tag: i)
@@ -1272,13 +1273,13 @@ struct MobileThreadHeaderTitle: View {
                     .accessibilityLabel("Loading thread title")
             } else {
             Text(title.isEmpty ? "New chat" : title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.scaled(16, weight: .semibold))
                 .kerning(-0.2)
                 .foregroundStyle(T3M.fg)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
-                .animation(.easeOut(duration: 0.25), value: title)
+                .animation(MobileMotion.snappy, value: title)
             }
             HStack(spacing: 5) {
                 // Calm header: the project alone; the machine only when the thread has no project.
@@ -1295,15 +1296,16 @@ struct MobileThreadHeaderTitle: View {
                         .frame(width: 6, height: 6)
                         .opacity(breathe ? 0.35 : 1)
                         .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: breathe)
-                        .onAppear { breathe = true }
+                        // Reduce Motion: a steady dot, no breathing.
+                        .onAppear { breathe = !UIAccessibility.isReduceMotionEnabled }
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
                 }
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.scaled(12, weight: .medium))
             .foregroundStyle(T3M.muted)
-            .animation(.snappy, value: working)
-            .animation(.snappy, value: connected)
+            .animation(MobileMotion.snappy, value: working)
+            .animation(MobileMotion.snappy, value: connected)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

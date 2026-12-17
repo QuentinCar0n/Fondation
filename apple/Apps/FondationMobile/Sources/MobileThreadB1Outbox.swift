@@ -126,7 +126,7 @@ struct MobileThreadOutboxRows: View {
         let sending = outbox.sendingId == m.id
         return VStack(alignment: .trailing, spacing: 4) {
             Text(m.text)
-                .font(.system(size: 16)).foregroundStyle(T3M.fg)
+                .font(.scaled(16)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(T3.hex(0x262626), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -134,18 +134,18 @@ struct MobileThreadOutboxRows: View {
                 .opacity(0.76)
             HStack(spacing: 4) {
                 Image(systemName: sending ? "arrow.up.circle" : "clock")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(T3M.muted)
+                    .font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
                 Text(sending ? "Sending…" : "Will send when connected")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
                     .contentTransition(.opacity)
                 if !sending {
                     Button { onEdit(m) } label: {
-                        Image(systemName: "pencil").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                        Image(systemName: "pencil").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit pending message")
-                    Button { withAnimation(.easeOut(duration: 0.2)) { _ = outbox.take(m.id) } } label: {
-                        Image(systemName: "xmark.circle").font(.system(size: 13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                    Button { withAnimation(MobileMotion.snappy) { _ = outbox.take(m.id) } } label: {
+                        Image(systemName: "xmark.circle").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel pending message")

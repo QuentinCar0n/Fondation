@@ -55,8 +55,8 @@ struct MobileArchivedThreadsScreen: View {
         MSPage(spacing: 0) {
             if let loadError {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Could not load every archive").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.danger)
-                    Text(loadError).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    Text("Could not load every archive").font(.scaled(16, weight: .bold)).foregroundStyle(T3M.danger)
+                    Text(loadError).font(.scaled(14)).foregroundStyle(T3M.muted)
                     Button("Try again") { Task { await reload() } }
                         .buttonStyle(.bordered).padding(.top, 8)
                 }
@@ -70,7 +70,7 @@ struct MobileArchivedThreadsScreen: View {
                 if isLoading && loadError == nil && store.settledThreads.isEmpty {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Loading archive...").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        Text("Loading archive...").font(.scaled(14)).foregroundStyle(T3M.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 64)
                 } else {
@@ -104,13 +104,13 @@ struct MobileArchivedThreadsScreen: View {
 
     private func projectLabel(_ g: Group) -> some View {
         HStack(spacing: 10) {
-            Text(g.monogram).font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.fg)
+            Text(g.monogram).font(.scaled(10, weight: .bold)).foregroundStyle(T3M.fg)
                 .frame(width: 18, height: 18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            Text(g.projectName.uppercased()).font(.system(size: 12, weight: .medium)).tracking(0.5).foregroundStyle(T3M.muted)
+            Text(g.projectName.uppercased()).font(.scaled(12, weight: .medium)).tracking(0.5).foregroundStyle(T3M.muted)
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
-                Image(systemName: "desktopcomputer").font(.system(size: 10))
-                Text(envLabel).font(.system(size: 11)).lineLimit(1)
+                Image(systemName: "desktopcomputer").font(.scaled(10))
+                Text(envLabel).font(.scaled(11)).lineLimit(1)
             }
             .foregroundStyle(T3M.tertiary)
         }
@@ -123,20 +123,20 @@ struct MobileArchivedThreadsScreen: View {
         let subtitle = [envLabel, t.branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         // Icône de 30 pt aux coins de 8 pt, à 11 pt du haut de la ligne : 8 + 11 = rayon de la carte.
         return HStack(spacing: MSMetrics.iconGap) {
-            Image(systemName: "archivebox.fill").font(.system(size: 14)).foregroundStyle(T3M.muted)
+            Image(systemName: "archivebox.fill").font(.scaled(14)).foregroundStyle(T3M.muted)
                 .frame(width: MSMetrics.appIcon, height: MSMetrics.appIcon)
                 .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: MSMetrics.appIconRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(t.title).font(.system(size: 16, weight: .bold)).lineLimit(1)
+                    Text(t.title).font(.scaled(16, weight: .bold)).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(T3.relative(t.archivedAtMs ?? t.updatedAtMs)).font(.system(size: 12)).monospacedDigit()
+                    Text(T3.relative(t.archivedAtMs ?? t.updatedAtMs)).font(.scaled(12)).monospacedDigit()
                         .foregroundStyle(T3M.tertiary).frame(minWidth: 30, alignment: .trailing)
                 }
                 if !subtitle.isEmpty {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(T3M.muted)
-                        Text(subtitle).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.tertiary).lineLimit(1)
+                        Image(systemName: "arrow.triangle.branch").font(.scaled(10)).foregroundStyle(T3M.muted)
+                        Text(subtitle).font(.scaled(11, design: .monospaced)).foregroundStyle(T3M.tertiary).lineLimit(1)
                     }
                 }
             }
@@ -174,13 +174,13 @@ struct MobileArchivedThreadsScreen: View {
                 Button("Refresh archived threads") { Task { await reload() } }
             } label: {
                 Image(systemName: hasCustomFilter ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                    .font(.system(size: 22)).foregroundStyle(T3M.fg)
+                    .font(.scaled(22)).foregroundStyle(T3M.fg)
                     .frame(width: 48, height: 48).mobileGlassCapsule()
             }
             .accessibilityLabel("Archived thread options")
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
-                TextField("Search", text: $query).font(.system(size: 17)).accessibilityLabel("Search archived threads")
+                TextField("Search", text: $query).font(.scaled(17)).accessibilityLabel("Search archived threads")
             }
             .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
         }
@@ -211,7 +211,7 @@ struct MobileArchivedThreadsScreen: View {
             loadError = nil
             await store.refreshArchivedThreads()
         } catch {
-            loadError = "\(envLabel): \(error.localizedDescription)"
+            loadError = "\(envLabel): \(FondationErrorText.describe(error))"
         }
     }
 }

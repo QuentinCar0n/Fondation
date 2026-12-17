@@ -60,7 +60,7 @@ struct MobileNewBotSheet: View {
                 }
                 MSSection(footer: proactiveOn ? BotProactiveText.summary(proactiveSettings) : "The bot only answers what it receives. You can turn this on later in its settings.") {
                     MSSwitch(icon: "sparkle", label: "Proactive", subtitle: proactiveOn ? "Checks in and writes first" : nil,
-                             isOn: $proactiveOn.animation(.spring(response: 0.3, dampingFraction: 0.9)))
+                             isOn: $proactiveOn.animation(MobileMotion.spring))
                 }
                 MobileBotEngineSection(store: store, engine: $engine, refusal: refusal)
                 if let failure {
@@ -155,6 +155,7 @@ struct MobileNewBotSheet: View {
                     _ = await store.saveBotProactiveSettings(bot.id, proactiveSettings)
                 }
                 creating = false
+                MobileToastCenter.shared.success("\(bot.name) is ready")
                 onCreated(bot)
             case .failure(let e) where e.engineField(nativeEngine: engine.isNative) != nil:
                 creating = false

@@ -128,7 +128,7 @@ struct MobileSettingsDeliveryDetail: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         MSSection(title) {
-            Text(text).font(.system(size: 13, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
+            Text(text).font(.scaled(13, design: .monospaced)).foregroundStyle(T3M.fg).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
     }

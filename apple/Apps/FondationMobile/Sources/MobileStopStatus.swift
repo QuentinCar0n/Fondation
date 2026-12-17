@@ -50,16 +50,16 @@ struct MobileStopPill: View {
                 let busy = stop.forceStopping.contains(thread.id)
                 HStack(spacing: 8) {
                     if unresponsive {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(FondationPalette.amber)
+                        Image(systemName: "exclamationmark.triangle").font(.scaled(13)).foregroundStyle(FondationPalette.amber)
                     } else {
                         ProgressView().controlSize(.small)
                     }
                     Text(unresponsive ? "Not responding to Stop" : "Stopping…")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                     if unresponsive {
                         Button { confirm = true } label: {
                             Text(busy ? "Force stopping..." : "Force stop")
-                                .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                                .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme))
                                 .padding(.horizontal, 10).frame(height: 28)
                                 .background(T3.pill(scheme), in: Capsule())
                         }

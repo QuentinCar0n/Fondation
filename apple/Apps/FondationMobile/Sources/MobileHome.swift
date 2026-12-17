@@ -169,7 +169,7 @@ struct MobileChatsPageCloseItem: ViewModifier {
         content.toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                 }
                 .accessibilityLabel("Close chats")
                 .accessibilityHint("Back to the home screen.")
@@ -261,7 +261,7 @@ private struct MobileTabPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(MobileMotion.bounce, value: configuration.isPressed)
     }
 }
 
@@ -273,9 +273,9 @@ struct MobilePageTitle: View {
     var menu = false
     var body: some View {
         HStack(spacing: 6) {
-            Text(text).font(.system(size: 24, weight: .regular, design: .serif)).foregroundStyle(T3M.fg)
+            Text(text).font(.scaled(24, weight: .regular, design: .serif)).foregroundStyle(T3M.fg)
             if menu {
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(T3M.muted)
             }
         }
         .fixedSize()

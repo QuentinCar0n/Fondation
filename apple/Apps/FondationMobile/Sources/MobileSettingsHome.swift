@@ -178,13 +178,13 @@ struct MobileSettingsHome: View {
                     if account.isSignedIn, let photo = account.avatarImage {
                         Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                        Image(systemName: "person.fill").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.onPrimary)
                     } else {
-                        Text(initials).font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                        Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.onPrimary)
                     }
                 }
                 .frame(width: 30, height: 30)
-                Text(displayName).font(.system(size: 17)).foregroundStyle(T3M.fg).lineLimit(1)
+                Text(displayName).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
                 Spacer(minLength: 8)
                 MSChevron()
             }
@@ -228,7 +228,7 @@ struct MobileSettingsHome: View {
         let simple = uiMode == .simple
         if hits.isEmpty {
             VStack(spacing: 6) {
-                Text("No results").font(.system(size: 18, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text("No results").font(.scaled(18, weight: .semibold)).foregroundStyle(T3M.fg)
                 Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(T3M.muted)
             }
             .frame(maxWidth: .infinity).padding(.top, 48)
@@ -297,9 +297,9 @@ struct MSHomeRowLabel: View {
     var valueColor: Color? = nil
     var body: some View {
         HStack(spacing: MSHome.gap) {
-            Image(systemName: icon).font(.system(size: 19, weight: .regular)).foregroundStyle(T3M.fg)
+            Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(T3M.fg)
                 .frame(width: MSHome.iconWidth)
-            Text(title).font(.system(size: 17)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
             Spacer(minLength: 8)
             if let value {
                 Text(value).font(T3.status(16)).foregroundStyle(valueColor ?? T3M.muted).lineLimit(1)
@@ -317,7 +317,7 @@ struct MSAppIcon: View {
     let symbol: String
     let color: Color
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+        Image(systemName: symbol).font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(
                 LinearGradient(colors: [color.mix(with: .white, by: 0.18), color], startPoint: .top, endPoint: .bottom),
@@ -373,7 +373,7 @@ struct MobileSettingsAccountSection: View {
             MobileUsageScreen(store: store)
                 .overlay(alignment: .topTrailing) {
                     Button { usage = false } label: {
-                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Close")

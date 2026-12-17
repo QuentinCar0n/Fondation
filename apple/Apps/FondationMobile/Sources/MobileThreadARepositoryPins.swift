@@ -62,8 +62,8 @@ struct MobileThreadARepositoriesSection: View {
                             MobileThreadAPinnedRepositorySheet(threadId: threadId, repo: repo)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(repo.name).font(.system(size: 15)).foregroundStyle(T3M.fg)
-                                Text(repo.relativePath).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
+                                Text(repo.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted)
                             }
                         }
                     }
@@ -71,9 +71,9 @@ struct MobileThreadARepositoriesSection: View {
                         Button { pickerOpen.toggle() } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Other repositories…").font(.system(size: 15)).foregroundStyle(T3M.fg)
+                                    Text("Other repositories…").font(.scaled(15)).foregroundStyle(T3M.fg)
                                     if !pickerOpen {
-                                        Text("Add a tracked repository to this thread").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                        Text("Add a tracked repository to this thread").font(.scaled(12)).foregroundStyle(T3M.muted)
                                     }
                                 }
                             } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(T3M.fg) }
@@ -85,8 +85,8 @@ struct MobileThreadARepositoriesSection: View {
                                     pickerOpen = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(repo.name).font(.system(size: 15)).foregroundStyle(T3M.fg)
-                                        Text(repo.relativePath).font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                        Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
+                                        Text(repo.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted)
                                     }
                                 }
                             }
@@ -113,8 +113,8 @@ struct MobileThreadAPinnedRepositorySheet: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Remove from this thread").font(.system(size: 15)).foregroundStyle(T3M.fg)
-                            Text("The repository stays tracked by the project").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                            Text("Remove from this thread").font(.scaled(15)).foregroundStyle(T3M.fg)
+                            Text("The repository stays tracked by the project").font(.scaled(12)).foregroundStyle(T3M.muted)
                         }
                     } icon: { Image(systemName: "pin.slash").foregroundStyle(T3M.fg) }
                 }

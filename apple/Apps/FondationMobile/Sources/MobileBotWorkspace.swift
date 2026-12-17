@@ -104,7 +104,7 @@ private struct MobileBotWorkspaceContent: View {
                 .disabled(!vmSupported)
         } label: {
             MSRowLayout(label: "Virtual machine", detail: boundVM?.name ?? (boundVMId == nil ? "Choose" : "Missing")) {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .contentShape(Rectangle())
         }
@@ -119,7 +119,7 @@ private struct MobileBotWorkspaceContent: View {
             HStack(alignment: .center, spacing: 10) {
                 Circle().fill(MobileBotVMLook.tint(vm)).frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.statusText).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(MobileBotVMLook.specLine(vm)).font(MSType.caption).foregroundStyle(T3M.muted)
                 }
@@ -169,7 +169,7 @@ private struct MobileBotWorkspaceContent: View {
             // The helper deletes a VM only when it is created, stopped or failed.
             if vm.state == .created || vm.state == .stopped || vm.state == .failed {
                 Button(role: .destructive) { confirmDelete = true } label: {
-                    Text("Delete").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.danger)
+                    Text("Delete").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.danger)
                         .padding(.horizontal, 6).frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -297,7 +297,7 @@ struct MobileBotWorkspaceSegments: View {
     private func segment(_ title: String, selected: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: { if !selected { action() } }) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.scaled(14, weight: .semibold))
                 .foregroundStyle(selected ? T3M.fg : T3M.muted)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(selected ? T3M.fg.opacity(0.14) : .clear))
@@ -318,7 +318,7 @@ struct MobileBotVMNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.scaled(13, weight: .semibold))
                 .foregroundStyle(T3M.warning)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(T3M.warning.opacity(0.14)))
@@ -483,7 +483,7 @@ struct MobileBotVMCreateSheet: View {
             }
         } label: {
             MSRowLayout(label: label, detail: value.wrappedValue == 0 ? "None" : MobileBotVMChoices.gbText(value.wrappedValue)) {
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .contentShape(Rectangle())
         }
@@ -497,7 +497,7 @@ struct MobileBotVMCreateSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     Circle().fill(MobileBotVMLook.tint(vm)).frame(width: 8, height: 8)
-                    Text(vm.statusText).font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.fg)
+                    Text(vm.statusText).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }

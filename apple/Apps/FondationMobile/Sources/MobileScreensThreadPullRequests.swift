@@ -136,11 +136,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     Section {
                         ForEach(model.lines) { line in row(line) }
                     } header: {
-                        Text(model.summary).font(.system(size: 12)).foregroundStyle(T3M.muted).textCase(nil)
+                        Text(model.summary).font(.scaled(12)).foregroundStyle(T3M.muted).textCase(nil)
                     }
                 } else if model.loaded {
                     Text("No linked \(model.noun)s.")
-                        .font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(T3M.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                         .listRowBackground(Color.clear)
                 } else {
@@ -191,11 +191,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.pr?.title ?? "Waiting for host state") // [threads-B] T3 LinkedPullRequestList fallback
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
-                    Text(subtitle(line)).font(.system(size: 13)).foregroundStyle(T3M.muted).lineLimit(1)
+                        .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                    Text(subtitle(line)).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.tertiary)
             }
             .contentShape(Rectangle())
         }
@@ -208,7 +208,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
 
     @ViewBuilder private func menu(_ line: MobileScreensThreadPRModel.Line) -> some View {
         let url = line.pr?.url ?? line.url
-        Button { UIPasteboard.general.string = url } label: { Label("Copy link", systemImage: "link") }
+        Button { MobileCopy.copy(url) } label: { Label("Copy link", systemImage: "link") }
         Button {
             if let u = URL(string: url), u.scheme != nil { UIApplication.shared.open(u) }
             else { failure = ("Unable to open \(model.term == .merge ? "MR" : model.term == .change ? "change request" : "PR")", "The \(model.noun) could not be opened.") }

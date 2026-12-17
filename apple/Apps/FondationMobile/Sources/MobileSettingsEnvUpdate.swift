@@ -202,7 +202,7 @@ struct MSEnvUpdateSection: View {
         let release = updater.release
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").font(.system(size: 16)).foregroundStyle(T3M.fg)
+                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").font(.scaled(16)).foregroundStyle(T3M.fg)
                 Text(statusText).font(MSType.footnote).foregroundStyle(T3M.muted)
                 if let e = updater.error {
                     Text(e).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
@@ -244,7 +244,7 @@ struct MSEnvVersionSection: View {
         let checked = updater.release?.fromVersion == version ? updater.release : nil
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Version \(version)").font(.system(size: 16)).foregroundStyle(T3M.fg)
+                Text("Version \(version)").font(.scaled(16)).foregroundStyle(T3M.fg)
                 MSManagedByLine(store: store)
                 if updater.running {
                     Text(updater.stage == "resuming" ? "Restarting and reconnecting…" : "Downloading update…").font(MSType.footnote).foregroundStyle(T3M.muted)

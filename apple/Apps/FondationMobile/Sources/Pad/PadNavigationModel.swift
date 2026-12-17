@@ -94,6 +94,11 @@ enum PadEntry: Equatable {
         return PadTab.allCases.filter { tab in named[tab].map(enabled.contains) ?? true }
     }
 
+    /// Choisit un onglet ; un onglet masqué donne Chats (la sélection ne vise jamais un onglet absent).
+    func setTab(_ tab: PadTab, hiddenTabsRaw: String) {
+        self.tab = visibleTabs(hiddenTabsRaw: hiddenTabsRaw).contains(tab) ? tab : .chats
+    }
+
     /// Replie sur Chats si l'onglet courant vient d'être masqué.
     func applyHiddenTabs(_ hiddenTabsRaw: String) {
         if !visibleTabs(hiddenTabsRaw: hiddenTabsRaw).contains(tab) { tab = .chats }

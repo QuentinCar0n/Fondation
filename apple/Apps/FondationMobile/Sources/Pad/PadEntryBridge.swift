@@ -12,6 +12,7 @@ struct PadEntryBridge: ViewModifier {
     @Binding var screenSheet: MobileScreensRoute?
     /// Feuilles de la palette (« Open automation » d'une tâche planifiée).
     @Binding var paletteSheet: MobilePaletteSheet?
+    @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = ""
 
     func body(content: Content) -> some View {
         content
@@ -63,7 +64,7 @@ struct PadEntryBridge: ViewModifier {
                 guard let number = n.userInfo?["number"] as? UInt64 else { return }
                 MobileThreadPRLinks.openPullRequest(store: store, number: number, projectId: n.userInfo?["projectId"] as? String) { pr in
                     MobilePRRouter.shared.pending = pr
-                    nav.tab = .pullRequests
+                    nav.setTab(.pullRequests, hiddenTabsRaw: hiddenTabsRaw)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: MobileScreensIPadEvents.openSettingsName)) { _ in
@@ -74,7 +75,7 @@ struct PadEntryBridge: ViewModifier {
                 switch n.object as? String {
                 case "scheduledSettings": paletteSheet = .settings("Scheduled tasks")
                 case "compose": nav.route(.compose)
-                case "usage": nav.tab = .usage
+                case "usage": nav.setTab(.usage, hiddenTabsRaw: hiddenTabsRaw)
                 default: break
                 }
             }

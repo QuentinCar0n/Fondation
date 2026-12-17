@@ -964,7 +964,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     }
                                     Section("Terminal") { terminalItems }
                                     Section("Git") { gitMenuItems }
-                                } label: { MobileThreadToolbarGlyph(symbol: "ellipsis") }
+                                } label: { MobileBarTextGlyph(symbol: "ellipsis", size: 16, weight: .regular) }
                                     .accessibilityLabel("Thread actions")
                                     .accessibilityHint("Files, terminal and Git")
                             }
@@ -974,7 +974,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                             MobileToolbarGap()
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose") } label: {
-                                    Image(systemName: "square.and.pencil").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                                    MobileBarTextGlyph(symbol: "square.and.pencil", size: 15, weight: .medium)
                                 }
                                 .accessibilityLabel("New chat")
                             }
@@ -999,6 +999,22 @@ struct MobileThreadToolbarGlyph: View {
             .foregroundStyle(T3M.fg)
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
+    }
+}
+
+/// Symbol of a pushed screen's bar button, drawn as text (`Text(Image)`). A label that is an `Image`
+/// becomes a UIKit image item, which iOS 27 moves into the floating side bar on the iPhone Duo layout and
+/// which does not show there on the thread screen (nor does the system back button); a text item stays
+/// in the navigation bar and renders on every layout.
+struct MobileBarTextGlyph: View {
+    let symbol: String
+    var size: CGFloat = 16
+    var weight: Font.Weight = .regular
+
+    var body: some View {
+        Text(Image(systemName: symbol))
+            .font(.scaled(size, weight: weight))
+            .foregroundStyle(T3M.fg)
     }
 }
 
@@ -1243,9 +1259,10 @@ struct MobileGlassNavBar: ViewModifier {
 
     func body(content: Content) -> some View {
         if translucent {
-            // Clear header: no band and no frost; the title and the glass buttons float over the chat,
-            // with iOS 26's soft scroll edge only (same as the tab roots, mobileTransparentHeader).
-            content.mobileTransparentHeader()
+            // Clear header: no band; the title and the glass buttons float over the chat, which fades
+            // under a dark veil with a progressive blur (MobileHeaderScrim) instead of the lighter
+            // system scroll edge.
+            content.modifier(MobileHeaderScrimBar())
         } else if #available(iOS 26.0, *) {
             content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
         } else {

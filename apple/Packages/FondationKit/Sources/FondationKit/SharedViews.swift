@@ -422,29 +422,9 @@ public struct TurnItemRow: View {
             ProposedPlanCard(item: item, callbacks: callbacks)
 
         case "todo_list":
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Tâches")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(item.kind.items ?? [], id: \.title) { entry in
-                    HStack(spacing: 8) {
-                        Image(systemName: entry.status == "done" ? "checkmark.circle.fill"
-                              : (entry.status == "in_progress" ? "circle.dotted" : "circle"))
-                            .font(.system(size: 12))
-                            .foregroundStyle(entry.status == "done" ? FondationPalette.doneGreen
-                                             : (entry.status == "in_progress" ? FondationPalette.workingBlue : .secondary))
-                        Text(entry.title)
-                            .font(.system(size: 12.5))
-                            .strikethrough(entry.status == "done")
-                            .foregroundStyle(entry.status == "done" ? .secondary : .primary)
-                    }
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FondationPalette.surfaceCard(scheme))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(FondationPalette.hairline(scheme), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            // Calm plan card, the same on Mac and iOS (FondationTimelineStyle.swift).
+            let steps = FChecklist.steps(item.kind.items ?? [])
+            FChecklistCard(intro: FChecklist.intro(steps), steps: steps)
 
         case "command_execution":
             VStack(alignment: .leading, spacing: 4) {
@@ -739,15 +719,9 @@ public struct TurnItemRow: View {
         case "system_notice" where item.kind.level == "fresh_session":
             TimelineFreshSessionDivider()
         case "system_notice", "notification":
-            HStack(spacing: 8) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                Text(item.kind.message ?? item.kind.body ?? item.kind.title ?? "")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 3)
+            // Notice chip that opens to its text (FondationTimelineStyle.swift).
+            FInlineNotice(content: .make(level: item.kind.level, title: item.kind.title,
+                                         message: item.kind.message ?? item.kind.body))
 
         case "run_interrupt_request":
             // T3 n'affiche que le résultat ("Run interrupted").

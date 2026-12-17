@@ -10,20 +10,24 @@ import SwiftUI
 enum TimelineBlockCache {
     private static var items: [TurnItem] = []
     private static var workingRunId: String?
+    /// Simple mode with the Auto indicator: the running fold is hidden (TimelinePlanRows).
+    private static var hideRunning = false
     private static var blocks: [TimelineBlock] = []
 
     /// [bots] Replies a bot wrote on its own, from the last build (BotProactiveTimeline).
     static private(set) var proactiveIds: Set<String> = []
 
     static func blocks(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
-        if workingRunId == Self.workingRunId, items == Self.items, !ChatPerfFlags.legacy { return blocks }
+        let hide = TimelinePlanRows.hidesRunningWork
+        if workingRunId == Self.workingRunId, hide == hideRunning, items == Self.items, !ChatPerfFlags.legacy { return blocks }
         // A bot's heartbeat invites and quiet checks are folded away (BotProactiveTimeline).
         let folded = BotProactiveTimeline.fold(items)
         proactiveIds = folded.proactiveIds
-        if ChatPerfFlags.legacy { return TimelineBlock.build(folded.items, workingRunId: workingRunId) }
-        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId)
+        if ChatPerfFlags.legacy { return TimelineBlock.build(folded.items, workingRunId: workingRunId, hideRunning: hide) }
+        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId, hideRunning: hide)
         Self.items = items
         Self.workingRunId = workingRunId
+        Self.hideRunning = hide
         Self.blocks = built
         info = nil
         return built

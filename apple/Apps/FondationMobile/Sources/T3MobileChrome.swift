@@ -34,6 +34,8 @@ enum TimelineBlock: Identifiable {
     @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
         let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
+        /// Simple mode with the Auto indicator: the running fold is hidden (TimelinePlanRows).
+        let hideRunning: Bool
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
         /// (LinkRequest "Declined", approval decision) changes it without touching the last item.
         let maxUpdated: Int64
@@ -43,21 +45,22 @@ enum TimelineBlock: Identifiable {
     static func cached(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
         let key = MemoKey(count: items.count, firstId: items.first?.id, lastId: items.last?.id,
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
-                          running: workingRunId, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) })
+                          running: workingRunId, hideRunning: TimelinePlanRows.hidesRunningWork, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) })
         if key == memoKey { return memoValue }
         // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
         // nothing changes in a thread without them.
         let folded = BotProactiveTimeline.fold(items)
-        let v = build(folded.items, workingRunId: workingRunId)
+        let v = build(folded.items, workingRunId: workingRunId, hideRunning: key.hideRunning)
         memoKey = key
         memoValue = v
         proactiveIds = folded.proactiveIds
         return v
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
-        let items = TimelineFailureStreaks.visible(items)
+        // One checklist per turn, its latest state (TimelinePlanRows, FondationKit).
+        let items = TimelinePlanRows.latestPerRun(TimelineFailureStreaks.visible(items))
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -107,6 +110,9 @@ enum TimelineBlock: Identifiable {
                 final = run[f]
                 work.remove(at: f)
             }
+            // The plan stays visible after the fold (its latest state); simple mode hides the running fold.
+            let parts = TimelinePlanRows.split(work, running: isRunning, hideRunning: hideRunning)
+            work = parts.work
             if !work.isEmpty {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
@@ -116,6 +122,8 @@ enum TimelineBlock: Identifiable {
                 let dur = max(end - start, Int64(cp?.kind.durationMs ?? 0))
                 out.append(.work(runId: rid, items: work, durationMs: dur, running: isRunning))
             }
+            if let p = parts.plan { out.append(.item(p)) }
+            if let l = parts.live { out.append(.item(l)) }
             if let f = final { out.append(.item(f)) }
         }
         return out
@@ -209,6 +217,14 @@ struct WorkedForRow: View {
     /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
     var liveStartMs: Int64? = nil
     @State private var expanded = false
+    @UIModeSetting private var mode
+
+    /// Simple mode, finished fold: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
+    private var simpleSentence: String? {
+        guard mode == .simple, !running else { return nil }
+        let s = TimelineWorkStats(items).sentence
+        return s.isEmpty ? nil : s
+    }
 
     /// "Working for Xs": live from the turn start while running, else the fold's own duration.
     @ViewBuilder private var workedLabel: some View {
@@ -241,10 +257,18 @@ struct WorkedForRow: View {
                 withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
+                    if let sentence = simpleSentence {
+                        // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
+                        Text(sentence)
+                            .font(.system(size: 13))
+                            .foregroundStyle(T3.textMuted(scheme))
+                            .layoutPriority(1)
+                    } else {
                     workedLabel
                         .layoutPriority(1)
                     // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
                     WorkedForSummary(stats: .init(items))
+                    }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(T3.textDim(scheme))

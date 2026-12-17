@@ -30,6 +30,7 @@ extension FondationStoreViewModel {
 /// The working row of a thread. The running hook is not spelled out under it: the "Working" row
 /// already says the turn is busy (Quentin, 2026-12-16).
 public struct ThreadWorkingIndicator: View {
+    @UIModeSetting private var mode
     let store: FondationStoreViewModel
     let page: TimelinePage
     let palette: AgentThinkingIndicator.Palette
@@ -43,10 +44,15 @@ public struct ThreadWorkingIndicator: View {
     }
 
     public var body: some View {
-        AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
-                               startedAtMs: page.thread.runState.startedAtMs,
-                               seed: page.thread.id,
-                               palette: palette,
-                               fontSize: fontSize)
+        if FActivity.usesActivityRow(mode) {
+            // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
+            FPageActivityRow(page: page, fontSize: fontSize - 1)
+        } else {
+            AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
+                                   startedAtMs: page.thread.runState.startedAtMs,
+                                   seed: page.thread.id,
+                                   palette: palette,
+                                   fontSize: fontSize)
+        }
     }
 }

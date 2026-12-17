@@ -1,0 +1,64 @@
+# cargo deny check: run by the `deny` job of .github/workflows/ci.yml.
+# Locally: `cargo deny check` (cargo install cargo-deny).
+
+[graph]
+all-features = true
+
+[advisories]
+# Every RustSec advisory (vulnerability, unsound, unmaintained crate) fails the check.
+# To accept one, add its id here with the reason. The entries below wait for major upgrades
+# (listed in docs/audits/2026-12-17-five-step-audit.md); remove each one with its upgrade.
+ignore = [
+    # libsqlite3-sys 0.30 (bundled SQLite): needs rusqlite 0.32 -> 0.44.
+    { id = "RUSTSEC-2026-0459", reason = "upgrade rusqlite to 0.44 (bundled SQLite CVE)" },
+    # gix-date / gix-features: need gix 0.70 -> 0.91.
+    { id = "RUSTSEC-2025-0140", reason = "upgrade gix to 0.91" },
+    { id = "RUSTSEC-2025-0021", reason = "upgrade gix to 0.91" },
+    # curve25519-dalek 4 via ed25519-dalek 2: the AVX-512 backend needs nightly, not built here.
+    { id = "RUSTSEC-2026-0620", reason = "ed25519-dalek 3 upgrade; AVX-512 backend not compiled on stable" },
+    # crypto-bigint 0.5 via p256 0.13 (presence proofs verify public signatures).
+    { id = "RUSTSEC-2026-0387", reason = "upgrade p256 to 0.14" },
+    # Unmaintained, no fixed release: chrono (automations, bots, remote), instant (via tantivy).
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no replacement chosen yet" },
+    { id = "RUSTSEC-2024-0384", reason = "instant via tantivy 0.22; tantivy 0.27 drops it" },
+]
+
+[licenses]
+# Licenses of the dependencies as of 2026-12-17. A new license fails the check, so adding one
+# is a decision, not an accident. For "A OR B" crates one allowed license is enough.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    # option-ext (via dirs): file-level copyleft, used unmodified.
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "zlib-acknowledgement",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Our own crates and vendor/jumpspace-policy are publish = false or path crates.
+ignore = true
+
+[bans]
+# Two versions of one crate cost build time but are often unavoidable: reported, not fatal.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

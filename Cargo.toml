@@ -21,6 +21,8 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "FSL-1.1-MIT"
+# Internal crates: never published to crates.io.
+publish = false
 repository = "https://github.com/QuentinCar0n/fondation"
 authors = ["Quentin Caron"]
 

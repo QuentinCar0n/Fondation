@@ -712,11 +712,8 @@ struct SharingSettingsPage: View {
                 SSwitch(isOn: $previewTunnel, label: "Allow the preview tunnel")
                     .disabled(ManagedPolicyModel.shared.denial("previewTunnel") != nil)
             }
-            SDetailsRow(title: "Permissions") {
-                SRow("Require approval for new devices", "Ask on this Mac before a newly paired device can connect.") {
-                    SSwitch(isOn: store.serverBinding(\.requireDeviceApproval, fallback: false).ignoringHelperInput(), label: "Require approval for new devices")
-                }
-            }
+            // « Require approval for new devices » n'est plus montré : un appareil vérifié et approuvé
+            // sur le compte se connecte sans clic ici (spec 2026-12-17-trusted-device-biometric-design.md).
         }
         HStack(spacing: 8) {
             Button { showClients.toggle() } label: {

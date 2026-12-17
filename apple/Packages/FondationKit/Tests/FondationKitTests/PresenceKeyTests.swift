@@ -211,6 +211,47 @@ struct PresenceKeyTests {
     }
 }
 
+/// Le flux du bureau à distance prouve la présence à travers Fondation Connect seulement.
+@Suite("Desktop stream presence")
+@MainActor
+struct DesktopStreamPresenceTests {
+    @Test func desktopStreamAddsPresenceOnlyOnConnect() async throws {
+        let tunnel = URL(string: "http://127.0.0.1:51234")!
+        let local = URL(string: "http://127.0.0.1:7433")!
+        let lan = URL(string: "http://192.168.1.10:51234")!
+        // Seul le port du tunnel est un Mac du compte.
+        let lookup: (Int) -> String? = { $0 == 51234 ? "host_1" : nil }
+        let proofs = ProofCounter()
+        for (base, expected) in [(tunnel, true), (local, false), (lan, false)] {
+            let host = DesktopStream.connectHost(base: base, lookup: lookup)
+            #expect((host != nil) == expected)
+            let prover: DesktopStream.Prover? = host == nil ? nil : { @Sendable in await proofs.next() }
+            let s = DesktopStream(session: .shared, base: base, device: "Q", prover: prover)
+            let url = try #require(try await s.connectURL())
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let presence = items.first { $0.name == "presence" }?.value
+            #expect((presence != nil) == expected, "\(base)")
+            if expected { #expect(presence == "c1.sig1") }
+        }
+        #expect(await proofs.count == 1)
+    }
+
+    @Test func notConnectedOffersTryAgain() {
+        let r = DesktopStream.EndReason.notConnected("Face ID was canceled.")
+        #expect(r.title == "Not connected")
+        #expect(r.canRetry)
+        #expect(!r.asksAgain)
+    }
+}
+
+private actor ProofCounter {
+    private(set) var count = 0
+    func next() -> String {
+        count += 1
+        return "c\(count).sig\(count)"
+    }
+}
+
 /// Signataire dont Face ID est annulé.
 private struct CancelingSigner: PresenceSigner {
     var publicKeyX963: Data { Data([0x04] + [UInt8](repeating: 1, count: 64)) }

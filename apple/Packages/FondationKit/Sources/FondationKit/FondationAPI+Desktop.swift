@@ -405,9 +405,47 @@ public extension FondationStoreViewModel {
         return (200..<300).contains(http.statusCode)
     }
 
-    /// Flux du bureau du Mac, à travers la session du store (jeton local ou tunnel).
+    /// Flux du bureau du Mac, à travers la session du store (jeton local ou tunnel). À travers
+    /// Fondation Connect, Face ID ou Touch ID d'abord (`PresenceClient`), au lieu d'un clic sur
+    /// le Mac.
     func desktopStream(device: String? = nil) -> DesktopStream {
-        DesktopStream(session: session, base: baseURL, device: device ?? Self.desktopDeviceName)
+        let host = DesktopStream.connectHost(base: baseURL) { AccountStore.shared.relayHost(port: $0) }
+        let prover: DesktopStream.Prover? = host.map { h in
+            let client = presenceClient(hostId: h.id)
+            let mac = h.name
+            return { try await client.prove(purpose: "desktop", macName: mac) }
+        }
+        return DesktopStream(session: session, base: baseURL, device: device ?? Self.desktopDeviceName, prover: prover)
+    }
+
+    /// Preuve de présence auprès du démon de ce store, avec la clé du Secure Enclave pour ce Mac.
+    func presenceClient(hostId: String) -> PresenceClient {
+        let base = baseURL
+        let send: @MainActor (URLRequest) async throws -> (Data, URLResponse) = { [weak self] req in
+            guard let self else { throw URLError(.cancelled) }
+            return try await self.daemonData(for: req)
+        }
+        return PresenceClient(hostId: hostId) { path, body in
+            var req = URLRequest(url: base.appendingPathComponent(path))
+            req.httpMethod = "POST"
+            req.timeoutInterval = 15
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (d, resp) = try await send(req)
+            return ((resp as? HTTPURLResponse)?.statusCode ?? 0, d)
+        }
+    }
+
+    /// Revoke sur le Mac : le démon oublie la clé de présence de l'appareil
+    /// (`DELETE /api/presence/{device_id}`, jeton du Mac seulement).
+    @discardableResult
+    func forgetPresenceKey(deviceId: String) async -> Bool {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/presence").appendingPathComponent(deviceId))
+        req.httpMethod = "DELETE"
+        req.timeoutInterval = 10
+        guard let (_, resp) = try? await daemonData(for: req),
+              let http = resp as? HTTPURLResponse else { return false }
+        return (200..<300).contains(http.statusCode)
     }
 
     /// Nom de cet appareil montré sur le Mac.

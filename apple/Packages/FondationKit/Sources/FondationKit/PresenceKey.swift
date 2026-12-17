@@ -242,6 +242,18 @@ public struct PresenceClient: Sendable {
                   createSigner: { try SecureEnclavePresenceSigner.create(tag: tag) })
     }
 
+    /// Nom de la vérification de cet appareil : Face ID, Touch ID, Optic ID ou le code.
+    public static var biometryName: String {
+        let ctx = LAContext()
+        _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch ctx.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default: return "The passcode check"
+        }
+    }
+
     /// Texte de Face ID : « Connect to <Mac> ».
     public static func reason(macName: String) -> String {
         let n = macName.trimmingCharacters(in: .whitespacesAndNewlines)

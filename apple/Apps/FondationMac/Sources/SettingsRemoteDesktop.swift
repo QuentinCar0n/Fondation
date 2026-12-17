@@ -7,6 +7,10 @@ import SwiftUI
 // (Always allow / Allow once / Deny, comme la notification), une liste simple des appareils
 // (icône, nom départagé, date d'ajout, dernière connexion, « Ask every time », Remove), état du
 // helper et de ses permissions, sessions en cours et « Stop all ».
+//
+// Appareils appairés (spec 2026-12-17-trusted-device-biometric-design.md) : ils se connectent
+// après Face ID ou Touch ID sur l'appareil, sans clic ici. Remove oublie aussi leur clé de
+// présence (`DELETE /api/presence/{device_id}`).
 
 struct RemoteDesktopSettingsSection: View {
     @Bindable var store: FondationStoreViewModel
@@ -20,7 +24,7 @@ struct RemoteDesktopSettingsSection: View {
 
     var body: some View {
         SSection("Remote desktop",
-                 subtitle: "Control this Mac from Fondation on your iPhone and iPad. When a device asks, this Mac shows one request, here, as a notification and on screen: Always allow, Allow once, or Deny.",
+                 subtitle: "Control this Mac from Fondation on your iPhone and iPad. Paired devices connect after Face ID or Touch ID on the device.",
                  accessory: {
                      if let s = status, !s.sessions.isEmpty {
                          SSmallButton(stopping ? "Stopping…" : "Stop all", destructive: true) { Task { await stopAll() } }
@@ -54,7 +58,7 @@ struct RemoteDesktopSettingsSection: View {
                 }
                 if s.devices.isEmpty {
                     SRow("Devices", enabled
-                         ? "None yet. Open Remote desktop on your iPhone or iPad: this Mac asks you once, then Always allow remembers it."
+                         ? "None yet. Open Remote desktop on your iPhone or iPad and confirm with Face ID or Touch ID there."
                          : "Turn on remote control, then open Remote desktop on your iPhone or iPad.")
                 } else {
                     let names = DesktopDevice.displayNames(s.devices)
@@ -71,7 +75,12 @@ struct RemoteDesktopSettingsSection: View {
                                         }
                                     }).ignoringHelperInput(), label: "Ask every time for \(d.name)")
                                 }
-                                SSmallButton("Remove", destructive: true) { guarded { await apply(revoke: d.id) } }
+                                SSmallButton("Remove", destructive: true) {
+                                    guarded {
+                                        await apply(revoke: d.id)
+                                        await store.forgetPresenceKey(deviceId: d.id)
+                                    }
+                                }
                             }
                             .disabled(saving)
                         }

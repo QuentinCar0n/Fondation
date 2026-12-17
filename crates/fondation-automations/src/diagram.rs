@@ -95,6 +95,8 @@ pub fn svg(nodes: &[FlowNode]) -> String {
     let height = 72.0;
     let (y, h) = (8.0, 56.0);
     let chars = ((node_w - 12.0) / 6.2).max(6.0) as usize;
+    // Notes are 9 pt: about 4.9 pt per character, two lines at most.
+    let note_chars = ((node_w - 10.0) / 4.9).max(8.0) as usize;
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" font-family=\"-apple-system, Helvetica, Arial, sans-serif\">\
 <defs><marker id=\"arr\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#9a9aa3\"/></marker></defs>"
@@ -116,7 +118,12 @@ pub fn svg(nodes: &[FlowNode]) -> String {
         }
         let cx = x + node_w / 2.0;
         let label_lines = lines.iter().filter(|l| !l.is_empty()).count() as f64;
-        let block = label_lines * 13.0 + if note.is_empty() { 0.0 } else { 12.0 };
+        let note_lines: Vec<String> = if note.is_empty() {
+            vec![]
+        } else {
+            wrap(note, note_chars).into_iter().take(2).collect()
+        };
+        let block = label_lines * 13.0 + note_lines.len() as f64 * 11.0;
         let mut ty = y + h / 2.0 - block / 2.0 + 10.0;
         for l in lines.iter().filter(|l| !l.is_empty()) {
             out.push_str(&format!(
@@ -126,12 +133,12 @@ pub fn svg(nodes: &[FlowNode]) -> String {
             ));
             ty += 13.0;
         }
-        if !note.is_empty() {
-            let short: String = wrap(note, chars + 2).into_iter().next().unwrap_or_default();
+        for l in &note_lines {
             out.push_str(&format!(
                 "<text x=\"{cx:.1}\" y=\"{ty:.1}\" text-anchor=\"middle\" font-size=\"9\" fill=\"#6b6b75\">{}</text>",
-                escape(&short)
+                escape(l)
             ));
+            ty += 11.0;
         }
         if i + 1 < nodes.len() {
             let ax = x + node_w + 3.0;

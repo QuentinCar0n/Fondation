@@ -40,10 +40,13 @@ pub fn collect_shots(dir: &Path) -> (Vec<Shot>, Vec<Shot>) {
             .and_then(|s| s.to_str())
             .unwrap_or_default()
             .to_string();
-        let shot = Shot {
-            label: name.replace(['-', '_'], " "),
-            path: p,
-        };
+        // "before-usage-ring" reads "usage ring" under the "Before" caption.
+        let label = name
+            .trim_start_matches("before")
+            .trim_start_matches("after")
+            .trim_matches(['-', '_'])
+            .replace(['-', '_'], " ");
+        let shot = Shot { label, path: p };
         if name.starts_with("before") {
             before.push(shot);
         } else {
@@ -262,10 +265,12 @@ pub fn html(i: &ReportInput<'_>) -> String {
         list.iter()
             .filter_map(|sh| {
                 data_uri(&sh.path).map(|uri| {
-                    format!(
-                        "<div class=\"shot\"><img src=\"{uri}\"><div class=\"lab\">{prefix} · {}</div></div>",
-                        escape(&sh.label)
-                    )
+                    let lab = if sh.label.is_empty() {
+                        prefix.to_string()
+                    } else {
+                        format!("{prefix} · {}", escape(&sh.label))
+                    };
+                    format!("<div class=\"shot\"><img src=\"{uri}\"><div class=\"lab\">{lab}</div></div>")
                 })
             })
             .collect::<String>()
@@ -394,8 +399,16 @@ pub fn pr_body(i: &ReportInput<'_>, report_location: &str) -> String {
             out.push_str(&format!("```mermaid\n{m}```\n\n"));
         }
         out.push_str(&format!(
-            "### Verification\n- Tests: `{}` — {} passed, {} failed\n- Risk: {} {}\n",
-            s.tests.command, s.tests.passed, s.tests.failed, s.risk, s.risk_notes
+            "### Verification\n- Tests: `{}` — {} passed, {} failed\n- Risk: {}{}\n",
+            s.tests.command,
+            s.tests.passed,
+            s.tests.failed,
+            s.risk,
+            if s.risk_notes.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", s.risk_notes.trim())
+            }
         ));
     }
     if let Some(d) = i.diff {

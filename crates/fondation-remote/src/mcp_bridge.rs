@@ -5,11 +5,13 @@ use async_trait::async_trait;
 use fondation_mcp::McpRuntimeBridge;
 use fondation_protocol::{
     CommandEnvelope, InteractionMode, McpServerConfig, OrchestrationCommand, PeerLink, RuntimeMode,
-    ScheduledTask, TurnItem, TurnItemKind,
+    ScheduledTask,
 };
 use serde_json::{Value, json};
 
 use crate::{FondationRuntime, devices, now_ms};
+
+mod html_visual;
 
 pub struct RuntimeMcpBridge {
     pub rt: Arc<FondationRuntime>,
@@ -642,54 +644,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             t if crate::mcp_tools_attachments::handles(t) => {
                 crate::mcp_tools_attachments::call_tool(rt, t, &args).await
             }
-            "html_preview" => {
-                let html = args.get("html").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({ "ok": true, "bytes": html.len(), "contentHeight": 320 }))
-            }
-            "html_render" => {
-                let tid = args
-                    .get("thread_id")
-                    .and_then(Value::as_str)
-                    .map(String::from)
-                    .or_else(|| {
-                        rt.store
-                            .get_shell_snapshot(rt.descriptor())
-                            .ok()
-                            .and_then(|s| s.active_threads.first().map(|t| t.id.clone()))
-                    })
-                    .ok_or_else(|| "no active thread for html_render".to_string())?;
-                let title = args
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Visual")
-                    .to_string();
-                let html = args
-                    .get("html")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let height_px = args.get("height").and_then(Value::as_u64).unwrap_or(320) as u32;
-                let st = rt.store.load_orchestrator_state().unwrap_or_default();
-                let ord = *st.next_ordinal.get(&tid).unwrap_or(&2);
-                let item = TurnItem {
-                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                    thread_id: tid,
-                    run_id: "html_render".into(),
-                    ordinal: ord,
-                    created_at_ms: now_ms(),
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::HtmlVisual {
-                        title,
-                        html,
-                        height_px,
-                    },
-                };
-                rt.dispatch(CommandEnvelope {
-                    idempotency_key: format!("html_{}", item.id),
-                    command: OrchestrationCommand::ProviderItemUpserted { item },
-                })?;
-                Ok(json!({ "rendered": true }))
-            }
+            t if html_visual::handles(t) => html_visual::call_tool(rt, t, &args).await,
 
             // ── Environment, Settings, Theme, MCP, Peers, Schedules, Secrets ──
             "t3_environment_read" => Ok(serde_json::to_value(rt.descriptor()).unwrap_or_default()),
@@ -1232,7 +1187,7 @@ mod bot_project_tests {
 #[cfg(test)]
 mod catalog_coverage_tests {
     /// Every tool the MCP catalog lists has a dispatch arm here (or in the `handles` of
-    /// `preview_browser` or of an `mcp_tools_*` module, or is routed by the MCP server itself). A listed tool without one would reach the
+    /// `preview_browser`, `html_visual` or an `mcp_tools_*` module, or is routed by the MCP server itself). A listed tool without one would reach the
     /// `not_implemented` fallback: an agent sees it, calls it, and nothing happens.
     #[test]
     fn catalog_tools_have_a_handler() {
@@ -1247,6 +1202,7 @@ mod catalog_coverage_tests {
             .filter(|name| !crate::mcp_tools_issues::handles(name))
             .filter(|name| !crate::mcp_tools_threads::handles(name))
             .filter(|name| !crate::mcp_tools_attachments::handles(name))
+            .filter(|name| !super::html_visual::handles(name))
             .filter(|name| {
                 let quoted = format!("\"{name}\"");
                 ![

@@ -155,7 +155,7 @@ async fn silent_provider_turn_fails_with_a_reason_instead_of_working_forever() {
     };
     assert!(
         sent.elapsed() >= Duration::from_secs(2),
-        "not before the limit"
+        "not before the limit: {code}: {message}"
     );
     assert_eq!(code, "provider_no_output");
     assert!(message.contains("No response from Claude SKA"), "{message}");

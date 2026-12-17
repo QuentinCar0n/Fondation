@@ -62,3 +62,6 @@ node_modules/
 # Claude Code local settings
 .claude/settings.local.json
 .install-signed.log
+
+# Local e2e pilot logs (machine paths, account names)
+design/e2e/

@@ -67,7 +67,7 @@ struct BotChannelsSettings: View {
     private var telegramRows: some View {
         let t = telegram
         SRow("Telegram", t?.botUsername.map { "@\($0)" } ?? "Create a bot with @BotFather, then paste its token below.") {
-            SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: setTelegram), label: "Telegram")
+            SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: { setTelegram($0) }), label: "Telegram")
                 .disabled(busy)
         }
         fieldError(.telegramSwitch)
@@ -201,7 +201,7 @@ struct BotChannelsSettings: View {
     private var imessageRows: some View {
         let m = imessage
         SRow("iMessage", "Uses the Apple ID signed in to Messages on this Mac.") {
-            SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: setIMessage), label: "iMessage")
+            SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: { setIMessage($0) }), label: "iMessage")
                 .disabled(busy)
         }
         fieldError(.imessageSwitch)

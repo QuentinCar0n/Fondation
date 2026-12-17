@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fondation_auth::{AssetStore, HostIdentity};
-use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand, RuntimeMode};
+use fondation_protocol::{
+    CommandEnvelope, InteractionMode, OrchestrationCommand, RunState, RuntimeMode,
+};
 use fondation_providers::{ClaudeCliAdapter, ProviderRegistry};
 use fondation_remote::{FondationRuntime, build_router};
 use fondation_store::FondationStore;
@@ -33,7 +35,7 @@ if cfg:
         def rpc(i, method, params):
             req = urllib.request.Request(srv["url"], data=json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}).encode(),
                                          headers=dict(srv.get("headers", {}), **{"Content-Type": "application/json"}), method="POST")
-            return json.loads(urllib.request.urlopen(req, timeout=60).read())
+            return json.loads(urllib.request.urlopen(req, timeout=240).read())
         log.write("INIT " + json.dumps(rpc(1, "initialize", {"protocolVersion": "2025-06-18"})) + "\n")
         log.write("TOOLS " + json.dumps(rpc(2, "tools/list", {})) + "\n")
         log.write("CALL " + json.dumps(rpc(3, "tools/call", {"name": "device_list", "arguments": {}})) + "\n")
@@ -41,7 +43,38 @@ if cfg:
 print(json.dumps({"type": "result", "subtype": "success", "result": "ok", "session_id": "s1"}))
 "#;
 
+/// Fake `simctl`: no simulators. The real one on a fresh CI runner starts CoreSimulator and can
+/// hang for minutes; this test checks the MCP wiring, not the device list itself.
+const FAKE_SIMCTL: &str = "#!/bin/sh\necho '{\"devices\":{}}'\n";
+
+/// No real device tools: fake `simctl`, no Android SDK (no `adb` on PATH, no SDK root, a home
+/// without `Library/Android/sdk`). Set before the runtime starts any thread that reads them.
+fn hermetic_devices(dir: &Path) {
+    let simctl = dir.join("fake-simctl");
+    std::fs::write(&simctl, FAKE_SIMCTL).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path =
+        std::env::join_paths(std::env::split_paths(&path).filter(|p| !p.join("adb").exists()))
+            .unwrap();
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // SAFETY: the only test of this binary, before the runtime or any reader thread starts.
+    unsafe {
+        std::env::set_var("FONDATION_SIMCTL", &simctl);
+        std::env::set_var("PATH", path);
+        std::env::set_var("HOME", home);
+        std::env::remove_var("ANDROID_HOME");
+        std::env::remove_var("ANDROID_SDK_ROOT");
+    }
+}
+
 async fn spawn(dir: &Path) -> Arc<FondationRuntime> {
+    hermetic_devices(dir);
     let bin = dir.join("fake-claude");
     std::fs::write(&bin, FAKE_CLAUDE).unwrap();
     #[cfg(unix)]
@@ -109,8 +142,10 @@ fn send(rt: &Arc<FondationRuntime>, run: &str) {
 }
 
 /// Waits for the fake agent's log to contain `marker` (or its argv when `marker` is empty).
+/// Up to 4 minutes: `device_list` runs the real `xcrun simctl`, and the first call on a fresh
+/// CI runner starts CoreSimulator, which can take well over 30 s.
 async fn wait_log(dir: &Path, marker: &str) -> Vec<String> {
-    for _ in 0..300 {
+    for _ in 0..2400 {
         let lines: Vec<String> = std::fs::read_to_string(dir.join("log"))
             .unwrap_or_default()
             .lines()
@@ -127,7 +162,21 @@ async fn wait_log(dir: &Path, marker: &str) -> Vec<String> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("fake agent never logged {marker:?}");
+    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    panic!("fake agent never logged {marker:?}; log so far:\n{log}");
+}
+
+/// Waits until run `run` has finished, so the next `send` does not hit a busy thread.
+async fn wait_done(rt: &Arc<FondationRuntime>, run: &str) {
+    for _ in 0..600 {
+        let st = rt.store.load_orchestrator_state().unwrap();
+        match &st.threads["t_dev"].run_state {
+            RunState::Completed { run_id, .. } if run_id == run => return,
+            RunState::Failed { message, .. } => panic!("{run} failed: {message}"),
+            _ => tokio::time::sleep(Duration::from_millis(100)).await,
+        }
+    }
+    panic!("{run} never finished");
 }
 
 fn line(lines: &[String], prefix: &str) -> Value {
@@ -200,6 +249,8 @@ async fn agent_session_gets_the_device_tools_and_can_list_them() {
     let listed: Value =
         serde_json::from_str(call["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert!(listed["devices"].is_array());
+
+    wait_done(&rt, "r1").await;
 
     // "Allow agents to control devices" off: no server, no tools for the next turn.
     rt.store

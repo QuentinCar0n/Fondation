@@ -11,6 +11,9 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     private var running = false
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    private var sentAll = false
+    /// Every sample went out: tests wait for this instead of a fixed delay (slow CI machines).
+    var finished: Bool { lock.withLock { sentAll } }
     var onInterrupted: (@Sendable (String) -> Void)?
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "scripted" }
@@ -41,6 +44,7 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
                 off += n
                 Thread.sleep(forTimeInterval: 0.02)
             }
+            self?.lock.withLock { self?.sentAll = true }
         }
         return format
     }
@@ -260,7 +264,8 @@ struct DictationJournalTests {
         s.start(settings: DictationSettings(engine: .apple, language: .en), backends: DictationBackends(environment: nil, isMac: false)) { _, _ in }
         try await waitFor("recording") { s.phase == .recording }
         let id = try #require(s.recordingId)
-        try await Task.sleep(for: .seconds(1.5))   // la source a tout envoyé (≈ 0,5 s)
+        try await waitFor("source done") { source.finished }
+        try await Task.sleep(for: .milliseconds(300))   // le dernier tampon atteint le journal
         s.stop()
         try await waitFor("idle") { s.phase == .idle }
         #expect(s.error == .noSpeech)               // un sinus n'a pas de mots

@@ -450,9 +450,34 @@ fn live_browsers() -> &'static Mutex<HashSet<u32>> {
     LIVE.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
+/// Set by a host process that handles SIGTERM and SIGINT itself (`fondationd up` runs its clean
+/// shutdown there). The browser handler then only stops the browsers on those signals and lets the
+/// host finish: exiting from here cut the daemon's shutdown short (no resume marker, orphan
+/// provider processes, stale `daemon.json`).
+static HOST_HANDLES_EXIT_SIGNALS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Called once at startup by a host that handles SIGTERM and SIGINT (see
+/// [`HOST_HANDLES_EXIT_SIGNALS`]). The host should call [`stop_all_browsers`] as it shuts down.
+pub fn host_handles_exit_signals() {
+    HOST_HANDLES_EXIT_SIGNALS.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Stops every browser this process started (SIGKILL). Safe to call more than once.
+pub fn stop_all_browsers() {
+    let pids: Vec<u32> = live_browsers().lock().drain().collect();
+    for pid in pids {
+        let _ = std::process::Command::new("/bin/kill")
+            .arg("-9")
+            .arg(pid.to_string())
+            .status();
+    }
+}
+
 /// `kill_on_drop` does not run when the daemon is stopped by a signal, which left Chromium running
 /// with no parent. Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then
-/// end the process with the usual 128 + signal status.
+/// end the process with the usual 128 + signal status, except SIGTERM and SIGINT in a host that
+/// handles them itself ([`host_handles_exit_signals`]).
 #[cfg(unix)]
 fn stop_browsers_on_exit_signals() {
     static ONCE: OnceLock<()> = OnceLock::new();
@@ -466,19 +491,19 @@ fn stop_browsers_on_exit_signals() {
             ) else {
                 return;
             };
-            let code = tokio::select! {
-                _ = term.recv() => 143,
-                _ = int.recv() => 130,
-                _ = hup.recv() => 129,
-            };
-            let pids: Vec<u32> = live_browsers().lock().drain().collect();
-            for pid in pids {
-                let _ = std::process::Command::new("/bin/kill")
-                    .arg("-9")
-                    .arg(pid.to_string())
-                    .status();
+            loop {
+                let code = tokio::select! {
+                    _ = term.recv() => 143,
+                    _ = int.recv() => 130,
+                    _ = hup.recv() => 129,
+                };
+                stop_all_browsers();
+                let host_finishes = code != 129
+                    && HOST_HANDLES_EXIT_SIGNALS.load(std::sync::atomic::Ordering::SeqCst);
+                if !host_finishes {
+                    std::process::exit(code);
+                }
             }
-            std::process::exit(code);
         });
     });
 }

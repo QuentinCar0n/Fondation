@@ -415,3 +415,13 @@ async fn tunnel_listener_marks_only_its_own_connections() {
     );
     assert_eq!(probe(false, wrong).await, "Some(NoToken)|");
 }
+
+#[test]
+fn hex_parsers_refuse_non_ascii_without_panicking() {
+    // Two-byte chars put a char boundary off the 2-byte grid of the hex slices.
+    assert_eq!(unhex("éé"), None);
+    assert_eq!(unhex("0é"), None);
+    assert_eq!(parse_ch(&"é".repeat(16)), None);
+    assert_eq!(unhex("0aff"), Some(vec![0x0a, 0xff]));
+    assert_eq!(parse_ch(&"00".repeat(16)), Some([0u8; 16]));
+}

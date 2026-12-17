@@ -242,23 +242,15 @@ async fn run_update(target_version: String) -> Result<(), String> {
     set_stage("resuming", &target_version);
     tracing::info!(target_version = %target_version, "self_update_installed");
     tokio::time::sleep(Duration::from_millis(600)).await;
-    restart(&exe).inspect_err(|_| {
-        // The new binary cannot be started: put the previous one back.
-        let _ = fondation_update::rollback(&exe);
-    })
-}
-
-#[cfg(unix)]
-fn restart(exe: &Path) -> Result<(), String> {
-    use std::os::unix::process::CommandExt;
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let err = std::process::Command::new(exe).args(args).exec();
-    Err(format!("Could not restart: {err}"))
-}
-
-#[cfg(not(unix))]
-fn restart(_exe: &Path) -> Result<(), String> {
-    Err("Restart after update is only supported on Unix.".into())
+    // The new binary passed its health check (`install_with_rollback`). Restart through the clean
+    // shutdown: running turns drain or are kept for resume, providers stop, then `fondationd`
+    // re-executes the new binary in place.
+    if cfg!(unix) {
+        crate::host_app::restart_cleanly_in_place();
+        Ok(())
+    } else {
+        Err("Restart after update is only supported on Unix.".into())
+    }
 }
 
 async fn run_provider_update(rt: Arc<FondationRuntime>, instance_id: String, command: String) {

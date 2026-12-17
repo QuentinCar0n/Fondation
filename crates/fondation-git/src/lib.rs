@@ -1,6 +1,9 @@
 pub mod conflicts;
 pub mod forge;
+mod network;
 pub mod sources;
+
+pub use network::bound_network;
 
 use std::collections::HashMap;
 use std::fs;
@@ -382,7 +385,7 @@ impl GitService {
     }
 
     pub fn pull(&self, root: &Path) -> Result<String, GitError> {
-        let out = Command::new("git")
+        let out = bound_network(&mut Command::new("git"))
             .arg("-C")
             .arg(root)
             .args(["pull", "--ff-only"])
@@ -460,7 +463,7 @@ impl GitService {
         {
             return Err(GitError::HooksNeedApproval { digest, hooks });
         }
-        let out = Command::new("git")
+        let out = bound_network(&mut Command::new("git"))
             .arg("-C")
             .arg(root)
             .args(["push", "-u", "origin", "HEAD"])
@@ -549,6 +552,10 @@ impl GitService {
     }
 
     pub fn diff_against(&self, root: &Path, target_ref: &str) -> Result<Vec<DiffFile>, GitError> {
+        // `?base=--output=<path>` reached git as an option and overwrote any file.
+        if target_ref.is_empty() || target_ref.starts_with('-') {
+            return Err(GitError::Command(format!("invalid revision: {target_ref}")));
+        }
         let ita = untracked_aware_index(root);
         let mut cmd = Command::new("git");
         cmd.arg("-C").arg(root);

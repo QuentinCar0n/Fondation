@@ -7,9 +7,6 @@ import Observation
 /// Onglets de la barre latérale iPad.
 enum PadTab: String, Hashable, CaseIterable { case chats, bots, pullRequests, issues, usage, settings }
 
-/// Entrée de la barre latérale : un onglet, un projet de Chats (liste filtrée) ou tous les chats.
-enum PadSidebarItem: Hashable { case tab(PadTab), project(String), allChats }
-
 /// État de l'inspecteur (colonne de droite) d'un fil.
 struct PadInspectorState: Equatable { var isOpen = false; var surface: MobileSurface = .diff }
 
@@ -33,7 +30,7 @@ enum PadEntry: Equatable {
     var chatsSelection: MobileRoute?
     /// Pages poussées au-dessus de la sélection (`.screen`).
     var chatsPath: [MobileRoute] = []
-    /// Projet choisi dans la barre latérale : la liste de Chats n'affiche que ses fils ; nil = tous.
+    /// Projet choisi dans le menu de la liste de Chats : elle n'affiche que ses fils ; nil = tous.
     var chatsProjectFilter: String?
     /// Bot sélectionné dans l'onglet Bots.
     var botSelection: String?
@@ -106,28 +103,6 @@ enum PadEntry: Equatable {
     /// Choisit un onglet ; un onglet masqué donne Chats (la sélection ne vise jamais un onglet absent).
     func setTab(_ tab: PadTab, hiddenTabsRaw: String) {
         self.tab = visibleTabs(hiddenTabsRaw: hiddenTabsRaw).contains(tab) ? tab : .chats
-    }
-
-    /// Entrée de barre latérale choisie : un projet filtre Chats, « All chats » et l'onglet Chats retirent le filtre.
-    func select(_ item: PadSidebarItem, hiddenTabsRaw: String) {
-        switch item {
-        case .project(let id):
-            tab = .chats
-            chatsProjectFilter = id
-        case .allChats:
-            tab = .chats
-            chatsProjectFilter = nil
-        case .tab(let t):
-            setTab(t, hiddenTabsRaw: hiddenTabsRaw)
-            if tab == .chats { chatsProjectFilter = nil }
-        }
-    }
-
-    /// Entrée de barre latérale courante (jamais un onglet masqué, ni `.tab(.chats)`).
-    func sidebarItem(hiddenTabsRaw: String) -> PadSidebarItem {
-        let t = visibleTabs(hiddenTabsRaw: hiddenTabsRaw).contains(tab) ? tab : .chats
-        guard t == .chats else { return .tab(t) }
-        return chatsProjectFilter.map(PadSidebarItem.project) ?? .allChats
     }
 
     /// Replie sur Chats si l'onglet courant vient d'être masqué.

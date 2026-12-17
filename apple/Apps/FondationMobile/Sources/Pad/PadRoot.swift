@@ -27,8 +27,6 @@ struct PadRoot: View {
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
     @State private var paletteSheet: MobilePaletteSheet?
-    /// Chats partagé par toutes ses entrées de barre latérale (PadChatsHost.swift).
-    @State private var chatsHost = PadChatsHost()
 
     init(store: FondationStoreViewModel, voice: VoiceController) {
         self.store = store
@@ -81,33 +79,26 @@ struct PadRoot: View {
 
     private var tabs: some View {
         let visible = nav.visibleTabs(hiddenTabsRaw: hiddenTabsRaw)
-        let projects = sidebarProjects
-        // Sélection bornée : un onglet masqué ou un projet absent de la barre n'est jamais sélectionné (SIGABRT UIKit).
-        let current = sidebarSelection(projects: projects)
-        let selection = Binding(get: { current }, set: { nav.select($0, hiddenTabsRaw: hiddenTabsRaw) })
+        // Sélection bornée : un onglet qui vient d'être masqué n'est jamais sélectionné (SIGABRT UIKit).
+        let selection = Binding(get: { visible.contains(nav.tab) ? nav.tab : .chats },
+                                set: { nav.setTab($0, hiddenTabsRaw: hiddenTabsRaw) })
         return TabView(selection: selection) {
-            // Chats (tous les fils) reste dans la barre d'onglets ; les projets ne sont que dans la barre latérale.
-            Tab("Chats", systemImage: "text.bubble", value: PadSidebarItem.allChats) { chatsTab(.allChats, current) }
-            TabSection("Projects") {
-                ForEach(projects) { p in
-                    Tab(p.name, systemImage: "folder", value: PadSidebarItem.project(p.id)) { chatsTab(.project(p.id), current) }
-                        .defaultVisibility(.hidden, for: .tabBar)
-                }
-            }
-            Tab("Bots", systemImage: "sparkles", value: PadSidebarItem.tab(.bots)) {
+            // Un seul onglet Chats ; le projet se choisit dans la colonne de la liste (PadChatsTab).
+            Tab("Chats", systemImage: "text.bubble", value: PadTab.chats) { chatsTab }
+            Tab("Bots", systemImage: "sparkles", value: PadTab.bots) {
                 NavigationStack { MobileBotsList(store: store) }
             }
             if visible.contains(.pullRequests) {
                 // Pile propre à l'écran : pas de NavigationStack autour.
-                Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadSidebarItem.tab(.pullRequests)) { MobilePullRequestsTab(store: store) }
+                Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadTab.pullRequests) { MobilePullRequestsTab(store: store) }
             }
             if visible.contains(.issues) {
-                Tab("Issues", systemImage: "exclamationmark.circle", value: PadSidebarItem.tab(.issues)) { PadIssuesTab(store: store) }
+                Tab("Issues", systemImage: "exclamationmark.circle", value: PadTab.issues) { PadIssuesTab(store: store) }
             }
             if visible.contains(.usage) {
-                Tab("Usage", systemImage: "chart.bar", value: PadSidebarItem.tab(.usage)) { MobileUsageScreen(store: store) }
+                Tab("Usage", systemImage: "chart.bar", value: PadTab.usage) { MobileUsageScreen(store: store) }
             }
-            Tab("Settings", systemImage: "gearshape", value: PadSidebarItem.tab(.settings)) {
+            Tab("Settings", systemImage: "gearshape", value: PadTab.settings) {
                 MobileSettingsTab(store: store, onClose: { nav.setTab(.chats, hiddenTabsRaw: hiddenTabsRaw) })
             }
             .tabPlacement(.pinned)
@@ -115,26 +106,8 @@ struct PadRoot: View {
         .tabViewStyle(.sidebarAdaptable)
     }
 
-    /// Projets de la barre latérale : les 8 plus récents, plus le projet filtré s'il n'en fait pas partie.
-    private var sidebarProjects: [Project] {
-        let all = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads)
-        var shown = Array(all.prefix(8))
-        if let f = nav.chatsProjectFilter, !shown.contains(where: { $0.id == f }), let p = all.first(where: { $0.id == f }) {
-            shown.append(p)
-        }
-        return shown
-    }
-
-    /// Entrée sélectionnée affichable : un filtre sans entrée dans la barre (« Chats » sans projet) donne Chats.
-    private func sidebarSelection(projects: [Project]) -> PadSidebarItem {
-        let item = nav.sidebarItem(hiddenTabsRaw: hiddenTabsRaw)
-        if case .project(let id) = item, !projects.contains(where: { $0.id == id }) { return .allChats }
-        return item
-    }
-
-    /// Chats : la liste et son détail (`PadChatsTab`), ou « All sections are hidden ». Une seule instance
-    /// de `PadChatsTab` sert toutes les entrées : l'entrée affichée l'héberge, le fil ouvert reste le même.
-    @ViewBuilder private func chatsTab(_ item: PadSidebarItem, _ current: PadSidebarItem) -> some View {
+    /// Chats : la liste et son détail (`PadChatsTab`), ou « All sections are hidden ».
+    @ViewBuilder private var chatsTab: some View {
         if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
             // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
             NavigationStack {
@@ -143,8 +116,7 @@ struct PadRoot: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
         } else {
-            PadChatsSlot(host: chatsHost, active: item == current) { PadChatsTab(store: store, voice: voice) }
-                .ignoresSafeArea()
+            PadChatsTab(store: store, voice: voice)
         }
     }
 

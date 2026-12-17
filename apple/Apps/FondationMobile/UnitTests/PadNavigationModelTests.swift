@@ -137,36 +137,6 @@ final class PadNavigationModelTests: XCTestCase {
         }
     }
 
-    func test_sidebarProject_setsChatsAndFilter_allChatsClearsIt() {
-        let m = PadNavigationModel()
-        m.tab = .bots
-        m.select(.project("p1"), hiddenTabsRaw: "")
-        XCTAssertEqual(m.tab, .chats)
-        XCTAssertEqual(m.chatsProjectFilter, "p1")
-        XCTAssertEqual(m.sidebarItem(hiddenTabsRaw: ""), .project("p1"))
-        m.select(.allChats, hiddenTabsRaw: "")
-        XCTAssertNil(m.chatsProjectFilter)
-        XCTAssertEqual(m.sidebarItem(hiddenTabsRaw: ""), .allChats)
-        m.select(.project("p2"), hiddenTabsRaw: "")
-        m.select(.tab(.chats), hiddenTabsRaw: "")
-        XCTAssertNil(m.chatsProjectFilter)
-        XCTAssertEqual(m.tab, .chats)
-    }
-
-    func test_sidebarItem_otherTabKeepsFilter_hiddenTabFallsBackToChats() {
-        let m = PadNavigationModel()
-        m.select(.project("p1"), hiddenTabsRaw: "")
-        m.select(.tab(.bots), hiddenTabsRaw: "")
-        XCTAssertEqual(m.sidebarItem(hiddenTabsRaw: ""), .tab(.bots))
-        XCTAssertEqual(m.chatsProjectFilter, "p1")
-        m.tab = .usage
-        XCTAssertEqual(m.sidebarItem(hiddenTabsRaw: "Usage"), .project("p1"))
-        // A hidden tab never becomes the selection: Chats, filter cleared.
-        m.select(.tab(.pullRequests), hiddenTabsRaw: "PRs")
-        XCTAssertEqual(m.tab, .chats)
-        XCTAssertNil(m.chatsProjectFilter)
-    }
-
     func test_threadNotFound_setsLastUnavailable_clearedByCompose() {
         let m = PadNavigationModel()
         m.chatsSelection = .thread("t1")

@@ -3,6 +3,7 @@ name = "fondation-bots"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [features]
 # Route de banc `POST /api/bots/{id}/bench-turn` dans une build release (toujours présente en

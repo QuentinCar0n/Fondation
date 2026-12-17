@@ -1962,32 +1962,38 @@ async fn api_archived_threads(
 async fn api_dispatch(
     State(rt): State<Arc<FondationRuntime>>,
     Json(env): Json<CommandEnvelope>,
-) -> Result<Json<CommandReceipt>, (StatusCode, String)> {
+) -> Result<Json<CommandReceipt>, axum::response::Response> {
+    // The team room is read-only: refused before anything, a `/goal` command included.
+    if let Some(refused) = bots_team_host::room_dispatch_refusal(&rt, &env.command) {
+        return Err(refused);
+    }
     // `/goal ...` (T3 parseGoalCommand) : commande d'objectif, jamais envoyée à l'agent.
     if let Some((tid, text, n)) = thread_goals::turn_text(&env.command) {
         let tid = tid.to_string();
         if let Some(r) = thread_goals::apply_text_command(&rt, &tid, text, n) {
-            return r.map(|_| {
-                Json(CommandReceipt {
-                    idempotency_key: env.idempotency_key.clone(),
-                    committed_seq: 0,
-                    thread_id: Some(tid),
+            return r
+                .map(|_| {
+                    Json(CommandReceipt {
+                        idempotency_key: env.idempotency_key.clone(),
+                        committed_seq: 0,
+                        thread_id: Some(tid),
+                    })
                 })
-            });
+                .map_err(IntoResponse::into_response);
         }
     }
     if let Some(refused) = workspace_folder::move_refusal(&rt, &env.command) {
-        return Err(refused);
+        return Err(refused.into_response());
     }
     if let Some(refused) = thread_handoff::send_refusal(&rt, &env.command) {
-        return Err(refused);
+        return Err(refused.into_response());
     }
     if let Some(refused) = connection_scopes::refusal(&env.command) {
-        return Err(refused);
+        return Err(refused.into_response());
     }
     rt.dispatch(env)
         .map(Json)
-        .map_err(|e| (bots_glue::dispatch_error_status(&e), e))
+        .map_err(|e| (bots_glue::dispatch_error_status(&e), e).into_response())
 }
 
 #[derive(Deserialize)]

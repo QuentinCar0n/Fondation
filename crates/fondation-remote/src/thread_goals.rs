@@ -290,6 +290,13 @@ pub fn apply(
     thread_id: &str,
     body: GoalBody,
 ) -> Result<GoalView, ApiError> {
+    // The bots' team room is read-only: no goal there (nothing stored, no turn).
+    if crate::bots_team_host::is_room_thread(rt, thread_id) {
+        return Err((
+            StatusCode::CONFLICT,
+            crate::bots_team_host::ROOM_READ_ONLY.to_string(),
+        ));
+    }
     let thread = thread_of(rt, thread_id)?;
     let busy = thread_busy(&thread);
     let now = now_ms();
@@ -446,8 +453,14 @@ async fn api_post(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
     Json(body): Json<GoalBody>,
-) -> Result<Json<GoalView>, ApiError> {
-    apply(&rt, &thread_id, body).map(Json)
+) -> Result<Json<GoalView>, axum::response::Response> {
+    use axum::response::IntoResponse;
+    if crate::bots_team_host::is_room_thread(&rt, &thread_id) {
+        return Err(crate::bots_team_host::room_read_only_response());
+    }
+    apply(&rt, &thread_id, body)
+        .map(Json)
+        .map_err(IntoResponse::into_response)
 }
 
 /// Threads whose goal is `active` (T3 thread list "Goal" status for a working thread).

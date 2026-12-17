@@ -159,10 +159,14 @@ fn room_items(r: &Rig, thread: &str) -> Vec<fondation_protocol::TurnItem> {
 }
 
 fn send_turn(thread_id: &str, run_id: &str) -> OrchestrationCommand {
+    send_text(thread_id, run_id, "hello room")
+}
+
+fn send_text(thread_id: &str, run_id: &str, text: &str) -> OrchestrationCommand {
     OrchestrationCommand::SendTurn {
         thread_id: thread_id.into(),
         run_id: run_id.into(),
-        text: "hello room".into(),
+        text: text.into(),
         attachments: vec![],
         model_id: None,
         provider_instance_id: None,
@@ -232,6 +236,27 @@ async fn room_is_read_only() {
                 sender: None,
             },
         ),
+        // Review M3: a goal command is refused before the goal is stored.
+        (
+            "room_goal",
+            send_text(&thread, "run_room_4", "/goal set Ship the release"),
+        ),
+        (
+            "room_plan",
+            OrchestrationCommand::ApprovePlan {
+                thread_id: thread.clone(),
+                item_id: "itm_plan".into(),
+                approved: false,
+                feedback: Some("do it differently".into()),
+            },
+        ),
+        (
+            "room_compact",
+            OrchestrationCommand::TriggerCompaction {
+                thread_id: thread.clone(),
+                fork_session_id: "fork_x".into(),
+            },
+        ),
     ] {
         let env = CommandEnvelope {
             idempotency_key: key.into(),
@@ -244,9 +269,30 @@ async fn room_is_read_only() {
                 Some(serde_json::to_value(&env).unwrap()),
             )
             .await;
-        assert_ne!(s, 200, "{key}: {v}");
-        assert!(v.to_string().contains("read-only"), "{key}: {v}");
+        assert_eq!(
+            (s, v["code"].as_str()),
+            (409, Some("room_read_only")),
+            "{key}: {v}"
+        );
+        assert_eq!(v["error"], ROOM_READ_ONLY, "{key}");
     }
+    let (s, v) = r
+        .call(
+            "POST",
+            &format!("/api/threads/{thread}/goal"),
+            Some(json!({"command": "set", "objective": "Ship it"})),
+        )
+        .await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (409, Some("room_read_only")),
+        "{v}"
+    );
+    let (s, v) = r
+        .call("GET", &format!("/api/threads/{thread}/goal"), None)
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert!(v["goal"].is_null(), "no goal stored: {v}");
     // In process too (any caller of dispatch).
     let err =
         r.rt.dispatch(CommandEnvelope {
@@ -387,8 +433,7 @@ async fn archived_room_thread_disables_the_room() {
     let room: RoomSettings = serde_json::from_value(v).unwrap();
     assert!(!room.enabled);
     assert!(room.thread_id.is_none());
-    // The archived thread is writable again (no longer the room), and a new activation makes
-    // a fresh thread.
+    // A new activation makes a fresh thread.
     let (_, v) = r
         .call(
             "PUT",
@@ -398,6 +443,72 @@ async fn archived_room_thread_disables_the_room() {
         .await;
     assert_ne!(v["threadId"], thread.as_str());
     assert_eq!(r.room_threads().len(), 2);
+    // Review M6: the old room, unarchived, stays read-only.
+    r.rt.dispatch(CommandEnvelope {
+        idempotency_key: "unarchive_room".into(),
+        command: OrchestrationCommand::ArchiveThread {
+            thread_id: thread.clone(),
+            archived: false,
+        },
+    })
+    .unwrap();
+    let env = CommandEnvelope {
+        idempotency_key: "old_room_send".into(),
+        command: send_turn(&thread, "run_old_room"),
+    };
+    let (s, v) = r
+        .call(
+            "POST",
+            "/api/dispatch",
+            Some(serde_json::to_value(&env).unwrap()),
+        )
+        .await;
+    assert_eq!(
+        (s, v["code"].as_str()),
+        (409, Some("room_read_only")),
+        "{v}"
+    );
+}
+
+/// Review I1: posts from several members at the same time all land, each on its own ordinal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_room_posts_all_land() {
+    let r = rig().await;
+    let room = r
+        .team()
+        .set_room(true, vec![A.into(), B.into()])
+        .await
+        .unwrap();
+    let thread = room.thread_id.unwrap();
+    let host = Arc::new(RuntimeTeamHost::new(&r.rt));
+    let start = Arc::new(tokio::sync::Barrier::new(8));
+    let mut tasks = Vec::new();
+    for i in 0..8 {
+        let (host, start, thread) = (host.clone(), start.clone(), thread.clone());
+        tasks.push(tokio::spawn(async move {
+            let author = if i % 2 == 0 {
+                bot(A, "Alpha")
+            } else {
+                bot(B, "Beta")
+            };
+            start.wait().await;
+            if i % 4 == 3 {
+                host.post_notice(&thread, "bot_chain_halted", "Chain stopped.")
+                    .await
+            } else {
+                host.post_to_room(&thread, &author, &format!("report {i}"))
+                    .await
+            }
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    let items = room_items(&r, &thread);
+    assert_eq!(items.len(), 8, "{items:?}");
+    let mut ordinals: Vec<u64> = items.iter().map(|i| i.ordinal).collect();
+    ordinals.dedup();
+    assert_eq!(ordinals.len(), 8);
 }
 
 #[tokio::test]
@@ -486,7 +597,7 @@ async fn team_writes_need_the_token() {
 #[tokio::test]
 async fn team_keys_are_refused_through_kv() {
     let r = rig().await;
-    for key in ["bots.room", "bots.team.bot_alpha"] {
+    for key in ["bots.room", "bots.room.retired", "bots.team.bot_alpha"] {
         assert!(bots_glue::kv_write_refused(key).is_some(), "{key}");
         assert!(!bots_glue::CLIENT_BOTS_KV_KEYS.contains(&key), "{key}");
         let (s, v) = r

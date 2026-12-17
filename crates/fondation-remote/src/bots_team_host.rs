@@ -4,17 +4,24 @@
 //!   the "Team room" thread in the built-in "No project" project, posts each member's report
 //!   there as a message from that bot, and posts notices (chain halts) as system notices.
 //! - [`room_write_refusal`]: the room is read-only for the human. `dispatch` refuses a
-//!   `SendTurn` or `QueueTurn` on the room thread; the apps show an explanation bar instead of
-//!   the composer.
+//!   `SendTurn`, `QueueTurn`, `ApprovePlan` or `TriggerCompaction` on the room thread or an
+//!   earlier one (`bots.room.retired`); `/api/dispatch` and the goal route answer 409
+//!   `room_read_only` ([`room_read_only_response`]) before any state changes. The apps show an
+//!   explanation bar instead of the composer.
 
 use std::sync::{Arc, Weak};
 
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use fondation_bots::Bot;
-use fondation_bots::team::{ROOM_KEY, RoomSettings, TeamHost};
+use fondation_bots::error_codes as codes;
+use fondation_bots::team::{ROOM_KEY, RoomSettings, TeamHost, retired_room_threads};
 use fondation_protocol::{
     CommandEnvelope, InteractionMode, OrchestrationCommand, QueuedSender, RuntimeMode, TurnItem,
     TurnItemKind,
 };
+use parking_lot::Mutex;
 
 use crate::no_project::{NO_PROJECT_ID, default_root, ensure_no_project};
 use crate::{FondationRuntime, managed_policy, now_ms};
@@ -31,13 +38,29 @@ const DAEMON_GONE: &str = "The daemon is shutting down";
 /// which owns the team service and this host.
 pub struct RuntimeTeamHost {
     pub rt: Weak<FondationRuntime>,
+    /// Held from reading the next ordinal to the commit of each post: two members finishing
+    /// at once would otherwise take the same ordinal, and the second post would be lost.
+    posting: Mutex<()>,
 }
 
 impl RuntimeTeamHost {
     pub fn new(rt: &Arc<FondationRuntime>) -> Self {
         Self {
             rt: Arc::downgrade(rt),
+            posting: Mutex::new(()),
         }
+    }
+
+    /// [`post_item`], one post at a time.
+    fn post(
+        &self,
+        rt: &Arc<FondationRuntime>,
+        thread_id: &str,
+        run_id: String,
+        kind: TurnItemKind,
+    ) -> Result<(), String> {
+        let _one = self.posting.lock();
+        post_item(rt, thread_id, run_id, kind)
     }
 
     fn rt(&self) -> Result<Arc<FondationRuntime>, String> {
@@ -106,9 +129,10 @@ impl TeamHost for RuntimeTeamHost {
         Ok(thread_id)
     }
 
-    /// Present and not archived.
+    /// Present and not archived. Unknown (daemon going away, state unreadable) is not gone:
+    /// only a thread known to be gone turns the room off.
     async fn thread_exists(&self, thread_id: &str) -> bool {
-        let Ok(rt) = self.rt() else { return false };
+        let Ok(rt) = self.rt() else { return true };
         match rt.store.load_orchestrator_state() {
             Ok(state) => state
                 .threads
@@ -125,7 +149,7 @@ impl TeamHost for RuntimeTeamHost {
     /// A message from `author`: the bot's name and home thread are its sender.
     async fn post_to_room(&self, thread_id: &str, author: &Bot, text: &str) -> Result<(), String> {
         let rt = self.rt()?;
-        post_item(
+        self.post(
             &rt,
             thread_id,
             ROOM_RUN_ID.to_string(),
@@ -150,7 +174,7 @@ impl TeamHost for RuntimeTeamHost {
         } else {
             crate::bots_glue::report_run_id(&rt, thread_id)
         };
-        post_item(
+        self.post(
             &rt,
             thread_id,
             run_id,
@@ -168,16 +192,66 @@ fn room_thread_id(rt: &FondationRuntime) -> Option<String> {
     serde_json::from_value::<RoomSettings>(v).ok()?.thread_id
 }
 
-/// Refusal of a message or queued message the user writes in the team room thread.
+/// Whether `thread_id` is the team room thread (on or off) or an earlier one.
+pub fn is_room_thread(rt: &FondationRuntime, thread_id: &str) -> bool {
+    room_thread_id(rt).as_deref() == Some(thread_id)
+        || retired_room_threads(&rt.store)
+            .iter()
+            .any(|id| id == thread_id)
+}
+
+/// Refusal of what the human could add to the team room: a message, a queued message (a
+/// `/goal` command included), a plan answer or a compaction.
 pub fn room_write_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<String> {
     let thread_id = match cmd {
         OrchestrationCommand::SendTurn { thread_id, .. }
-        | OrchestrationCommand::QueueTurn { thread_id, .. } => thread_id,
+        | OrchestrationCommand::QueueTurn { thread_id, .. }
+        | OrchestrationCommand::ApprovePlan { thread_id, .. }
+        | OrchestrationCommand::TriggerCompaction { thread_id, .. } => thread_id,
         _ => return None,
     };
-    if room_thread_id(rt).as_deref() != Some(thread_id.as_str()) {
+    if !is_room_thread(rt, thread_id) {
         return None;
     }
     tracing::info!("bots_room_write_refused");
     Some(ROOM_READ_ONLY.to_string())
+}
+
+/// The HTTP answer of a room refusal: 409 `{"error", "code": "room_read_only"}`.
+pub fn room_read_only_response() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(codes::body(codes::ROOM_READ_ONLY, ROOM_READ_ONLY)),
+    )
+        .into_response()
+}
+
+/// `/api/dispatch`: the room refusal as [`room_read_only_response`], checked before any
+/// other handling (a `/goal` command would otherwise store its goal first).
+pub fn room_dispatch_refusal(
+    rt: &FondationRuntime,
+    cmd: &OrchestrationCommand,
+) -> Option<Response> {
+    room_write_refusal(rt, cmd).map(|_| room_read_only_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review M1: a host whose runtime is gone does not call the room gone (the team would
+    /// turn the room off for good); its post fails instead.
+    #[tokio::test]
+    async fn gone_runtime_is_not_a_gone_room() {
+        let host = RuntimeTeamHost {
+            rt: Weak::new(),
+            posting: Mutex::new(()),
+        };
+        assert!(host.thread_exists("thr_room").await);
+        assert!(
+            host.post_notice("thr_room", "bot_chain_halted", "x")
+                .await
+                .is_err()
+        );
+    }
 }

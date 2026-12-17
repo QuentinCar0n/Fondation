@@ -21,6 +21,7 @@
     {"code": "telegram_token_in_use", "status": 409, "swift": null, "meaning": "another bot already stores this Telegram token"},
     {"code": "sender_in_use", "status": 409, "swift": null, "meaning": "an iMessage sender in the list already talks to another bot"},
     {"code": "channel_failed", "status": 502, "swift": null, "meaning": "Telegram or the Fondation helper could not be reached, or refused the message"},
+    {"code": "room_read_only", "status": 409, "swift": null, "meaning": "POST /api/dispatch (SendTurn, QueueTurn, ApprovePlan, TriggerCompaction, a /goal command) or POST /api/threads/{id}/goal aimed at the team room thread, or an earlier room thread: the room is read-only, bots post their reports there"},
     {"code": "helper_unavailable", "status": 503, "swift": null, "meaning": "VM routes: the Fondation Computer Helper is not running, refused the token, or did not answer"},
     {"code": "vm_not_found", "status": 404, "swift": null, "meaning": "no such virtual machine"},
     {"code": "vm_in_use", "status": 409, "swift": null, "meaning": "the virtual machine is another bot's workspace (PATCH of a bot's workspace, DELETE of the VM)"},

@@ -34,6 +34,11 @@ pub const BOT_MESSAGE_MAX_CHARS: usize = 8000;
 pub const TEAM_KEY_PREFIX: &str = "bots.team.";
 /// KV `bots.room`: the [`RoomSettings`] of the shared team room.
 pub const ROOM_KEY: &str = "bots.room";
+/// KV `bots.room.retired`: ids of earlier room threads (gone, then replaced or turned off).
+/// They stay read-only for the human, so an unarchived old room is not writable.
+pub const ROOM_RETIRED_KEY: &str = "bots.room.retired";
+/// Most retired room thread ids kept (the oldest go first).
+pub const ROOM_RETIRED_MAX: usize = 64;
 /// Characters of the persona shown to a peer in `bot_list`.
 pub const PERSONA_EXCERPT_CHARS: usize = 200;
 /// Level of the notice posted when a chain reaches its limit.
@@ -205,9 +210,14 @@ impl TeamService {
                 TeamSettings::default()
             }
         };
-        TeamSettings {
-            reachable: self.existing_peers(bot_id, stored.reachable),
-        }
+        // A store failure reads as nobody reachable (fails closed).
+        let reachable = self
+            .existing_peers(bot_id, stored.reachable)
+            .unwrap_or_else(|e| {
+                tracing::warn!(bot_id, error = %e, "bot_team_settings_read_failed");
+                Vec::new()
+            });
+        TeamSettings { reachable }
     }
 
     /// Stores who `bot_id` may message, dropping itself, unknown ids and duplicates. Returns
@@ -217,7 +227,7 @@ impl TeamService {
             return Err(TeamError::NotFound);
         }
         let clean = TeamSettings {
-            reachable: self.existing_peers(bot_id, s.reachable),
+            reachable: self.existing_peers(bot_id, s.reachable)?,
         };
         let value = serde_json::to_value(&clean).map_err(|e| TeamError::Store(e.to_string()))?;
         self.store
@@ -380,7 +390,8 @@ impl TeamService {
     /// The chain the current turn's sends count in. A non-bot entry roots a chain (the
     /// original entry when a restart relaunched it, so a restart does not hand out a fresh
     /// chain): app, schedule, iMessage, Telegram, and by the controller's ruling the proactive
-    /// heartbeat and briefing entries too (their frequency is bounded by the proactive engine). A bot entry continues the chain that wrote it, or its relaunched original's;
+    /// heartbeat and briefing entries too (their frequency is bounded by the proactive
+    /// engine). A bot entry continues the chain that wrote it, or its relaunched original's;
     /// one without a link (interrupted write) is a spent chain.
     fn chain_of(&self, current: &CurrentTurn, now_ms: i64) -> Result<String, TeamError> {
         let lineage = self.relaunch_lineage(&current.inbox_id)?;
@@ -483,7 +494,7 @@ impl TeamService {
         let _room = self.room_lock.lock().await;
         let current = self.read_room()?;
         // No bot is excluded: "" is never a bot id.
-        let members = self.existing_peers("", members);
+        let members = self.existing_peers("", members)?;
         let mut thread_id = current.thread_id;
         if enabled {
             let keep = match thread_id.as_deref() {
@@ -491,6 +502,9 @@ impl TeamService {
                 None => false,
             };
             if !keep {
+                if let Some(old) = thread_id.as_deref() {
+                    self.retire_room_thread(old)?;
+                }
                 let created = self
                     .host
                     .create_room_thread(ROOM_THREAD_TITLE)
@@ -553,12 +567,36 @@ impl TeamService {
         if room.thread_id.as_deref() != Some(thread) {
             return;
         }
+        // Retired first: the thread stays read-only even if the write below fails.
+        if let Err(e) = self.retire_room_thread(thread) {
+            tracing::warn!(error = %e, "bots_room_disable_failed");
+            return;
+        }
         room.enabled = false;
         room.thread_id = None;
         if let Err(e) = self.write_room(&room) {
             tracing::warn!(error = %e, "bots_room_disable_failed");
         }
         tracing::warn!(thread_id = %thread, "bots_room_missing");
+    }
+
+    /// Earlier room threads, still read-only for the human ([`ROOM_RETIRED_KEY`]).
+    pub fn retired_room_threads(&self) -> Vec<String> {
+        retired_room_threads(&self.store)
+    }
+
+    /// Adds `thread` to the retired room threads (kept at most [`ROOM_RETIRED_MAX`]).
+    fn retire_room_thread(&self, thread: &str) -> Result<(), TeamError> {
+        let mut ids = retired_room_threads(&self.store);
+        if ids.iter().any(|id| id == thread) {
+            return Ok(());
+        }
+        ids.push(thread.to_string());
+        let excess = ids.len().saturating_sub(ROOM_RETIRED_MAX);
+        ids.drain(..excess);
+        self.store.put_kv(ROOM_RETIRED_KEY, &json!(ids), now_ms())?;
+        tracing::info!(thread_id = %thread, "bots_room_retired");
+        Ok(())
     }
 
     /// A deleted bot leaves the team: its own settings go, and it is removed from every other
@@ -609,19 +647,30 @@ impl TeamService {
         }
     }
 
-    /// `ids` without `bot_id`, duplicates and bots that do not exist, order kept.
-    fn existing_peers(&self, bot_id: &str, ids: Vec<String>) -> Vec<String> {
+    /// `ids` without `bot_id`, duplicates and bots that do not exist, order kept. A store
+    /// failure is an error, never "unknown bot" (a write must not drop ids it could not read).
+    fn existing_peers(&self, bot_id: &str, ids: Vec<String>) -> Result<Vec<String>, TeamError> {
         let mut out: Vec<String> = Vec::new();
         for id in ids {
             if id == bot_id || out.contains(&id) {
                 continue;
             }
-            if matches!(self.bots.get_bot(&id), Ok(Some(_))) {
+            if self.bots.get_bot(&id)?.is_some() {
                 out.push(id);
             }
         }
-        out
+        Ok(out)
     }
+}
+
+/// The retired room thread ids ([`ROOM_RETIRED_KEY`]); missing or unreadable reads as none.
+pub fn retired_room_threads(store: &FondationStore) -> Vec<String> {
+    store
+        .get_kv(ROOM_RETIRED_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 /// What a finished turn posts in the room, cut to [`ROOM_REPORT_MAX_CHARS`]; `None` for an
@@ -1977,6 +2026,8 @@ mod tests {
             .store(false, std::sync::atomic::Ordering::SeqCst);
         let on = r.team.set_room(true, vec![A.into()]).await.unwrap();
         assert_eq!(on.thread_id.as_deref(), Some("thr_room2"));
+        // The gone thread stays read-only (review M6).
+        assert_eq!(r.team.retired_room_threads(), ["thr_room1"]);
         assert_eq!(
             *r.host.created.lock(),
             [ROOM_THREAD_TITLE, ROOM_THREAD_TITLE]
@@ -2001,6 +2052,7 @@ mod tests {
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let fresh = r.team.set_room(true, vec![B.into()]).await.unwrap();
         assert_eq!(fresh.thread_id.as_deref(), Some("thr_room2"));
+        assert_eq!(r.team.retired_room_threads(), ["thr_room1"]);
         assert_eq!(r.team.room(), fresh);
     }
 
@@ -2065,5 +2117,40 @@ mod tests {
                 "{code} {status}"
             );
         }
+    }
+
+    /// Review M5: a store failure on a write is an error, never a shorter list.
+    #[tokio::test]
+    async fn store_error_on_write_is_not_an_unknown_bot() {
+        let r = rig();
+        r.store
+            .with_bot_tables(|tx| tx.execute("DROP TABLE bots", []))
+            .unwrap();
+        assert!(matches!(
+            r.team.set_room(true, vec![A.into()]).await,
+            Err(TeamError::Store(_))
+        ));
+        assert!(
+            r.store.get_kv(ROOM_KEY).unwrap().is_none(),
+            "nothing stored"
+        );
+        assert!(r.host.created.lock().is_empty());
+        assert!(r.team.settings(A).reachable.is_empty(), "reads fail closed");
+    }
+
+    #[tokio::test]
+    async fn retired_room_threads_are_bounded() {
+        let r = rig();
+        for i in 0..ROOM_RETIRED_MAX + 3 {
+            r.team.retire_room_thread(&format!("thr_old{i}")).unwrap();
+        }
+        r.team.retire_room_thread("thr_old10").unwrap();
+        let ids = r.team.retired_room_threads();
+        assert_eq!(ids.len(), ROOM_RETIRED_MAX);
+        assert_eq!(ids[0], "thr_old3");
+        assert_eq!(
+            ids.last().unwrap(),
+            &format!("thr_old{}", ROOM_RETIRED_MAX + 2)
+        );
     }
 }

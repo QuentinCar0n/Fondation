@@ -24,6 +24,9 @@ pub const BAD_TELEGRAM_TOKEN: &str = "bad_telegram_token";
 pub const TELEGRAM_TOKEN_IN_USE: &str = "telegram_token_in_use";
 pub const SENDER_IN_USE: &str = "sender_in_use";
 pub const CHANNEL_FAILED: &str = "channel_failed";
+/// A message, queued message, goal, plan answer or compaction aimed at the team room thread
+/// (or an earlier room thread): the room is read-only for the human.
+pub const ROOM_READ_ONLY: &str = "room_read_only";
 /// VM routes (P4): the Fondation Computer Helper did not answer.
 pub const HELPER_UNAVAILABLE: &str = "helper_unavailable";
 pub const VM_NOT_FOUND: &str = "vm_not_found";
@@ -38,7 +41,7 @@ pub const GUEST_OUTDATED: &str = "guest_outdated";
 pub const UNSUPPORTED_HOST: &str = "unsupported_host";
 
 /// Every code, with the status it comes with.
-pub const ALL: [(&str, u16); 31] = [
+pub const ALL: [(&str, u16); 32] = [
     (INVALID_SECRET_ID, 400),
     (MODEL_VENDOR_MISMATCH, 400),
     (UNPRICED_MODEL, 400),
@@ -59,6 +62,7 @@ pub const ALL: [(&str, u16); 31] = [
     (TELEGRAM_TOKEN_IN_USE, 409),
     (SENDER_IN_USE, 409),
     (CHANNEL_FAILED, 502),
+    (ROOM_READ_ONLY, 409),
     (HELPER_UNAVAILABLE, 503),
     (VM_NOT_FOUND, 404),
     (VM_IN_USE, 409),

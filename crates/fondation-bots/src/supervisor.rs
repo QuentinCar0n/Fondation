@@ -586,9 +586,10 @@ impl BotSupervisor {
         }
     }
 
-    /// Posts a finished turn's report in the team room (`TeamService::after_turn`), in its
-    /// own task and for at most [`REPLY_HOOK_WAIT`], like the reply hook.
-    async fn call_team_report(
+    /// Posts a finished turn's report in the team room (`TeamService::after_turn`), detached:
+    /// it never delays the reply hook or the next turn. Its own task, for at most
+    /// [`REPLY_HOOK_WAIT`].
+    fn call_team_report(
         &self,
         team: Arc<crate::team::TeamService>,
         bot: &Bot,
@@ -597,17 +598,20 @@ impl BotSupervisor {
     ) {
         let bot_id = bot.id.clone();
         let (bot, outcome) = (bot.clone(), outcome.clone());
-        let mut task = tokio::spawn(async move { team.after_turn(&bot, &entry, &outcome).await });
-        match tokio::time::timeout(REPLY_HOOK_WAIT, &mut task).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                tracing::warn!(bot_id = %bot_id, panicked = e.is_panic(), "bots_room_report_failed");
+        tokio::spawn(async move {
+            let mut task =
+                tokio::spawn(async move { team.after_turn(&bot, &entry, &outcome).await });
+            match tokio::time::timeout(REPLY_HOOK_WAIT, &mut task).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    tracing::warn!(bot_id = %bot_id, panicked = e.is_panic(), "bots_room_report_failed");
+                }
+                Err(_) => {
+                    task.abort();
+                    tracing::warn!(bot_id = %bot_id, "bots_room_report_timed_out");
+                }
             }
-            Err(_) => {
-                task.abort();
-                tracing::warn!(bot_id = %bot_id, "bots_room_report_timed_out");
-            }
-        }
+        });
     }
 
     /// Ruling (T11): a native turn that failed before its run opened says why in the home
@@ -1785,8 +1789,7 @@ impl BotSupervisor {
             entry.state = state;
             entry.finished_at = Some(finished_now);
             if let Some(team) = self.team.get().cloned() {
-                self.call_team_report(team, &bot, entry.clone(), &outcome)
-                    .await;
+                self.call_team_report(team, &bot, entry.clone(), &outcome);
             }
             self.call_reply_hook(&bot, entry, &outcome).await;
         }
@@ -4416,6 +4419,8 @@ mod tests {
     #[derive(Default)]
     struct RoomHost {
         posts: parking_lot::Mutex<Vec<(String, String, String)>>,
+        /// Sleeps this long before each post (a slow room).
+        hang: Option<Duration>,
     }
 
     #[async_trait::async_trait]
@@ -4432,6 +4437,9 @@ mod tests {
             author: &Bot,
             text: &str,
         ) -> Result<(), String> {
+            if let Some(d) = self.hang {
+                tokio::time::sleep(d).await;
+            }
             self.posts
                 .lock()
                 .push((thread_id.into(), author.id.clone(), text.into()));
@@ -4472,6 +4480,34 @@ mod tests {
                 "Saved.".to_string()
             )]
         );
+    }
+
+    /// Review M4: a slow room post never delays the channel reply.
+    #[tokio::test]
+    async fn slow_room_post_does_not_delay_the_reply() {
+        let r = rig();
+        let host = Arc::new(RoomHost {
+            hang: Some(Duration::from_secs(30)),
+            ..RoomHost::default()
+        });
+        let team = Arc::new(crate::team::TeamService::new(
+            r.store.fondation().clone(),
+            r.store.clone(),
+            host.clone(),
+        ));
+        team.set_room(true, vec![BOT.into()]).await.unwrap();
+        r.sup.set_team(team);
+        let hook = hook_on(&r, None);
+        r.engine.script(vec![FakeStep::Outcome(TurnOutcome::Done {
+            report: "Saved.".into(),
+        })]);
+        push_from(&r, InboxSource::Telegram, Some("7"), "save it");
+        r.sup.start();
+        r.sup.notify(BOT);
+        let started = std::time::Instant::now();
+        wait_until("hook called", || !hook.calls.lock().is_empty()).await;
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(host.posts.lock().is_empty(), "room post still sleeping");
     }
 
     #[tokio::test]

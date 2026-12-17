@@ -148,8 +148,15 @@ impl BotCard {
         if req["kind"] != PushKind::Approval.wire() {
             return;
         }
-        let name = self.bot_name.trim();
-        let line = humanize_card_text(self.text.lines().next().unwrap_or("").trim());
+        // A phone that keeps titles hidden gets an empty body from `alert_requests`: it keeps
+        // the generic words too, only the category and the card id change.
+        let private = req["body"].as_str().is_none_or(str::is_empty);
+        let name = if private { "" } else { self.bot_name.trim() };
+        let line = if private {
+            String::new()
+        } else {
+            humanize_card_text(self.text.lines().next().unwrap_or("").trim())
+        };
         req["title"] = json!(if name.is_empty() {
             "Your bot".to_string()
         } else {
@@ -958,7 +965,18 @@ mod tests {
             request_id: "botreq_7".into(),
             text: "Open com.apple.TextEdit with com.evil.TextEdit\nsecond line".into(),
         };
-        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        // Titles hidden (the default): generic words, but the bot category and the card id.
+        let mut hidden = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        card.shape(&mut hidden[0]);
+        assert_eq!(hidden[0]["title"], "Your bot");
+        assert_eq!(hidden[0]["body"], "Needs your approval");
+        assert_eq!(hidden[0]["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(hidden[0]["occurrence"], "card:botreq_7");
+        assert!(!hidden[0].to_string().contains("Scout"));
+
+        let mut titled = phone("d");
+        titled.push_titles = true;
+        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[titled.clone()], 0);
         assert_eq!(reqs.len(), 1);
         card.shape(&mut reqs[0]);
         let r = &reqs[0];
@@ -977,7 +995,7 @@ mod tests {
             request_id: "botreq_8".into(),
             text: " ".into(),
         };
-        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
+        let mut reqs = alert_requests(PushKind::Approval, &a, "fondation", &[titled], 0);
         bare.shape(&mut reqs[0]);
         assert_eq!(reqs[0]["title"], "Your bot");
         assert_eq!(reqs[0]["body"], "Needs your approval");

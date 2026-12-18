@@ -12,8 +12,13 @@
 //! [`apply`] refuses it before touching it, so an older binary never writes rows a newer
 //! schema does not expect. `fondationd` then serves its "store unavailable" mode with the
 //! error text.
+//!
+//! Before the first pending migration, [`backup::before_migration`] keeps a copy of the file at
+//! its old schema (`backups/state-v{N}.sqlite`) for `fondationd update --rollback` (REL2).
 
 use rusqlite::{Connection, Transaction};
+
+pub mod backup;
 
 use crate::{StoreError, automations, bot_team, bots, thread_archive, usage_ledger};
 
@@ -70,6 +75,10 @@ pub(crate) fn apply(conn: &mut Connection) -> Result<(), StoreError> {
         });
     }
     conn.execute_batch(PRAGMAS)?;
+    // REL2: a copy at the old schema first, so a rollback to the older binary can open it.
+    if (found as usize) < MIGRATIONS.len() {
+        backup::before_migration(conn, found)?;
+    }
     for (from, step) in MIGRATIONS.iter().enumerate().skip(found as usize) {
         let to = from as u32 + 1;
         let tx = conn.transaction()?;

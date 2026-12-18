@@ -1238,6 +1238,7 @@ dependencies = [
  "futures-util",
  "libc",
  "reqwest",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",

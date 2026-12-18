@@ -239,6 +239,12 @@ async fn run_update(target_version: String) -> Result<(), String> {
     fondation_update::install_with_rollback(&exe, &bytes, &|p| {
         fondation_update::version_health_check(p, &version)
     })?;
+    // REL2: `fondationd update --rollback` restores the database copy of this schema.
+    if let Err(e) =
+        fondation_update::record_previous_schema(&exe, fondation_store::migrations::SCHEMA_VERSION)
+    {
+        tracing::warn!(error = %e, "self_update_previous_schema_not_recorded");
+    }
     set_stage("resuming", &target_version);
     tracing::info!(target_version = %target_version, "self_update_installed");
     tokio::time::sleep(Duration::from_millis(600)).await;

@@ -8,7 +8,9 @@
 //! 5. run the health check again on `<exe>`; on failure, rename `<exe>.previous` back.
 //!
 //! `<exe>.previous` stays after a successful update, so `fondationd update --rollback` can
-//! restore it later.
+//! restore it later. The caller records next to it, in `<exe>.previous.schema`, the database
+//! schema that binary writes ([`record_previous_schema`]): the rollback then knows which
+//! pre-migration copy of the database to put back (REL2).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -117,6 +119,26 @@ pub fn install_with_rollback(
     Ok(())
 }
 
+fn previous_schema_path(exe: &Path) -> PathBuf {
+    sibling(exe, "previous.schema")
+}
+
+/// Records the database schema version `<exe>.previous` writes. Called by the binary that ran
+/// the update (the one kept as `<exe>.previous`) with its own schema version.
+pub fn record_previous_schema(exe: &Path, schema: u32) -> std::io::Result<()> {
+    std::fs::write(previous_schema_path(exe), format!("{schema}\n"))
+}
+
+/// The database schema version `<exe>.previous` writes, when the update that kept it recorded
+/// it. `None` for a binary kept by an older update.
+pub fn previous_schema(exe: &Path) -> Option<u32> {
+    std::fs::read_to_string(previous_schema_path(exe))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
 /// Restores `<exe>.previous` over `<exe>`.
 pub fn rollback(exe: &Path) -> Result<(), String> {
     let backup = backup_path(exe);
@@ -124,7 +146,9 @@ pub fn rollback(exe: &Path) -> Result<(), String> {
         return Err("No previous version is kept next to this binary.".into());
     }
     std::fs::rename(&backup, exe)
-        .map_err(|e| format!("Could not restore the previous version: {e}"))
+        .map_err(|e| format!("Could not restore the previous version: {e}"))?;
+    let _ = std::fs::remove_file(previous_schema_path(exe));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -194,6 +218,19 @@ mod tests {
         rollback(&exe).unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
         assert!(!backup_path(&exe).exists());
+    }
+
+    #[test]
+    fn the_previous_schema_is_recorded_and_cleared_by_the_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("fondationd");
+        std::fs::write(&exe, b"v1").unwrap();
+        assert_eq!(previous_schema(&exe), None);
+        install_with_rollback(&exe, b"v2", &ok).unwrap();
+        record_previous_schema(&exe, 2).unwrap();
+        assert_eq!(previous_schema(&exe), Some(2));
+        rollback(&exe).unwrap();
+        assert_eq!(previous_schema(&exe), None);
     }
 
     #[cfg(unix)]

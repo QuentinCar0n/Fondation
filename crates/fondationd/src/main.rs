@@ -121,7 +121,8 @@ enum Commands {
         /// Release channel: stable or beta
         #[arg(long, default_value = "stable", env = "FONDATION_UPDATE_CHANNEL")]
         channel: String,
-        /// Restore the binary kept by the previous update
+        /// Restore the binary kept by the previous update, and the database copy taken before
+        /// the schema migration that binary cannot read (stop the daemon first)
         #[arg(long, conflicts_with = "check")]
         rollback: bool,
         /// Manifest URL overriding GitHub Releases (mirror, local server, file://)
@@ -639,6 +640,7 @@ async fn async_main() {
                 channel,
                 rollback,
                 manifest_url,
+                data_dir: data_dir.clone(),
             })
             .await;
             std::process::exit(code);

@@ -13,6 +13,10 @@ pub trait McpRuntimeBridge: Send + Sync {
     async fn call_tool(&self, tool: &str, args: Value) -> Result<Value, String>;
 }
 
+/// Prefix of the error a bridge returns for a tool it does not run. `tools/call` answers it
+/// with JSON-RPC -32601 (method not found).
+pub const NOT_IMPLEMENTED: &str = "not_implemented:";
+
 #[derive(Clone)]
 pub struct McpState {
     pub bridge: Arc<dyn McpRuntimeBridge>,
@@ -765,11 +769,18 @@ pub async fn handle_mcp(
                         "content": [{ "type": "text", "text": serde_json::to_string(&val).unwrap_or_default() }]
                     }),
                     Err(e) => {
+                        // A listed tool the daemon has no handler for is "method not found",
+                        // never a success and never a generic failure the agent may retry.
+                        let code = if e.starts_with(NOT_IMPLEMENTED) {
+                            -32601
+                        } else {
+                            -32000
+                        };
                         return Json(JsonRpcResp {
                             jsonrpc: "2.0",
                             id,
                             result: None,
-                            error: Some(json!({ "code": -32000, "message": e })),
+                            error: Some(json!({ "code": code, "message": e })),
                         });
                     }
                 }
@@ -807,5 +818,57 @@ mod tests {
             toolkits.insert(t.toolkit);
         }
         assert_eq!(toolkits.len(), 16);
+    }
+
+    /// Bridge that runs nothing, like the daemon's fallback arm.
+    struct NothingRuns;
+
+    #[async_trait]
+    impl McpRuntimeBridge for NothingRuns {
+        async fn call_tool(&self, tool: &str, _args: Value) -> Result<Value, String> {
+            Err(format!(
+                "{NOT_IMPLEMENTED} {tool} is not available on this daemon"
+            ))
+        }
+    }
+
+    /// Runs the handler to completion: it awaits nothing but the bridge, which is ready.
+    fn call(name: &str) -> JsonRpcResp {
+        let st = McpState {
+            bridge: Arc::new(NothingRuns),
+        };
+        let req = JsonRpcReq {
+            jsonrpc: "2.0".into(),
+            id: Some(json!(1)),
+            method: "tools/call".into(),
+            params: Some(json!({ "name": name, "arguments": {} })),
+        };
+        let mut fut = std::pin::pin!(handle_mcp(State(st), Json(req)));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match fut.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(Json(resp)) => resp,
+            std::task::Poll::Pending => panic!("handler should not wait"),
+        }
+    }
+
+    #[test]
+    fn unknown_tool_is_method_not_found() {
+        let resp = call("no_such_tool");
+        assert!(resp.result.is_none());
+        assert_eq!(resp.error.unwrap()["code"], -32601);
+    }
+
+    #[test]
+    fn listed_tool_without_handler_is_method_not_found_not_ok() {
+        let resp = call("t3_theme_read");
+        assert!(resp.result.is_none(), "no fake success");
+        let err = resp.error.unwrap();
+        assert_eq!(err["code"], -32601);
+        assert!(
+            err["message"]
+                .as_str()
+                .unwrap()
+                .starts_with(NOT_IMPLEMENTED)
+        );
     }
 }

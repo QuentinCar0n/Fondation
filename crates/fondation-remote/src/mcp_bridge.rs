@@ -823,6 +823,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             }
             "request_secret" => crate::secret_requests::request_secret(rt, &args).await,
             // Never answer "ok" for a tool nothing runs: the agent would believe it acted.
+            // The `not_implemented:` prefix is `fondation_mcp::NOT_IMPLEMENTED`: JSON-RPC -32601.
             _ => Err(format!(
                 "not_implemented: {tool} is not available on this daemon"
             )),

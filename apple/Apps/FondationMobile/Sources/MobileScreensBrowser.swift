@@ -505,6 +505,8 @@ struct MobileScreensBrowserScreen: View {
         }
         .sheet(item: $model.selectMenu) { menu in selectSheet(menu).presentationDetents([.medium, .large]) }
         .toolbar(.hidden, for: .navigationBar)
+        // The bar is hidden: the edge swipe leaves the browser, unless the page can go back (web back swipe).
+        .mobileKeepsSwipeBack { !model.canGoBack }
         .task {
             selectedTabId = initialTabId
             while !Task.isCancelled {
@@ -875,6 +877,7 @@ struct MobileScreensDeviceScreen: View {
         .statusBarHidden(maximized)
         .persistentSystemOverlays(maximized ? .hidden : .automatic)
         .toolbar(.hidden, for: .navigationBar)
+        .mobileKeepsSwipeBack { !maximized }
         .task(id: "\(selected ?? deviceId)|\(attempt)") { await stream() }
         .task { await store.refreshDevices() }
         .confirmationDialog("Shut down \(device?.name ?? "device")?", isPresented: $confirmShutdown, titleVisibility: .visible) {

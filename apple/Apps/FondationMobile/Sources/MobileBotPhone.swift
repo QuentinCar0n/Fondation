@@ -42,6 +42,7 @@ struct MobileBotPhonePage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(T3M.screen.ignoresSafeArea())
         .toolbar(bot == nil ? .visible : .hidden, for: .navigationBar)
+        .mobileKeepsSwipeBack() // the bar is hidden: keep the edge swipe back to the list
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
         .sheet(isPresented: $showSettings) {
             MobileBotSheet(store: store, botId: botId, close: { showSettings = false }, onDeleted: { dismiss() })

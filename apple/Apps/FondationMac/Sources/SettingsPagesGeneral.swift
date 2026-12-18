@@ -94,7 +94,6 @@ struct GeneralSettingsPage: View {
             SRow("Time format", "System default follows your browser or OS clock preference.") {
                 SPicker(value: $timeFormat, options: [("locale", "System default"), ("12h", "12-hour"), ("24h", "24-hour")], label: "Timestamp format")
             }
-            .unwiredSetting("Timestamps are formatted where they are drawn; no shared formatter reads the choice yet.")
         }
     }
 }
@@ -258,7 +257,6 @@ struct AppearanceSettingsPage: View {
             .titleExtra { SResetIcon(uiFontSize != 16, label: "Reset text size to default") { uiFontSize = 16 } }
         }
         .padding(.top, 24)
-        .unwiredSetting("Text sizes are fixed per view; there is no app-wide font scale yet.")
         SSection("Interface") {
             SRow("Contrast", "Adjust the contrast of colors and borders across the interface.") {
                 slider($contrast, 50...200, "Contrast")
@@ -336,7 +334,7 @@ struct AppearanceSettingsPage: View {
                 }
             }
             .titleExtra { SResetIcon(!uiFontFamily.isEmpty || uiFontSize != 16, label: "Reset interface font to default") { uiFontFamily = ""; uiFontSize = 16 } }
-            .unwiredSetting("Views use the system font at fixed sizes; there is no app-wide font setting yet.")
+            .unwiredSetting("Views set the system font themselves; only the text size (Text section) is read.")
             SBlock {
                 PromptFontPreview(font: uiFontFamily.isEmpty ? .system(size: CGFloat(uiFontSize)) : .custom(uiFontFamily, size: CGFloat(uiFontSize)),
                                   monoSize: CGFloat(codeFontSize))
@@ -353,7 +351,6 @@ struct AppearanceSettingsPage: View {
                     monoFontFamily = ""; codeFontSize = 13
                 }
             }
-            .unwiredSetting("Code blocks, diffs and the terminal use SF Mono at fixed sizes.")
             SBlock {
                 Text("$ cargo test --workspace\n   Compiling fondation-remote v0.1.0\n    Finished test [unoptimized] in 4.21s")
                     .font(monoFontFamily.isEmpty ? .system(size: CGFloat(codeFontSize), design: .monospaced) : .custom(monoFontFamily, size: CGFloat(codeFontSize)))
@@ -364,7 +361,6 @@ struct AppearanceSettingsPage: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     .accessibilityLabel("Terminal input")
             }
-            .unwiredSetting("Preview of the monospace font above.")
             Group {
             if separateFonts {
                 SRow("Prompt font", "The composer and your messages.") {
@@ -381,7 +377,6 @@ struct AppearanceSettingsPage: View {
                 }
             }
             }
-            .unwiredSetting("The composer and the terminal use fixed fonts.")
             SRow("Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.") {
                 SSwitch(isOn: $wordWrap, label: "Wrap code, diffs, and file previews by default")
             }
@@ -390,7 +385,6 @@ struct AppearanceSettingsPage: View {
                 SRow("Separate fonts", "Set the prompt, code, and terminal fonts separately instead of one monospace font.") {
                     SSwitch(isOn: $separateFonts, label: "Separate fonts")
                 }
-                .unwiredSetting("The composer and the terminal use fixed fonts.")
                 SRow("Font smoothing", "Use thinner grayscale text smoothing instead of the macOS default.") {
                     SSwitch(isOn: $fontSmoothing, label: "Font smoothing")
                 }
@@ -636,7 +630,6 @@ struct ChatSettingsPage: View {
                 SPicker(value: $openSubagents, options: [("panel", "Side panel"), ("main", "Main view")], width: 160, label: "Open subagents and side chats in")
             }
         }
-        .unwiredSetting("Subagents and side chats open where their link says; the choice is not read yet.")
         SSection("Activity") {
             SRow("Tool calls in chat", "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                 SPicker(value: $toolCalls, options: [("showAll", "Show all"), ("hideSuccessful", "Hide successful"), ("zen", "Zen")], width: 160, label: "Tool calls in chat")
@@ -652,7 +645,6 @@ struct ChatSettingsPage: View {
             }
             .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }
         }
-        .unwiredSetting("No screen reader announcements or status window title exist yet.")
         }
         .advancedOnly()
     }

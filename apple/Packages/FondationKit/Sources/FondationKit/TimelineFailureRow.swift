@@ -219,7 +219,7 @@ public struct TimelineFailureRow: View {
         if isUsageLimit {
             guard let ms = item.kind.resetAtMs, ms > 0 else { return "Try again later." }
             let reset = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-            return "Resets \(reset.formatted(date: .omitted, time: .shortened))."
+            return "Resets \(TimestampFormat.current.time(reset))."
         }
         let m = (item.kind.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return m.isEmpty ? "It stopped without giving a reason." : m
@@ -323,7 +323,7 @@ public struct TimelineFailureRow: View {
             .foregroundStyle(.tertiary)
             .lineLimit(1)
             .fixedSize()
-            .help(date.formatted(date: .abbreviated, time: .shortened))
+            .help(TimestampFormat.current.dayTime(date))
         }
     }
 

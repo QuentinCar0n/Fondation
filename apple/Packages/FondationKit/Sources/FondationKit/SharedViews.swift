@@ -1087,11 +1087,12 @@ struct TimelineAssistantMessageRow: View {
     /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
     private var showsActions: Bool { !mobile || latestId == nil || latestId == item.id }
 
+    @Environment(\.appFonts) private var appFonts
     private var fontSize: CGFloat {
         #if os(iOS)
         return mobile ? (mobileFontSize * replyScale).rounded() : 14
         #else
-        return 14
+        return (14 * appFonts.textScale).rounded() // Mac Settings > Appearance > Text size
         #endif
     }
 
@@ -1163,7 +1164,7 @@ private struct AssistantMessageActions: View {
                 ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
                 if item.createdAtMs > 0 {
                     // Secondary, not tertiary: 12 pt tertiary failed the contrast audit (E2E G3).
-                    Text(date.formatted(date: .omitted, time: .shortened))
+                    Text(TimestampFormat.current.time(date))
                         .font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 6)
                 }
             }
@@ -1184,11 +1185,11 @@ private struct AssistantMessageActions: View {
                 callbacks.onReply(text)
             }
             if item.createdAtMs > 0 {
-                Text(date.formatted(date: .omitted, time: .shortened))
+                Text(TimestampFormat.current.time(date))
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 6)
-                    .help(date.formatted(date: .complete, time: .standard))
+                    .help(TimestampFormat.current.full(date))
             }
         }
         // Comme T3 (boutons gardés dans le DOM) : invisibles hors survol mais lisibles par l'accessibilité.

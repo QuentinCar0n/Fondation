@@ -1081,10 +1081,10 @@ extension SnoozeOption {
     var whenLabel: String {
         let now = Date()
         guard let date = t3Target(from: now) else { return "" }
-        let f = DateFormatter()
         let atDay = when != "after" && !(dayOffset(now) > 1 && when == "monday")
-        f.dateFormat = atDay || Calendar.current.isDate(date, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
-        return f.string(from: date)
+        // Settings > General > Time format (TimestampFormat, FondationKit).
+        let f = TimestampFormat.current
+        return atDay || Calendar.current.isDate(date, inSameDayAs: now) ? f.time(date) : f.weekdayTime(date)
     }
 
     /// Presets visibles, triés par heure de réveil (T3 `wte`).
@@ -1101,9 +1101,8 @@ extension SnoozeOption {
 func sidebarWakeLabel(_ ms: Int64) -> String {
     if ms >= Int64(SidebarAPI.indefinitely.timeIntervalSince1970 * 1000) - 1000 { return "Indefinitely" }
     let date = Date(timeIntervalSince1970: Double(ms) / 1000)
-    let f = DateFormatter()
-    f.dateFormat = Calendar.current.isDateInToday(date) ? "h:mm a" : (Calendar.current.isDateInTomorrow(date) ? "'Tomorrow' h:mm a" : "EEE h:mm a")
-    return f.string(from: date)
+    let f = TimestampFormat.current
+    return Calendar.current.isDateInToday(date) ? f.time(date) : (Calendar.current.isDateInTomorrow(date) ? "Tomorrow \(f.time(date))" : f.weekdayTime(date))
 }
 
 /// Fond de dialogue T3 (CustomSnoozeDialog, ThreadGroupDialog) : carte 400 pt centrée, voile noir 64 %.

@@ -68,6 +68,7 @@ struct DiffStat: View {
 
 public struct DiffInspectorView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appFonts) private var appFonts
     @Bindable public var store: FondationStoreViewModel
     public let onSendComment: (String) -> Void
 
@@ -792,7 +793,7 @@ public struct DiffInspectorView: View {
             codeText(line.content)
             Spacer(minLength: 0)
         }
-        .font(.system(size: 11.5, design: .monospaced))
+        .font(appFonts.code(11.5))
         .frame(minHeight: 20)
         .background(lineBackground(line.kind))
         .contextMenu {
@@ -827,7 +828,7 @@ public struct DiffInspectorView: View {
             Rectangle().fill(T3.divider(scheme)).frame(width: 1)
             splitHalf(row.right, old: false, key: key + "#R")
         }
-        .font(.system(size: 11.5, design: .monospaced))
+        .font(appFonts.code(11.5))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -836,7 +837,7 @@ public struct DiffInspectorView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(file.hunks.enumerated()), id: \.offset) { hi, hunk in
                 Text(hunk.header)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(appFonts.code(11))
                     .foregroundStyle(T3.textDim(scheme))
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
@@ -1861,6 +1862,7 @@ public struct TerminalGrid: Equatable, Sendable {
 
 public struct LiveTerminalView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appFonts) private var appFonts
     @Bindable public var store: FondationStoreViewModel
     @State private var terminals: [String] = []
     @State private var active: String?
@@ -2100,7 +2102,7 @@ public struct LiveTerminalView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
                         Text(styledLine(line, cursorCol: (focused == id && Int(snap?.cursorRow ?? 0) == row) ? Int(snap?.cursorCol ?? 0) : nil))
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(appFonts.terminalFont)
                             .foregroundStyle(T3.text(scheme))
                             .textSelection(.enabled)
                             .environment(\.openURL, OpenURLAction { Self.openTerminalLink($0) })
@@ -2201,10 +2203,10 @@ public struct LiveTerminalView: View {
     }
 
     /// Colonnes et lignes qui tiennent dans une surface, police monospace 12 pt et marge de 4 pt.
-    static func terminalGrid(for size: CGSize, fontSize: CGFloat = 12) -> TerminalGrid? {
+    static func terminalGrid(for size: CGSize, fontSize: CGFloat = 12, fonts: AppFonts? = nil) -> TerminalGrid? {
         guard size.width > 40, size.height > 30 else { return nil }
         #if os(macOS)
-        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let font = fonts?.terminalNSFont ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         #else
         let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -2218,7 +2220,7 @@ public struct LiveTerminalView: View {
 
     /// Envoie la grille au PTY quand elle change ; un court délai regroupe les redimensionnements en direct.
     private func fit(_ id: String, size: CGSize) {
-        guard let g = Self.terminalGrid(for: size), grids[id] != g else { return }
+        guard let g = Self.terminalGrid(for: size, fonts: appFonts), grids[id] != g else { return }
         grids[id] = g
         Task {
             try? await Task.sleep(for: .milliseconds(160))

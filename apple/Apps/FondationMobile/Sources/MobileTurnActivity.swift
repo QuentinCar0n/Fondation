@@ -2,6 +2,7 @@ import ActivityKit
 import FondationKit
 import FondationWidgetCore
 import Foundation
+import UIKit
 
 // Local Live Activity of the turn running on the connected machine (T3 "Send activity to
 // mobile notifications and Live Activities"). T3 updates it by push through T3 Connect; here the
@@ -71,6 +72,9 @@ final class MSTurnActivity {
                 Task.detached { await Self.find(id)?.update(content) }
                 return
             }
+            // Activity.request fails outside the foreground ("Target is not foreground"): the next
+            // observation after the app comes back starts it.
+            guard UIApplication.shared.applicationState != .background else { return }
             endCurrent(phase: threads.first { $0.id == threadID }?.runState.kind ?? "completed", startedAt: started)
             let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled thread" : t.title,
                                                 environment: msHostLabel(store))

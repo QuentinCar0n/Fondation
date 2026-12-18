@@ -84,7 +84,15 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         for t in threads {
             let before = last[t.id]
             last[t.id] = t.kind
-            guard !first, let before, before != t.kind else { continue }
+            guard !first else { continue }
+            guard let before else {
+                // A thread first seen already waiting (it started and asked between two lists, or
+                // left the list and came back asking): the user is needed all the same. Other
+                // states of an unknown thread may be old news and stay quiet.
+                if t.isAwaiting, let d = Self.draft(before: "", after: t) { drafts.append(d) }
+                continue
+            }
+            guard before != t.kind else { continue }
             // Leaving a waiting state clears the open request notice.
             if before == "awaiting_input" || before == "awaiting_approval", !t.isAwaiting {
                 resolved.append(NoticeKeys.attention(t.id))

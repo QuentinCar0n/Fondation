@@ -5270,7 +5270,7 @@ public struct SideChatView: View {
     private var sideCallbacks: TurnItemCallbacks {
         let tid = store.sideChatThreadId
         return TurnItemCallbacks(
-            onApprove: { reqId, mode, fb in Task { await store.respondApproval(threadId: tid, requestId: reqId, mode: mode, feedback: fb) } },
+            onApprove: { reqId, mode, fb in Haptics.play(.approval(mode: mode)); Task { await store.respondApproval(threadId: tid, requestId: reqId, mode: mode, feedback: fb) } },
             onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(threadId: tid, requestId: reqId, answer: ans) } },
             onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(threadId: tid, requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
             onApprovePlan: { itemId, approved, fb in Task { await store.approvePlan(threadId: tid, itemId: itemId, approved: approved, feedback: fb) } },

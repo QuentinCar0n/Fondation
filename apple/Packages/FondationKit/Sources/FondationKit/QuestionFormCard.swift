@@ -76,7 +76,7 @@ public struct QuestionFormCard: View {
             footer
         }
         .onChange(of: focusedOther) { _, f in otherFocused?.wrappedValue = f != nil }
-        .sensoryFeedback(.selection, trigger: drafts.mapValues(\.selectedOptionValues))
+        .haptic(.select, trigger: drafts.mapValues(\.selectedOptionValues))
     }
 
     // MARK: Progress

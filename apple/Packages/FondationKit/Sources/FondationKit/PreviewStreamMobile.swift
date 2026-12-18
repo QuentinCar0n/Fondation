@@ -122,13 +122,13 @@ public struct PreviewDriveBar: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: mode)
-        .sensoryFeedback(trigger: mode) { old, new in
-            if new == .you { return .impact(weight: .medium) }
-            if old == .you { return .impact(weight: .light) }
-            if new == .agent && old != .connecting { return .selection }
+        .haptic(trigger: mode) { old, new in
+            if new == .you { return .confirm }
+            if old == .you { return .tap }
+            if new == .agent && old != .connecting { return .select }
             return nil
         }
-        .sensoryFeedback(.warning, trigger: nudge)
+        .haptic(.warning, trigger: nudge)
     }
 
     private var status: some View {

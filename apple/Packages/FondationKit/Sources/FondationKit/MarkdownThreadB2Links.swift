@@ -80,7 +80,7 @@ extension SelectableMarkdownTextIOS.Coordinator {
     static func threadB2Menu(for url: URL, openURL: OpenURLAction?) -> UIMenu? {
         let copy: (String) -> Void = { text in
             UIPasteboard.general.string = text
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Haptics.success()
         }
         if let name = MarkdownSkillReferences.name(of: url) {
             let path = MarkdownSkillReferences.instructionsPath(name)

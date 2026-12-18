@@ -758,7 +758,7 @@ struct MobileShellView: View {
             }
             .frame(width: colWidth)
             .padding(.bottom, showsGitRow ? 2 : 10)
-            .animation(.snappy(duration: 0.25), value: currentProject?.id)
+            .animation(MobileMotion.snappy, value: currentProject?.id)
             if showsGitRow {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
@@ -782,7 +782,7 @@ struct MobileShellView: View {
             .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity)
-        .animation(.snappy(duration: 0.3), value: showsGitRow)
+        .animation(MobileMotion.snappy, value: showsGitRow)
     }
 
     private func padNewThreadContent(width: CGFloat) -> some View {
@@ -1088,7 +1088,7 @@ struct MobileShellView: View {
                 .background(canSend ? (isPad ? T3.fg(scheme) : T3M.primary) : T3M.fg.opacity(0.08), in: Circle())
                 .frame(width: max(size, 44), height: max(size, 44))
                 .contentShape(Circle())
-                .animation(.snappy(duration: 0.18), value: canSend)
+                .animation(MobileMotion.snappy, value: canSend)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
@@ -1182,7 +1182,7 @@ struct MobileShellView: View {
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
             composerAccessoryRow
         }
-        .animation(.snappy(duration: 0.22), value: dictation.recording)
+        .animation(MobileMotion.snappy, value: dictation.recording)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
                              fallback: T3.newComposerBg(scheme), border: T3.newComposerBorder(scheme))
         .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
@@ -1296,7 +1296,7 @@ struct MobileShellView: View {
                 .mobileZoomSource(.threadSettings, cornerRadius: 16) // [motion]
         }
         .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: showModelPicker) { _, open in open } // [motion]
+        .haptic(.select, trigger: showModelPicker) { _, open in open } // [motion]
         .accessibilityLabel(modelControlLabel)
         .e2eMarker("fd.composer.model", value: composerProviderInstanceId) // E2E contract
     }
@@ -1419,6 +1419,7 @@ struct MobileShellView: View {
             promptText = ""
             composerExpanded = false
             composerFocused = false
+            Haptics.play(.send)
             Task {
                 // Not taken by the host: the text comes back (the failure shows in the action banner).
                 if !(await store.steerRun(threadId: tid, text: text, declinePending: true)), promptText.isEmpty { promptText = text }
@@ -1430,7 +1431,7 @@ struct MobileShellView: View {
         pendingAttachments = []
         composerExpanded = false
         composerFocused = false
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.play(.send)
         // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
         let mode = RuntimeModes.validated(permission)
         if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
@@ -2266,7 +2267,7 @@ struct MobileShellView: View {
             liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
             callbacks: TurnItemCallbacks(
                 onApprove: { reqId, mode, fb in
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    Haptics.play(.approval(mode: mode))
                     Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) }
                 },
                 onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },

@@ -126,7 +126,7 @@ struct MobileUserInputFormCard: View {
 
     private func submit(_ answers: [String: UserInputAnswerDTO]) {
         guard let store, let reqId = item.kind.requestId else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.success()
         responding = true
         error = nil
         Task { @MainActor in

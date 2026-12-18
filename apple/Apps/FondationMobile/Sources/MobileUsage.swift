@@ -698,7 +698,7 @@ struct MobileUsageSegments<Value: Hashable>: View {
         }
         .padding(3)
         .background { track }
-        .sensoryFeedback(.selection, trigger: selection)
+        .haptic(.select, trigger: selection)
         .accessibilityElement(children: .contain)
     }
 

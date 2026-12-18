@@ -577,7 +577,7 @@ struct MobileLimitBar: View {
         }
         .frame(height: 34)
         .contentShape(shape)
-        .animation(.spring(duration: 0.7, bounce: 0.12), value: shown)
+        .animation(MobileMotion.pick(MobileMotion.reduced, .spring(duration: 0.7, bounce: 0.12)), value: shown)
         .animation(MobileMotion.spring, value: value)
         .onAppear { shown = true }
     }

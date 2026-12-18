@@ -148,7 +148,7 @@ struct MobileNewChatHero: View {
             greeting = MobileGreeting.text()
             if reduceMotion { appeared = true; return }
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
-            withAnimation(.easeInOut(duration: 4).repeatForever(autoreverses: true)) { breathe = true }
+            withAnimation(MobileMotion.looping(.easeInOut(duration: 4).repeatForever(autoreverses: true))) { breathe = true }
         }
         .onChange(of: account.profile?.displayName) { _, _ in greeting = MobileGreeting.text() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in

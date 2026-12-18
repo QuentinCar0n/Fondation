@@ -37,6 +37,7 @@ struct PadRoot: View {
         tabs
             .tint(T3M.primary)
             .mobileActionFailures(store)
+            .mobileTurnHaptics(store)
             .mobileColorScheme()
             .environment(nav)
             .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)

@@ -52,7 +52,7 @@ struct MobileMcpSignInRow: View {
         } else {
             Button {
                 guard opensSignIn else { return }
-                UISelectionFeedbackGenerator().selectionChanged()
+                Haptics.select()
                 open = true
             } label: {
                 HStack(spacing: 8) {
@@ -82,7 +82,7 @@ struct MobileMcpSignInRow: View {
             .accessibilityHint(opensSignIn ? "Opens the sign-in. Long press to copy." : "Long press to copy.")
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 UIPasteboard.general.string = label
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Haptics.tap()
             })
             // FONDATION_MCP_SIGNIN_OPEN=<serveur> : ouvre la feuille au démarrage (preuves, sans presser Sign in).
             .onAppear {
@@ -219,7 +219,7 @@ struct MobileMcpSignInSheet: View {
         busy = false
         switch result {
         case .success:
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Haptics.success()
             onSignedIn()
             close()
         case .failure(let e):

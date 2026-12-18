@@ -218,7 +218,7 @@ struct MobileComposerSendControl: View {
                 working: true, canSend: canSend,
                 followUp: followUp,
                 onSend: onSend,
-                onStop: { MobileStopState.shared.request(tid); Task { await store.cancelRun(threadId: tid) } },
+                onStop: { Haptics.play(.stop); MobileStopState.shared.request(tid); Task { await store.cancelRun(threadId: tid) } },
                 blockedReason: blockedReason // [threads-B1]
             )
         } else if let t = store.selectedThread, (t.queuedTurns ?? 0) > 0, draftEmpty {

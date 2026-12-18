@@ -74,7 +74,7 @@ struct MobileDictationButton: View {
                 if !dictation.recording && !busy && !disabled {
                     startedByPress = true
                     dictation.start(onText: onText, onPartial: { MSGlobalVoice.shared.setLive($0) })
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Haptics.tap()
                 }
             }
             .onEnded { _ in
@@ -222,7 +222,7 @@ struct MobileComposerActionButton: View {
             .background(fill, in: Circle())
             .frame(width: 44, height: 44) // zone de toucher 44 pt, disque concentrique au composer (inset 4)
             .contentShape(Circle())
-            .animation(.snappy(duration: 0.18), value: canSend)
+            .animation(MobileMotion.snappy, value: canSend)
     }
 }
 

@@ -49,7 +49,7 @@ struct MobileHostControlSection: View {
         } message: {
             Text("The service on \(machine) stops and starts again. Running agents pause, then resume. This device reconnects on its own.")
         }
-        .sensoryFeedback(trigger: flow.step) { _, new in
+        .haptic(trigger: flow.step) { _, new in
             switch new {
             case .done: .success
             case .failed: .error

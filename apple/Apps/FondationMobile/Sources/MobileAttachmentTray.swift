@@ -502,7 +502,7 @@ struct MobileAttachmentChipRow: View {
         }
         .padding(.vertical, 8)
         .animation(MobileMotion.bounce, value: identity)
-        .sensoryFeedback(trigger: identity.count) { old, new in new > old ? .impact(weight: .light, intensity: 0.8) : nil }
+        .haptic(trigger: identity.count) { old, new in new > old ? .tap : nil }
         .fullScreenCover(item: $previewing) { t in
             MobileAttachmentPreviewScreen(store: store, asset: t.asset, onRemove: { onRemove(t.asset) })
                 .navigationTransition(.zoom(sourceID: t.asset.hashBlake3, in: zoom))
@@ -888,7 +888,7 @@ struct MobileAttachButton<Label: View>: View {
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .sensoryFeedback(.impact(weight: .light), trigger: open) { _, on in on } // [motion]
+        .haptic(.tap, trigger: open) { _, on in on } // [motion]
         .accessibilityLabel("Add attachment")
     }
 }
@@ -1130,7 +1130,7 @@ struct MobileRecentPhotosStrip: View {
                 placeholder(text: "Photo access is off. Use Photos below.", action: nil)
             }
         }
-        .sensoryFeedback(.selection, trigger: selection.count)
+        .haptic(.select, trigger: selection.count)
         .task { if status == .authorized || status == .limited { await fetch() } }
         .accessibilityLabel("Recent photos")
     }
@@ -1248,8 +1248,8 @@ struct MobilePhotoGrid: View {
                 deniedCard
             }
         }
-        .sensoryFeedback(.selection, trigger: selection.count)
-        .sensoryFeedback(.success, trigger: justGranted)
+        .haptic(.select, trigger: selection.count)
+        .haptic(.success, trigger: justGranted)
         .task { if status == .authorized || status == .limited { await fetch(animated: false) } }
     }
 
@@ -1293,7 +1293,7 @@ struct MobilePhotoGrid: View {
                     cell(a)
                         .scaleEffect(revealed ? 1 : 0.7)
                         .opacity(revealed ? 1 : 0)
-                        .animation(.spring(response: 0.5, dampingFraction: 0.72).delay(min(Double(i), 18) * 0.025), value: revealed)
+                        .animation(MobileMotion.pick(MobileMotion.reduced, .spring(response: 0.5, dampingFraction: 0.72).delay(min(Double(i), 18) * 0.025)), value: revealed)
                 }
             }
             .padding(.horizontal, 3)
@@ -1469,7 +1469,7 @@ struct MobileAttachmentDropZone: ViewModifier {
                 }
             }
             .animation(MobileMotion.bounce, value: targeted)
-            .sensoryFeedback(.selection, trigger: targeted)
+            .haptic(.select, trigger: targeted)
             .onDrop(of: Self.types, isTargeted: $targeted) { providers in
                 onItems(providers)
                 return true

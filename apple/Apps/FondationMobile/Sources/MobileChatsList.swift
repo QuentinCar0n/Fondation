@@ -1500,6 +1500,7 @@ struct MobileChatsListScreen: View {
 
     private func act(_ action: Action, ids: [String]) {
         guard !ids.isEmpty else { return }
+        Haptics.play(.swipe) // swipe, menu or bulk: one firm confirm (IOS-7)
         let threads = ids.compactMap { id in store.shell?.activeThreads.first { $0.id == id } ?? store.settledThreads.first { $0.id == id } }
         Task {
             var settleFailures: [String: String] = [:]

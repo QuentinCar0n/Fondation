@@ -16,7 +16,7 @@ public enum MediaLibrarySaver {
     public static func perform(data: Data, isVideo: Bool, filename: String) async -> Bool {
         do {
             try await write(data: data, isVideo: isVideo, filename: filename)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Haptics.success()
             UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
             // ThreadFeed.tsx : toast "Saved to Photos" en haut de l'écran (iOS seulement).
             toast("Saved to Photos")

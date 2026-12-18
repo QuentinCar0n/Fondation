@@ -272,7 +272,7 @@ public final class SystemNoticeDeliverer: NoticeDeliverer {
 
     public func haptic(_ r: NoticeRecord) {
         #if os(iOS)
-        UINotificationFeedbackGenerator().notificationOccurred(r.category == .failed || r.category == .error ? .error : .warning)
+        if r.category == .failed || r.category == .error { Haptics.error() } else { Haptics.warning() }
         #endif
     }
 

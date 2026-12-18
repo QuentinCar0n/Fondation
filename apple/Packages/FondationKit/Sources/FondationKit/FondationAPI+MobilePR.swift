@@ -194,6 +194,8 @@ public struct MobileCommentMeta: Codable, Sendable, Equatable, Hashable {
 public struct MobilePRCommentMeta: Codable, Sendable, Equatable {
     public let viewer: String?
     public let comments: [MobileCommentMeta]
+    /// Reactions on the pull request description, by T3 name (`thumbs-up`...). Nil from an older daemon.
+    public let reactions: [String: Int]?
 }
 
 /// `PullRequestReviewerCandidate` (personne ou équipe).
@@ -298,6 +300,13 @@ extension FondationStoreViewModel {
     public func mobileReact(projectId: String, commentId: UInt64, reaction: String) async throws {
         let _: [String: Bool] = try await mobilePRRequest(
             "api/activity/projects/\(projectId)/comments/\(commentId)/reactions", method: "POST",
+            body: ["reaction": reaction, "confirmed": true])
+    }
+
+    /// Réaction sur la description de la PR elle-même, jamais sur un commentaire de la conversation.
+    public func mobileReactPullRequest(projectId: String, number: UInt64, reaction: String) async throws {
+        let _: [String: Bool] = try await mobilePRRequest(
+            "api/activity/projects/\(projectId)/prs/\(number)/reactions", method: "POST",
             body: ["reaction": reaction, "confirmed": true])
     }
 

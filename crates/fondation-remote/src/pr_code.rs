@@ -9,6 +9,7 @@
 //! (T3 "Resolved or dismissed" filter). `POST .../comments/{id}/edit` edits a comment through
 //! `gh api -X PATCH`, and only with `confirmed: true`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -90,6 +91,48 @@ pub struct CommentMeta {
 pub struct PrCommentMeta {
     pub viewer: Option<String>,
     pub comments: Vec<CommentMeta>,
+    /// Reactions on the pull request description, by T3 name (`thumbs-up`, `heart`...).
+    #[serde(default)]
+    pub reactions: BTreeMap<String, u64>,
+}
+
+/// T3 reaction name of a GitHub GraphQL `ReactionContent` (`THUMBS_UP` -> `thumbs-up`).
+pub fn reaction_name(content: &str) -> Option<&'static str> {
+    Some(match content {
+        "THUMBS_UP" => "thumbs-up",
+        "THUMBS_DOWN" => "thumbs-down",
+        "LAUGH" => "laugh",
+        "HOORAY" => "hooray",
+        "CONFUSED" => "confused",
+        "HEART" => "heart",
+        "ROCKET" => "rocket",
+        "EYES" => "eyes",
+        _ => return None,
+    })
+}
+
+/// Counts of `gh pr view --json reactionGroups`, without the empty groups.
+fn parse_reaction_groups(v: &Value) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for g in v
+        .get("reactionGroups")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = g
+            .get("content")
+            .and_then(Value::as_str)
+            .and_then(reaction_name);
+        let count = g
+            .pointer("/users/totalCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if let (Some(name), true) = (name, count > 0) {
+            out.insert(name.to_string(), count);
+        }
+    }
+    out
 }
 
 pub fn parse_comment_meta(v: &Value, viewer: Option<String>) -> PrCommentMeta {
@@ -130,7 +173,11 @@ pub fn parse_comment_meta(v: &Value, viewer: Option<String>) -> PrCommentMeta {
                 .collect()
         })
         .unwrap_or_default();
-    PrCommentMeta { viewer, comments }
+    PrCommentMeta {
+        viewer,
+        comments,
+        reactions: parse_reaction_groups(v),
+    }
 }
 
 async fn gh_blocking(
@@ -168,7 +215,7 @@ async fn api_comment_meta(
             "view".into(),
             number.to_string(),
             "--json".into(),
-            "comments".into(),
+            "comments,reactionGroups".into(),
         ],
     )
     .await?;
@@ -264,6 +311,36 @@ async fn api_react(
         format!("content={content}"),
     ];
     gh_blocking(&rt, &pid, args).await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// "Add a reaction" on the pull request description itself (`.../issues/{number}/reactions`),
+/// only with `confirmed: true`. Never on a comment of the conversation.
+pub fn pr_reaction_args(number: u64, content: &str) -> Vec<String> {
+    vec![
+        "api".into(),
+        "-X".into(),
+        "POST".into(),
+        format!("repos/{{owner}}/{{repo}}/issues/{number}/reactions"),
+        "-f".into(),
+        format!("content={content}"),
+    ]
+}
+
+async fn api_react_pr(
+    State(rt): State<Arc<FondationRuntime>>,
+    Path((pid, number)): Path<(String, u64)>,
+    Json(b): Json<ReactBody>,
+) -> Result<Json<Value>, ApiError> {
+    if !b.confirmed {
+        return Err((
+            StatusCode::PRECONDITION_REQUIRED,
+            "Reacting needs confirmed: true.".into(),
+        ));
+    }
+    let content = reaction_content(&b.reaction)
+        .ok_or((StatusCode::BAD_REQUEST, "Unknown reaction.".to_string()))?;
+    gh_blocking(&rt, &pid, pr_reaction_args(number, content)).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -517,6 +594,10 @@ pub fn pr_code_router(rt: Arc<FondationRuntime>) -> Router {
             post(api_react),
         )
         .route(
+            "/api/activity/projects/{pid}/prs/{number}/reactions",
+            post(api_react_pr),
+        )
+        .route(
             "/api/activity/projects/{pid}/prs/{number}/review-threads",
             get(api_review_threads),
         )
@@ -579,6 +660,35 @@ mod tests {
         assert_eq!(reaction_content("thumbs-up"), Some("+1"));
         assert_eq!(reaction_content("eyes"), Some("eyes"));
         assert_eq!(reaction_content("+1; rm"), None);
+    }
+
+    #[test]
+    fn pr_description_reactions_parse_and_target_the_issue() {
+        let v = serde_json::json!({"comments": [], "reactionGroups": [
+            {"content": "THUMBS_UP", "users": {"totalCount": 3}},
+            {"content": "HEART", "users": {"totalCount": 0}},
+            {"content": "UNKNOWN", "users": {"totalCount": 2}}
+        ]});
+        let m = parse_comment_meta(&v, None);
+        assert_eq!(m.reactions.get("thumbs-up"), Some(&3));
+        assert_eq!(m.reactions.len(), 1);
+        let a = pr_reaction_args(39, "+1");
+        assert_eq!(
+            a[..4],
+            [
+                "api",
+                "-X",
+                "POST",
+                "repos/{owner}/{repo}/issues/39/reactions"
+            ]
+        );
+        assert_eq!(a[5], "content=+1");
+        assert_eq!(
+            parse_comment_meta(&serde_json::json!({}), None)
+                .reactions
+                .len(),
+            0
+        );
     }
     #[test]
     fn review_threads_parse_and_actions_are_checked() {

@@ -247,7 +247,9 @@ async function uiAction(name, drv, a, vars, mark) {
 }
 
 async function daemonStep(a, vars) {
-  const d = ctx.daemon;
+  // `on: <name>`: a daemon started by `second_daemon` (`as: <name>`), else the bench daemon.
+  const d = a.on ? ctx.extraDaemons.find((x) => x.port === vars[a.on]?.port) : ctx.daemon;
+  if (!d) throw new StepError(`no daemon ${a.on}`);
   if (a.create_thread) {
     const c = a.create_thread;
     const id = c.id ?? `thr_${vars.scenario.toLowerCase()}_${uid()}`;
@@ -264,6 +266,14 @@ async function daemonStep(a, vars) {
     return { value: await d.dispatch({ type: "respond_approval", thread_id: vars.thread, request_id: req.kind.request_id, decision: a.respond_approval }) };
   }
   if (a.pair) { const link = await d.pairingLink(a.pair); vars[a.as ?? "pair"] = link; return { value: link.uri }; }
+  if (a.wait_paired) {
+    // The app redeemed a pairing link: the daemon lists a client with that label (GET /api/pair/clients).
+    const w = typeof a.wait_paired === "string" ? { label: a.wait_paired } : a.wait_paired;
+    const found = await waitFor(async () => ((await d.get("/api/pair/clients")).json?.clients ?? []).find((c) => c.label === w.label), w.timeout_ms ?? 15_000, 200);
+    if (!found) throw new StepError(`no paired client "${w.label}"`);
+    vars[a.as ?? "client"] = found;
+    return { value: found.id };
+  }
   if (a.restart) {
     await d.stop(a.restart);
     const ms = await d.start();
@@ -286,7 +296,11 @@ async function daemonStep(a, vars) {
   if (a.second_daemon) {
     // Another throwaway daemon (A1 empty state, E6 two machines): port = bench port + offset.
     const port = O.port + (a.second_daemon.offset ?? 10);
-    const root = path.join(RUN, `second-${port}`);
+    // A retry (or an earlier scenario) left one on this port: stop it, or the new one cannot bind
+    // and the health check answers from the old one (seeding it twice failed on its threads).
+    for (const old of ctx.extraDaemons.filter((x) => x.port === port)) await old.stop();
+    ctx.extraDaemons = ctx.extraDaemons.filter((x) => x.port !== port);
+    const root = path.join(RUN, `second-${port}-${uid()}`);
     const d2 = new Daemon({ bin: DAEMON_BIN, root, port });
     await d2.start();
     ctx.extraDaemons.push(d2);

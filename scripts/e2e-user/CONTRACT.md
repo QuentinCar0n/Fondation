@@ -78,7 +78,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `foreground` | | `app.activate()`. |
 | `terminate` | | `app.terminate()`. |
 | `launch` | `args` (array), `env` (object) | Relaunches the app with these extra arguments. |
-| `openURL` | `url` | Opens a URL (pairing link) through the app (`XCUIDevice.shared.system.open`). |
+| `openURL` | `url` | Opens a URL (pairing link) in the app under test (`XCUIApplication.open`, which relaunches it): other Fondation builds on the device claim `fondation://` too. |
 | `quit` | | Ends the test (server stops). |
 | `audit` | | `app.performAccessibilityAudit()` (iOS 17+), issues collected without failing the test: `ok` = no issue, `value` = `[{type, element, description}]` (`element` = identifier, else label), `error` = `"<n> issues"`. |
 | `rotate` | `orientation` (`portrait`, `landscape`, `landscapeRight`, `upsideDown`) | Device orientation (G5). |

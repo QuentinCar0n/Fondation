@@ -365,7 +365,9 @@ final class CommandServer: XCTestCase {
 
         case "openURL":
             guard let raw = cmd["url"] as? String, let url = URL(string: raw) else { throw CommandError.failed("bad url") }
-            XCUIDevice.shared.system.open(url)
+            // In this app: other Fondation builds on the device (com.ultra.fondation.mobile...) also
+            // claim fondation://, and the system would hand the link to any one of them.
+            app.open(url)
             return NSNull()
 
         case "quit":

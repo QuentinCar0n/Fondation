@@ -3,16 +3,34 @@
 
 use std::sync::Arc;
 
-use fondation_protocol::{AuthScope, FramePayload, PROTOCOL_VERSION, WireFrame};
+use fondation_protocol::{
+    AuthScope, FramePayload, PROTOCOL_VERSION, WireFrame, negotiate_protocol,
+};
 
 use crate::FondationRuntime;
 
 pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireFrame) -> WireFrame {
     let req_id = frame.request_id;
+    // The answer to a `Hello` carries the negotiated version; every other answer, ours.
+    let mut protocol_version = PROTOCOL_VERSION;
     let payload = match frame.payload {
-        FramePayload::Hello { .. } => FramePayload::Welcome {
-            environment: rt.descriptor(),
-            granted_scopes: AuthScope::ALL.to_vec(),
+        FramePayload::Hello {
+            protocol_version: client,
+            ..
+        } => match negotiate_protocol(client) {
+            Ok(v) => {
+                protocol_version = v;
+                FramePayload::Welcome {
+                    environment: rt.descriptor(),
+                    // Not yet tied to the connection's token: scopes are not enforced anywhere
+                    // today (see the security audit before changing this).
+                    granted_scopes: AuthScope::ALL.to_vec(),
+                }
+            }
+            Err((code, message)) => FramePayload::Error {
+                code: code.into(),
+                message,
+            },
         },
         FramePayload::Ping { nonce } => FramePayload::Pong { nonce },
         FramePayload::GetShell => match rt.store.get_shell_snapshot(rt.descriptor()) {
@@ -74,7 +92,7 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
         _ => FramePayload::Pong { nonce: 0 },
     };
     WireFrame {
-        protocol_version: PROTOCOL_VERSION,
+        protocol_version,
         request_id: req_id,
         payload,
     }
@@ -84,7 +102,7 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
 mod tests {
     use super::*;
     use fondation_auth::{AssetStore, HostIdentity};
-    use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
+    use fondation_protocol::{CommandEnvelope, MIN_PROTOCOL_VERSION, OrchestrationCommand};
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
 
@@ -104,10 +122,36 @@ mod tests {
         handle_single_frame(rt, frame).await
     }
 
+    fn hello(version: u16) -> FramePayload {
+        FramePayload::Hello {
+            client_name: "test".into(),
+            protocol_version: version,
+            resume_seq: None,
+        }
+    }
+
     fn error_code(frame: &WireFrame) -> &str {
         match &frame.payload {
             FramePayload::Error { code, .. } => code,
             other => panic!("expected an error frame, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn hello_negotiates_the_protocol_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+
+        let ok = answer(&rt, hello(MIN_PROTOCOL_VERSION)).await;
+        assert!(matches!(ok.payload, FramePayload::Welcome { .. }));
+        assert_eq!(ok.protocol_version, MIN_PROTOCOL_VERSION);
+
+        let newer = answer(&rt, hello(PROTOCOL_VERSION + 1)).await;
+        assert_eq!(error_code(&newer), "protocol_too_new");
+
+        if MIN_PROTOCOL_VERSION > 0 {
+            let older = answer(&rt, hello(MIN_PROTOCOL_VERSION - 1)).await;
+            assert_eq!(error_code(&older), "protocol_too_old");
         }
     }
 

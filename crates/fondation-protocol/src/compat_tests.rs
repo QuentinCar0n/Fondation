@@ -1,4 +1,4 @@
-//! Compatibility with peers of another version: unknown tags.
+//! Compatibility with peers of another version: unknown tags and protocol negotiation.
 
 use super::*;
 
@@ -57,4 +57,21 @@ fn whole_frame_with_an_unknown_payload_still_decodes() {
     let decoded = WireFrame::decode(&wire).unwrap();
     assert_eq!(decoded.request_id, Some(9));
     assert_eq!(decoded.payload, FramePayload::Unknown);
+}
+
+#[test]
+fn protocol_negotiation_bounds() {
+    assert_eq!(negotiate_protocol(PROTOCOL_VERSION), Ok(PROTOCOL_VERSION));
+    assert_eq!(
+        negotiate_protocol(MIN_PROTOCOL_VERSION),
+        Ok(MIN_PROTOCOL_VERSION)
+    );
+    let (code, msg) = negotiate_protocol(PROTOCOL_VERSION + 1).unwrap_err();
+    assert_eq!(code, "protocol_too_new");
+    assert!(msg.contains("Update Fondation on the Mac"));
+    if MIN_PROTOCOL_VERSION > 0 {
+        let (code, msg) = negotiate_protocol(MIN_PROTOCOL_VERSION - 1).unwrap_err();
+        assert_eq!(code, "protocol_too_old");
+        assert!(msg.contains("Update the app"));
+    }
 }

@@ -295,7 +295,6 @@ struct AppearanceSettingsPage: View {
                 SSwitch(isOn: $renderMath, label: "Render math")
             }
             .titleExtra { SResetIcon(renderMath != true, label: "Reset math rendering to default") { renderMath = true } }
-            .unwiredSetting("Messages do not typeset LaTeX yet.")
             SAdvanced {
                 SRow("Panel animations", "Set how fast panels open and close.") {
                     HStack(spacing: 12) {

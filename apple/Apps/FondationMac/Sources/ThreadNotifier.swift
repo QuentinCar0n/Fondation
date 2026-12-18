@@ -106,12 +106,12 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// A card in a bot's home thread: "<bot name> needs your OK" instead of the thread title.
+    /// A card in a bot's home thread: "<bot name> needs you" (FStatus word) instead of the thread title.
     static func botTitled(_ draft: NoticeDraft, bots: [Bot]) -> NoticeDraft {
         guard draft.category == .approval, let threadId = draft.threadId,
               let bot = bots.first(where: { $0.homeThreadId == threadId }) else { return draft }
         var d = draft
-        d.title = "\(bot.name) needs your OK"
+        d.title = FondationBotText.approvalTitle(botName: BotFace.titled(bot))
         return d
     }
 

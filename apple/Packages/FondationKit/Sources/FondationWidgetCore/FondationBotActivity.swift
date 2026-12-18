@@ -9,17 +9,9 @@ import Foundation
 
 /// Text of a bot state, the same on the Lock Screen, in the Dynamic Island and in notifications.
 public enum FondationBotText {
-    /// Daemon bot status (`crates/fondation-bots/src/model.rs`), unknown ones in plain words.
+    /// Daemon bot status (`crates/fondation-bots/src/model.rs`) as an FStatus word, unknown ones in plain words.
     public static func headline(_ status: String) -> String {
-        switch status {
-        case "idle": "Idle"
-        case "working": "Working"
-        case "waiting_approval": "Needs your OK"
-        case "paused": "Paused"
-        case "blocked": "Needs attention"
-        case "stopped": "Stopped"
-        default: humanized(status) ?? "Unknown"
-        }
+        FStatus(botStatus: status)?.label ?? humanized(status) ?? "Unknown"
     }
 
     /// `type · TextEdit`: the tool, then the short name of the app (last part of a bundle id).
@@ -34,22 +26,16 @@ public enum FondationBotText {
         ["working", "waiting_approval", "paused"].contains(status)
     }
 
+    /// FStatus symbol; unknown statuses read as at work.
     public static func symbol(_ status: String) -> String {
-        switch status {
-        case "waiting_approval": "hand.raised"
-        case "paused": "pause.circle"
-        case "blocked": "exclamationmark.octagon"
-        case "stopped": "stop.circle"
-        case "idle": "checkmark.circle"
-        default: "cursorarrow.motionlines"
-        }
+        (FStatus(botStatus: status) ?? .working).symbol
     }
 
     // MARK: Notifications
 
     public static func approvalTitle(botName: String) -> String {
         let name = botName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(name.isEmpty ? "Your bot" : name) needs your OK"
+        return "\(name.isEmpty ? "Your bot" : name) needs you"
     }
 
     /// Body of a bot card notification from the card title the daemon writes, `<tool> in <app>`

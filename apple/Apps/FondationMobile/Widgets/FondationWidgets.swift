@@ -104,17 +104,10 @@ struct AgentActivityView: View {
         .widgetURL(rows.first.flatMap { URL(string: "fondation://thread/\($0.threadId)") })
     }
 
-    /// Teintes T3 phaseTint ; monochromes en mode accentué ou verrouillé.
+    /// FStatus colors (amber for "Needs you" only); monochrome in accented or Lock Screen rendering.
     private func tint(_ phase: String) -> Color {
         if renderingMode != .fullColor { return .primary }
-        switch phase {
-        case "waiting_for_approval": return .orange
-        case "waiting_for_input": return .indigo
-        case "failed": return .red
-        case "completed": return .green
-        case "stale": return .secondary
-        default: return .blue
-        }
+        return FondationWidgetSnapshot.Agents.fStatus(phase)?.color ?? .secondary
     }
 }
 

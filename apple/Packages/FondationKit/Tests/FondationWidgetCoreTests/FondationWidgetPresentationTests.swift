@@ -60,13 +60,15 @@ import Testing
             .init(threadId: "3", title: "Lint", phase: "completed"),
         ])
         #expect(a.rows(at: t0).first?.title == "Deploy")
-        #expect(a.summary(at: t0, small: false) == "1 needs attention")
+        #expect(a.summary(at: t0, small: false) == "1 needs you")
         #expect(a.summary(at: t0, small: true) == "1 needs you")
         let later = a.rows(at: t0.addingTimeInterval(11 * 60))
         #expect(later.first { $0.threadId == "1" }?.phase == "stale")
         #expect(later.first { $0.threadId == "3" }?.phase == "completed")
-        #expect(FondationWidgetSnapshot.Agents.status("waiting_for_input") == "Input")
-        #expect(FondationWidgetSnapshot.Agents.status("waiting_for_approval") == "Approval")
+        #expect(FondationWidgetSnapshot.Agents.status("waiting_for_input") == "Needs you")
+        #expect(FondationWidgetSnapshot.Agents.status("waiting_for_approval") == "Needs you")
+        #expect(FondationWidgetSnapshot.Agents.status("stale") == "Out of date")
+        #expect(FondationWidgetSnapshot.Agents.status("running") == "Working")
         let out = FondationWidgetSnapshot.Agents(state: "signedOut", environment: "", updatedAt: t0, rows: [])
         #expect(out.emptyMessage == "Sign in to Fondation to see agents")
     }

@@ -19,8 +19,10 @@ on:
 permissions:
   contents: read
 
+# A branch with an open pull request gets a push run and a pull_request run of the same commit:
+# one group per branch keeps only the latest, so the scarce macOS runners build it once.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -40,6 +42,8 @@ jobs:
         run: shellcheck -x scripts/*.sh scripts/*/*.sh scripts/githooks/*
       - name: Source files stay under 1500 lines (scripts/check-file-size.sh)
         run: scripts/check-file-size.sh
+      - name: Debug-only test hooks stay out of Release (scripts/check-debug-hooks.sh)
+        run: scripts/check-debug-hooks.sh
       - name: actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.7
@@ -66,6 +70,9 @@ jobs:
 
   perf-budgets:
     name: Performance budgets (perf-budgets.toml)
+    # After the Rust job, not beside it: three macOS jobs at once often wait past the hosted
+    # runner retry window ("The job was not acquired by Runner of type hosted").
+    needs: rust
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     steps:
@@ -80,6 +87,8 @@ jobs:
         env:
           RUST_LOG: "off"
         run: target/release/fondationd bench --threads 1000 --idle-secs 30 --budgets perf-budgets.toml
+      # Informative until phase 1: fondationd still links fondation-automations and
+      # jumpspace-policy, so --strict would fail (audit ARC1, CI2).
       - name: Extension crates linked by fondationd (informative in phase 0)
         run: scripts/check-core-deps.sh
 
@@ -129,7 +138,7 @@ jobs:
   apple:
     name: Apple apps (unsigned)
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
@@ -159,6 +168,25 @@ jobs:
           xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile -configuration Debug \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd-ios" \
             CODE_SIGNING_ALLOWED=NO build
+      - name: FondationMobile unit tests (iOS simulator)
+        working-directory: apple/Apps/FondationMobile
+        run: |
+          # First available iPhone simulator of the newest iOS runtime on the runner.
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          rts = json.load(sys.stdin)["devices"]
+          ver = lambda k: [int(x) for x in re.search(r"\.iOS-(\d+)-(\d+)", k).groups()]
+          ios = sorted((k for k in rts if ".iOS-" in k), key=ver)
+          for rt in reversed(ios):
+              for d in rts[rt]:
+                  if d["name"].startswith("iPhone"):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no iPhone simulator on this runner")
+          ')"
+          echo "simulator $UDID"
+          xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobileTests -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-ios-sim" \
+            CODE_SIGNING_ALLOWED=NO test
 
   go:
     name: services/account (Go)

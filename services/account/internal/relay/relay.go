@@ -229,6 +229,10 @@ func (h *Hub) Stats() Stats {
 	}
 }
 
+// Draining reports whether Shutdown ran: the readiness probe then answers 503 so the ingress
+// stops sending new sockets to this replica.
+func (h *Hub) Draining() bool { return h.closing.Load() }
+
 // Shutdown tells every socket the relay is going away (close code 1001), so hosts and
 // devices reconnect at once to the next revision instead of waiting for a ping timeout.
 func (h *Hub) Shutdown() {
@@ -262,6 +266,9 @@ func NewHub(auth Authenticator, log zerolog.Logger) *Hub {
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  32 * 1024,
 			WriteBufferSize: 32 * 1024,
+			// Write buffers go back to a pool between writes: an idle socket (most of them)
+			// then holds no 32 KiB write buffer (relay-operations.md, sizing).
+			WriteBufferPool: &sync.Pool{},
 			// Native apps and the daemon send no Origin; browsers are not clients.
 			CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
 		},

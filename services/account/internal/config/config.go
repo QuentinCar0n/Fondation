@@ -44,6 +44,7 @@ type Config struct {
 	UpdatesBaseURL     string   // public Blob container holding the fondationd update manifest and artifacts (not wired yet)
 	MailTestDomain     string   // explicit test mode: addresses at this domain are kept in memory, never sent
 	MailTestKey        string   // bearer key for GET /v1/test/mailbox (Key Vault); test mode is off unless both are set
+	MetricsToken       string   // bearer key for GET /metrics; empty keeps /metrics open (scrape from inside the environment only)
 
 	// Fondation Connect (T3 "host space", held webhooks, activity push).
 	MaxHostsPerAccount int           // machines linked at once per account; 0 means the default
@@ -159,6 +160,7 @@ func Load() (Config, error) {
 		UpdatesBaseURL:     strings.TrimRight(env("UPDATES_BASE_URL", ""), "/"),
 		MailTestDomain:     strings.ToLower(strings.TrimPrefix(env("MAIL_TEST_DOMAIN", ""), "@")),
 		MailTestKey:        env("MAIL_TEST_KEY", ""),
+		MetricsToken:       env("METRICS_TOKEN", ""),
 		MaxHostsPerAccount: intEnv("MAX_HOSTS_PER_ACCOUNT", DefaultMaxHosts),
 		WebhookTTL:         time.Duration(intEnv("WEBHOOK_TTL_SECONDS", int(DefaultWebhookTTL/time.Second))) * time.Second,
 		WebhookMaxBody:     intEnv("WEBHOOK_MAX_BODY", DefaultWebhookMaxBody),

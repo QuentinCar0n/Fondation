@@ -6,6 +6,8 @@
 //!   ignorés de la source, avec leur taille.
 //! - `POST /api/projects/{id}/ignored-files/read` : contenu (base64) des fichiers cochés.
 //! - `POST /api/projects/{id}/ignored-files/write` : écrit ces fichiers dans le projet cible.
+//! - `GET  /api/project-repositories` : repository of each project (git top level and origin URL),
+//!   read by the iOS chat list to group projects by repository.
 //!
 //! Les chemins restent confinés à la racine du projet (pas de chemin absolu ni de `..`) et chaque
 //! fichier copié pèse au plus 1 Mo, comme T3 (au-delà la ligne est marquée "Over 1 MB").
@@ -41,6 +43,48 @@ pub fn clone_to_machine_router() -> Router<Arc<FondationRuntime>> {
             "/api/projects/{project_id}/ignored-files/write",
             post(api_write_files),
         )
+        .route("/api/project-repositories", get(api_project_repositories))
+}
+
+/// Repository of a project: the git top level that holds its folder and the origin URL. Both are
+/// `None` for a folder outside git.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ProjectRepository {
+    pub project_id: String,
+    pub repo_root: Option<String>,
+    pub remote_url: Option<String>,
+}
+
+/// Repository of the folder `root`, read with git.
+pub fn project_repository(project_id: &str, root: &Path) -> ProjectRepository {
+    let top = git_out(root, &["rev-parse", "--show-toplevel"]).filter(|s| !s.is_empty());
+    let remote = top
+        .as_ref()
+        .and_then(|_| git_out(root, &["remote", "get-url", "origin"]))
+        .filter(|s| !s.is_empty());
+    ProjectRepository {
+        project_id: project_id.to_string(),
+        repo_root: top,
+        remote_url: remote,
+    }
+}
+
+async fn api_project_repositories(
+    State(rt): State<Arc<FondationRuntime>>,
+) -> Result<Json<Vec<ProjectRepository>>, ApiErr> {
+    let projects = rt
+        .store
+        .list_projects()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    tokio::task::spawn_blocking(move || {
+        projects
+            .iter()
+            .map(|p| project_repository(&p.id, Path::new(&p.root_path)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 type ApiErr = (StatusCode, String);
@@ -254,6 +298,39 @@ mod tests {
             )
         );
         assert_eq!(remote_forms("/local/path"), (None, None));
+    }
+
+    #[test]
+    fn project_repository_reads_top_level_and_origin() {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(repo.path())
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        git(&["init", "-q"]);
+        git(&["remote", "add", "origin", "git@github.com:o/r.git"]);
+        let sub = repo.path().join("apps/web");
+        std::fs::create_dir_all(&sub).unwrap();
+        let r = project_repository("p1", &sub);
+        let top = std::fs::canonicalize(repo.path()).unwrap();
+        assert_eq!(r.project_id, "p1");
+        assert_eq!(
+            r.repo_root.map(|p| std::fs::canonicalize(p).unwrap()),
+            Some(top)
+        );
+        assert_eq!(r.remote_url.as_deref(), Some("git@github.com:o/r.git"));
+
+        let plain = tempfile::tempdir().unwrap();
+        let none = project_repository("p2", plain.path());
+        assert_eq!(none.repo_root, None);
+        assert_eq!(none.remote_url, None);
     }
 
     #[test]

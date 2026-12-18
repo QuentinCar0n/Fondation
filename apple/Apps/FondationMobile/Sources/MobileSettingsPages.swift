@@ -69,8 +69,10 @@ func msHostLabel(_ store: FondationStoreViewModel) -> String {
 
 struct MobileGeneralSettings: View {
     var store: FondationStoreViewModel? = nil
-    // Language and Project grouping are hidden (MobilePref.hiddenControls): the app ships in English
-    // only, and the daemon has no repository grouping. Their stored values are kept.
+    // Language is hidden (MobilePref.hiddenControls) until the app ships another language; its stored
+    // value is kept.
+    /// Read by the chat list grouped by project (MobileProjectGrouping.swift).
+    @AppStorage(MobilePref.projectGrouping.key) private var grouping = ProjectGrouping.default.rawValue
     @AppStorage(MobilePref.workingSection.key) private var workingSection = true
     @AppStorage("fondation.mobile.useLastProject") private var useLastProject = true
     /// Read by the composer field (MobileComposerPromptField) with a hardware keyboard.
@@ -99,6 +101,9 @@ struct MobileGeneralSettings: View {
                 MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
             if uiMode == .advanced {
+                MSSection("Project grouping", footer: "Applies when chats are grouped by project.") {
+                    MSChoiceGroup(options: ProjectGrouping.options.map { ($0.id, $0.label, $0.detail) }, selection: grouping) { grouping = $0 }
+                }
                 MSSection("Sidebar", footer: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
                     MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
                 }

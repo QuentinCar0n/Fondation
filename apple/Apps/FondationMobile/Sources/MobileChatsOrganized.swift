@@ -15,6 +15,8 @@ struct MobileChatsProjectSection: Identifiable {
     let project: Project
     let rows: [MobileListRowData]
     let lastActivityMs: Int64
+    /// Name of a group of several projects of one repository (Project grouping), nil for one project.
+    var title: String? = nil
     var id: String { project.id }
 }
 
@@ -35,7 +37,8 @@ struct MobileChatsSections {
     var isEmpty: Bool { (flat?.isEmpty ?? true) && (scoped?.rows.isEmpty ?? true) && pinned.isEmpty && chats.isEmpty && projects.isEmpty }
 
     @MainActor
-    init(_ model: MobileChatsListModel, shell: ShellSnapshot?, settled: [ThreadSummary], scope: String, query: String) {
+    init(_ model: MobileChatsListModel, shell: ShellSnapshot?, settled: [ThreadSummary], scope: String, query: String,
+         groups: MobileProjectGroups = MobileProjectGroups()) {
         // Working threads stay in their chat or project (status glyph), no separate Working shelf here.
         let all = model.active + model.working
         let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -50,7 +53,8 @@ struct MobileChatsSections {
         if scope != "all" {
             if let p = projects.first(where: { $0.id == scope }) {
                 let rs = rows(ThreadListOrder.active(all.map(\.thread)), .project)
-                scoped = MobileChatsProjectSection(project: p, rows: rs, lastActivityMs: rs.map(\.thread.updatedAtMs).max() ?? p.updatedAtMs)
+                scoped = MobileChatsProjectSection(project: p, rows: rs, lastActivityMs: rs.map(\.thread.updatedAtMs).max() ?? p.updatedAtMs,
+                                                   title: groups.name(of: p.id))
             }
             return
         }
@@ -58,9 +62,10 @@ struct MobileChatsSections {
         pinned = all.filter { $0.thread.pinned == true }.map { MobileChatRowMetrics.sized($0, .flat) }
         let organized = ThreadListOrder.organize(all.filter { $0.thread.pinned != true }.map(\.thread), projects: projects)
         chats = rows(organized.chats, .chats)
-        self.projects = organized.projects.map { g in
+        // Project grouping: the projects of one repository show as one section.
+        self.projects = groups.merge(organized.projects.map { g in
             MobileChatsProjectSection(project: g.project, rows: rows(g.threads, .project), lastActivityMs: g.lastActivityMs)
-        }
+        })
     }
 }
 
@@ -303,12 +308,13 @@ struct MobileProjectGroupRow: View {
 
     var body: some View {
         let p = section.project
+        let name = section.title ?? p.name
         let dot = Self.attention(section.rows)
         HStack(spacing: 0) {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(p.name).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     Text("\(section.rows.count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
@@ -319,7 +325,7 @@ struct MobileProjectGroupRow: View {
             }
             .buttonStyle(.plain)
             .disabled(onToggle == nil)
-            .accessibilityLabel([p.name, "\(section.rows.count) chats", dot?.label].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label].compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(onToggle == nil ? "" : (collapsed ? "Collapsed" : "Expanded"))
             .accessibilityAction(named: "Show all chats") { onOpen?() }
             .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract

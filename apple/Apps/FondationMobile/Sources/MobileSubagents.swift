@@ -189,7 +189,7 @@ struct MobileBackgroundWorkSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 }
 
@@ -237,7 +237,7 @@ struct MobileSubagentBar: View {
                 Button { inspecting = true } label: {
                     Text("Work").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                         .padding(.horizontal, 16).frame(height: 44)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .background(Capsule().fill(T3M.overlay.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .sheet(isPresented: $inspecting) {
@@ -247,7 +247,7 @@ struct MobileSubagentBar: View {
                     Button { MobileSubagents.open(pid, store: store, embedded: embedded) } label: {
                         Text("Open parent").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                             .padding(.horizontal, 16).frame(height: 44)
-                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .background(Capsule().fill(T3M.overlay.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
                 }

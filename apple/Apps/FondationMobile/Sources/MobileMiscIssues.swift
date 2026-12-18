@@ -934,7 +934,7 @@ struct MobileIssueDetailScreen: View {
                     }
                     .font(.scaled(13, weight: .medium)).foregroundStyle(audience == "internal" ? T3M.warning : T3M.fg)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(T3M.overlay.opacity(0.08), in: Capsule())
                 }
                 .accessibilityLabel("Comment audience")
                 .accessibilityValue(audience == "internal" ? "Internal note" : "Reply to customer")

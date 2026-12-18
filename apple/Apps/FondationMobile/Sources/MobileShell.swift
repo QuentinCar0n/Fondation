@@ -202,7 +202,7 @@ struct MobileShellView: View {
             }
         }
         .background(T3.canvas(scheme).ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .tint(T3M.primary)
         // [ios-screens] Fil dans l'inspecteur iPad (MobileScreensIPadInspectorThread.swift).
         .task(id: dockedInspector) {

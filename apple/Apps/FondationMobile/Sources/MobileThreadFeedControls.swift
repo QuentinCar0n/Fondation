@@ -23,8 +23,8 @@ struct MobileFeedHistoryButton: View {
             }
             .foregroundStyle(T3M.fg)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
-            .overlay(Capsule().stroke(Color.white.opacity(0.06), lineWidth: 1))
+            .background(Capsule().fill(T3M.overlay.opacity(0.08)))
+            .overlay(Capsule().stroke(T3M.overlay.opacity(0.06), lineWidth: 1))
         }
         .buttonStyle(.plain)
         .disabled(loading)

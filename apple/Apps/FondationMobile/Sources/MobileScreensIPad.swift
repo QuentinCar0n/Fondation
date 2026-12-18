@@ -34,7 +34,7 @@ struct MobileScreensPaneDivider: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(dragging ? T3M.primary : T3.hex(0x2A2A2A))
+            Rectangle().fill(dragging ? T3M.primary : T3M.chipStrong)
                 .frame(width: dragging ? 2 : 1 / UIScreen.main.scale)
         }
         .frame(width: 44)
@@ -92,7 +92,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
                 .frame(maxWidth: 430)
             } else {
                 VStack(spacing: 12) {
-                    Image(systemName: "sidebar.left").font(.scaled(34)).foregroundStyle(T3.hex(0x5A5A5A))
+                    Image(systemName: "sidebar.left").font(.scaled(34)).foregroundStyle(T3M.tertiary)
                         .accessibilityHidden(true)
                     Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
@@ -164,7 +164,7 @@ struct MobileScreensIPadChatsSplit<Sidebar: View, Detail: View>: View {
                             sidebar()
                         }
                         .frame(width: MobileScreensIPad.sidebarWidth)
-                        .overlay(alignment: .trailing) { Rectangle().fill(T3.hex(0x222222)).frame(width: 1 / UIScreen.main.scale) }
+                        .overlay(alignment: .trailing) { Rectangle().fill(T3M.border).frame(width: 1 / UIScreen.main.scale) }
                         .transition(.move(edge: .leading))
                     }
                     detail()
@@ -463,7 +463,7 @@ struct MobileScreensRenderFailureView: View {
                 } label: {
                     Text(copied ? "Copied" : "Copy details").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
                         .padding(.horizontal, 18).padding(.vertical, 11)
-                        .background(T3.hex(0x1F1F1F), in: Capsule())
+                        .background(T3M.chip, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy details")

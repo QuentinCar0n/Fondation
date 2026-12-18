@@ -129,7 +129,7 @@ struct MobileScreensInspectorThreadView: View {
                 Spacer(minLength: 32)
                 Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.scaled(15)).foregroundStyle(T3M.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case "assistant_message":
             MarkdownView(item.kind.text ?? "", fontSize: 15)
@@ -176,7 +176,7 @@ struct MobileScreensInspectorThreadFullscreenHost: ViewModifier {
                                               set: { state.fullscreenId = $0?.id })) { item in
             MobileScreensInspectorThreadView(store: store, threadId: item.id,
                                              presentation: .fullscreen(onClose: { state.fullscreenId = nil }))
-                .preferredColorScheme(.dark)
+                .mobileColorScheme()
         }
     }
 }

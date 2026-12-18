@@ -334,7 +334,7 @@ struct MobileThreadBAgentsSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 
     /// Branche du fil enfant quand elle diffère de celle du fil parent.
@@ -439,7 +439,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
                         Button { Task { await load() } } label: {
                             Text("Refresh").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
                                 .padding(.horizontal, 16).frame(height: 40)
-                                .background(Capsule().fill(Color.white.opacity(0.08)))
+                                .background(Capsule().fill(T3M.overlay.opacity(0.08)))
                         }
                         .buttonStyle(.plain)
                         .disabled(pending)
@@ -455,7 +455,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .task { await load() }
     }
 

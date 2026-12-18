@@ -149,7 +149,7 @@ struct MobileInstructionsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 }
 
@@ -341,7 +341,7 @@ struct MobileModelPicker: View {
             }
         }
         .frame(width: 252)
-        .background(scheme == .dark ? T3.hex(0x161616) : T3.hex(0xFFFFFF))
+        .background(scheme == .dark ? T3M.popover : T3.hex(0xFFFFFF))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.fg(scheme).opacity(0.1), lineWidth: 1))
         .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
@@ -1076,7 +1076,7 @@ struct MobileThreadSettingsSheet: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: 18, style: .continuous),
-                             fallback: T3M.groupedCard, border: T3.hex(0x3A3A3A))
+                             fallback: T3M.groupedCard, border: T3M.control)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Selected model: \(opt?.label ?? selected ?? "none"), \(opt?.groupName ?? ""), \(effortTitle)")
     }
@@ -1295,7 +1295,7 @@ struct MobileThreadSettingsSheet: View {
         }
         .presentationDetents(minimal ? [.medium, .large] : [.large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .onAppear {
             // [threads-B] onAppear runs again when the sheet redraws: initialize once, or every
             // collapse tap was reset at once (provider groups never opened or closed).
@@ -1355,7 +1355,7 @@ struct MobileThreadSettingsSheet: View {
                     .font(.scaled(19, weight: .medium))
                     .foregroundStyle(favoritesOnly || providerFilter != nil || showLegacy ? T3M.primary : T3M.fg)
                     .frame(width: 48, height: 48)
-                    .mobileComposerGlass(Circle(), fallback: T3.hex(0x2A2A2A), border: T3.hex(0x3A3A3A))
+                    .mobileComposerGlass(Circle(), fallback: T3M.chipStrong, border: T3M.control)
             }
             .accessibilityLabel("Model filters")
             HStack(spacing: 8) {
@@ -1378,7 +1378,7 @@ struct MobileThreadSettingsSheet: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 48)
-            .mobileComposerGlass(Capsule(), fallback: T3.hex(0x2A2A2A), border: T3.hex(0x3A3A3A))
+            .mobileComposerGlass(Capsule(), fallback: T3M.chipStrong, border: T3M.control)
         }
         .padding(.horizontal, 28)
         .padding(.top, 8)

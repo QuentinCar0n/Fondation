@@ -148,7 +148,7 @@ struct MobileThreadOutboxRows: View {
             Text(m.text)
                 .font(.scaled(16)).foregroundStyle(T3M.fg)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(T3.hex(0x262626), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(T3M.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(T3M.muted.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .opacity(0.76)

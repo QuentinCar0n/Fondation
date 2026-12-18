@@ -109,13 +109,13 @@ struct MobileScreensUploadChips: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(T3M.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(item.failed != nil ? T3M.danger : .clear, lineWidth: 2))
         }
         ForEach(0..<queue.preparing, id: \.self) { _ in
             ProgressView().controlSize(.mini)
                 .frame(width: 24, height: 24)
-                .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(T3M.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityElement()
                 .accessibilityLabel("Preparing pasted image")
         }

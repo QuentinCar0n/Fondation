@@ -233,7 +233,7 @@ private struct MSPreviewRow: View {
         switch id {
         case "projectIcon":
             Text(thread.project).font(.scaled(9, weight: .bold)).foregroundStyle(T3M.sky)
-                .frame(width: 20, height: 18).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                .frame(width: 20, height: 18).background(T3M.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
         case "title": Text(thread.title).font(.scaled(16)).lineLimit(titleLines)
         case "time": Spacer(minLength: 4); status
         case "environment":

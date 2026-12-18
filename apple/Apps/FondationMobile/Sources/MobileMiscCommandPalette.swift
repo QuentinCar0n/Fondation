@@ -206,7 +206,7 @@ struct MobileCommandPalette: View {
                     }
                 }
                 .frame(width: min(600, geo.size.width - 32), height: min(520, geo.size.height - 80))
-                .background(T3.hex(0x161616).opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .background(T3M.popover.opacity(0.92), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .mobilePaletteGlass()
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3M.border, lineWidth: 1))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -230,7 +230,7 @@ struct MobileCommandPalette: View {
                         Group {
                             if let m = item.monogram {
                                 Text(m).font(.scaled(10, weight: .bold)).foregroundStyle(T3M.fg)
-                                    .frame(width: 20, height: 20).background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .frame(width: 20, height: 20).background(T3M.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                             } else {
                                 Image(systemName: item.icon).font(.scaled(17)).foregroundStyle(selected ? T3M.fg : T3M.muted)
                             }
@@ -257,7 +257,7 @@ struct MobileCommandPalette: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 4)
             .frame(minHeight: 44)
-            .background(selected ? Color.white.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(selected ? T3M.overlay.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
@@ -316,7 +316,7 @@ extension View {
     @ViewBuilder
     func mobilePaletteGlass() -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.tint(T3.hex(0x161616).opacity(0.2)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            self.glassEffect(.regular.tint(T3M.popover.opacity(0.2)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else {
             self
         }

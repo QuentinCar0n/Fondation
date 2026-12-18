@@ -634,9 +634,9 @@ struct MobileGlassSegments: View {
     @ViewBuilder
     private func selectedPill(glass: Bool) -> some View {
         if #available(iOS 26.0, *), glass {
-            Capsule().fill(Color.white.opacity(0.06)).glassEffect(.regular.interactive(), in: Capsule())
+            Capsule().fill(T3M.overlay.opacity(0.06)).glassEffect(.regular.interactive(), in: Capsule())
         } else {
-            Capsule().fill(Color.white.opacity(0.14))
+            Capsule().fill(T3M.overlay.opacity(0.14))
         }
     }
 }

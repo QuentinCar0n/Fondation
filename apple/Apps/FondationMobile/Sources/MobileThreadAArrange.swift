@@ -466,7 +466,7 @@ struct MobileThreadArrangementSheet: View {
             .scrollDisabled(drag != nil)
         }
         .background(T3M.screen.ignoresSafeArea())
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .alert("Could not move thread", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure ?? "") }

@@ -168,11 +168,11 @@ private struct MobileThreadConnectionStatusBody: View {
             VStack(spacing: 6) {
                 Button { retry() } label: {
                     HStack(spacing: 5) {
-                        if retrying { ProgressView().controlSize(.mini).tint(.black) }
-                        Text(retrying ? "Retrying" : "Retry").font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                        if retrying { ProgressView().controlSize(.mini).tint(T3M.inverseFg) }
+                        Text(retrying ? "Retrying" : "Retry").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.inverseFg)
                     }
                     .padding(.horizontal, 12).frame(minWidth: 92, minHeight: 30)
-                    .background(Capsule().fill(Color.white))
+                    .background(Capsule().fill(T3M.fg))
                 }
                 .buttonStyle(.plain)
                 .disabled(retrying)

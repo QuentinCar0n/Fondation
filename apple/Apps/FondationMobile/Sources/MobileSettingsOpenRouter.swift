@@ -63,7 +63,7 @@ struct MSOpenRouterSignIn: View {
                     Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").font(.scaled(15, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .foregroundStyle(Color.black)
+                .foregroundStyle(T3M.inverseFg)
                 .background(T3M.fg, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
             }
             .buttonStyle(.plain)

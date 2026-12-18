@@ -31,6 +31,14 @@ import Testing
         #expect(MobilePref.replyScale(baseFontSize: 2) == 11.0 / 16)
     }
 
+    @Test func colorSchemeIsDarkByDefaultAndSystemFollowsTheDevice() {
+        #expect(MobilePref.colorScheme(MobilePref.defaultColorScheme) == .dark)
+        #expect(MobilePref.colorScheme("light") == .light)
+        #expect(MobilePref.colorScheme("dark") == .dark)
+        #expect(MobilePref.colorScheme("system") == nil)
+        #expect(MobilePref.colorScheme("") == .dark)
+    }
+
     // MARK: Writers and readers share one constant (UI audit iOS #7)
 
     /// Swift sources of the iOS app, or nil when the tests run without the app checkout.

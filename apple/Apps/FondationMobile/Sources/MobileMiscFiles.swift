@@ -1005,7 +1005,7 @@ struct MobilePDFPreview: View {
                         .font(.scaled(14)).foregroundStyle(wrong ? T3M.danger : T3M.muted)
                     MobileScreensSecretField(placeholder: "File password", text: $password, onSubmit: unlock) // [ios-screens] SecretTextInput
                         .padding(.leading, 10)
-                        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                        .background(T3M.overlay.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                     Button("Unlock", action: unlock).buttonStyle(.borderedProminent).disabled(password.isEmpty)
                 }
                 .padding(32).frame(maxWidth: 360, maxHeight: .infinity)
@@ -1048,7 +1048,7 @@ enum MobileHTMLText {
                                                documentAttributes: nil),
               ns.length > 0 else { return nil }
         let m = NSMutableAttributedString(attributedString: ns)
-        m.addAttribute(.foregroundColor, value: UIColor(white: 0.96, alpha: 1), range: NSRange(location: 0, length: m.length))
+        m.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(location: 0, length: m.length))
         return try? AttributedString(m, including: \.uiKit)
     }
 }
@@ -1283,7 +1283,7 @@ struct MobileZipArchiveView: View {
                             .accessibilityLabel("Clear filter")
                     }
                 }
-                .padding(8).background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                .padding(8).background(T3M.overlay.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                 .padding(.horizontal, 16).padding(.bottom, 6)
             }
             if zip.entries.isEmpty {

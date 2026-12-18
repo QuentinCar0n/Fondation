@@ -184,7 +184,7 @@ struct MobileDraftBranchSheet: View {
             }
         }
         .padding(.horizontal, 10).frame(height: 36)
-        .background(T3.hex(0x1F1F1F), in: Capsule())
+        .background(T3M.chip, in: Capsule())
         .padding(.horizontal, 16).padding(.top, 6)
     }
 

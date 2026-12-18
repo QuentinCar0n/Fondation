@@ -12,6 +12,8 @@ struct MobileAppearanceSettings: View {
     @AppStorage("fondation.mobile.theme") private var theme = "fondation"
     @AppStorage("fondation.mobile.themeLight") private var themeLight = "fondation"
     @AppStorage("fondation.mobile.themeDark") private var themeDark = "fondation"
+    /// Read by every screen (`mobileColorScheme()`, MobileColors.swift).
+    @AppStorage(MobilePref.colorScheme.key) private var scheme = MobilePref.defaultColorScheme
     /// Read by the timeline (`timelineReplyScale`, set at the root).
     @AppStorage(MobilePref.baseFontSize.key) private var baseFontSize = MobilePref.defaultBaseFontSize
     /// Read by the terminal screen, which also changes it with a pinch.
@@ -26,16 +28,16 @@ struct MobileAppearanceSettings: View {
     /// Les anciens identifiants (fondation, chat, grove, ocean, ember, iris) restent valides par alias.
     static let themes: [AccentPalette] = AccentPalette.all
 
-    // Hidden until the app can apply them (values kept in UserDefaults): Color scheme (the app is dark
-    // only: T3M colors and many surfaces are dark constants), Font and Monospace font (not bundled),
+    // Hidden until the app can apply them (values kept in UserDefaults): Font and Monospace font (not bundled),
     // Render math (formulas show as TeX text), Code font size (code blocks keep their size), and Tool
     // calls in chat (the timeline has no tool-call filter). Word break now drives the diff panel's
-    // wrapping (SharedPrefs.wordWrap). Accent palettes no longer offer "light mode only".
+    // wrapping (SharedPrefs.wordWrap).
     var body: some View {
         MSPage(spacing: 21) {
             MobileThemePicker(store: store)
-            // Plan, 3.3 : Theme et Text size en mode simple, le reste en mode avancé.
+            // Plan, 3.3 : Theme, Color scheme et Text size en mode simple, le reste en mode avancé.
             if uiMode == .advanced { MobileWorkingIndicatorPicker(store: store) }
+            MSColorSchemePicker(scheme: $scheme)
             if uiMode == .advanced {
                 VStack(alignment: .leading, spacing: 12) {
                     MSHeader("Accent palettes")
@@ -45,6 +47,11 @@ struct MobileAppearanceSettings: View {
                                         lightSelected: AccentPalette.canonicalID(themeLight) == t.id,
                                         darkSelected: AccentPalette.canonicalID(themeDark) == t.id) {
                                 theme = t.id; themeLight = t.id; themeDark = t.id
+                            }
+                            // T3 themeHalves: one palette for light, another for dark (AccentStore).
+                            .contextMenu {
+                                Button("Use for light mode only", systemImage: "sun.max") { themeLight = t.id }
+                                Button("Use for dark mode only", systemImage: "moon") { themeDark = t.id }
                             }
                         }
                     }
@@ -96,7 +103,7 @@ struct MSThemeCard: View {
                 AccentPalettePreview(light: palette.light, dark: palette.dark)
                     .frame(height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(T3M.overlay.opacity(0.08), lineWidth: 1))
                 HStack(spacing: 6) {
                     Circle().fill(T3.hex(palette.light)).frame(width: 10, height: 10)
                     Circle().fill(T3.hex(palette.dark)).frame(width: 10, height: 10)

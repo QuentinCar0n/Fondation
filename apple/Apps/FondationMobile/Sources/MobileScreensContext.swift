@@ -92,7 +92,7 @@ struct MobileScreensContextSheet: View {
         case "terminal":
             ScrollView(.horizontal) {
                 Text(r.text ?? "").font(.scaled(13, design: .monospaced)).textSelection(.enabled)
-                    .foregroundStyle(T3M.fg).padding(12)
+                    .foregroundStyle(Color(white: 0.92)).padding(12)
             }
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
         case "review-comment":

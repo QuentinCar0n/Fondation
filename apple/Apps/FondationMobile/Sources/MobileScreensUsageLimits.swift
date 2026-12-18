@@ -258,7 +258,7 @@ struct MobileScreensUsageLimits: View {
                         Task { await load() }
                     } label: {
                         Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
-                            .padding(.horizontal, 20).frame(height: 36).background(Color.white.opacity(0.1), in: Capsule())
+                            .padding(.horizontal, 20).frame(height: 36).background(T3M.overlay.opacity(0.1), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -551,7 +551,7 @@ struct MobileLimitBar: View {
                     .overlay(shape.fill(LinearGradient(colors: [accent.opacity(0.55), accent.opacity(0.38)], startPoint: .leading, endPoint: .trailing)))
                     .frame(width: width * fill * (shown ? 1 : 0))
                 if let pace {
-                    Capsule().fill(Color.white.opacity(0.9)).frame(width: 2, height: 20)
+                    Capsule().fill(T3M.fg.opacity(0.9)).frame(width: 2, height: 20)
                         .offset(x: min(width - 2, max(0, width * pace - 1)))
                 }
                 HStack(spacing: 6) {
@@ -768,10 +768,10 @@ struct MobileLimitsSkeleton: View {
                 }
             }
         }
-        .foregroundStyle(Color.white.opacity(0.07))
+        .foregroundStyle(T3M.overlay.opacity(0.07))
         .overlay {
             GeometryReader { geo in
-                LinearGradient(colors: [.clear, .white.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.clear, T3M.overlay.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(width: geo.size.width * 0.6)
                     .offset(x: phase * geo.size.width * 1.3)
                     .blendMode(.plusLighter)

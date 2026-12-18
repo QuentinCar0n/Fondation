@@ -546,7 +546,7 @@ struct MobileAttachmentChip: View {
             .buttonStyle(MobileChipPressStyle())
             .accessibilityLabel(accessibilityText)
             .accessibilityHint(failed ?? "")
-            .overlay(shape.strokeBorder(failed != nil ? T3M.danger.opacity(0.85) : Color.white.opacity(0.10), lineWidth: failed != nil ? 1.5 : 1))
+            .overlay(shape.strokeBorder(failed != nil ? T3M.danger.opacity(0.85) : T3M.overlay.opacity(0.10), lineWidth: failed != nil ? 1.5 : 1))
             .overlay(alignment: .topTrailing) { removeButton }
     }
 

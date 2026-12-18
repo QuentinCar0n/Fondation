@@ -168,7 +168,7 @@ private struct MobileToastOverlay: View {
         }
         .padding(.bottom, 96)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 }
 
@@ -225,7 +225,7 @@ struct MobileToastView: View {
         .padding(.vertical, toast.message == nil ? 4 : 10)
         .frame(minHeight: 48)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(T3M.overlay.opacity(0.08), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
         .padding(.horizontal, 16)
         .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 20 { onClose() } })

@@ -82,10 +82,10 @@ struct MobileBotIssueCard: View {
                 if let icon { Image(systemName: icon).font(.scaled(12, weight: .bold)) }
                 Text(title).font(.scaled(14, weight: .semibold))
             }
-            .foregroundStyle(prominent ? Color.black : T3M.fg)
+            .foregroundStyle(prominent ? T3M.inverseFg : T3M.fg)
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .background(Capsule().fill(prominent ? Color.white : T3M.fg.opacity(0.1)))
+            .background(Capsule().fill(prominent ? T3M.fg : T3M.fg.opacity(0.1)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -168,9 +168,9 @@ struct MobileBotFixSheet: View {
             Button(action: onTryAgain) {
                 Text("Try again")
                     .font(.scaled(17, weight: .semibold))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(T3M.inverseFg)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.white, in: Capsule())
+                    .background(T3M.fg, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)

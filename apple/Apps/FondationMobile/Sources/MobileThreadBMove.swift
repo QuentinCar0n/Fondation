@@ -203,7 +203,7 @@ struct MobileThreadBHandoffCard: View {
                 if let icon { Image(systemName: icon).font(.scaled(12, weight: .semibold)) }
                 Text(label).font(.scaled(14, weight: .semibold))
             }
-            .foregroundStyle(.black).frame(height: 34).padding(.horizontal, 14)
+            .foregroundStyle(T3M.inverseFg).frame(height: 34).padding(.horizontal, 14)
             .background(T3M.fg, in: Capsule())
         }
         .buttonStyle(.plain).disabled(loading)

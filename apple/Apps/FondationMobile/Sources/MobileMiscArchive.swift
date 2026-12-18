@@ -105,7 +105,7 @@ struct MobileArchivedThreadsScreen: View {
     private func projectLabel(_ g: Group) -> some View {
         HStack(spacing: 10) {
             Text(g.monogram).font(.scaled(10, weight: .bold)).foregroundStyle(T3M.fg)
-                .frame(width: 18, height: 18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(width: 18, height: 18).background(T3M.overlay.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             Text(g.projectName.uppercased()).font(.scaled(12, weight: .medium)).tracking(0.5).foregroundStyle(T3M.muted)
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
@@ -125,7 +125,7 @@ struct MobileArchivedThreadsScreen: View {
         return HStack(spacing: MSMetrics.iconGap) {
             Image(systemName: "archivebox.fill").font(.scaled(14)).foregroundStyle(T3M.muted)
                 .frame(width: MSMetrics.appIcon, height: MSMetrics.appIcon)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: MSMetrics.appIconRadius, style: .continuous))
+                .background(T3M.overlay.opacity(0.06), in: RoundedRectangle(cornerRadius: MSMetrics.appIconRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(t.title).font(.scaled(16, weight: .bold)).lineLimit(1)

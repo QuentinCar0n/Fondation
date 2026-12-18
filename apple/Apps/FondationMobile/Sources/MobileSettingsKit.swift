@@ -99,7 +99,7 @@ struct MSHeader: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+        Text(loc: text).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
             .padding(.horizontal, m.textInset)
             .accessibilityAddTraits(.isHeader)
     }
@@ -111,7 +111,7 @@ struct MSNote: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(MSType.footnote).foregroundStyle(T3M.muted)
+        Text(loc: text).font(MSType.footnote).foregroundStyle(T3M.muted)
             .lineSpacing(19 - 16.7)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, m.textInset)
@@ -146,7 +146,7 @@ struct MSSection<Content: View, Trailing: View>: View {
                 HStack(spacing: 12) {
                     HStack(spacing: 6) {
                         if let titleIcon { Image(systemName: titleIcon).font(.scaled(13, weight: .semibold)).foregroundStyle(.secondary) }
-                        Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
+                        Text(loc: title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
@@ -162,7 +162,7 @@ struct MSSection<Content: View, Trailing: View>: View {
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let footer {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(footer).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(loc: footer).font(MSType.footnote).foregroundStyle(T3M.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     // Section sans titre : le bouton (i) suit le pied.
                     if title == nil, let info { MSInfoButton(title: footer, text: info) }
@@ -187,7 +187,7 @@ struct MSInfoButton: View {
         .padding(.vertical, -8)
         .accessibilityLabel("About \(title)")
         .popover(isPresented: $shown) {
-            Text(text).font(MSType.footnote).foregroundStyle(T3M.fg)
+            Text(loc: text).font(MSType.footnote).foregroundStyle(T3M.fg)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(idealWidth: 300, alignment: .leading)
                 .padding(16)
@@ -242,18 +242,18 @@ struct MSRowLayout<Accessory: View>: View {
             }
             // Hauteurs de ligne T3 : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(MSType.body).foregroundStyle(danger ? T3M.danger : T3M.fg)
+                Text(loc: label).font(MSType.body).foregroundStyle(danger ? T3M.danger : T3M.fg)
                     .lineSpacing(MSType.bodyLineSpacing).padding(.vertical, 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let description {
-                    Text(description).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(loc: description).font(MSType.footnote).foregroundStyle(T3M.muted)
                         .lineSpacing(2.3).padding(.vertical, 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let detail {
-                Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text(loc: detail).font(MSType.footnote).foregroundStyle(T3M.muted)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .trailing)
             }
@@ -436,7 +436,7 @@ struct MSTextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
+            Text(loc: label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
                 .padding(.horizontal, 20)
                 .contentShape(Rectangle())
@@ -523,7 +523,7 @@ struct MSMenuCheck: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            if on { Label(title, systemImage: "checkmark") } else { Text(title) }
+            if on { Label { Text(loc: title) } icon: { Image(systemName: "checkmark") } } else { Text(loc: title) }
         }
     }
 }

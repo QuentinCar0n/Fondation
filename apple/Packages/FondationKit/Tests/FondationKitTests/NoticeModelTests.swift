@@ -280,6 +280,14 @@ struct NoticeSourceTests {
         #expect(c.drafts.map(\.threadId) == ["b"])
     }
 
+    @Test func newThreadAlreadyWaitingNotifies() {
+        var w = NoticeThreadWatcher()
+        _ = w.update([st("a", "idle")])
+        let c = w.update([st("a", "idle"), st("b", "awaiting_input", approvals: 1, req: "approval"), st("c", "failed")])
+        #expect(c.drafts.map(\.threadId) == ["b"])
+        #expect(c.drafts.first?.category == .approval)
+    }
+
     @Test func restartedRunResolvesFailure() {
         var w = NoticeThreadWatcher()
         _ = w.update([st("a", "failed")])

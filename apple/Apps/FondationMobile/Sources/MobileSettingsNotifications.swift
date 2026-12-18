@@ -167,7 +167,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 if n.category == .approval, n.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) != true {
                     n = await MSNotificationActions.bindApproval(n, base: store.baseURL)
                 }
-                nc.submit(n)
+                let decision = nc.submit(n)
+                // Category and outcome only, never the text: why a notice did or did not alert.
+                AccountRelayTunnel.appendDiagnostic("[notice] \(n.category) \(decision.reason) \(decision.surfaces.map(\.rawValue).sorted())")
             }
         }
         await checkPullRequests(store)
@@ -296,7 +298,20 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         return onScreen ? [] : [.list]
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        // UIKit updates its app snapshot when this completes and asserts off the main thread. The
+        // async form of this method completed on a background thread: a tap on a notification
+        // crashed the app (E2E C5). Answer first, then complete on the main thread.
+        let done = MainThreadCompletion(completionHandler)
+        let answer = ImmutableResponse(value: response)
+        Task {
+            await self.respond(to: answer.value)
+            await MainActor.run { done.call() }
+        }
+    }
+
+    private nonisolated func respond(to response: UNNotificationResponse) async {
         let action = response.actionIdentifier
         let info = response.notification.request.content.userInfo
         // [notices] Approve / Deny / Allow on an actionable notice: answered once, everywhere.
@@ -716,4 +731,17 @@ struct MobileSettingsNotifications: View {
             if !ok { Task { @MainActor in error = ("Couldn't open Settings", "Open system Settings to disable notifications for Fondation.") } }
         }
     }
+}
+
+/// UNNotificationResponse is an immutable value object that the SDK does not mark Sendable.
+private struct ImmutableResponse: @unchecked Sendable {
+    let value: UNNotificationResponse
+}
+
+/// A UIKit completion handler carried to the main actor. UIKit hands it over on the main thread and
+/// it is called there once.
+private struct MainThreadCompletion: @unchecked Sendable {
+    private let body: () -> Void
+    init(_ body: @escaping () -> Void) { self.body = body }
+    @MainActor func call() { body() }
 }

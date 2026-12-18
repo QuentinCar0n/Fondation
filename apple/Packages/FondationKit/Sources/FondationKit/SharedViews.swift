@@ -1074,6 +1074,7 @@ struct TimelineAssistantMessageRow: View {
     #if os(iOS)
     /// [chat-ui] iPhone : corps de réponse en 16 pt qui suit Dynamic Type (14 pt fixe était petit sur téléphone).
     @ScaledMetric(relativeTo: .body) private var mobileFontSize: CGFloat = 16
+    @Environment(\.timelineReplyScale) private var replyScale
     #endif
 
     /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
@@ -1081,7 +1082,7 @@ struct TimelineAssistantMessageRow: View {
 
     private var fontSize: CGFloat {
         #if os(iOS)
-        return mobile ? mobileFontSize : 14
+        return mobile ? (mobileFontSize * replyScale).rounded() : 14
         #else
         return 14
         #endif

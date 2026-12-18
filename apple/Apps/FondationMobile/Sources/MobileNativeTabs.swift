@@ -563,11 +563,6 @@ struct MobileSettingsTab: View {
 struct MobileSettingsPage: View {
     @Bindable var store: FondationStoreViewModel
     let title: String
-    @AppStorage("fondation.mobile.haptics") private var haptics = true
-    @AppStorage("fondation.mobile.confirmSettle") private var confirmSettle = false
-    @AppStorage("fondation.mobile.showBranch") private var showBranch = true
-    @AppStorage("fondation.mobile.showMachine") private var showMachine = true
-    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
 
     var body: some View {
         Group {
@@ -580,51 +575,6 @@ struct MobileSettingsPage: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-    }
-
-    private var form: some View {
-        Form {
-            switch title {
-            case "General":
-                Toggle("Haptics", isOn: $haptics)
-                Toggle("Confirm before settling", isOn: $confirmSettle)
-            case "Thread rows":
-                Toggle("Branch", isOn: $showBranch)
-                Toggle("Machine", isOn: $showMachine)
-            case "Keyboard":
-                Toggle("Return sends", isOn: $enterSends)
-            case "Voice":
-                LabeledContent("Dictation", value: "On-device speech recognition")
-            case "Projects":
-                ForEach(store.shell?.projects ?? []) { p in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.name)
-                        Text(p.rootPath).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-            case "Archive":
-                if store.settledThreads.isEmpty { Text("No settled threads").foregroundStyle(T3M.muted) }
-                ForEach(store.settledThreads) { t in
-                    HStack {
-                        Text(t.title).lineLimit(1)
-                        Spacer()
-                        Button("Un-settle") { Task { await store.settleThread(t.id, settled: false) } }
-                            .buttonStyle(.borderless)
-                    }
-                }
-            case "About":
-                LabeledContent("App", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
-                if let env = store.shell?.environment {
-                    LabeledContent("Server", value: env.daemonVersion)
-                    LabeledContent("Host", value: env.hostname)
-                }
-            default:
-                Text("Nothing to configure here yet.").foregroundStyle(T3M.muted)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
-        .task { if title == "Archive" { await store.refreshSettledThreads() } }
     }
 }
 

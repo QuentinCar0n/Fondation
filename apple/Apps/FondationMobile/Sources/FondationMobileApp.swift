@@ -30,8 +30,11 @@ struct FondationMobileApp: App {
     /// [ios-parity2] Raccourcis de l'icône (Quick Actions) choisis à froid ou à chaud.
     @UIApplicationDelegateAdaptor(MobileShortcutAppDelegate.self) private var shortcutDelegate
     @Environment(\.scenePhase) private var scenePhase // [notices] suivi des notifications en arrière-plan
+    /// Settings > Appearance > Text size: the agent's replies in every thread.
+    @AppStorage(MobilePref.baseFontSize.key) private var baseFontSize = MobilePref.defaultBaseFontSize
 
     init() {
+        MobilePref.migrate() // settings saved under a former key ("Show usage consumed")
         MobileBotActivity.wireStopBridge() // [bots] Live Activity Stop, ready before any intent runs
         #if targetEnvironment(simulator)
         // Simulator tests against the Mac's own daemon: the simulator shares the Mac's loopback and
@@ -83,6 +86,7 @@ struct FondationMobileApp: App {
             .overlay { NoticeSurfaceHost() }
             .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
             .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
+            .environment(\.timelineReplyScale, CGFloat(MobilePref.replyScale(baseFontSize: baseFontSize)))
             // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
             .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
                 AnyView(MobileProviderLogo(provider: driver, size: size))

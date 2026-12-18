@@ -67,6 +67,10 @@ struct MobileComposerPromptField: View {
     let label: String
     let hint: String
     let onTextChange: (String, String) -> Void
+    /// Return pressed on a hardware keyboard with "Return sends" on: sends and returns true, or
+    /// returns false (nothing to send) so Return inserts its line break.
+    var onReturnSend: (() -> Bool)? = nil
+    @AppStorage(MobilePref.enterSends.key) private var enterSends = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -85,6 +89,12 @@ struct MobileComposerPromptField: View {
             .onAppear { MobileComposerAutocomplete.install() } // suggestions et prédictions du clavier
             .accessibilityHint(hint)
             .onChange(of: text) { old, new in onTextChange(old, new) }
+            // Settings > General > Send with: Return sends, Shift-Return (or Option-Return) inserts a line break.
+            // Command-Return stays with the send button's shortcut.
+            .onKeyPress(.return, phases: .down) { press in
+                guard enterSends, let onReturnSend, press.modifiers.isDisjoint(with: [.shift, .option, .command]) else { return .ignored }
+                return onReturnSend() ? .handled : .ignored
+            }
             .alert("Pasted text is too large for this message", isPresented: Binding(get: { MobileThreadB1ComposerState.shared.tooLargePaste },
                                                                                   set: { MobileThreadB1ComposerState.shared.tooLargePaste = $0 })) {
                 Button("OK", role: .cancel) {}

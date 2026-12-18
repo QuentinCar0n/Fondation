@@ -55,6 +55,37 @@ struct MSRowLayoutModel: Codable, Equatable {
         self[lane] = l
     }
 
+    /// Items the chat rows draw (MobileListRow, MobileChatRow) and that a switch can hide. The editor's
+    /// other items (environment, branch, project name, subagents, issues) and the lines they sit on have
+    /// no place in the real rows yet, so they are not offered.
+    static let rowItems: [(id: String, label: String)] = [
+        ("projectIcon", "Project icon"), ("time", "Time"), ("pullRequest", "Pull request"), ("provider", "Provider"),
+    ]
+
+    static func decode(_ raw: String) -> MSRowLayoutModel {
+        (try? JSONDecoder().decode(MSRowLayoutModel.self, from: Data(raw.utf8))) ?? .standard
+    }
+
+    func shows(_ id: String) -> Bool { !hidden.contains(id) }
+
+    /// Shows `id` back on its standard line, or hides it.
+    mutating func setShown(_ id: String, _ on: Bool) {
+        if on {
+            guard hidden.contains(id) else { return }
+            let lane = ["top", "middle", "bottom"].first { Self.standard[$0].contains(id) } ?? "bottom"
+            move(id, to: lane)
+        } else {
+            move(id, to: "hidden")
+        }
+    }
+
+    /// What the chat rows actually draw: the standard places, without the hidden items.
+    var effective: MSRowLayoutModel {
+        MSRowLayoutModel(top: ["projectIcon", "title", "time"].filter(shows), middle: [],
+                         bottom: ["spacer-1"] + ["pullRequest", "provider"].filter(shows),
+                         hidden: Self.labels.keys.filter { !["title"].contains($0) && !shows($0) }.sorted())
+    }
+
     mutating func addSpacer() {
         let n = (([top, middle, bottom].flatMap { $0 }.compactMap { Int($0.replacingOccurrences(of: "spacer-", with: "")) }).max() ?? 0) + 1
         bottom.append("spacer-\(n)")
@@ -62,33 +93,22 @@ struct MSRowLayoutModel: Codable, Equatable {
 }
 
 struct MobileThreadRowsSettings: View {
-    @AppStorage("fondation.mobile.threadRowLayout") private var layoutRaw = ""
-    @AppStorage("fondation.mobile.rowSameHeight") private var sameHeight = false
-    @AppStorage("fondation.mobile.providerStyle") private var providerStyle = "icon"
-    @AppStorage("fondation.mobile.titleForm") private var titleForm = "truncate"
-    @AppStorage("fondation.mobile.showBranch") private var showBranch = true
-    @AppStorage("fondation.mobile.showMachine") private var showMachine = true
-    @AppStorage("fondation.mobile.showProject") private var showProject = true
-    @AppStorage("fondation.mobile.showPullRequest") private var showPR = true
-    @State private var several = false
+    /// Read by the chat rows (MobileThreadRowShows): its hidden items are not drawn.
+    @AppStorage(MobilePref.threadRowLayout.key) private var layoutRaw = ""
+    @AppStorage(MobilePref.titleForm.key) private var titleForm = "truncate"
     @State private var seed = 0
-    @State private var formFor: String?
 
-    private var layout: MSRowLayoutModel {
-        (try? JSONDecoder().decode(MSRowLayoutModel.self, from: Data(layoutRaw.utf8))) ?? .standard
-    }
+    private var layout: MSRowLayoutModel { MSRowLayoutModel.decode(layoutRaw) }
 
     private func edit(_ f: (inout MSRowLayoutModel) -> Void) {
         var l = layout
         f(&l)
         layoutRaw = String(data: (try? JSONEncoder().encode(l)) ?? Data(), encoding: .utf8) ?? ""
-        // Les lignes du fil lisent encore ces interrupteurs : Hidden les coupe.
-        showProject = !l.hidden.contains("projectName")
-        showBranch = !l.hidden.contains("branch")
-        showMachine = !l.hidden.contains("environment")
-        showPR = !l.hidden.contains("pullRequest")
     }
 
+    // The drag-and-drop line editor, "Row height", "Icon and name" and the environment, branch,
+    // project name, subagents and issues items are hidden: the real rows have one fixed arrangement.
+    // Stored layouts are kept; only their hidden items apply.
     var body: some View {
         let l = layout
         MSPage(spacing: 21) {
@@ -101,223 +121,45 @@ struct MobileThreadRowsSettings: View {
                     }
                     .accessibilityLabel("Randomize")
                 }
-                HStack(spacing: 8) {
-                    ForEach([false, true], id: \.self) { v in
-                        Button { several = v } label: {
-                            Text(v ? "Multiple environments" : "One environment")
-                                .font(.scaled(13, weight: several == v ? .bold : .medium))
-                                .foregroundStyle(several == v ? T3M.fg : T3M.muted)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity).padding(.vertical, 6)
-                                .background(T3M.groupedCard.opacity(several == v ? 1 : 0.6), in: Capsule())
-                                .overlay(Capsule().stroke(several == v ? T3M.primary : .clear, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(several == v ? [.isButton, .isSelected] : .isButton)
-                    }
-                }
                 // Aperçu T3 : lignes posées sur le fond, sans carte.
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(MSPreviewThread.samples(seed: seed).enumerated()), id: \.offset) { i, t in
-                            if i > 0 { MSSeparator().padding(.leading, 14) }
-                            MSPreviewRow(thread: t, layout: l, several: several, sameHeight: sameHeight, providerName: providerStyle == "icon-name", titleLines: titleForm == "truncate" ? 1 : 2)
-                        }
+                VStack(spacing: 0) {
+                    ForEach(Array(MSPreviewThread.samples(seed: seed).prefix(3).enumerated()), id: \.offset) { i, t in
+                        if i > 0 { MSSeparator().padding(.leading, 14) }
+                        MSPreviewRow(thread: t, layout: l.effective, several: false, sameHeight: false, providerName: false,
+                                     titleLines: titleForm == "truncate" ? 1 : 2)
                     }
                 }
-                .frame(maxHeight: 320)
             }
-            MSSection("Layout", footer: "Touch and hold an item to move it.",
-                      info: "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows. A thread's status, such as Working or Done, shows in place of its time. With the time hidden, the status stays at the end of the top line.") {
-                trailingSpacer
-            } content: {
-                ForEach(["top", "middle", "bottom", "hidden"], id: \.self) { lane in
-                    MSLaneView(lane: lane, layout: l, edit: edit, onChooseForm: { formFor = $0 })
+            MSSection("Show in rows", footer: "Project icon shows when chats are not grouped by project. A thread's status shows even with the time hidden.") {
+                ForEach(Array(MSRowLayoutModel.rowItems.enumerated()), id: \.element.id) { i, item in
+                    MSSwitch(label: item.label, isOn: Binding(get: { l.shows(item.id) }, set: { on in edit { $0.setShown(item.id, on) } }),
+                             separated: i > 0)
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                MSHeader("Row height")
-                HStack(spacing: 10) {
-                    MSPictureChoice(label: "Fit each thread", sameHeight: false, selected: !sameHeight) { sameHeight = false }
-                    MSPictureChoice(label: "Same height", sameHeight: true, selected: sameHeight) { sameHeight = true }
-                }
+            MSSection("Thread title") {
+                MSChoiceGroup(options: [("truncate", "One line", nil), ("wrap", "Wrap to two lines", nil)], selection: titleForm) { titleForm = $0 }
             }
-            MSTextButton(label: "Reset to default", disabled: l == .standard && !sameHeight, fullWidth: true) {
+            MSTextButton(label: "Reset to default", disabled: MSRowLayoutModel.rowItems.allSatisfy { l.shows($0.id) } && titleForm == "truncate",
+                         fullWidth: true) {
                 edit { $0 = .standard }
-                sameHeight = false
+                titleForm = "truncate"
             }
             .background(T3M.groupedCard, in: Capsule())
             W4SwipeActionsSection() // [w4] T3 « Swipe actions », lu par la liste des fils
         }
-        .sheet(item: Binding(get: { formFor.map { MSFormTarget(id: $0) } }, set: { formFor = $0?.id })) { t in
-            NavigationStack {
-                MSPage {
-                    MSSection {
-                        if t.id == "title" {
-                            MSChoiceGroup(options: [("truncate", "One line", nil), ("wrap", "Wrap to two lines", nil)], selection: titleForm) { titleForm = $0; formFor = nil }
-                        } else {
-                            MSChoiceGroup(options: [("icon", "Icon only", nil), ("icon-name", "Icon and name", nil)], selection: providerStyle) { providerStyle = $0; formFor = nil }
-                        }
-                    }
-                    MSSection { MSActionRow(icon: "eye.slash", label: "Hide \(MSRowLayoutModel.label(t.id))", chevron: false) { edit { $0.move(t.id, to: "hidden") }; formFor = nil } }
-                }
-                .navigationTitle("Show \(MSRowLayoutModel.label(t.id)) as")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { formFor = nil } } }
-            }
-            .presentationDetents([.medium])
-        }
-    }
-
-    private var trailingSpacer: some View {
-        Button { edit { $0.addSpacer() } } label: {
-            Label("Spacer", systemImage: "plus").font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
-        }
-        .accessibilityLabel("Add spacer")
     }
 }
 
-private struct MSFormTarget: Identifiable { let id: String }
+/// What the chat rows draw, from Settings > Thread rows. Decoded once per stored value.
+@MainActor
+enum MobileThreadRowShows {
+    private static var cache: (raw: String, layout: MSRowLayoutModel)?
 
-/// Une ligne de l'éditeur (Top, Middle, Bottom, Hidden) : puces déplaçables, dépôt par glisser.
-private struct MSLaneView: View {
-    let lane: String
-    let layout: MSRowLayoutModel
-    let edit: ((inout MSRowLayoutModel) -> Void) -> Void
-    let onChooseForm: (String) -> Void
-    @State private var targeted = false
-
-    var body: some View {
-        let items = layout[lane]
-        let name = lane.prefix(1).uppercased() + lane.dropFirst()
-        HStack(alignment: .top, spacing: 12) {
-            Text(name).font(MSType.footnote).foregroundStyle(T3M.muted).frame(width: 58, alignment: .leading).padding(.top, 8)
-            MSFlow(spacing: 8) {
-                if items.isEmpty {
-                    Text(lane == "hidden" ? "Drag an item here to hide it." : "Drag an item here.").font(MSType.footnote).foregroundStyle(T3M.muted).padding(.vertical, 8)
-                }
-                ForEach(items, id: \.self) { id in chip(id) }
-            }
-        }
-        .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(targeted ? Color.white.opacity(0.05) : .clear)
-        .dropDestination(for: String.self) { ids, _ in
-            for id in ids { edit { $0.move(id, to: lane) } }
-            return !ids.isEmpty
-        } isTargeted: { targeted = $0 }
-    }
-
-    private static let formIds: [String] = ["title", "branch", "environment", "provider"]
-
-    private static func laneCap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
-
-    @ViewBuilder private func chipContent(_ id: String) -> some View {
-        if id.hasPrefix("spacer") {
-            Image(systemName: "arrow.left.arrow.right").font(.scaled(12)).foregroundStyle(T3M.muted)
-            Text("Spacer").font(MSType.footnote).foregroundStyle(T3M.muted)
-        } else {
-            let width: CGFloat = id == "title" ? 170 : 150
-            Self.sample(id).frame(maxWidth: width, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-        }
-        if Self.formIds.contains(id) { Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(T3M.muted) }
-    }
-
-    @ViewBuilder private func chipMenu(_ id: String, label: String, others: [String]) -> some View {
-        Button("Move \(label) earlier") { edit { $0.shift(id, by: -1) } }
-        Button("Move \(label) later") { edit { $0.shift(id, by: 1) } }
-        ForEach(others, id: \.self) { o in
-            Button("Move \(label) to \(Self.laneCap(o))") { edit { $0.move(id, to: o) } }
-        }
-        if id.hasPrefix("spacer") {
-            Button("Remove \(label)", role: .destructive) { edit { $0.move(id, to: "hidden") } }
-        } else if lane != "hidden" {
-            Button("Hide \(label)") { edit { $0.move(id, to: "hidden") } }
-        }
-    }
-
-    private func chipCore(_ id: String, label: String, others: [String]) -> some View {
-        let isSpacer: Bool = id.hasPrefix("spacer")
-        let fill: Color = isSpacer ? Color.clear : Color.white.opacity(0.07)
-        let stroke: Color = isSpacer ? T3M.muted.opacity(0.5) : Color.clear
-        return HStack(spacing: 5) { chipContent(id) }
-            .padding(.horizontal, 12).frame(minWidth: 40, minHeight: 30)
-            .background(fill, in: Capsule())
-            .overlay(Capsule().strokeBorder(stroke, style: StrokeStyle(lineWidth: 1, dash: [3])))
-            .onTapGesture { if Self.formIds.contains(id) { onChooseForm(id) } }
-            .draggable(id)
-            .contextMenu { chipMenu(id, label: label, others: others) }
-    }
-
-    private func chip(_ id: String) -> some View {
-        let label = MSRowLayoutModel.label(id)
-        let others = ["top", "middle", "bottom"].filter { $0 != lane }
-        let laneName: String = Self.laneCap(lane), first: String = others[0], second: String = others[1]
-        let moveFirst: String = "Move \(label) to \(Self.laneCap(first))", moveSecond: String = "Move \(label) to \(Self.laneCap(second))"
-        let earlier: String = "Move \(label) earlier", later: String = "Move \(label) later"
-        let hideName: String = id.hasPrefix("spacer") ? "Remove \(label)" : "Hide \(label)"
-        let canHide: Bool = lane != "hidden" || id.hasPrefix("spacer")
-        let labelled = chipCore(id, label: label, others: others)
-        .accessibilityLabel(label)
-        .accessibilityValue(laneName)
-        .accessibilityHint("Touch and hold for move options")
-        // Actions VoiceOver de T3 (ThreadRowLayoutLanes.tsx) : earlier, later, autres lignes, masquer.
-        let moves = labelled
-        .accessibilityAction(named: Text(earlier)) { edit { $0.shift(id, by: -1) } }
-        .accessibilityAction(named: Text(later)) { edit { $0.shift(id, by: 1) } }
-        return moves
-        .accessibilityAction(named: Text(moveFirst)) { edit { $0.move(id, to: first) } }
-        .accessibilityAction(named: Text(moveSecond)) { edit { $0.move(id, to: second) } }
-        .accessibilityAction(named: Text(hideName)) { if canHide { edit { $0.move(id, to: "hidden") } } }
-    }
-
-    /// Petite copie de ce que l'élément affiche dans la ligne d'exemple (LayoutChip de T3).
-    @ViewBuilder static func sample(_ id: String) -> some View {
-        switch id {
-        case "projectIcon":
-            Text("FD").font(.scaled(9, weight: .bold)).foregroundStyle(Color(red: 0.45, green: 0.62, blue: 1))
-                .frame(width: 20, height: 20).background(Color(red: 0.45, green: 0.62, blue: 1).opacity(0.18), in: RoundedRectangle(cornerRadius: 5))
-        case "title": Text("Add dynamic workflows to mobile").font(.scaled(16, weight: .medium)).lineLimit(1).truncationMode(.tail)
-        case "time": Text("3h").font(MSType.footnote).foregroundStyle(T3M.muted)
-        case "environment": Label("Studio Mac", systemImage: "laptopcomputer").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        case "pullRequest": Label("18642", systemImage: "arrow.triangle.pull").font(.scaled(14, design: .monospaced)).foregroundStyle(Color(red: 0.66, green: 0.55, blue: 1)).labelStyle(MSTightLabel())
-        case "provider": Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(T3M.muted)
-        case "projectName": Text("fondation").font(MSType.footnote).foregroundStyle(T3M.muted)
-        case "branch": Label("fondation/mobile-workflows", systemImage: "folder").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).labelStyle(MSTightLabel())
-        case "subagents": Label("2", systemImage: "person.2").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        case "issues": Label("+2", systemImage: "circle.dotted").font(MSType.footnote).foregroundStyle(T3M.muted).labelStyle(MSTightLabel())
-        default: Text(MSRowLayoutModel.label(id)).font(MSType.footnote)
-        }
-    }
-}
-
-struct MSTightLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) { configuration.icon.imageScale(.small); configuration.title }
-    }
-}
-
-/// Disposition en lignes qui passent à la ligne (puces de l'éditeur).
-struct MSFlow: Layout {
-    var spacing: CGFloat = 8
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, maxX: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x > 0 && x + sz.width > w { x = 0; y += line + spacing; line = 0 }
-            x += sz.width + spacing; line = max(line, sz.height); maxX = max(maxX, x - spacing)
-        }
-        return CGSize(width: min(maxX, w), height: y + line)
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + sz.width > bounds.maxX { x = bounds.minX; y += line + spacing; line = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
-            x += sz.width + spacing; line = max(line, sz.height)
-        }
+    static func layout(_ raw: String) -> MSRowLayoutModel {
+        if let c = cache, c.raw == raw { return c.layout }
+        let l = MSRowLayoutModel.decode(raw)
+        cache = (raw, l)
+        return l
     }
 }
 
@@ -436,50 +278,6 @@ private struct MSPreviewRow: View {
             Text(thread.status).font(.scaled(13, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(thread.tint).fixedSize()
-    }
-}
-
-/// PictureChoice : carte croquis + rond de sélection (Row height).
-private struct MSPictureChoice: View {
-    let label: String
-    let sameHeight: Bool
-    let selected: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(spacing: 4) {
-                    ForEach(0..<3, id: \.self) { i in
-                        VStack(alignment: .leading, spacing: 3) {
-                            if i != 1 || sameHeight { Capsule().fill(Color.white.opacity(i == 1 ? 0.0 : 0.18)).frame(width: 40, height: 3) }
-                            Capsule().fill(Color.white.opacity(0.35)).frame(height: 4)
-                            if i == 0 || sameHeight { Capsule().fill(Color.white.opacity(i == 0 ? 0.18 : 0)).frame(width: 56, height: 3) }
-                        }
-                        .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius - 12, style: .continuous))
-                    }
-                }
-                HStack(spacing: 8) {
-                    ZStack {
-                        if selected {
-                            Circle().fill(T3M.primary)
-                            Image(systemName: "checkmark").font(.scaled(10, weight: .bold)).foregroundStyle(.white)
-                        } else {
-                            Circle().stroke(T3M.tertiary, lineWidth: 1.5)
-                        }
-                    }
-                    .frame(width: 20, height: 20)
-                    Text(label).font(.scaled(16, weight: selected ? .bold : .medium)).foregroundStyle(selected ? T3M.fg : T3M.muted)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

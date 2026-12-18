@@ -79,7 +79,7 @@ enum MobileChatRowMetrics {
     private static let titleFont = UIFont.systemFont(ofSize: 16)
     private static var widthCache: [String: CGFloat] = [:]
 
-    static var wraps: Bool { UserDefaults.standard.string(forKey: "fondation.mobile.titleForm") == "wrap" }
+    static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
 
     static func sized(_ row: MobileListRowData, _ context: MobileChatRowContext) -> MobileListRowData {
         var r = row
@@ -116,6 +116,9 @@ struct MobileChatRow: View, Equatable {
     var selecting = false
     var selected = false
     var onOpenIssues: () -> Void = {}
+    /// Settings > Thread rows: items hidden there are not drawn (no project icon in this row).
+    @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
+    private var shows: MSRowLayoutModel { MobileThreadRowShows.layout(rowLayoutRaw) }
 
     nonisolated static func == (a: MobileChatRow, b: MobileChatRow) -> Bool {
         a.data == b.data && a.context == b.context && a.selecting == b.selecting && a.selected == b.selected
@@ -147,7 +150,7 @@ struct MobileChatRow: View, Equatable {
                         Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(T3M.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
-                    MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7)
+                    if shows.shows("provider") { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
                 }
                 subtitle
             }
@@ -186,7 +189,7 @@ struct MobileChatRow: View, Equatable {
             } else if let (text, color) = statusText {
                 Text(text).foregroundStyle(color).lineLimit(1).layoutPriority(-1)
             }
-            if data.shelf != .snoozed && data.status?.timerStartMs == nil {
+            if data.shelf != .snoozed && data.status?.timerStartMs == nil && shows.shows("time") {
                 if statusText != nil { dot }
                 Text(data.timeLabel).foregroundStyle(T3M.muted).fixedSize()
             }
@@ -196,7 +199,7 @@ struct MobileChatRow: View, Equatable {
             }
             Spacer(minLength: 0)
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
-            if let pr = data.pullRequest { pullRequestChip(pr) }
+            if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
         }
         .font(.system(size: 13))
         .frame(height: 16)

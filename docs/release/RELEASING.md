@@ -21,9 +21,9 @@ needs to be signed on your Mac.
 A tag with a prerelease suffix (`v0.3.0-beta.1`) becomes a GitHub prerelease: `fondationd
 update --channel beta` sees it, the stable channel and the app's appcast URL do not.
 
-Without signing secrets the workflow still builds everything, marks the unsigned steps with
-warnings ("UNSIGNED BUILD", "NOT NOTARIZED", "NO AUTO-UPDATE METADATA") and publishes unsigned
-artifacts.
+Without the signing secrets the workflow stops in its first job ("Signing secrets missing",
+with the list of what to add) and builds nothing: it never publishes unsigned artifacts. To try
+the chain without secrets, use the local rehearsal below.
 
 ## One-time setup
 
@@ -96,7 +96,9 @@ gh secret set APPLE_API_KEY_ID
 gh secret set APPLE_API_ISSUER_ID
 ```
 
-The workflow uses the API key when its three secrets are set, otherwise the Apple ID.
+The workflow uses the API key when its three secrets are set, otherwise the Apple ID. The API
+key also turns on the TestFlight lane (see "iOS and iPadOS"): for it, give the key the **Admin**
+access instead of "Developer", so Xcode can manage the distribution certificate and profiles.
 
 ### 4. Repository variables (optional)
 
@@ -209,7 +211,13 @@ APPLE_ID=... APPLE_APP_PASSWORD=... APPLE_TEAM_ID=... \
 
 ## iOS and iPadOS (TestFlight)
 
-There is no GitHub update path on iOS. To prepare a TestFlight build (nothing is uploaded):
+There is no GitHub update path on iOS. When the App Store Connect API key secrets (step 3B) are
+set, every release tag also runs the `ios-app` job of `release.yml`: `scripts/release/archive-ios.sh`
+archives and exports with `packaging/ios/ExportOptions-AppStore.plist`, signed with the API key,
+then `xcrun altool` uploads the `.ipa` to TestFlight. Without the key the job is skipped, with a
+notice. The App ID and the App Store Connect app (step 1 below) must exist first.
+
+To prepare a TestFlight build by hand (nothing is uploaded):
 
 1. Once: register the App ID `com.ultra.fondation.mobile` (developer.apple.com > Identifiers),
    create the app in App Store Connect with that bundle id, and sign in to your team in Xcode

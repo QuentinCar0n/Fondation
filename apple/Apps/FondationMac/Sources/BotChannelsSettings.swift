@@ -2,7 +2,8 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Channels of a bot (Telegram, iMessage) in its Settings tab. Every change is sent at once
+/// Channels of a bot (Telegram, iMessage) in its Settings tab and in the New bot sheet, one card
+/// per channel with a guide that checks itself ([BOT-10], `BotChannelGuide`). Every change is sent at once
 /// (`FondationAPI+BotChannels.swift`); the view is read again every 5 s while the section is on
 /// screen. A refusal shows under the field that was acted on, a missing API token at the top.
 /// The Telegram token lives only in its `SecureField` until it is sent: never logged, never
@@ -26,6 +27,8 @@ struct BotChannelsSettings: View {
     @State private var newHandle = ""
     @State private var errors: [Field: BotChannelError] = [:]
     @State private var localIdProblem: String?
+    /// The token field shows again under a saved token after "Replace".
+    @State private var replacingToken = false
 
     /// Where a refusal is shown: the field or control the user acted on.
     enum Field: Hashable {
@@ -33,21 +36,20 @@ struct BotChannelsSettings: View {
         case imessageSwitch, imessageHandles, imessageTest
     }
 
-    static let fullDiskAccessURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
-
     var body: some View {
-        SSection(quiet ? "" : "Channels", subtitle: quiet ? "" : "Talk to this bot from Telegram or Messages. Only the senders listed here reach it.") {
+        VStack(alignment: .leading, spacing: 0) {
             if let loadError, loadError.needsLocalToken || channels == nil {
-                SBlock { errorText(loadError.message) }
+                SSection(quiet ? "" : "Channels") { SBlock { errorText(loadError.message) } }
             } else if channels == nil {
-                SBlock { ProgressView().controlSize(.small) }
+                SSection(quiet ? "" : "Channels") { SBlock { ProgressView().controlSize(.small) } }
             }
             if channels != nil, failedReads >= 2, loadError?.needsLocalToken != true {
-                SBlock { errorText("Could not refresh. The settings below may be out of date.") }
+                errorText("Could not refresh. The settings below may be out of date.")
+                    .padding(.horizontal, FMetrics.hPadding).padding(.bottom, 10)
             }
             if channels != nil {
-                telegramRows
-                imessageRows
+                telegramCard
+                imessageCard
             }
         }
         // Tied to the view: runs while the section is on screen, cancelled when it goes.
@@ -63,77 +65,116 @@ struct BotChannelsSettings: View {
 
     private var telegram: TelegramChannelDTO? { channels?.telegram }
 
+    /// [BOT-10] One card: status and switch in the header, a numbered guide that checks itself,
+    /// the test, then the people allowed and what was ignored.
     @ViewBuilder
-    private var telegramRows: some View {
+    private var telegramCard: some View {
         let t = telegram
-        SRow("Telegram", t?.botUsername.map { "@\($0)" } ?? "Create a bot with @BotFather, then paste its token below.") {
-            SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: { setTelegram($0) }), label: "Telegram")
-                .disabled(busy)
-        }
-        fieldError(.telegramSwitch)
-        SStackRow("Bot token", "Kept in the daemon's vault on this Mac, never shown again.") {
-            if t?.hasToken == true {
-                HStack(spacing: 6) {
-                    Circle().fill(FondationPalette.doneGreen).frame(width: 7, height: 7)
-                    Text("Token saved").font(SFont.ui(12.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                }
-                .accessibilityElement(children: .combine)
+        let steps = BotChannelGuide.telegram(t)
+        SSection("Telegram", subtitle: quiet ? "" : "Talk to this bot from Telegram. Only the people you allow reach it.") {
+            HStack(spacing: 10) {
+                BotChannelStatusBadge(t?.status, enabled: t?.enabled ?? false)
+                SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: { setTelegram($0) }), label: "Telegram")
+                    .disabled(busy)
             }
-            HStack(spacing: 8) {
-                SecureField("", text: $token, prompt: Text("Paste the token from @BotFather"))
-                    .textFieldStyle(.plain).font(SFont.ui(13))
-                    .padding(.horizontal, 8).frame(height: 28).frame(maxWidth: .infinity).sField()
-                    .accessibilityLabel("Telegram bot token")
-                    .onSubmit(saveToken)
-                SSmallButton("Save token", prominent: !blank(token)) { saveToken() }
-                    .disabled(blank(token) || busy)
-            }
-            fieldErrorText(.telegramToken)
-        }
-        SStackRow("Allowed users", "Telegram user ids whose messages go to this bot.") {
-            let ids = t?.allowedUserIds ?? []
-            if ids.isEmpty {
-                Text("None yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-            } else {
-                ForgeFlowLayout(spacing: 6) {
-                    ForEach(ids, id: \.self) { id in
-                        SChip(text: String(id)) { removeUserId(id) }
+        } content: {
+            VStack(alignment: .leading, spacing: 12) {
+                fieldErrorText(.telegramSwitch)
+                ForEach(steps) { step in
+                    VStack(alignment: .leading, spacing: 8) {
+                        BotChannelStepRow(step) { telegramAccessory(step) }
+                        telegramStepBody(step, t)
                     }
                 }
+                statusLine(t?.status, enabled: t?.enabled ?? false)
             }
-            HStack(spacing: 7) {
-                STextField(placeholder: "Telegram user id, like 123456789", text: $newUserId, width: nil, height: 28) { addTypedUserId() }
-                    .accessibilityLabel("Telegram user id to allow")
-                SSmallButton("Add", icon: "plus") { addTypedUserId() }
-                    .disabled(blank(newUserId) || busy)
-                    .accessibilityLabel("Add user id")
+            .padding(.horizontal, FMetrics.hPadding).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            testRow(kind: "telegram", test: .telegramTest, canTest: (t?.enabled ?? false) && !(t?.allowedUserIds ?? []).isEmpty)
+            SStackRow("Allowed people", "Only their messages reach this bot.") {
+                let people = BotChannelGuide.telegramPeople(t)
+                if people.isEmpty {
+                    Text("No one yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                } else {
+                    ForEach(people) { person in
+                        personRow(person) { if let id = Int64(person.id) { removeUserId(id) } }
+                    }
+                }
+                HStack(spacing: 7) {
+                    STextField(placeholder: "Telegram user id, like 123456789", text: $newUserId, width: nil, height: 28) { addTypedUserId() }
+                        .accessibilityLabel("Telegram user id to allow")
+                    SSmallButton("Add", icon: "plus") { addTypedUserId() }
+                        .disabled(blank(newUserId) || busy)
+                        .accessibilityLabel("Add user id")
+                }
+                if let localIdProblem { errorText(localIdProblem) }
+                fieldErrorText(.telegramIds)
             }
-            if let localIdProblem { errorText(localIdProblem) }
-            fieldErrorText(.telegramIds)
+            if let ignored = BotChannelGuide.ignoredText(t?.status) {
+                SRow("Ignored", ignored) { EmptyView() }
+            }
         }
-        SStackRow("Recent unknown senders", "Message your bot once, then allow yourself here.") {
-            let allowed = Set(t?.allowedUserIds ?? [])
-            let unknown = (t?.recentUnknown ?? []).filter { s in s.userId.map { !allowed.contains($0) } ?? true }
-            if unknown.isEmpty {
-                Text("No one yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-            } else {
-                ForEach(unknown) { sender in
-                    HStack(spacing: 8) {
-                        Text(verbatim: sender.name).font(.system(size: 13)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
-                        Text(verbatim: sender.id).font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
-                        Spacer()
-                        if let uid = sender.userId {
-                            SSmallButton("Allow", icon: "plus") { addUserId(uid) }
-                                .disabled(busy)
-                                .accessibilityLabel("Allow \(sender.name)")
+    }
+
+    @ViewBuilder
+    private func telegramAccessory(_ step: BotChannelGuideStep) -> some View {
+        switch step.kind {
+        case .createBot where step.state != .done:
+            SSmallButton("Open @BotFather", icon: "arrow.up.right") { NSWorkspace.shared.open(BotChannelGuide.botFatherURL) }
+                .help("Opens BotFather in Telegram: send /newbot and follow its questions")
+        case .pasteToken where telegram?.hasToken == true && !replacingToken:
+            SSmallButton("Replace") { replacingToken = true }
+                .accessibilityLabel("Replace the bot token")
+        case .allowYourself where step.link != nil && step.state != .done:
+            SSmallButton("Open chat", icon: "arrow.up.right") { if let url = step.link { NSWorkspace.shared.open(url) } }
+                .help("Opens your bot in Telegram: send it any message")
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func telegramStepBody(_ step: BotChannelGuideStep, _ t: TelegramChannelDTO?) -> some View {
+        switch step.kind {
+        case .pasteToken where t?.hasToken != true || replacingToken || step.state == .needsAction:
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    SecureField("", text: $token, prompt: Text("Paste the token from @BotFather"))
+                        .textFieldStyle(.plain).font(SFont.ui(13))
+                        .padding(.horizontal, 8).frame(height: 28).frame(maxWidth: .infinity).sField()
+                        .accessibilityLabel("Telegram bot token")
+                        .onSubmit(saveToken)
+                    SSmallButton("Save token", prominent: !blank(token)) { saveToken() }
+                        .disabled(blank(token) || busy)
+                }
+                Text("Kept in the daemon's vault on this Mac, never shown again.")
+                    .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                fieldErrorText(.telegramToken)
+            }
+            .padding(.leading, 30)
+        case .allowYourself:
+            let waiting = BotChannelGuide.telegramWaiting(t)
+            if !waiting.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(waiting) { sender in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: sender.name).font(.system(size: 13)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                Text(verbatim: sender.id).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                            }
+                            Spacer()
+                            if let uid = sender.userId {
+                                SSmallButton("Allow", icon: "plus", prominent: true) { addUserId(uid) }
+                                    .disabled(busy)
+                                    .accessibilityLabel("Allow \(sender.name)")
+                            }
                         }
                     }
                 }
+                .padding(.leading, 30)
             }
-        }
-        if let t {
-            statusRows(t.status, enabled: t.enabled, kind: "telegram", test: .telegramTest,
-                       canTest: t.enabled && !t.allowedUserIds.isEmpty)
+        default:
+            EmptyView()
         }
     }
 
@@ -197,43 +238,64 @@ struct BotChannelsSettings: View {
 
     private var imessage: IMessageChannelDTO? { channels?.imessage }
 
+    /// [BOT-10] Same card as Telegram: the prerequisites on this Mac as guide lines, each with its
+    /// check or an "Open Settings" button, then the people allowed.
     @ViewBuilder
-    private var imessageRows: some View {
+    private var imessageCard: some View {
         let m = imessage
-        SRow("iMessage", "Uses the Apple ID signed in to Messages on this Mac.") {
-            SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: { setIMessage($0) }), label: "iMessage")
-                .disabled(busy)
-        }
-        fieldError(.imessageSwitch)
-        SStackRow("Allowed senders", "Every message from these senders goes to this bot. Use a separate Apple ID for bots.") {
-            let handles = m?.allowedHandles ?? []
-            if handles.isEmpty {
-                Text("None yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-            } else {
-                ForEach(handles, id: \.self) { handle in
-                    HStack(spacing: 8) {
-                        Text(verbatim: handle).font(.system(size: 13)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
-                        Spacer()
-                        Button { removeHandle(handle) } label: { Image(systemName: "xmark").font(.system(size: 10)) }
-                            .buttonStyle(.plain).foregroundStyle(T3.textMuted(scheme))
-                            .disabled(busy)
-                            .accessibilityLabel("Remove sender")
-                            .help("Remove")
-                    }
+        SSection("iMessage", subtitle: quiet ? "" : "Uses the Apple ID signed in to Messages on this Mac. Use a separate Apple ID for bots.") {
+            HStack(spacing: 10) {
+                BotChannelStatusBadge(m?.status, enabled: m?.enabled ?? false)
+                SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: { setIMessage($0) }), label: "iMessage")
+                    .disabled(busy)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 12) {
+                fieldErrorText(.imessageSwitch)
+                ForEach(BotChannelGuide.imessage(m)) { step in
+                    BotChannelStepRow(step) { imessageAccessory(step) }
                 }
+                statusLine(m?.status, enabled: m?.enabled ?? false)
             }
-            HStack(spacing: 7) {
-                STextField(placeholder: "+33612345678 or name@icloud.com", text: $newHandle, width: nil, height: 28) { addHandle() }
-                    .accessibilityLabel("Phone number or email to allow")
-                SSmallButton("Add", icon: "plus") { addHandle() }
-                    .disabled(blank(newHandle) || busy)
-                    .accessibilityLabel("Add sender")
+            .padding(.horizontal, FMetrics.hPadding).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            testRow(kind: "imessage", test: .imessageTest, canTest: (m?.enabled ?? false) && !(m?.allowedHandles ?? []).isEmpty)
+            SStackRow("Allowed people", "Every message from these senders goes to this bot.") {
+                let people = BotChannelGuide.imessagePeople(m)
+                if people.isEmpty {
+                    Text("No one yet").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                } else {
+                    ForEach(people) { person in personRow(person) { removeHandle(person.id) } }
+                }
+                HStack(spacing: 7) {
+                    STextField(placeholder: "+33612345678 or name@icloud.com", text: $newHandle, width: nil, height: 28) { addHandle() }
+                        .accessibilityLabel("Phone number or email to allow")
+                    SSmallButton("Add", icon: "plus") { addHandle() }
+                        .disabled(blank(newHandle) || busy)
+                        .accessibilityLabel("Add sender")
+                }
+                fieldErrorText(.imessageHandles)
             }
-            fieldErrorText(.imessageHandles)
+            if let ignored = BotChannelGuide.ignoredText(m?.status) {
+                SRow("Ignored", ignored) { EmptyView() }
+            }
         }
-        if let m {
-            statusRows(m.status, enabled: m.enabled, kind: "imessage", test: .imessageTest,
-                       canTest: m.enabled && !m.allowedHandles.isEmpty)
+    }
+
+    /// Decided on the daemon's codes (through the guide), never on the text.
+    @ViewBuilder
+    private func imessageAccessory(_ step: BotChannelGuideStep) -> some View {
+        switch step.kind {
+        case .fullDiskAccess where step.state != .done:
+            SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(BotChannelGuide.fullDiskAccessURL) }
+                .help("Open Full Disk Access in System Settings, then turn on FondationComputerHelper")
+                .accessibilityLabel("Open Full Disk Access settings")
+        case .automation where step.state == .needsAction:
+            SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(BotChannelGuide.automationURL) }
+                .help("Open Automation in System Settings, then allow Fondation to control Messages")
+                .accessibilityLabel("Open Automation settings")
+        default:
+            EmptyView()
         }
     }
 
@@ -273,35 +335,52 @@ struct BotChannelsSettings: View {
 
     // MARK: Status
 
+    /// The daemon's full error under the guide, only when there is one.
     @ViewBuilder
-    private func statusRows(_ status: BotChannelStatusDTO, enabled: Bool, kind: String, test: Field, canTest: Bool) -> some View {
-        let health = BotChannelHealth.label(status, enabled: enabled)
-        SStackRow(kind == "imessage" ? "iMessage status" : "Telegram status",
-                  "Ignored messages from unknown senders: \(status.ignoredUnknown)") {
-            HStack(alignment: .center, spacing: 8) {
-                Circle().fill(dotColor(status.health, isError: health.isError, enabled: enabled)).frame(width: 7, height: 7)
-                Text(verbatim: health.text).font(SFont.ui(12.5, .medium))
-                    .foregroundStyle(health.isError ? FondationPalette.diffRed : SettingsColors.muted(scheme))
-                    .lineLimit(2).textSelection(.enabled)
-                Spacer()
-                // Decided on the daemon's code, never on the text.
-                if kind == "imessage", status.needsFullDiskAccess {
-                    SSmallButton("Open Settings", icon: "gearshape") { NSWorkspace.shared.open(Self.fullDiskAccessURL) }
-                        .help("Open Full Disk Access in System Settings")
-                }
-                SSmallButton("Send test message", icon: "paperplane") { sendTest(kind: kind, field: test) }
-                    .disabled(!canTest || busy)
-                    .help(canTest ? "Sends a short message to the first allowed sender" : "Turn the channel on and allow a sender first")
+    private func statusLine(_ status: BotChannelStatusDTO?, enabled: Bool) -> some View {
+        if let status {
+            let health = BotChannelHealth.label(status, enabled: enabled)
+            if health.isError {
+                Text(verbatim: health.text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
-            .accessibilityElement(children: .contain)
-            fieldErrorText(test)
         }
     }
 
-    private func dotColor(_ health: String, isError: Bool, enabled: Bool) -> Color {
-        if isError { return FondationPalette.diffRed }
-        guard enabled else { return T3.textMuted(scheme) }
-        return health == "connected" ? FondationPalette.doneGreen : FondationPalette.amber
+    private func testRow(kind: String, test: Field, canTest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                SSmallButton("Send test message", icon: "paperplane", prominent: canTest) { sendTest(kind: kind, field: test) }
+                    .disabled(!canTest || busy)
+                    .help(canTest ? "Sends a short message to the first allowed person" : "Turn the channel on and allow someone first")
+                if !canTest {
+                    Text("Turn it on and allow someone first.").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                }
+                Spacer()
+            }
+            fieldErrorText(test)
+        }
+        .padding(.horizontal, FMetrics.hPadding).padding(.vertical, 10)
+    }
+
+    /// A person: the name first, the raw id under it, and a remove button.
+    private func personRow(_ person: BotChannelPerson, remove: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: person.name).font(.system(size: 13)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                if let sub = person.subtitle {
+                    Text(verbatim: sub).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                }
+            }
+            Spacer()
+            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 10)) }
+                .buttonStyle(.plain).foregroundStyle(T3.textMuted(scheme))
+                .disabled(busy)
+                .accessibilityLabel("Remove \(person.name)")
+                .help("Remove")
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func sendTest(kind: String, field: Field) {
@@ -356,7 +435,10 @@ struct BotChannelsSettings: View {
                 channels = view
                 loadError = nil
                 failedReads = 0
-                if tokenSent { token = "" }
+                if tokenSent {
+                    token = ""
+                    replacingToken = false
+                }
                 onSaved()
                 errors = errors.filter { $0.key == .telegramTest || $0.key == .imessageTest }
             case .failure(let error):
@@ -387,13 +469,6 @@ struct BotChannelsSettings: View {
     // MARK: Pieces
 
     private func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    @ViewBuilder
-    private func fieldError(_ field: Field) -> some View {
-        if let e = errors[field] {
-            errorText(e.message).padding(.horizontal, 16).padding(.bottom, 10)
-        }
-    }
 
     @ViewBuilder
     private func fieldErrorText(_ field: Field) -> some View {

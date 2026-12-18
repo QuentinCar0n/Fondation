@@ -131,6 +131,10 @@ public final class FondationStoreViewModel {
     public private(set) var lastCreateThreadStatus: Int = 0
     public var isRealtimeStreaming: Bool = false
     public var lastError: String?
+    /// Scopes `api/connection/scopes` gave, with the base URL they belong to (`grantedScopes`).
+    var fetchedScopes: (base: String, scopes: Set<String>)?
+    /// A pairing link that failed, or "this device was removed" after a 401 to its token.
+    public internal(set) var pairingNotice: String?
     /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
     /// démon ne répond plus : l'interface doit alors montrer l'état T3 (bandeau, Retry now,
     /// Environment unavailable) et non cet état comme s'il était joignable.
@@ -548,6 +552,7 @@ public final class FondationStoreViewModel {
         if let pid = activeProject?.id {
             await refreshProjectContext(projectId: pid)
         }
+        await refreshGrantedScopes() // what this connection may do (composer, approvals)
         // Lists that live beside the shell: changes made while this store was offline.
         if settledLoaded { await refreshSettledThreads() }
         await refreshArchivedThreadIds()
@@ -836,6 +841,7 @@ public final class FondationStoreViewModel {
             let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/shell"))
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if clientTokenRefused(status: code) { return } // the Mac removed this device
                 shellRefreshFailed("The server answered with HTTP \(code).")
                 return
             }
@@ -1844,30 +1850,6 @@ public final class FondationStoreViewModel {
            let hits = try? JSONDecoder().decode([SearchHit].self, from: data) {
             searchResults = hits
         }
-    }
-
-    /// Parses a `fondation://pair?env=...&endpoint=...&pk=...#secret=...` URI and connects immediately.
-    public func applyPairingURI(_ uri: String) -> Bool {
-        guard uri.hasPrefix("fondation://pair?"),
-              let rest = uri.split(separator: "?", maxSplits: 1).last else { return false }
-        let parts = rest.split(separator: "#", maxSplits: 1)
-        let query = String(parts[0])
-        var endpoint: String?
-        var envId: String?
-        for item in query.split(separator: "&") {
-            let kv = item.split(separator: "=", maxSplits: 1)
-            if kv.count == 2 {
-                if kv[0] == "endpoint" { endpoint = String(kv[1]) }
-                if kv[0] == "env" { envId = String(kv[1]) }
-            }
-        }
-        if parts.count == 2, let eid = envId {
-            let sec = String(parts[1]).replacingOccurrences(of: "secret=", with: "")
-            KeychainVault.save(key: "pair_\(eid)", value: sec)
-        }
-        guard let ep = endpoint, let url = URL(string: ep) else { return false }
-        reconnect(to: url)
-        return true
     }
 
     // ── Low-Level HTTP Helpers ──

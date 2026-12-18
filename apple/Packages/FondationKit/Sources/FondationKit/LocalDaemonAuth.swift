@@ -37,9 +37,15 @@ public struct LocalDaemonRegistration: Sendable, Equatable {
 /// A Fondation Connect tunnel also listens on loopback, on another port, and never gets it; a
 /// remote base URL never gets it either. Only the Mac app registers a daemon (iOS has none).
 /// The token is never logged and never put in a URL.
+///
+/// A client token this device got by pairing with a daemon (`PairedClientTokens`) wins over the
+/// API token for that exact endpoint, on any host: the daemon then grants the pairing link's
+/// scopes only, loopback included.
 public final class LocalDaemonAuth: @unchecked Sendable {
     public static let shared = LocalDaemonAuth()
     public static let tokenFileName = "api-token"
+    /// Client tokens of paired daemons, by endpoint.
+    public let clientTokens: PairedClientTokens
 
     private let lock = NSLock()
     /// Guarded by `lock`.
@@ -47,7 +53,9 @@ public final class LocalDaemonAuth: @unchecked Sendable {
     /// Guarded by `lock`. The registration and token last read; nil until read.
     private var cached: (registration: LocalDaemonRegistration, token: String)?
 
-    public init() {}
+    public init(clientTokens: PairedClientTokens = .shared) {
+        self.clientTokens = clientTokens
+    }
 
     /// Where the local daemon is, asked again whenever the token must be (re)read.
     public func setProvider(_ provider: (@Sendable () -> LocalDaemonRegistration?)?) {
@@ -60,6 +68,7 @@ public final class LocalDaemonAuth: @unchecked Sendable {
     /// `Bearer <token>` for a request to `url`, or nil: not the registered local daemon, or no
     /// token could be read.
     public func headerValue(for url: URL) -> String? {
+        if let client = clientTokens.token(for: url) { return "Bearer \(client)" }
         guard Self.isLoopback(url) else { return nil }
         lock.lock()
         defer { lock.unlock() }
@@ -84,7 +93,8 @@ public final class LocalDaemonAuth: @unchecked Sendable {
     }
 
     /// Sends `request` with the token when it goes to the local daemon. A 401 from that daemon
-    /// reads the token again and retries once; the second answer is returned as it is.
+    /// reads the token again and retries once; the second answer is returned as it is. A 401 to a
+    /// client token is returned at once: the Mac removed this device (see `clientTokenRefused`).
     /// Runs on the caller's actor (`isolation`), so `perform` never crosses one.
     public func send(_ request: URLRequest, isolation: isolated (any Actor)? = #isolation,
                      perform: (URLRequest) async throws -> (Data, URLResponse)) async throws -> (Data, URLResponse) {
@@ -92,7 +102,8 @@ public final class LocalDaemonAuth: @unchecked Sendable {
         authorize(&req)
         let first = try await perform(req)
         guard (first.1 as? HTTPURLResponse)?.statusCode == 401,
-              let url = request.url, Self.isLoopback(url), reload(), headerValue(for: url) != nil else { return first }
+              let url = request.url, clientTokens.token(for: url) == nil,
+              Self.isLoopback(url), reload(), headerValue(for: url) != nil else { return first }
         var again = request
         authorize(&again)
         return try await perform(again)

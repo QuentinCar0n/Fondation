@@ -146,15 +146,20 @@ struct SubscriptionUsageView: View {
                 Text(usage == nil ? FondationWidgetText.tapToConnect : FondationWidgetText.noLimits)
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+            } else if family == .systemMedium {
+                // Medium is wide, not tall: providers side by side, so two providers with two windows
+                // each (the common case) fit the ~140 pt content height instead of being clipped.
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(providers, id: \.driver) { p in
+                        providerBlock(p, checkedAt: usage?.checkedAt).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                Spacer(minLength: 0)
             } else {
                 ForEach(providers, id: \.driver) { p in providerBlock(p, checkedAt: usage?.checkedAt) }
                 Spacer(minLength: 0)
-                let hidden = usage?.hiddenCount(at: entry.date, maxWindows: maxWindows) ?? 0
-                if hidden > 0, family != .systemSmall {
-                    Text(FondationWidgetText.moreInApp(hidden)).font(.system(size: 10)).foregroundStyle(.secondary)
-                }
             }
-            footer(usage)
+            footer(usage, hidden: family == .systemSmall ? 0 : usage?.hiddenCount(at: entry.date, maxWindows: maxWindows) ?? 0)
         }
         .containerBackground(.fill.tertiary, for: .widget)
         .widgetURL(URL(string: "fondation://usage"))
@@ -180,7 +185,7 @@ struct SubscriptionUsageView: View {
                         Text("\(w.remaining)%").font(.system(size: family == .systemSmall ? 20 : 15, weight: .semibold)).monospacedDigit()
                         Text(FondationWidgetText.left).font(.system(size: 11)).foregroundStyle(.secondary)
                         Spacer(minLength: 2)
-                        Text(w.label).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(w.label).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     Gauge(value: Double(w.remaining), in: 0...100) { EmptyView() }
                         .gaugeStyle(.linearCapacity).tint(p.driver == "codex" ? .primary : .orange)
@@ -196,11 +201,19 @@ struct SubscriptionUsageView: View {
         }
     }
 
+    /// "As of" and "N more in Fondation" share one line.
     @ViewBuilder
-    private func footer(_ usage: FondationWidgetSnapshot.Usage?) -> some View {
-        if let at = usage?.checkedAt {
-            Text(FondationWidgetText.asOf(at.formatted(date: .omitted, time: .shortened)))
-                .font(.system(size: 10)).foregroundStyle(.tertiary)
+    private func footer(_ usage: FondationWidgetSnapshot.Usage?, hidden: Int) -> some View {
+        if usage?.checkedAt != nil || hidden > 0 {
+            HStack(spacing: 6) {
+                if let at = usage?.checkedAt {
+                    Text(FondationWidgetText.asOf(at.formatted(date: .omitted, time: .shortened))).foregroundStyle(.tertiary)
+                }
+                if hidden > 0 { Text(FondationWidgetText.moreInApp(hidden)).foregroundStyle(.secondary) }
+            }
+            .font(.system(size: 10))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
     }
 }

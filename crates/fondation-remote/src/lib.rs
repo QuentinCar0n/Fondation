@@ -162,7 +162,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{error, info, warn};
 
-use crate::mcp_bridge::RuntimeMcpBridge;
+use crate::{local_guard::keep_auth, mcp_bridge::RuntimeMcpBridge};
 
 const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
 
@@ -3901,7 +3901,7 @@ async fn ws_binary_upgrade(
     Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let deltas = stream_deltas::wants_deltas(&q);
-    ws.on_upgrade(move |socket| handle_ws(socket, rt, false, deltas))
+    ws.on_upgrade(keep_auth(move |s| handle_ws(s, rt, false, deltas)))
 }
 
 async fn ws_json_upgrade(
@@ -3910,7 +3910,7 @@ async fn ws_json_upgrade(
     Query(q): Query<HashMap<String, String>>,
 ) -> impl IntoResponse {
     let deltas = stream_deltas::wants_deltas(&q);
-    ws.on_upgrade(move |socket| handle_ws(socket, rt, true, deltas))
+    ws.on_upgrade(keep_auth(move |s| handle_ws(s, rt, true, deltas)))
 }
 
 /// Next item of a broadcast subscription. A receiver that fell behind gets `Err(missed)` and
@@ -4099,7 +4099,7 @@ async fn handle_ws(
         match decoded {
             Ok(frame) => {
                 let req_id = frame.request_id;
-                match frame.payload {
+                match connection_scopes::gate_frame(frame.payload) {
                     FramePayload::TerminalOpen {
                         terminal_id,
                         cwd,

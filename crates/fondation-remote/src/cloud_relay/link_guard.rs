@@ -10,7 +10,7 @@ use crate::local_guard::{RequestAuth, current_request_auth};
 pub(super) fn check_link_caller() -> Result<(), (StatusCode, String)> {
     match current_request_auth() {
         Some(RequestAuth::Token) | None => {}
-        Some(RequestAuth::Tunnel) => {
+        Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {
             return Err((
                 StatusCode::FORBIDDEN,
                 "Link this Mac from the Mac itself.".into(),

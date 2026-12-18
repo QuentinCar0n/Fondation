@@ -37,7 +37,8 @@ impl Via {
     /// tests) counts as local.
     pub fn from_auth(auth: Option<RequestAuth>) -> Via {
         match auth {
-            Some(RequestAuth::Tunnel) => Via::Tunnel,
+            // A paired device's own token: remote, like the tunnel.
+            Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => Via::Tunnel,
             Some(RequestAuth::Token) => Via::Token,
             Some(RequestAuth::NoToken) | None => Via::Local,
         }

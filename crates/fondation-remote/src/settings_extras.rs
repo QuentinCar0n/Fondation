@@ -365,8 +365,12 @@ pub fn settings_extras_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/diagnostics/resources", get(api_resources))
         .route("/api/pair/scoped", get(api_scoped_pair))
         .route("/api/pair/redeem", get(api_redeem))
-        .with_state(rt)
+        .with_state(Arc::clone(&rt))
         .merge(crate::resource_telemetry::router())
+        // `POST /api/pair/exchange`, `GET /api/pair/clients`, `DELETE /api/pair/clients/{id}`.
+        .merge(crate::local_guard::client_pairing::client_pairing_router(
+            rt,
+        ))
 }
 
 #[cfg(test)]

@@ -23,6 +23,17 @@
 //!
 //! `GET /api/health` stays open to every allowed host, so a remote probe can still tell the
 //! daemon is up.
+//!
+//! 4. **Client tokens of paired devices** (`client_tokens`). `Authorization: Bearer fct_...`
+//!    that matches a paired client admits the request from any peer, loopback included, as
+//!    [`RequestAuth::Client`], narrowed to that client's scopes (`client_routes` per route,
+//!    `connection_scopes` per command and frame). An unknown or revoked `fct_` token gets 401
+//!    everywhere, so the client can tell it was removed. `POST /api/pair/exchange` (redeeming a
+//!    pairing link) is open to every peer: the ticket in its body is the credential.
+
+pub mod client_pairing;
+pub mod client_routes;
+pub mod client_tokens;
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr};
@@ -34,6 +45,8 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
+
+use client_tokens::{ClientGrant, ClientTokens};
 
 /// File, in the daemon data directory, that holds the per-install API token.
 pub const TOKEN_FILE: &str = "api-token";
@@ -99,7 +112,7 @@ pub(crate) async fn assume_token(req: Request, next: Next) -> Response {
 
 /// How the guard let the request in progress through, for checks further down the stack (the
 /// bots routes and commands that need the API token even on loopback, `bots_glue`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestAuth {
     /// Through the Noise-authenticated Fondation Connect tunnel.
     Tunnel,
@@ -107,6 +120,20 @@ pub enum RequestAuth {
     Token,
     /// Without the token: a local request (or the open `GET /api/health`).
     NoToken,
+    /// With the token of a paired client (`fct_...`): narrowed to its scopes.
+    Client(Arc<ClientGrant>),
+}
+
+impl RequestAuth {
+    /// Counts as holding the API token for the checks that need it (bots): the token itself,
+    /// the tunnel, and a paired client with full access.
+    pub fn counts_as_token(&self) -> bool {
+        match self {
+            RequestAuth::Tunnel | RequestAuth::Token => true,
+            RequestAuth::Client(g) => g.is_full(),
+            RequestAuth::NoToken => false,
+        }
+    }
 }
 
 tokio::task_local! {
@@ -117,7 +144,36 @@ tokio::task_local! {
 /// `None` outside an HTTP request (scheduler, supervisor, provider events, QUIC, tests that call
 /// the runtime directly), and in tasks a handler spawns.
 pub fn current_request_auth() -> Option<RequestAuth> {
-    REQUEST_AUTH.try_with(|a| *a).ok()
+    REQUEST_AUTH.try_with(|a| a.clone()).ok()
+}
+
+/// The grant of the paired client behind the request in progress, if any.
+pub fn current_client() -> Option<Arc<ClientGrant>> {
+    match current_request_auth() {
+        Some(RequestAuth::Client(g)) => Some(g),
+        _ => None,
+    }
+}
+
+/// Wraps a WebSocket handler so the socket's task keeps the upgrade request's `RequestAuth`:
+/// `ws.on_upgrade(local_guard::keep_auth(move |socket| ...))`. The socket runs in its own task,
+/// where the task-local would otherwise be gone (a client's scopes would widen to the listener's).
+pub fn keep_auth<A, F, Fut>(
+    f: F,
+) -> impl FnOnce(A) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + 'static
+where
+    A: 'static,
+    F: FnOnce(A) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let auth = current_request_auth();
+    move |a| {
+        let fut = f(a);
+        match auth {
+            Some(auth) => Box::pin(REQUEST_AUTH.scope(auth, fut)),
+            None => Box::pin(fut),
+        }
+    }
 }
 
 /// Configuration of the guard: the API token and the extra host names allowed.
@@ -127,6 +183,14 @@ pub struct Guard {
     /// closed.
     token: Option<String>,
     extra_hosts: Vec<String>,
+    /// Paired clients (`fct_` tokens). `None`: every `fct_` token is refused.
+    clients: Option<Arc<ClientTokens>>,
+}
+
+impl std::fmt::Debug for ClientTokens {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClientTokens")
+    }
 }
 
 /// Why a request was refused.
@@ -135,6 +199,8 @@ pub enum Rejection {
     Host,
     Origin,
     Token,
+    /// A client token (`fct_`) this daemon does not know: never issued, or revoked.
+    ClientToken,
 }
 
 impl Rejection {
@@ -152,12 +218,25 @@ impl Rejection {
                 StatusCode::UNAUTHORIZED,
                 "This Fondation daemon needs its API token (Authorization: Bearer) for connections that are not local.",
             ),
+            Rejection::ClientToken => (
+                StatusCode::UNAUTHORIZED,
+                "This device was removed from the Mac. Pair it again.",
+            ),
         };
-        let mut resp = (status, axum::Json(json!({ "error": msg }))).into_response();
-        if self == Rejection::Token {
+        let body = match self {
+            Rejection::ClientToken => json!({ "error": msg, "code": "client_revoked" }),
+            _ => json!({ "error": msg }),
+        };
+        let mut resp = (status, axum::Json(body)).into_response();
+        let challenge = match self {
+            Rejection::Token => Some("Bearer"),
+            Rejection::ClientToken => Some("Bearer error=\"invalid_token\""),
+            _ => None,
+        };
+        if let Some(c) = challenge {
             resp.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
-                header::HeaderValue::from_static("Bearer"),
+                header::HeaderValue::from_static(c),
             );
         }
         resp
@@ -168,6 +247,7 @@ impl Rejection {
             Rejection::Host => "host",
             Rejection::Origin => "origin",
             Rejection::Token => "token",
+            Rejection::ClientToken => "client_token",
         }
     }
 }
@@ -196,7 +276,11 @@ impl Guard {
         let extra_hosts = std::env::var("FONDATION_ALLOWED_HOSTS")
             .map(|v| parse_host_list(&v))
             .unwrap_or_default();
-        Self { token, extra_hosts }
+        Self {
+            token,
+            extra_hosts,
+            clients: Some(client_tokens::for_data_dir(data_dir)),
+        }
     }
 
     pub fn new(token: Option<String>, extra_hosts: Vec<String>) -> Self {
@@ -206,11 +290,23 @@ impl Guard {
                 .into_iter()
                 .map(|h| normalize_name(&h))
                 .collect(),
+            clients: None,
         }
+    }
+
+    /// Admits the client tokens of `clients`.
+    pub fn with_clients(mut self, clients: Arc<ClientTokens>) -> Self {
+        self.clients = Some(clients);
+        self
     }
 
     /// Decides one request. `Ok(())` lets it through.
     pub fn check(&self, r: &RequestFacts<'_>) -> Result<(), Rejection> {
+        self.admit(r).map(|_| ())
+    }
+
+    /// Decides one request and says how it got in.
+    pub fn admit(&self, r: &RequestFacts<'_>) -> Result<RequestAuth, Rejection> {
         let host = header_str(r.headers, header::HOST);
         // HTTP/1.1 clients and every browser send Host. A request without it is in-process or
         // HTTP/1.0 tooling, never a browser.
@@ -234,25 +330,41 @@ impl Guard {
             return Err(Rejection::Origin);
         }
 
-        if r.tunnel || self.is_local(r, host_name.as_deref()) {
-            return Ok(());
+        // Redeeming a pairing link: the ticket in the body is the credential, and a stale client
+        // token the device still sends must not stop it from pairing again.
+        if *r.method == Method::POST && r.path == client_routes::EXCHANGE_PATH {
+            return Ok(if r.tunnel {
+                RequestAuth::Tunnel
+            } else {
+                RequestAuth::NoToken
+            });
         }
-        if matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health" {
-            return Ok(());
+        if let Some(sent) = bearer(r.headers)
+            && sent.starts_with(client_tokens::TOKEN_PREFIX)
+        {
+            return match self.clients.as_ref().and_then(|c| c.verify(sent)) {
+                Some(grant) => Ok(RequestAuth::Client(Arc::new(grant))),
+                None => Err(Rejection::ClientToken),
+            };
         }
-        if self.token_matches(r.headers) {
-            Ok(())
-        } else {
-            Err(Rejection::Token)
+        let token = self.token_matches(r.headers);
+        if r.tunnel {
+            return Ok(RequestAuth::Tunnel);
         }
+        if token {
+            return Ok(RequestAuth::Token);
+        }
+        if self.is_local(r, host_name.as_deref())
+            || (matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health")
+        {
+            return Ok(RequestAuth::NoToken);
+        }
+        Err(Rejection::Token)
     }
 
     /// True when the request carries this daemon's API token (`Authorization: Bearer`).
     pub fn token_matches(&self, headers: &HeaderMap) -> bool {
-        let sent = header_str(headers, header::AUTHORIZATION)
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim);
-        match (&self.token, sent) {
+        match (&self.token, bearer(headers)) {
             (Some(want), Some(got)) => constant_eq(want.as_bytes(), got.as_bytes()),
             _ => false,
         }
@@ -260,13 +372,7 @@ impl Guard {
 
     /// How a request that passed [`Guard::check`] was let in.
     pub fn auth_of(&self, r: &RequestFacts<'_>) -> RequestAuth {
-        if r.tunnel {
-            RequestAuth::Tunnel
-        } else if self.token_matches(r.headers) {
-            RequestAuth::Token
-        } else {
-            RequestAuth::NoToken
-        }
+        self.admit(r).unwrap_or(RequestAuth::NoToken)
     }
 
     fn host_allowed(&self, name: &str) -> bool {
@@ -300,9 +406,13 @@ pub async fn enforce(State(guard): State<Arc<Guard>>, req: Request, next: Next) 
         peer,
         tunnel: req.extensions().get::<TunnelPeer>().is_some(),
     };
-    match guard.check(&facts) {
-        Ok(()) => {
-            let auth = guard.auth_of(&facts);
+    match guard.admit(&facts) {
+        Ok(auth) => {
+            if let RequestAuth::Client(grant) = &auth
+                && let Some(refused) = client_routes::refusal(req.method(), req.uri().path(), grant)
+            {
+                return refused;
+            }
             REQUEST_AUTH.scope(auth, next.run(req)).await
         }
         Err(why) => {
@@ -387,6 +497,13 @@ fn tighten(_path: &Path) {
     }
 }
 
+/// The `Authorization: Bearer` value, trimmed.
+fn bearer(h: &HeaderMap) -> Option<&str> {
+    header_str(h, header::AUTHORIZATION)
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+}
+
 fn header_str(h: &HeaderMap, name: header::HeaderName) -> Option<&str> {
     h.get(name).and_then(|v| v.to_str().ok()).map(str::trim)
 }
@@ -464,6 +581,7 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+    use fondation_protocol::AuthScope;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -762,6 +880,78 @@ mod tests {
                 false
             ),
             Err(Rejection::Token)
+        );
+    }
+
+    #[test]
+    fn client_tokens_admit_any_peer_and_unknown_ones_get_401() {
+        let dir = tempfile::tempdir().unwrap();
+        let clients = Arc::new(ClientTokens::load(dir.path()));
+        let (token, info) = clients
+            .create("phone", vec![AuthScope::OrchestrationRead])
+            .unwrap();
+        let g = guard().with_clients(Arc::clone(&clients));
+        let admit = |h: &[(&str, &str)], peer: &str, method: Method, path: &str| {
+            let headers = headers(h);
+            g.admit(&RequestFacts {
+                method: &method,
+                path,
+                headers: &headers,
+                peer: Some(peer.parse().unwrap()),
+                tunnel: false,
+            })
+        };
+        let auth = format!("Bearer {token}");
+        for (host, peer) in [("192.168.1.5:7433", LAN), ("127.0.0.1:7433", LO)] {
+            match admit(
+                &[("host", host), ("authorization", &auth)],
+                peer,
+                Method::GET,
+                "/api/shell",
+            ) {
+                Ok(RequestAuth::Client(grant)) => {
+                    assert_eq!(grant.id, info.id);
+                    assert_eq!(grant.scopes, vec![AuthScope::OrchestrationRead]);
+                }
+                other => panic!("{host}: {other:?}"),
+            }
+        }
+        // The exchange route is open to remote peers, even with a stale token.
+        assert_eq!(
+            admit(
+                &[
+                    ("host", "192.168.1.5:7433"),
+                    ("authorization", "Bearer fct_old")
+                ],
+                LAN,
+                Method::POST,
+                client_routes::EXCHANGE_PATH
+            ),
+            Ok(RequestAuth::NoToken)
+        );
+        clients.revoke(&info.id).unwrap();
+        for (host, peer) in [("192.168.1.5:7433", LAN), ("127.0.0.1:7433", LO)] {
+            assert_eq!(
+                admit(
+                    &[("host", host), ("authorization", &auth)],
+                    peer,
+                    Method::GET,
+                    "/api/shell"
+                ),
+                Err(Rejection::ClientToken),
+                "{host}"
+            );
+        }
+        // A guard without a client store refuses every client token.
+        assert_eq!(
+            check(
+                Method::GET,
+                "/api/shell",
+                &[("host", "127.0.0.1:7433"), ("authorization", &auth)],
+                LO,
+                false
+            ),
+            Err(Rejection::ClientToken)
         );
     }
 

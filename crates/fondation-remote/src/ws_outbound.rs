@@ -55,6 +55,11 @@ pub(crate) const CUT_RESYNC: Cut = Cut {
     code: 1011,
     reason: "missed events and could not resync: reconnect to reload",
 };
+/// 1008 Policy Violation: the paired client was revoked on the Mac. Its reconnect gets 401.
+pub(crate) const CUT_REVOKED: Cut = Cut {
+    code: 1008,
+    reason: "this device was removed from the Mac: pair it again",
+};
 /// 1001 Going Away.
 pub(crate) const CUT_IDLE: Cut = Cut {
     code: 1001,
@@ -270,10 +275,18 @@ pub(crate) struct WsGone;
 
 impl WsOut {
     pub(crate) fn new(json_mode: bool) -> Self {
-        Self {
-            queue: Arc::new(OutQueue::new(WS_OUT_MAX_FRAMES, WS_OUT_MAX_BYTES)),
-            json_mode,
+        let queue = Arc::new(OutQueue::new(WS_OUT_MAX_FRAMES, WS_OUT_MAX_BYTES));
+        // A paired client's socket (`local_guard::keep_auth`) closes when the client is revoked.
+        if let Some(client) = crate::local_guard::current_client() {
+            let q = Arc::clone(&queue);
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = client.revoked.cancelled() => q.close(Some(CUT_REVOKED)),
+                    _ = q.closed() => {}
+                }
+            });
         }
+        Self { queue, json_mode }
     }
 
     pub(crate) fn queue(&self) -> &OutQueue<Message> {

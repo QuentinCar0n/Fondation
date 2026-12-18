@@ -47,7 +47,7 @@ use fondation_protocol::{
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use parking_lot::Mutex;
 
-use crate::local_guard::{self, RequestAuth};
+use crate::local_guard;
 use crate::{FondationRuntime, managed_policy, now_ms};
 
 /// Project id prefix of the hidden project holding each bot's home thread.
@@ -878,10 +878,7 @@ pub fn kv_key_guarded(key: &str) -> bool {
 /// process before the install (boot recovery) carry no request auth.
 fn guarded_write_token_refused(rt: &FondationRuntime) -> bool {
     let required = rt.bot_host.get().is_none_or(|h| h.local_token_required());
-    let without_token = matches!(
-        local_guard::current_request_auth(),
-        None | Some(RequestAuth::NoToken)
-    );
+    let without_token = !local_guard::current_request_auth().is_some_and(|a| a.counts_as_token());
     required && without_token
 }
 
@@ -1304,10 +1301,7 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
 /// through the guard, C-2). The daemon's own bot work goes through `dispatch_bot_runtime`.
 fn local_token_refusal(host: Option<&RuntimeBotHost>) -> Option<String> {
     let required = host.is_some_and(RuntimeBotHost::local_token_required);
-    let refused = matches!(
-        local_guard::current_request_auth(),
-        None | Some(RequestAuth::NoToken)
-    );
+    let refused = !local_guard::current_request_auth().is_some_and(|a| a.counts_as_token());
     (required && refused).then(|| LOCAL_TOKEN_REFUSED.to_string())
 }
 
@@ -1338,7 +1332,7 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
                 .host
                 .as_deref()
                 .is_none_or(RuntimeBotHost::local_token_required);
-            if required && gate.guard.auth_of(&auth) == RequestAuth::NoToken {
+            if required && !gate.guard.auth_of(&auth).counts_as_token() {
                 tracing::warn!(method = %req.method(), "bot_request_without_token_refused");
                 return refusal(
                     StatusCode::UNAUTHORIZED,

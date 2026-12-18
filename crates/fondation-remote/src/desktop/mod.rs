@@ -126,7 +126,9 @@ fn refuse_unless_mac_app(route: &'static str, tunnel_message: &'static str) -> O
     let auth = current_request_auth();
     let (status, message) = match auth {
         Some(RequestAuth::Token) => return None,
-        Some(RequestAuth::Tunnel) => (StatusCode::FORBIDDEN, tunnel_message),
+        Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {
+            (StatusCode::FORBIDDEN, tunnel_message)
+        }
         Some(RequestAuth::NoToken) | None => (
             StatusCode::UNAUTHORIZED,
             "Remote desktop changes need the Fondation API token (Authorization: Bearer), even on this Mac.",

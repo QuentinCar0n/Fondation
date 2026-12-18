@@ -557,7 +557,9 @@ async fn api_forget(State(c): State<Ctx>, AxumPath(device_id): AxumPath<String>)
             c.presence.forget(&device_id);
             Json(json!({ "ok": true })).into_response()
         }
-        Some(RequestAuth::Tunnel) => error(StatusCode::FORBIDDEN, "mac_only"),
+        Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {
+            error(StatusCode::FORBIDDEN, "mac_only")
+        }
         Some(RequestAuth::NoToken) | None => error(StatusCode::UNAUTHORIZED, "token_required"),
     }
 }

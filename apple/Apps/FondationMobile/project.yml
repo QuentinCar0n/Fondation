@@ -23,6 +23,8 @@ targets:
       - package: FondationKit
         product: FondationWidgetCore
       - target: FondationWidgets
+      # [IOS-3] Rich preview of approval notifications (Notification Content Extension).
+      - target: FondationNotificationContent
     # Push Notifications capability (aps-environment in Fondation.entitlements): automatic
     # signing adds Push to the App ID and its profiles.
     attributes:
@@ -113,6 +115,32 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: Widgets/FondationWidgets.entitlements
+        CODE_SIGNING_ALLOWED: NO
+  # [IOS-3] Notification Content Extension: approval notifications show the command, or the bot's
+  # screen with the target ringed, and the context line. Captures come through the app group.
+  FondationNotificationContent:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NotificationContent
+    dependencies:
+      - package: FondationKit
+        product: FondationWidgetCore
+      - sdk: UserNotifications.framework
+      - sdk: UserNotificationsUI.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: NotificationContent/Info.plist
+    settings:
+      base:
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX).notification-content
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "10099"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: M968YV4J8W
+        CODE_SIGN_ENTITLEMENTS: NotificationContent/FondationNotificationContent.entitlements
         CODE_SIGNING_ALLOWED: NO
   # E2E user bench (scripts/e2e-user/CONTRACT.md, section 2): XCUITest command server.
   FondationMobileUITests:

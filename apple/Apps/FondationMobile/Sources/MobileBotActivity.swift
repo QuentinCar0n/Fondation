@@ -11,7 +11,7 @@ import UserNotifications
 //   or when the bot is deleted. Updates stay a few seconds apart (iOS update budget). Its Stop
 //   button is the global stop (BotStopAllIntent through FondationBotBridge.stopAll).
 // - Notifications of a bot's home thread (MSNotifier): a card is titled with the bot's name, reads
-//   "<tool> in <app>", and has "Go" (approve_session) and "Not now" (deny), bound to that card; a finished
+//   "<tool> in <app>", and has "Allow" (approve_once) and "Not now" (deny), bound to that card; a finished
 //   turn reads "<bot> finished a turn", or the report's first line for a turn the user typed.
 //   Never the card detail, typed text or field values.
 // Driven by the app from the events it already receives, like MSTurnActivity: no push.
@@ -177,12 +177,12 @@ final class MobileBotActivity {
             out.occurrence = FondationBotNotice.cardOccurrence(rid)
             // Design v4: the bot's name as the title.
             let name = bot.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            out.title = name.isEmpty ? "Your bot" : name
+            out.title = name.isEmpty ? "Your bot" : BotFace.titled(bot)
             if rid.hasPrefix("botreq_") {
                 out.body = FondationBotText.approvalBody(cardTitle: card.kind.title)
             }
         case .turnFinished:
-            out.title = bot.name.isEmpty ? d.title : bot.name
+            out.title = bot.name.isEmpty ? d.title : BotFace.titled(bot)
             out.body = FondationBotText.finishedBody(botName: bot.name, report: await report(base: store.baseURL, threadId: tid))
         default:
             break
@@ -199,39 +199,8 @@ final class MobileBotActivity {
         return info
     }
 
-    /// Go / Not now from a notification bound to a card: that card while it is open, never another
-    /// one. Go answers approve_session (the rest of the task) and counts toward "Always allow".
-    static func respond(threadId: String, requestId: String, approve: Bool) async {
-        let base = shared.store?.baseURL ?? MobileActiveEnvironment.launchURL()
-        guard let items = await page(base: base, threadId: threadId)?.items else {
-            postQuiet("Could not reach your Mac", "Your answer was not sent. Open Fondation to answer the card.")
-            return
-        }
-        let open = items.filter(isOpenCard).compactMap(\.kind.requestId)
-        guard let rid = FondationBotNotice.cardToAnswer(notified: requestId, open: open) else {
-            postQuiet("Card already resolved", "Nothing was sent.")
-            return
-        }
-        let decision: Any = approve ? "approve_session" : ["deny": ["feedback": NSNull()]]
-        if approve, let card = items.first(where: { $0.kind.requestId == rid }),
-           let bot = shared.store?.bots.first(where: { $0.homeThreadId == threadId }),
-           let app = BotApprovalCardText.targetApp(card) {
-            BotGoCounter().recordGo(botId: bot.id, bundleId: app, requestId: rid,
-                                    alreadyAllowed: BotApprovalCardText.isAllowed(app, bot: bot))
-        }
-        let body: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)",
-                                   "command": ["type": "respond_approval", "thread_id": threadId, "request_id": rid, "decision": decision]]
-        if !(await post(base: base, path: "api/dispatch", body: try? JSONSerialization.data(withJSONObject: body))) {
-            postQuiet("Could not reach your Mac", "Your answer was not sent. Open Fondation to answer the card.")
-        }
-        if let store = shared.store { await store.refreshShell() }
-    }
-
-    /// A card notification without its card id (posted before this version, or with no page in
-    /// time): it answers nothing.
-    static func refuseUnboundCard() {
-        postQuiet("Open Fondation to answer", "This notification is not tied to one card, so nothing was sent.")
-    }
+    // Allow / Not now from a notification: MobileApprovalOutbox ([IOS-3]), sent until the Mac
+    // confirms, result shown on the notification.
 
     private static func isOpenCard(_ i: TurnItem) -> Bool {
         i.kind.type == "approval_request" && i.kind.requestId != nil && i.kind.decision == nil
@@ -276,13 +245,5 @@ final class MobileBotActivity {
         guard let (_, resp) = try? await DaemonClient.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode else { return false }
         return (200..<300).contains(code)
-    }
-
-    private static func postQuiet(_ title: String, _ body: String) {
-        let c = UNMutableNotificationContent()
-        c.title = title
-        c.body = body
-        c.interruptionLevel = .passive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bot.card.\(UUID().uuidString)", content: c, trigger: nil))
     }
 }

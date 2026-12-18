@@ -83,6 +83,20 @@ import Testing
         #expect(FondationStoreViewModel.keepingNewerItems(fetched, over: fetched) == fetched)
     }
 
+    /// A checkpoint revert made on another device (`thread_truncated`): the cut items leave the page,
+    /// and the reload that follows does not bring them back as items the stream appended.
+    @Test func aTruncationElsewhereIsNotUndoneByTheReload() {
+        let s = store()
+        s.selectedThreadId = "t1"
+        s.currentPage = Self.page("t1", (1...4).map { Self.itemJSON("i\($0)", ordinal: UInt64($0)) })
+        s.applyTruncation(threadId: "t1", from: 3)
+        #expect(s.currentPage?.items.map(\.id) == ["i1", "i2"])
+        let fetched = Self.page("t1", [Self.itemJSON("i1", ordinal: 1), Self.itemJSON("i2", ordinal: 2)])
+        #expect(FondationStoreViewModel.keepingNewerItems(fetched, over: s.currentPage).items.map(\.id) == ["i1", "i2"])
+        s.applyTruncation(threadId: "other", from: 1)
+        #expect(s.currentPage?.items.count == 2, "another thread's cut leaves this page alone")
+    }
+
     // MARK: D14 earlier windows
 
     @Test func theSameEarlierWindowMergedTwiceIsNotDuplicated() {

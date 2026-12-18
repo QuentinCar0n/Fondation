@@ -133,6 +133,20 @@ extension FondationStoreViewModel {
     }
 
     /// `page` with `item` in place (same id) or appended (next ordinal); nil when it cannot be placed.
+    /// The timeline lost every item from ordinal `from` on (checkpoint revert): they leave the page
+    /// shown, if it is that thread's.
+    func applyTruncation(threadId: String, from: UInt64) {
+        guard let page = currentPage, page.thread.id == threadId else { return }
+        currentPage = Self.truncating(page, from: from)
+    }
+
+    nonisolated static func truncating(_ page: TimelinePage, from: UInt64) -> TimelinePage {
+        let kept = page.items.filter { $0.ordinal < from }
+        return TimelinePage(thread: page.thread, items: kept, hasEarlier: page.hasEarlier,
+                            gapBeforeOrdinal: page.gapBeforeOrdinal,
+                            totalItems: page.totalItems - min(page.totalItems, UInt64(page.items.count - kept.count)))
+    }
+
     nonisolated static func applying(_ item: TurnItem, to page: TimelinePage) -> TimelinePage? {
         var items = page.items
         if let i = items.lastIndex(where: { $0.id == item.id }) {

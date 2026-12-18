@@ -51,7 +51,6 @@ struct MobilePRDetailScreen: View {
     @State private var reviewersExpanded = false
     @State private var stackExpanded = false
     @State private var mergeMethod = "squash"
-    @State private var reactions: [String: Int] = [:]
 
     private var state: String { detail?.state ?? summary.state }
     private var isDraft: Bool { detail?.base.isDraft ?? summary.isDraft }
@@ -248,7 +247,7 @@ struct MobilePRDetailScreen: View {
             MobilePRAppAccessNotice(store: store, host: d.host, repository: d.repository)
             if !d.labels.isEmpty || store.isConnected { labelWrap(d.labels, editable: store.isConnected && d.state == "open") }
             MobilePRDescription(markdown: d.base.body, expanded: $descriptionExpanded) {
-                MobilePRReactions(counts: $reactions) { reaction in await react(reaction) }
+                MobilePRReactions(counts: meta?.reactions ?? [:]) { reaction in await react(reaction) }
             }
         }
     }
@@ -737,18 +736,22 @@ struct MobilePRDetailScreen: View {
         catch { alert = MobilePRAlert(title: "Couldn't complete the merge action", message: mobilePRErrorText(error)) }
     }
 
+    /// Réaction sur la description : posée sur la PR elle-même (jamais sur le commentaire de quelqu'un
+    /// d'autre), puis les vrais compteurs reviennent du daemon.
     private func react(_ reaction: String) async {
-        // Réaction sur la description : pas d'id REST côté gh pour le corps ; le premier commentaire porte la réaction.
-        guard let id = meta?.comments.compactMap(\.commentId).first else {
-            alert = MobilePRAlert(title: "Couldn't save the reaction", message: "Try again in a moment."); return
+        do {
+            try await store.mobileReactPullRequest(projectId: summary.projectId, number: summary.number, reaction: reaction)
+            if let m = try? await store.fetchMobileCommentMeta(projectId: summary.projectId, number: summary.number) {
+                meta = m
+            }
+        } catch {
+            alert = MobilePRAlert(title: "Couldn't save the reaction", message: "Try again in a moment.")
         }
-        await reactComment(id, reaction)
     }
 
     private func reactComment(_ id: UInt64, _ reaction: String) async {
         do {
             try await store.mobileReact(projectId: summary.projectId, commentId: id, reaction: reaction)
-            reactions[reaction, default: 0] += 1
         } catch {
             alert = MobilePRAlert(title: "Couldn't save the reaction", message: "Try again in a moment.")
         }
@@ -974,7 +977,7 @@ struct MobilePRDescription<Footer: View>: View {
 }
 
 struct MobilePRReactions: View {
-    @Binding var counts: [String: Int]
+    let counts: [String: Int]
     let react: (String) async -> Void
     private static let emoji = ["thumbs-up": "👍", "thumbs-down": "👎", "laugh": "😄", "hooray": "🎉", "confused": "😕", "heart": "❤️", "rocket": "🚀", "eyes": "👀"]
     var body: some View {

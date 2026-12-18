@@ -41,6 +41,8 @@ export class Daemon {
     fs.mkdirSync(this.data, { recursive: true });
     fs.mkdirSync(path.dirname(this.log), { recursive: true });
     const env = { ...process.env, RUST_LOG: process.env.RUST_LOG ?? "info", FONDATION_ENABLE_REPLAY: "1", FONDATION_REPLAY_ONLY: "1",
+      // Second scripted agent ("Test Agent B") so B7 can change a thread's provider for real.
+      FONDATION_TEST_PROVIDER_B: "1",
       FONDATION_SHUTDOWN_DRAIN_MS: "1500", ...this.env };
     delete env.FONDATION_EMBEDDED;
     const fd = fs.openSync(this.log, "a");

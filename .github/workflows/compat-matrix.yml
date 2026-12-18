@@ -1,0 +1,174 @@
+name: Compatibility matrix
+
+# The supported matrix of docs/release/support-matrix.md: both Mac architectures, iPad, the
+# oldest supported iOS runtime, large Dynamic Type with the XCUITest accessibility audit, and the
+# cross-version tests (wire fixtures, store upgrade). Before a merge to main and every night;
+# the per-push CI (ci.yml) keeps the fast lanes. Jobs run one after the other: macOS runners are
+# scarce and several at once wait past the hosted runner retry window.
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "docs-spec/**"
+      - "design/**"
+      - "**/*.md"
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  versions:
+    name: Cross-version (wire fixtures, store upgrade, rollback)
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Deployment targets agree (project.yml, Package.swift, support matrix)
+        run: scripts/check-deployment-targets.sh
+      - name: Wire fixtures and unknown values (fondation-protocol)
+        run: cargo test --locked -p fondation-protocol
+      - name: Store upgrade from every past schema (fondation-store)
+        run: cargo test --locked -p fondation-store --test schema_upgrade
+      - name: Update rollback with the real binary (fondationd)
+        run: cargo test --locked -p fondationd --test update_rollback_e2e
+      - name: Swift side of the wire fixtures (FondationKit)
+        working-directory: apple/Packages/FondationKit
+        run: swift test --filter WireCompatibilityTests
+
+  universal:
+    name: Mac app and fondationd, arm64 + x86_64
+    needs: versions
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Select Xcode
+        if: vars.XCODE_VERSION != ''
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+      - name: Tools
+        run: brew install xcodegen
+      - name: fondationd universal (scripts/release/build-daemon.sh)
+        run: scripts/release/build-daemon.sh macos-universal "$RUNNER_TEMP/daemon"
+      - name: fondationd slices run
+        run: |
+          BIN="$RUNNER_TEMP/daemon/fondationd-macos-universal"
+          lipo "$BIN" -verify_arch arm64 x86_64
+          arch -arm64 "$BIN" --version
+          # Rosetta is not installed on every runner image: run the Intel slice when it is.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 "$BIN" --version; else echo "no Rosetta, x86_64 slice not run"; fi
+      - name: FondationMac universal (scripts/release/build-mac-app.sh)
+        run: |
+          scripts/release/build-mac-app.sh --daemon "$RUNNER_TEMP/daemon/fondationd-macos-universal" \
+            --out "$RUNNER_TEMP/app" --derived-data "$RUNNER_TEMP/dd-mac-universal"
+          APP="$RUNNER_TEMP/app/Fondation.app"
+          lipo "$APP/Contents/MacOS/FondationMac" -verify_arch arm64 x86_64
+          lipo "$APP/Contents/Helpers/fondationd" -verify_arch arm64 x86_64
+          MIN="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          echo "LSMinimumSystemVersion $MIN"
+          test "$MIN" = "15.0"
+
+  ipad:
+    name: iPad and the oldest iOS runtime
+    needs: universal
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        if: vars.XCODE_VERSION != ''
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+      - name: Tools
+        run: brew install xcodegen
+      - name: Pick simulators
+        id: sims
+        run: |
+          # newest iPad, and an iPhone on the oldest runtime at or above the deployment target.
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          python3 - "$RUNNER_TEMP/devices.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          rts = json.load(open(sys.argv[1]))["devices"]
+          ver = lambda k: tuple(int(x) for x in re.search(r"\.iOS-(\d+)-(\d+)", k).groups())
+          ios = sorted((k for k in rts if ".iOS-" in k), key=ver)
+          def pick(prefix, runtimes):
+              for rt in runtimes:
+                  for d in rts[rt]:
+                      if d["name"].startswith(prefix):
+                          return d["udid"], ".".join(map(str, ver(rt)))
+              sys.exit(f"no {prefix} simulator")
+          ipad, ipad_os = pick("iPad", reversed(ios))
+          oldest, oldest_os = pick("iPhone", [k for k in ios if ver(k) >= (18, 0)])
+          print(f"ipad={ipad}\nipad_os={ipad_os}\noldest={oldest}\noldest_os={oldest_os}")
+          PY
+      - name: FondationMobile unit tests on iPad (iOS ${{ steps.sims.outputs.ipad_os }})
+        working-directory: apple/Apps/FondationMobile
+        run: |
+          xcodegen generate
+          xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobileTests -configuration Debug \
+            -destination "id=${{ steps.sims.outputs.ipad }}" -derivedDataPath "$RUNNER_TEMP/dd-ipad" \
+            CODE_SIGNING_ALLOWED=NO test
+      - name: FondationMobile unit tests on the oldest runtime (iOS ${{ steps.sims.outputs.oldest_os }})
+        working-directory: apple/Apps/FondationMobile
+        run: |
+          xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobileTests -configuration Debug \
+            -destination "id=${{ steps.sims.outputs.oldest }}" -derivedDataPath "$RUNNER_TEMP/dd-ipad" \
+            CODE_SIGNING_ALLOWED=NO test
+
+  ui-accessibility:
+    name: "iOS UI: Dynamic Type and accessibility audit"
+    needs: ipad
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
+    # Report-only until the first screens pass the audit: the result and the AX5 screenshot are
+    # in the uploaded xcresult. Remove this line to make it a gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        if: vars.XCODE_VERSION != ''
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+      - name: Tools
+        run: brew install xcodegen
+      - name: AccessibilityAuditTests (newest iPhone)
+        working-directory: apple/Apps/FondationMobile
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          rts = json.load(sys.stdin)["devices"]
+          ver = lambda k: [int(x) for x in re.search(r"\.iOS-(\d+)-(\d+)", k).groups()]
+          for rt in sorted((k for k in rts if ".iOS-" in k), key=ver, reverse=True):
+              for d in rts[rt]:
+                  if d["name"].startswith("iPhone"):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no iPhone simulator on this runner")
+          ')"
+          xcodegen generate
+          xcodebuild -project FondationMobile.xcodeproj -scheme FondationMobile -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd-ui" \
+            -resultBundlePath "$RUNNER_TEMP/ui-accessibility.xcresult" \
+            -only-testing:FondationMobileUITests/AccessibilityAuditTests \
+            CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-accessibility-xcresult
+          path: ${{ runner.temp }}/ui-accessibility.xcresult
+          if-no-files-found: ignore

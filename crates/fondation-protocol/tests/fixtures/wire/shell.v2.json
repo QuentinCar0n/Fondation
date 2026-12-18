@@ -1,0 +1,44 @@
+{
+  "environment": {
+    "environment_id": "env_7f3a", "name": "Studio", "hostname": "studio.local", "os": "macos",
+    "arch": "aarch64", "always_on": false, "protocol_version": 2, "min_protocol_version": 1,
+    "daemon_version": "0.9.0", "idle_rss_kb": 48211,
+    "routes": ["ws://127.0.0.1:4317/ws", "ws://127.0.0.1:4317/ws-json"],
+    "tailscale_ip": null, "quic_port": null, "capabilities": ["triage"],
+    "extensions": [{ "id": "simulators", "version": "1.2.0" }]
+  },
+  "projects": [
+    {
+      "id": "prj_1", "name": "Fondation", "monogram": "F", "root_path": "/Users/me/fondation",
+      "default_branch": "main", "default_runtime_mode": "auto",
+      "default_provider_instance_id": "claude", "default_model_id": null,
+      "setup_script": null, "auto_pull": false, "updated_at_ms": 1766000000000
+    }
+  ],
+  "active_threads": [
+    {
+      "id": "thr_1", "project_id": "prj_1", "parent_thread_id": null, "link_origin": null,
+      "title": "Fix the login", "branch": "fix/login", "worktree_path": null,
+      "provider_instance_id": "claude", "model_id": "claude-opus", "provider_session_id": null,
+      "runtime_mode": "auto_accept_edits", "interaction_mode": "default",
+      "run_state": { "kind": "running", "run_id": "run_1", "started_at_ms": 1766000001000, "pending_steers": [] },
+      "settled_at_ms": null, "snoozed_until_ms": null, "pinned": true, "group_name": null,
+      "is_side_chat": false, "queued_turns": 0, "pin_order": 1,
+      "last_seq": 42, "pending_approvals": 0, "diff_added": 12, "diff_removed": 3,
+      "updated_at_ms": 1766000002000
+    },
+    {
+      "id": "thr_2", "project_id": "prj_1", "parent_thread_id": null, "link_origin": null,
+      "title": "Waiting on me", "branch": null, "worktree_path": null,
+      "provider_instance_id": "codex", "model_id": null, "provider_session_id": "sess_9",
+      "runtime_mode": "supervised", "interaction_mode": "plan",
+      "run_state": { "kind": "awaiting_input", "run_id": "run_2", "request_id": "req_1", "started_at_ms": 1766000003000, "queued_steers": [] },
+      "settled_at_ms": null, "snoozed_until_ms": null, "pinned": false, "group_name": "Ops",
+      "is_side_chat": false, "queued_turns": 1,
+      "last_seq": 50, "pending_approvals": 1, "pending_request_kind": "approval",
+      "diff_added": 0, "diff_removed": 0, "updated_at_ms": 1766000004000
+    }
+  ],
+  "settled_count": 7,
+  "cursor_seq": 50
+}

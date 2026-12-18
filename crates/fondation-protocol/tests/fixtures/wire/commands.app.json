@@ -1,0 +1,14 @@
+[
+  { "idempotency_key": "k_create", "command": { "type": "create_thread", "thread_id": "thr_new", "project_id": "prj_1", "title": "New chat",
+    "provider_instance_id": "claude", "model_id": null, "runtime_mode": "auto", "interaction_mode": "default",
+    "use_worktree": false, "base_branch": null, "parent_thread_id": null, "link_origin": null, "is_side_chat": false } },
+  { "idempotency_key": "k_send", "command": { "type": "send_turn", "thread_id": "thr_1", "run_id": "run_9", "text": "Hello",
+    "attachments": [], "model_id": null, "provider_instance_id": null, "runtime_mode": null, "interaction_mode": null,
+    "model_options": null } },
+  { "idempotency_key": "k_steer", "command": { "type": "steer_run", "thread_id": "thr_1", "steer_id": "str_1", "text": "Also this", "decline_pending_request": false } },
+  { "idempotency_key": "k_cancel", "command": { "type": "cancel_run", "thread_id": "thr_1", "reason": "user_stop" } },
+  { "idempotency_key": "k_settle", "command": { "type": "settle_thread", "thread_id": "thr_1", "settled": true } },
+  { "idempotency_key": "k_snooze", "command": { "type": "snooze_thread", "thread_id": "thr_1", "snoozed_until_ms": null } },
+  { "idempotency_key": "k_approve", "command": { "type": "respond_approval", "thread_id": "thr_1", "request_id": "req_1", "decision": "approve_once" } },
+  { "idempotency_key": "k_deny", "command": { "type": "respond_approval", "thread_id": "thr_1", "request_id": "req_1", "decision": { "deny": { "feedback": "Not now" } } } }
+]

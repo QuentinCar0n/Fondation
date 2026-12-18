@@ -10,6 +10,7 @@
 //! [`rollback_plan`] and [`restore`] give the rollback the copy that matches the binary it puts
 //! back: the current file is moved aside (never deleted), then the copy is put in its place.
 //! What was written after the migration is in the file moved aside, not in the restored one.
+//! The search index, a copy of the database, is removed with it and rebuilt at the next open.
 
 use std::path::{Path, PathBuf};
 
@@ -196,6 +197,14 @@ pub fn restore(data_dir: &Path, backup: &Path) -> Result<PathBuf, String> {
             db.display(),
             aside.display()
         ));
+    }
+    // The search index is a copy of the migrated file: dropped, so the store fills it again
+    // from the restored one at its next open (no hit for a thread the restored file lacks).
+    let index = data_dir.join("search_index");
+    if index.exists()
+        && let Err(e) = std::fs::remove_dir_all(&index)
+    {
+        tracing::warn!(error = %e, "store_backup_search_index_not_removed");
     }
     tracing::info!(backup = %backup.display(), aside = %aside.display(), "store_backup_restored");
     Ok(aside)

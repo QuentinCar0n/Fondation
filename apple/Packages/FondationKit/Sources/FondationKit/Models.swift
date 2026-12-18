@@ -19,6 +19,8 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let arch: String
     public let alwaysOn: Bool
     public let protocolVersion: UInt16
+    /// Oldest app protocol the daemon accepts. Absent from older daemons (read as 1).
+    public var minProtocolVersion: UInt16? = nil
     public let daemonVersion: String
     public let idleRssKb: UInt64
     public let routes: [String]
@@ -34,6 +36,7 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
         case name, hostname, os, arch
         case alwaysOn = "always_on"
         case protocolVersion = "protocol_version"
+        case minProtocolVersion = "min_protocol_version"
         case daemonVersion = "daemon_version"
         case idleRssKb = "idle_rss_kb"
         case routes

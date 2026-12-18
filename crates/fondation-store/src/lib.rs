@@ -277,6 +277,9 @@ impl SearchEngine {
                 }
             }
         } else {
+            // No index next to the database (a restored backup, a removed cache folder): it is
+            // filled from SQLite at open, like a rebuilt one. A new database has nothing to read.
+            rebuilt = true;
             Index::create_in_dir(dir, schema)?
         };
         let writer = index.writer(15_000_000)?;
@@ -2908,6 +2911,7 @@ mod tests {
             arch: "aarch64".into(),
             always_on: false,
             protocol_version: 1,
+            min_protocol_version: 1,
             daemon_version: "0".into(),
             idle_rss_kb: 0,
             routes: vec![],

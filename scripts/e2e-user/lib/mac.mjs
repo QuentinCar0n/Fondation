@@ -102,6 +102,13 @@ export class MacDriver {
     if (!r.ok) return r;
     await sleep(300);
     r = await this.cmd("press", option);
+    // The simple model menu folds the other providers under "More models", and a long list keeps
+    // rows out of view: filter with the menu's search field, then press the row.
+    if (!r.ok && (await this.cmd("type", "Search models", option)).ok) {
+      await sleep(300);
+      // The search field now holds the same text: match the row's button line only.
+      r = await this.cmd("press", `AXButton||${option}`);
+    }
     return r;
   }
 

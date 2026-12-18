@@ -245,7 +245,7 @@ public struct ComposerContextChip: View {
                     #if os(iOS)
                     if !simulateFailure { UIPasteboard.general.string = r.serialized }
                     if !simulateFailure && UIPasteboard.general.string == r.serialized {
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        Haptics.success()
                     } else { copyFailed = true }
                     #else
                     NSPasteboard.general.clearContents()

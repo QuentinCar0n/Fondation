@@ -257,7 +257,7 @@ struct WorkedForRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
             Button {
-                withAnimation(.snappy(duration: 0.28)) { expanded.toggle() }
+                withAnimation(MobileMotion.snappy) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     if let sentence = simpleSentence {
@@ -306,7 +306,7 @@ struct WorkedForRow: View {
                     Rectangle().fill(T3.divider(scheme)).frame(width: 1)
                 }
                 .padding(.vertical, 4)
-                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: last.id)
+                .animation(MobileMotion.spring, value: last.id)
             }
             if expanded {
                 // [chat-ui] Contenu déplié sous un filet vertical discret (plus de trait plein sous chaque pli).

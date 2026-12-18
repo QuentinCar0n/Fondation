@@ -6,46 +6,7 @@ import FondationKit
 // that respects the Haptics setting, and a copy that says it copied. Shown in its own window,
 // so it reads the same above a sheet, a full-screen cover or the tab bar.
 
-// MARK: - Haptics
-
-/// The app's haptic vocabulary, from the lightest to the strongest. Every haptic goes through it,
-/// so the "Haptics" switch in Settings turns them all off.
-@MainActor
-enum Haptics {
-    static let settingKey = "fondation.mobile.haptics"
-
-    /// On unless the user turned haptics off in Settings.
-    static var enabled: Bool {
-        UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true
-    }
-
-    /// A frequent gesture: a chip, a toggle, a row tap.
-    static func tap() { impact(.light) }
-    /// Moving between choices: a tab, a picker, a segment.
-    static func select() {
-        guard enabled else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-    /// A firm action the user means: send, stop, approve.
-    static func confirm() { impact(.medium) }
-    static func success() { notify(.success) }
-    static func warning() { notify(.warning) }
-    static func error() { notify(.error) }
-
-    private static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
-        guard enabled else { return }
-        let generator = UIImpactFeedbackGenerator(style: style)
-        generator.prepare()
-        generator.impactOccurred()
-    }
-
-    private static func notify(_ type: UINotificationFeedbackGenerator.FeedbackType) {
-        guard enabled else { return }
-        let generator = UINotificationFeedbackGenerator()
-        generator.prepare()
-        generator.notificationOccurred(type)
-    }
-}
+// Haptics: the vocabulary lives in FondationKit (Haptics.swift), shared with the package's views.
 
 // MARK: - Toast
 

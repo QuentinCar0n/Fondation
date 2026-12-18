@@ -40,7 +40,7 @@ struct TimelineSenderFoldHeader: View {
     var body: some View {
         Button {
             #if os(iOS)
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.select()
             #endif
             withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
         } label: {

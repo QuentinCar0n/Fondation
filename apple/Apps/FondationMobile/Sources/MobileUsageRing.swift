@@ -201,7 +201,7 @@ struct MobileUsageRingGlyph: View {
         }
         .padding(1.25)
         .frame(width: 22, height: 22)
-        .animation(.spring(duration: 0.5), value: used)
+        .animation(MobileMotion.pick(MobileMotion.reduced, .spring(duration: 0.5)), value: used)
     }
 }
 

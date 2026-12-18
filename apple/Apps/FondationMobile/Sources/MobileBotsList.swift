@@ -35,6 +35,7 @@ struct MobileBotsList: View {
                         ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
                             Button { MobileScreens.push(.bot(id: bot.id)) } label: {
                                 MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
+                                    .mobileZoomSource(.bot(bot.id), background: T3M.groupedCard) // [motion]
                             }
                             .buttonStyle(MobileRowPressStyle())
                             .overlay(alignment: .top) {

@@ -136,7 +136,7 @@ struct MobileScreensConnectionDiagnosisDetails: View {
                 .textSelection(.enabled)
             Button {
                 UIPasteboard.general.string = diagnosis.text(host: host)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                Haptics.success()
                 copied = true
             } label: {
                 Label(copied ? "Copied" : "Copy diagnostics", systemImage: "doc.on.doc")
@@ -174,7 +174,7 @@ struct MobileScreensTraceId: View {
 
     private func copy() {
         UIPasteboard.general.string = traceId
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.success()
     }
 }
 

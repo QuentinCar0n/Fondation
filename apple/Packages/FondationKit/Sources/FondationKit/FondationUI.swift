@@ -24,6 +24,12 @@ import SwiftUI
 //   view.fGroupBackground(fill:)               Rounded group behind settings rows (System Settings look).
 //   view.fondationGlass(shape, tint:)          Liquid Glass surface for bars, banners, capsules (GlassSurface.swift).
 //
+// Materials rule: glass (`fondationGlass`) for what floats over content (bars, the composer, status
+// capsules, toasts, Live Activities); a solid fill for content itself (thread cards, the approval
+// card, lists, settings groups). Never glass on glass.
+// Motion and haptics: `FMotion` (Motion.swift, `MobileMotion` in the iOS app) and `Haptics`
+// (Haptics.swift, its moment table). No local curves, no direct UIKit generators or sensoryFeedback.
+//
 // Mac settings (SettingsComponents.swift) and iOS settings (MobileSettingsKit.swift) take their row,
 // section and group metrics from FMetrics: change a value here, both apps follow.
 

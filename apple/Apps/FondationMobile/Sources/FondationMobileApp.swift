@@ -368,7 +368,7 @@ struct FondationMobileRootView: View {
                                 liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
                                 callbacks: TurnItemCallbacks(
                                     onApprove: { reqId, mode, fb in
-                                        Haptics.confirm()
+                                        Haptics.play(.approval(mode: mode))
                                         Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) }
                                     },
                                     onAnswerQuestion: { reqId, ans in
@@ -449,6 +449,7 @@ struct FondationMobileRootView: View {
 
                     if isWorking {
                         Button {
+                            Haptics.play(.stop)
                             Task { await store.cancelRun(threadId: threadId) }
                         } label: {
                             Image(systemName: "stop.circle.fill")

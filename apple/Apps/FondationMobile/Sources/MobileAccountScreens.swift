@@ -399,7 +399,7 @@ struct MobileAccountHeader: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .sensoryFeedback(.success, trigger: copied) { _, new in new }
+                .haptic(.success, trigger: copied) { _, new in new }
                 .accessibilityLabel("Root key \(profile.rootFingerprint)")
                 .accessibilityHint("Copies the root key")
             }

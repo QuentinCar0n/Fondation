@@ -46,9 +46,12 @@ extension FondationStoreViewModel {
         return code == 200 ? nil : (String(data: data, encoding: .utf8) ?? "Git initialization failed")
     }
 
-    public func gitPublish(projectId: String, repository: String, remote: String, provider: String, name: String, isPublic: Bool) async -> String? {
+    /// `gitProtocol` is "ssh" or "https" (the remote URL form), or empty to keep the repository as typed.
+    public func gitPublish(projectId: String, repository: String, remote: String, provider: String, name: String, isPublic: Bool,
+                           gitProtocol: String = "") async -> String? {
         let (code, data) = await gitActionRequest("api/projects/\(projectId)/git/publish", projectId: projectId, body: [
             "repository": repository, "remote": remote, "provider": provider, "name": name, "public": isPublic,
+            "protocol": gitProtocol,
         ])
         await refreshGit(projectId: projectId)
         return code == 200 ? nil : (String(data: data, encoding: .utf8) ?? "Action failed")

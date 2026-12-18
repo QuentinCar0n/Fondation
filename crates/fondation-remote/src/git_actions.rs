@@ -114,6 +114,57 @@ pub struct PublishReq {
     pub name: String,
     #[serde(default)]
     pub public: bool,
+    /// "ssh" or "https" (Advanced > Protocol): the form of the remote URL. Empty keeps the
+    /// repository as typed and lets `gh` use its own `git_protocol`.
+    #[serde(default)]
+    pub protocol: String,
+}
+
+/// Host of a provider when the repository is typed as `owner/name`.
+fn provider_host(provider: &str) -> Option<&'static str> {
+    match provider {
+        "github" => Some("github.com"),
+        "gitlab" => Some("gitlab.com"),
+        _ => None,
+    }
+}
+
+/// The remote URL in the chosen protocol. `owner/name` becomes a URL on the provider's host;
+/// `https://host/owner/name(.git)` and `git@host:owner/name(.git)` switch form. Anything else
+/// (a local path, `ssh://` with a port, another scheme) is left as typed.
+pub fn remote_url(repository: &str, provider: &str, protocol: &str) -> String {
+    let repo = repository.trim();
+    if protocol != "ssh" && protocol != "https" {
+        return repo.to_string();
+    }
+    let parsed = if let Some(rest) = repo.strip_prefix("https://") {
+        rest.split_once('/')
+            .map(|(h, p)| (h.to_string(), p.to_string()))
+    } else if let Some(rest) = repo.strip_prefix("git@") {
+        rest.split_once(':')
+            .map(|(h, p)| (h.to_string(), p.to_string()))
+    } else if !repo.starts_with('/')
+        && !repo.starts_with('.')
+        && !repo.starts_with('~')
+        && !repo.contains(':')
+        && repo.matches('/').count() == 1
+    {
+        provider_host(provider).map(|h| (h.to_string(), repo.to_string()))
+    } else {
+        None
+    };
+    let Some((host, path)) = parsed else {
+        return repo.to_string();
+    };
+    let path = path.trim_end_matches('/').trim_end_matches(".git");
+    if host.is_empty() || path.is_empty() || path.split('/').any(str::is_empty) {
+        return repo.to_string();
+    }
+    if protocol == "ssh" {
+        format!("git@{host}:{path}.git")
+    } else {
+        format!("https://{host}/{path}.git")
+    }
 }
 
 fn default_remote() -> String {
@@ -188,35 +239,48 @@ pub fn publish(root: &Path, req: &PublishReq) -> Result<String, String> {
             return Err("Enter a repository to push to.".into());
         }
         let vis = if req.public { "--public" } else { "--private" };
+        // With a protocol chosen, `gh` creates the repository and the remote, then the remote URL
+        // takes that protocol before the push (gh would use its own git_protocol setting).
+        let pinned = req.protocol == "ssh" || req.protocol == "https";
+        let mut args = vec![
+            "repo",
+            "create",
+            req.name.trim(),
+            vis,
+            "--source",
+            ".",
+            "--remote",
+            remote,
+        ];
+        if !pinned {
+            args.push("--push");
+        }
         let out = Command::new("gh")
             .current_dir(root)
-            .args([
-                "repo",
-                "create",
-                req.name.trim(),
-                vis,
-                "--source",
-                ".",
-                "--remote",
-                remote,
-                "--push",
-            ])
+            .args(&args)
             .output()
             .map_err(|e| e.to_string())?;
-        return if out.status.success() {
-            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        };
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        let created = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if pinned {
+            let current = git(root, &["remote", "get-url", remote])?;
+            let url = remote_url(current.trim(), "github", &req.protocol);
+            git(root, &["remote", "set-url", remote, &url])?;
+            git(root, &["push", "-u", remote, "HEAD"])?;
+        }
+        return Ok(created);
     }
+    let url = remote_url(&req.repository, &req.provider, &req.protocol);
     let existing = git(root, &["remote"]).unwrap_or_default();
     if existing.lines().any(|l| l.trim() == remote) {
-        git(root, &["remote", "set-url", remote, req.repository.trim()])?;
+        git(root, &["remote", "set-url", remote, &url])?;
     } else {
-        git(root, &["remote", "add", remote, req.repository.trim()])?;
+        git(root, &["remote", "add", remote, &url])?;
     }
     git(root, &["push", "-u", remote, "HEAD"])?;
-    Ok(req.repository.trim().to_string())
+    Ok(url)
 }
 
 fn root_of(rt: &FondationRuntime, project_id: &str) -> Result<std::path::PathBuf, ApiErr> {
@@ -345,6 +409,7 @@ mod tests {
             provider: String::new(),
             name: String::new(),
             public: false,
+            protocol: "ssh".into(),
         };
         publish(src.path(), &req).unwrap();
         assert!(
@@ -360,10 +425,38 @@ mod tests {
                     remote: String::new(),
                     provider: "gitlab".into(),
                     name: String::new(),
-                    public: false
+                    public: false,
+                    protocol: String::new(),
                 }
             )
             .is_err()
+        );
+    }
+    #[test]
+    fn remote_url_follows_the_chosen_protocol() {
+        assert_eq!(
+            remote_url("me/app", "github", "ssh"),
+            "git@github.com:me/app.git"
+        );
+        assert_eq!(
+            remote_url("me/app", "gitlab", "https"),
+            "https://gitlab.com/me/app.git"
+        );
+        assert_eq!(
+            remote_url("git@github.com:me/app.git", "github", "https"),
+            "https://github.com/me/app.git"
+        );
+        assert_eq!(
+            remote_url("https://git.example.com/team/sub/app", "other", "ssh"),
+            "git@git.example.com:team/sub/app.git"
+        );
+        // Left as typed: no protocol, a local path, a shorthand with no known host, ssh:// URLs.
+        assert_eq!(remote_url("me/app", "github", ""), "me/app");
+        assert_eq!(remote_url("/tmp/bare.git", "other", "ssh"), "/tmp/bare.git");
+        assert_eq!(remote_url("me/app", "other", "https"), "me/app");
+        assert_eq!(
+            remote_url("ssh://git@host:2222/me/app.git", "other", "https"),
+            "ssh://git@host:2222/me/app.git"
         );
     }
 }

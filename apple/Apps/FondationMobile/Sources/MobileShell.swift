@@ -1174,7 +1174,8 @@ struct MobileShellView: View {
                 placeholder: b1Suggestion ?? composerPlaceholder, text: $promptText, focused: $composerFocused, isPad: isPad,
                 label: "Message \(store.selectedThread?.title ?? "New thread")",
                 hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] T3 placeholderHint
-                onTextChange: { old, new in b1HandleTextChange(old: old, new: new) })
+                onTextChange: { old, new in b1HandleTextChange(old: old, new: new) },
+                onReturnSend: { guard canSend else { return false }; submit(); return true })
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
             composerAccessoryRow

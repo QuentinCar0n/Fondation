@@ -209,7 +209,7 @@ private struct MobileScreensLimitsReport: Decodable {
 
 struct MobileScreensUsageLimits: View {
     @Bindable var store: FondationStoreViewModel
-    @AppStorage("fondation.mobile.usage.limitsShowUsed") private var showUsed = false
+    @AppStorage(MobilePref.usageShowUsed.key) private var showUsed = false
     @State private var pools: [MobileScreensLimitPool]?
     @State private var error: String?
     @State private var account: AccountTarget?

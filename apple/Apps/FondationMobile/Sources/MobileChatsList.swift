@@ -183,7 +183,7 @@ enum MobileRowMetrics {
         if t.pinned == true { available -= 8 + 12 }
         if t.runState.isWorking { available -= 8 + 16 }
         // Réglages > Thread rows > Title : "One line" garde le titre sur une ligne (T3 form truncate).
-        let oneLine = (UserDefaults.standard.string(forKey: "fondation.mobile.titleForm") ?? "truncate") == "truncate"
+        let oneLine = (UserDefaults.standard.string(forKey: MobilePref.titleForm.key) ?? "truncate") == "truncate"
         let lines = oneLine || width(t.title, titleFont) <= available ? 1 : 2
         data.titleLines = lines
         let compact = data.shelf == .settled || data.shelf == .snoozed
@@ -205,7 +205,7 @@ struct MobileChatsListModel {
     init(shell: ShellSnapshot?, settled settledThreads: [ThreadSummary], pullRequests: [PullRequestSummary],
          linkedPullRequests: [String: UInt64] = [:], scope: String, query: String, messageHits: Set<String> = [],
          connection: MobileConnectionPhase = .connected, goals: Set<String> = [], archived: Set<String> = [],
-         botHomeThreadIds: Set<String> = []) {
+         botHomeThreadIds: Set<String> = [], workingSection: Bool = true) {
         var prByNumber: [UInt64: PullRequestSummary] = [:]
         for pr in pullRequests { prByNumber[pr.number] = pr }
         guard let shell else { return }
@@ -255,7 +255,7 @@ struct MobileChatsListModel {
             + MobileThreadArrange.activeOrdered(visible.filter({ $0.pinned != true })) {
             if (t.snoozedUntilMs ?? 0) > now {
                 snoozed.append(row(t, .snoozed))
-            } else if t.runState.isWorking && t.pendingApprovals == 0 {
+            } else if workingSection && t.runState.isWorking && t.pendingApprovals == 0 {
                 working.append(row(t, .working))
             } else {
                 active.append(row(t, .active))
@@ -286,6 +286,8 @@ struct MobileChatsListScreen: View {
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
+    /// Settings > General > Working section (only without grouping by project).
+    @AppStorage(MobilePref.workingSection.key) private var workingSection = true
     @State private var selecting = false
     @State private var selection: Set<String> = []
     @UIModeSetting private var uiMode // [ui-mode]
@@ -341,7 +343,8 @@ struct MobileChatsListScreen: View {
                                          messageHits: query.isEmpty ? [] : messageSearch.threadIds,
                                          connection: MobileConnectionPhase.of(store), goals: MobileThreadGoalIndex.shared.active,
                                          archived: store.archivedThreadIds,
-                                         botHomeThreadIds: MobileBotsData.homeThreadIds(store))
+                                         botHomeThreadIds: MobileBotsData.homeThreadIds(store),
+                                         workingSection: workingSection || boringSidebar)
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
     }
@@ -1513,6 +1516,8 @@ struct MobileListRow: View, Equatable {
     var selected = false
     /// [threads-A] Appui sur la pastille d'issue.
     var onOpenIssues: () -> Void = {}
+    /// Settings > Thread rows: items hidden there are not drawn.
+    @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
 
     nonisolated static func == (a: MobileListRow, b: MobileListRow) -> Bool {
         a.data == b.data && a.selecting == b.selecting && a.selected == b.selected
@@ -1521,6 +1526,7 @@ struct MobileListRow: View, Equatable {
     var body: some View {
         let t = data.thread
         let compact = data.shelf == .settled || data.shelf == .snoozed
+        let shows = MobileThreadRowShows.layout(rowLayoutRaw)
         HStack(alignment: .top, spacing: 12) {
             if selecting {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -1531,10 +1537,12 @@ struct MobileListRow: View, Equatable {
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Group {
-                        if let name = data.projectName { MobileScreensProjectIcon(projectId: t.projectId, name: name, size: 20) } else { NoProjectGlyph(size: 20) }
+                    if shows.shows("projectIcon") {
+                        Group {
+                            if let name = data.projectName { MobileScreensProjectIcon(projectId: t.projectId, name: name, size: 20) } else { NoProjectGlyph(size: 20) }
+                        }
+                        .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     }
-                    .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     Text(t.title)
                         .font(.scaled(17))
                         .foregroundStyle(T3M.fg)
@@ -1545,7 +1553,7 @@ struct MobileListRow: View, Equatable {
                         Image(systemName: "pin").font(.scaled(11)).foregroundStyle(T3M.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
-                    trailing
+                    trailing(showsTime: shows.shows("time"))
                 }
                 .frame(minHeight: 24)
                 if !compact {
@@ -1555,7 +1563,7 @@ struct MobileListRow: View, Equatable {
                         }
                         Spacer(minLength: 0)
                         if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
-                        if let pr = data.pullRequest {
+                        if let pr = data.pullRequest, shows.shows("pullRequest") {
                             HStack(spacing: 4) {
                                 MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 13, height: 13)
                                 Text("\(pr)").font(.scaled(14).monospacedDigit())
@@ -1571,9 +1579,9 @@ struct MobileListRow: View, Equatable {
                             .padding(.vertical, -6).padding(.horizontal, -4)
                             .accessibilityLabel("Pull request \(pr)")
                         }
-                        MobileInstanceLogo(instanceId: t.providerInstanceId, size: 15).opacity(0.75)
+                        if shows.shows("provider") { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 15).opacity(0.75) }
                     }
-                    .padding(.leading, 28)
+                    .padding(.leading, shows.shows("projectIcon") ? 28 : 0)
                     .frame(minHeight: 17)
                 }
             }
@@ -1587,8 +1595,9 @@ struct MobileListRow: View, Equatable {
         .contentShape(Rectangle())
     }
 
+    /// Status, or the time when there is none (unless Thread rows hides the time).
     @ViewBuilder
-    private var trailing: some View {
+    private func trailing(showsTime: Bool) -> some View {
         if data.shelf == .snoozed {
             HStack(spacing: 4) {
                 Image(systemName: "alarm").font(.scaled(13))
@@ -1608,7 +1617,7 @@ struct MobileListRow: View, Equatable {
                 }
             }
             .foregroundStyle(s.color)
-        } else {
+        } else if showsTime {
             Text(data.timeLabel).font(.scaled(15)).foregroundStyle(T3M.tertiary)
         }
     }

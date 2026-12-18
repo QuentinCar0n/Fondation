@@ -68,32 +68,20 @@ func msHostLabel(_ store: FondationStoreViewModel) -> String {
 
 struct MobileGeneralSettings: View {
     var store: FondationStoreViewModel? = nil
-    @AppStorage("fondation.mobile.language") private var language = "system"
-    @AppStorage("fondation.mobile.projectGrouping") private var grouping = "repository"
-    @AppStorage("fondation.mobile.workingSection") private var workingSection = true
+    // Language and Project grouping are hidden (MobilePref.hiddenControls): the app ships in English
+    // only, and the daemon has no repository grouping. Their stored values are kept.
+    @AppStorage(MobilePref.workingSection.key) private var workingSection = true
     @AppStorage("fondation.mobile.useLastProject") private var useLastProject = true
-    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+    /// Read by the composer field (MobileComposerPromptField) with a hardware keyboard.
+    @AppStorage(MobilePref.enterSends.key) private var enterSends = false
     @AppStorage(Haptics.settingKey) private var haptics = true // read by `Haptics` before every vibration
     @UIModeSetting private var uiMode
 
-    static let languages: [(String, String, String?)] = [
-        ("system", "System default", nil), ("en", "English", nil), ("fr", "Français", nil),
-        ("de", "Deutsch", nil), ("es", "Español", nil), ("ja", "日本語", nil), ("zh", "中文", nil),
-    ]
-    private let groupings: [(String, String, String?)] = [
-        ("repository", "Group by repository", "Matching repositories appear as one project."),
-        ("repository_path", "Group by repository path", "Keep monorepo paths separate."),
-        ("separate", "Keep separate", "Show every workspace as its own project."),
-    ]
-
-    /// Section 2 General (plan, 3.1) : Language, Appearance, Voice, Send with, Haptics. Le reste : avancé.
+    /// Section 2 General (plan, 3.1) : Appearance, Voice, Send with, Haptics. Le reste : avancé.
     var body: some View {
         MSPage {
             MSSection {
-                MSLinkRow(icon: "globe", label: "Language", value: Self.languages.first { $0.0 == language }?.1 ?? "System default") {
-                    MSChoicePage(title: "Language", options: Self.languages, selection: $language)
-                }
-                MSLinkRow(icon: "paintbrush", label: "Appearance", separated: true) {
+                MSLinkRow(icon: "paintbrush", label: "Appearance") {
                     MobileAppearanceSettings(store: store).msPageChrome("Appearance")
                 }
                 if let store {
@@ -110,11 +98,8 @@ struct MobileGeneralSettings: View {
                 MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
             if uiMode == .advanced {
-                MSSection("Project grouping") {
-                    MSChoiceGroup(options: groupings, selection: grouping) { grouping = $0 }
-                }
-                MSSection("Sidebar", footer: "Groups running threads at the top of the list.") {
-                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.", isOn: $workingSection)
+                MSSection("Sidebar", footer: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
+                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
                 }
                 MSSection("New threads") {
                     MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
@@ -128,293 +113,6 @@ struct MobileGeneralSettings: View {
             }
         }
         .msPageChrome("General")
-    }
-}
-
-// MARK: - Appearance (SettingsAppearanceRouteScreen.tsx + appearance/sections)
-
-struct MobileAppearanceSettings: View {
-    /// Démon où le thème est copié (settings.appTheme), pour le Mac.
-    var store: FondationStoreViewModel? = nil
-    @AppStorage("fondation.mobile.colorScheme") private var scheme = "system"
-    @AppStorage("fondation.mobile.theme") private var theme = "fondation"
-    @AppStorage("fondation.mobile.themeLight") private var themeLight = "fondation"
-    @AppStorage("fondation.mobile.themeDark") private var themeDark = "fondation"
-    @AppStorage("fondation.mobile.baseFontSize") private var baseFontSize = 16.0
-    @AppStorage("fondation.mobile.font") private var font = "system"
-    @AppStorage("fondation.mobile.monoFont") private var monoFont = "system"
-    @AppStorage("fondation.mobile.renderMath") private var renderMath = true
-    @AppStorage("fondation.mobile.terminalCustomSize") private var terminalCustom = false
-    @AppStorage("fondation.mobile.terminalFontSize") private var terminalSize = 11.5
-    @AppStorage("fondation.mobile.codeCustomSize") private var codeCustom = false
-    @AppStorage("fondation.mobile.codeFontSize") private var codeSize = 12.0
-    @AppStorage("fondation.mobile.wordBreak") private var wordBreak = false
-    @AppStorage("fondation.mobile.toolCalls") private var toolCalls = "show-all"
-    @AppStorage("fondation.mobile.usageShowUsed") private var showUsed = false
-    @UIModeSetting private var uiMode
-
-    /// Palettes d'accent : source unique `AccentPalette.all` (FondationKit), la même que sur le Mac.
-    /// Les anciens identifiants (fondation, chat, grove, ocean, ember, iris) restent valides par alias.
-    static let themes: [AccentPalette] = AccentPalette.all
-
-    var body: some View {
-        MSPage(spacing: 21) {
-            MobileThemePicker(store: store)
-            // Plan, 3.3 : Color scheme, Theme et Text size en mode simple, le reste en mode avancé.
-            if uiMode == .advanced { MobileWorkingIndicatorPicker(store: store) }
-            VStack(alignment: .leading, spacing: 8) {
-                MSHeader("Color scheme")
-                HStack(spacing: 8) {
-                    ForEach([("system", "System"), ("light", "Light"), ("dark", "Dark")], id: \.0) { mode in
-                        MSSchemeTile(mode: mode.0, label: mode.1, selected: scheme == mode.0) { scheme = mode.0 }
-                    }
-                }
-            }
-            if uiMode == .advanced {
-            VStack(alignment: .leading, spacing: 12) {
-                MSHeader("Accent palettes")
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    ForEach(Self.themes) { t in
-                        MSThemeCard(palette: t, selected: AccentPalette.canonicalID(theme) == t.id,
-                                    lightSelected: AccentPalette.canonicalID(themeLight) == t.id,
-                                    darkSelected: AccentPalette.canonicalID(themeDark) == t.id) {
-                            theme = t.id; themeLight = t.id; themeDark = t.id
-                        }
-                        // T3 themeHalves : une palette pour le clair, une autre pour le sombre.
-                        .contextMenu {
-                            Button("Use for light mode only", systemImage: "sun.max") { themeLight = t.id }
-                            Button("Use for dark mode only", systemImage: "moon") { themeDark = t.id }
-                        }
-                    }
-                }
-            }
-            }
-            MSSection("Text") {
-                Text("The quick brown fox jumps over the lazy dog.").font(.scaled(baseFontSize)).foregroundStyle(T3M.fg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                .accessibilityElement(children: .combine)
-                MSSeparator()
-                MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: 11...22, step: 1, valueLabel: "\(Int(baseFontSize)) pt")
-                if uiMode == .advanced {
-                MSSeparator(icon: true)
-                MSMenuRow(icon: "textformat", label: "Font", options: [("system", "System", "SF Pro"), ("dm-sans", "DM Sans", nil)], selection: $font)
-                MSSeparator(icon: true)
-                MSMenuRow(icon: "chevron.left.forwardslash.chevron.right", label: "Monospace font",
-                          options: [("system", "System", "SF Mono"), ("meslo", "MesloLGS NF", "Includes Nerd Font symbols")], selection: $monoFont)
-                MSSwitch(icon: "plusminus", label: "Render math", isOn: $renderMath, separated: true)
-                }
-            }
-            if uiMode == .advanced {
-            MSSection("Terminal") {
-                MSCodePreview(lines: ["$ fondation --version", "fondation 1.0.0"], size: terminalSize)
-                MSSeparator()
-                MSSwitch(icon: "terminal", label: "Custom font size", isOn: $terminalCustom)
-                if terminalCustom {
-                    MSSeparator(icon: true)
-                    MSSliderRow(icon: "textformat.size", label: "Font size", value: $terminalSize, range: 8...20, step: 0.5, valueLabel: String(format: "%.1f pt", terminalSize))
-                }
-            }
-            MSSection("Code & Diffs") {
-                MSCodePreview(lines: ["function formatUser(user) {", "  return user.name.trim();", "}"], size: codeSize, numbered: true)
-                MSSeparator()
-                MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Custom font size", isOn: $codeCustom)
-                if codeCustom {
-                    MSSeparator(icon: true)
-                    MSSliderRow(icon: "textformat.size", label: "Font size", value: $codeSize, range: 8...20, step: 1, valueLabel: "\(Int(codeSize)) pt")
-                }
-                MSSwitch(icon: "text.word.spacing", label: "Word break", isOn: $wordBreak, separated: true)
-            }
-            MSSection("Tool calls in chat", footer: "Approvals, questions and errors always show.",
-                      info: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
-                MSChoiceGroup(options: [("show-all", "Show all", nil), ("hide-successful", "Hide successful", nil),
-                                        ("hide-all", "Hide all", nil), ("zen", "Zen", nil)], selection: toolCalls) { toolCalls = $0 }
-            }
-            MSSection {
-                MSSwitch(icon: "chart.bar", label: "Show usage consumed", hint: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)
-                MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Thread rows").navigationBarTitleDisplayMode(.inline) }
-            }
-            }
-        }
-    }
-}
-
-/// Tuile Color scheme : téléphone stylisé, libellé, bordure bleue quand choisie.
-struct MSSchemeTile: View {
-    let mode: String
-    let label: String
-    let selected: Bool
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                phone
-                Text(label).font(.scaled(17, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? T3M.fg : T3M.muted)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous).stroke(selected ? T3M.primary : .clear, lineWidth: 2))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(label) appearance")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var phone: some View {
-        HStack(spacing: 0) {
-            if mode == "system" {
-                screen(light: true).frame(maxWidth: .infinity).clipped()
-                screen(light: false).frame(maxWidth: .infinity).clipped()
-            } else {
-                screen(light: mode == "light")
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(3)
-        .frame(width: 48, height: 84)
-        .background(T3.hex(0x0E0E0E), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3.hex(0x2A2A2A), lineWidth: 1.5))
-    }
-
-    /// Écran stylisé de la vignette T3 : point bleu, barres de messages, barre du bas.
-    private func screen(light: Bool) -> some View {
-        let bg = light ? Color.white : T3.hex(0x161717)
-        let ink = light ? T3.hex(0xD9D9D9) : T3.hex(0x3A3A3A)
-        let strong = light ? T3.hex(0x8A8A8A) : T3.hex(0x8A8A8A)
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 3) {
-                Circle().fill(T3M.primary).frame(width: 5, height: 5)
-                Capsule().fill(strong).frame(width: 16, height: 3)
-            }
-            Spacer().frame(height: 4)
-            Capsule().fill(ink).frame(width: 22, height: 5)
-            Capsule().fill(ink).frame(width: 14, height: 5)
-            RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: 20, height: 8).frame(maxWidth: .infinity, alignment: .trailing)
-            Spacer(minLength: 0)
-            Capsule().fill(strong).frame(width: 14, height: 3).frame(maxWidth: .infinity)
-        }
-        .padding(.horizontal, 5).padding(.top, 8).padding(.bottom, 5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(bg)
-    }
-}
-
-/// Carte de palette : miniature nette de l'app en clair et en sombre côte à côte, nom et pastilles,
-/// anneau d'accent et coche quand elle est choisie. Un toucher la choisit pour les deux apparences.
-struct MSThemeCard: View {
-    let palette: AccentPalette
-    let selected: Bool
-    var lightSelected = false
-    var darkSelected = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                AccentPalettePreview(light: palette.light, dark: palette.dark)
-                    .frame(height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                HStack(spacing: 6) {
-                    Circle().fill(T3.hex(palette.light)).frame(width: 10, height: 10)
-                    Circle().fill(T3.hex(palette.dark)).frame(width: 10, height: 10)
-                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                    if selected || lightSelected || darkSelected, lightSelected != darkSelected {
-                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(T3M.muted)
-                    }
-                    Spacer(minLength: 0)
-                    if selected || lightSelected || darkSelected {
-                        Image(systemName: "checkmark.circle.fill").font(.scaled(16, weight: .semibold))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(T3.hex(AccentMath.bestOn(palette.dark)), T3.hex(palette.dark))
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
-            .padding(8)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous)
-                    .strokeBorder(selected ? T3.hex(palette.dark) : T3M.border, lineWidth: selected ? 2 : 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(palette.name) theme")
-        .accessibilityHint("Sets both light and dark appearances")
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// SliderRow T3 : icône, libellé, valeur, puis curseur entre deux symboles de taille.
-struct MSSliderRow: View {
-    let icon: String
-    let label: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let valueLabel: String
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: MSMetrics.rowIconGap) {
-                Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                Text(label).font(MSType.body)
-                Spacer()
-                Text(valueLabel).font(MSType.footnote).foregroundStyle(T3M.muted).monospacedDigit()
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(T3M.muted)
-                Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
-                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(T3M.muted)
-            }
-        }
-        .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
-    }
-}
-
-/// FontMenuRow : SettingsRow dont l'appui ouvre un menu natif avec coche.
-struct MSMenuRow: View {
-    let icon: String
-    let label: String
-    let options: [(String, String, String?)]
-    @Binding var selection: String
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.0) { o in
-                Button { selection = o.0 } label: {
-                    if selection == o.0 { Label(o.1, systemImage: "checkmark") } else { Text(o.1) }
-                    if let d = o.2 { Text(d) }
-                }
-            }
-        } label: {
-            MSRowLayout(icon: icon, label: label, detail: options.first { $0.0 == selection }?.1)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(MSPressStyle())
-        .accessibilityLabel("\(label), \(options.first { $0.0 == selection }?.1 ?? "")")
-    }
-}
-
-/// Aperçu Terminal / Code de T3 (TerminalAppearancePreview, CodeAppearancePreview).
-struct MSCodePreview: View {
-    let lines: [String]
-    let size: Double
-    var numbered = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
-                HStack(spacing: 12) {
-                    if numbered { Text("\(i + 1)").foregroundStyle(T3M.tertiary).frame(width: 18, alignment: .trailing) }
-                    Text(l).foregroundStyle(T3M.fg).lineLimit(1)
-                }
-            }
-        }
-        .font(.scaled(size, design: .monospaced))
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHidden(true)
     }
 }
 
@@ -505,7 +203,7 @@ struct MobileNavigationTabsSettings: View {
 // MARK: - Keyboard (SettingsKeyboardRouteScreen.tsx)
 
 struct MobileKeyboardSettings: View {
-    @AppStorage("fondation.mobile.enterSends") private var enterSends = false
+    @AppStorage(MobilePref.enterSends.key) private var enterSends = false
     var body: some View {
         MSPage {
             MSSection("Return key", footer: "With a hardware keyboard.") {

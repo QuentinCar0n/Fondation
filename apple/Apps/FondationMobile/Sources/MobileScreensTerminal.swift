@@ -21,7 +21,7 @@ struct MobileScreensTerminalScreen: View {
     let threadId: String
     let initialTerminalId: String?
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("fondation.mobile.terminal.fontSize") private var fontSize = MobileTerminalPrefs.defaultSize
+    @AppStorage(MobilePref.terminalFontSize.key) private var fontSize = MobileTerminalPrefs.defaultSize
     @State private var sessions: [String] = []
     @State private var terminalId: String?
     @State private var loading = true

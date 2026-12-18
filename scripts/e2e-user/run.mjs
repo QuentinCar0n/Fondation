@@ -12,6 +12,7 @@
 // Options: --port 47930 (daemon; >= 47900), --out <dir> (default design/e2e/<date>-<lane>),
 // --no-build, --no-mac, --no-ios, --keep (leave daemon data), --device <udid> (real iPhone, with
 // --ios-host <ip> for its command server), --pairing (real pairing instead of Direct mode),
+// --direct (nightly lane in Direct mode: the pairing scenarios are skipped),
 // --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices).
 //
 // Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulator "iPhone" only,
@@ -56,16 +57,17 @@ const O = {
   noIos: flag("no-ios"),
   keep: flag("keep"),
   pairing: flag("pairing"),
+  direct: flag("direct"),
   references: flag("references"),
   score: flag("score"),
   help: flag("help"),
 };
 if (O.help || (!O.lane && !O.only && !O.replay)) {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 19).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(O.help ? 0 : 64);
 }
 const LANE = O.lane ?? (O.replay ? "replay" : "only");
-if (O.lane === "nightly") { O.pairing = true; O.references = true; O.score = true; }
+if (O.lane === "nightly") { O.pairing = !O.direct; O.references = true; O.score = true; }
 const OUT = path.resolve(REPO, O.out ?? `design/e2e/${today}-${LANE}`);
 const SHOTS = path.join(OUT, "shots");
 const VIDEO = path.join(OUT, "video");
@@ -331,7 +333,7 @@ async function runStep(step, vars, state) {
         if (!got) {
           const last = await oracle(a.daemon, vars);
           const p = vars.thread ? await ctx.daemon.page(vars.thread).catch(() => null) : null;
-          const seen = p ? ` ; items: ${JSON.stringify(p.items.map((i) => [i.kind.type, (i.kind.text ?? i.kind.code ?? i.kind.decision ?? "").slice(0, 40)]))} ; run: ${p.thread.run_state?.kind}` : "";
+          const seen = p ? ` ; items: ${JSON.stringify(p.items.map((i) => [i.kind.type, short40(i.kind.text ?? i.kind.code ?? i.kind.decision ?? "")]))} ; run: ${p.thread.run_state?.kind}` : "";
           throw new StepError(`daemon: ${a.daemon} still false after ${a.timeout_ms ?? 5000} ms${last.error ? ` (${last.error})` : ""}${seen}`);
         }
         return { ms: Date.now() - mark };
@@ -550,6 +552,8 @@ async function runScenario(s, attempt) {
     for (const d of [ctx.mac]) await d?.esc?.().catch(() => {});
   }
 }
+// A decision is an object ({ deny: { feedback } }), not text: shown as JSON.
+const short40 = (v) => (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 40);
 const short = (v) => { if (v === undefined) return undefined; const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > 300 ? s.slice(0, 300) + "…" : s; };
 
 // ── Setup / teardown ────────────────────────────────────────────────────────────────────────
@@ -650,6 +654,9 @@ async function references() {
     await ctx.mac.launch();
   }
   if (ctx.ios && !O.device) { ctx.ios.setAppearance("dark"); ctx.ios.setContentSize("large"); }
+  // The last reference launch forced a thread (-FONDATION_THREAD): the scenarios start from a
+  // plain launch, as the Mac app does above.
+  if (ctx.ios) await ctx.ios.launch([]);
   journal({ references: shots.map((f) => path.relative(OUT, f)) });
   return shots;
 }

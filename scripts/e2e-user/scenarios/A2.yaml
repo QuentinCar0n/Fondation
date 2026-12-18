@@ -4,7 +4,7 @@ persona: P1
 lane: [nightly]
 mode: pairing
 steps:
-  - mac: { launch: true, env: { FONDATION_SETTINGS_PAGE: "about", FONDATION_SETTINGS_SHEET: "1" } }
+  - mac: { launch: true, env: { FONDATION_SETTINGS_PAGE: "about", FONDATION_SETTINGS_SHEET: "pairing" } }
   - mac: { visible: "fd.settings.pairing.uri", timeout_ms: 8000 }
   - daemon: { pair: { scopes: "all", label: "e2e-iphone" }, as: link }
   - ios: { openURL: "${link.uri}" }

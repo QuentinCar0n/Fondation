@@ -7,6 +7,8 @@ struct QRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onScanned: (String) -> Void
     @State private var manualURI = ""
+    /// Camera refused (now or earlier): the preview would stay black, so say why instead.
+    @State private var cameraDenied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
 
     var body: some View {
         NavigationStack {
@@ -19,12 +21,30 @@ struct QRScannerSheet: View {
                 )
                 .frame(height: 220)
                 #else
-                CameraQRPreview { code in
-                    onScanned(code)
-                    dismiss()
+                if cameraDenied {
+                    ContentUnavailableView {
+                        Label("Camera access needed", systemImage: "camera.fill")
+                    } description: {
+                        Text("Allow camera access in Settings to scan the pairing code, or paste the link below.")
+                    } actions: {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                    }
+                    .frame(height: 300)
+                } else {
+                    CameraQRPreview { code in
+                        onScanned(code)
+                        dismiss()
+                    }
+                    .frame(height: 300)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .task {
+                        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                            cameraDenied = !(await AVCaptureDevice.requestAccess(for: .video))
+                        }
+                    }
                 }
-                .frame(height: 300)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
                 #endif
 
                 VStack(alignment: .leading, spacing: 8) {

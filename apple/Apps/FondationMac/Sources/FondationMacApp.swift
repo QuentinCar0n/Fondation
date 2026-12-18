@@ -2832,7 +2832,7 @@ struct FondationMacRootView: View {
                     // unknown "/echo hi"), Return used to do nothing at all: the message is sent as typed.
                     if triggers.isOpen && triggers.highlightedItem != nil { return }
                     if PendingQuestion.submit(store, text: &promptText) { return }
-                    if sendShortcut == "cmdEnter" { promptText += "\n" } else { submitPrompt() }
+                    if sendShortcut == "cmdEnter" { ComposerCaret.insertNewline(into: promptBinding) } else { submitPrompt() }
                 }
                 .composerTriggerKeys(triggers, text: promptBinding, onBuiltin: runBuiltin)
                 .composerShiftReturnNewline(text: promptBinding)

@@ -2264,7 +2264,8 @@ struct ComposerPendingQuestionPanel: View {
             }
             // T3 lit `event.key` : le caractère produit (AZERTY : Maj+2 donne "2").
             guard mods.isEmpty, let ch = ev.characters, ch.count == 1, let n = Int(ch),
-                  (1...9).contains(n), ev.window?.attachedSheet == nil else { return ev }
+                  (1...9).contains(n), ev.window?.attachedSheet == nil,
+                  !Self.typingText(ev.window?.firstResponder) else { return ev }
             let repeatKey = ev.isARepeat
             let handled: Bool = MainActor.assumeIsolated {
                 let m = PendingQuestionModel.shared
@@ -2290,6 +2291,14 @@ struct ComposerPendingQuestionPanel: View {
             }
             return handled ? nil : ev
         }
+    }
+
+    /// A digit is text, not an answer, in any field but the empty composer: a search field, the
+    /// "Other" answer, a draft in progress (UI audit Mac #2).
+    private static func typingText(_ responder: NSResponder?) -> Bool {
+        guard let editor = responder as? NSTextView, editor.isEditable else { return false }
+        if !editor.string.isEmpty { return true }
+        return (editor.delegate as? NSTextField)?.accessibilityLabel()?.hasPrefix("Message") != true
     }
 
     private func removeKeys() {

@@ -652,6 +652,8 @@ struct AutomationSettingsTab: View {
     @State private var message: String?
     @State private var confirmDelete = false
     @State private var loaded = false
+    /// Fields as last loaded or saved: edits not saved yet survive a change made elsewhere.
+    @State private var loadedFields = ""
     @Environment(\.colorScheme) private var scheme
 
     private var a: AutomationSummary { detail.automation }
@@ -754,7 +756,9 @@ struct AutomationSettingsTab: View {
             }
         }
         .onAppear(perform: load)
-        .onChange(of: a.updatedAt) { _, _ in load() }
+        // The On switch or another device changes the automation: reload, but never over edits
+        // not saved yet (UI audit Mac #8).
+        .onChange(of: a.updatedAt) { _, _ in if fields == loadedFields { load() } }
         .confirmationDialog("Delete “\(a.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 Task { if await automations.delete(a.id) == nil { onDeleted() } }
@@ -770,6 +774,12 @@ struct AutomationSettingsTab: View {
         budget = a.settings.budgetUsd; provider = a.settings.provider ?? ""; tries = a.settings.maxTries; draft = a.settings.draftPr
         allProjects = a.scope == .all; chosen = Set(a.scope.projectIds ?? [])
         loaded = true
+        loadedFields = fields
+    }
+
+    /// The editable fields, as one comparable value.
+    private var fields: String {
+        "\(name)|\(label)|\(start)|\(end)|\(weekdays.sorted())|\(budget)|\(provider)|\(tries)|\(draft)|\(allProjects)|\(chosen.sorted())"
     }
 
     private func save(_ patch: [String: Any]) async {
@@ -785,7 +795,7 @@ struct AutomationSettingsTab: View {
         ]
         let scope: AutomationScope = allProjects ? .all : .projects(chosen.sorted())
         if let data = try? JSONEncoder().encode(scope), let s = try? JSONSerialization.jsonObject(with: data) { patch["scope"] = s }
-        if let e = await automations.update(a.id, patch: patch) { message = e.message } else { message = "Saved." }
+        if let e = await automations.update(a.id, patch: patch) { message = e.message } else { message = "Saved."; loadedFields = fields }
     }
 
     private func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

@@ -255,9 +255,12 @@ private struct NeedsYouCard: View {
             switch item {
             case .approval(let c):
                 TodayButton("Open") { openConversation() }
-                TodayButton("Deny") { run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "deny"); return nil } }
+                // A refused answer keeps the card (UI audit Mac #3): the request still waits.
+                TodayButton("Deny") {
+                    run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "deny") ? nil : "Could not deny the request." }
+                }
                 TodayButton("Approve", primary: true) {
-                    run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "once"); return nil }
+                    run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "once") ? nil : "Could not approve the request." }
                 }
             case .memory(let s):
                 TodayButton("Dismiss") {
@@ -305,6 +308,8 @@ private struct NeedsYouCard: View {
 
     /// Runs an action that returns an error message (nil on success): the card collapses at once.
     private func run(_ action: @escaping () async -> String?) {
+        // A click the computer-use helper made is not the user's answer (UI audit Mac #4).
+        guard !HelperEventGuard.ignoresCurrentEvent() else { return }
         let id = item.id, botId = bot.id
         Task {
             var error: String?

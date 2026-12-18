@@ -26,6 +26,19 @@ Severity: **P0** crash, data loss or blocking. **P1** visible broken behavior. *
 9. **PR page**: Escape navigates back while typing a comment, commit-scope switches race and can show the wrong diff, long diff lines truncate with no horizontal scroll.
 10. **Publish dialog ignores the Protocol (SSH/HTTPS) picker**; Add project palette advertises ↑↓ and Backspace that do nothing.
 
+## Fix status (2026-12-18)
+
+All ten top items are fixed: f9233c0 (1, 2, 3, 4b, 5, 8, 9a, 9b, 10b), then:
+
+- 4a: 0fe9064. Go needs Command-Return; Go and Not now answer only a card on screen for 0.8 s.
+- 6: e5719ad. Browser opens with Option-Command-R and Subagents with Option-Command-G (the catalog keeps Option-Command-B and A); Shift-Command-E and Shift-Command-M open the model picker through the router.
+- 7: 39f494c (Thread details, Suggest next prompt and Default merge method share their consumer's key; diff and word wrap defaults come from FondationKit `SharedPrefs`), then df16208 (that commit also carries this work: terminal close confirmation and the Add project base folder are wired, readerless rows are hidden with `.unwiredSetting(_:)`, and `SettingsKeyReaderTests` lists every remaining key without a reader with its reason).
+- 9c: a2f28d9. With Wrap off each hunk scrolls sideways.
+- 10a: a39c4a3. The daemon writes the remote URL in the chosen protocol.
+- Also fixed: worktree command approval continuation and Guest links switch (b47de35).
+
+Still open: Preview tunnel (Sharing & access page, left to the pairing work), browser profiles' "Set as default" (stored only), and the hidden rows, each waiting for its feature.
+
 ## Systemic issues (all parts)
 
 - **No design tokens in practice.** About 880 `.font(.system(size:))` with 20+ distinct sizes (8.5, 9.5, 10.5...), 11+ corner radius values, about 150 `T3.hex(0x...)` literals, three different error reds. `FMetrics` and `SFont.ui` exist but are mostly bypassed (72 `.padding(.horizontal, 16)` vs 7 `FMetrics.hPadding`).

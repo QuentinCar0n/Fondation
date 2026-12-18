@@ -14,6 +14,9 @@ final class MobileFrameProbe: NSObject {
     private var started: CFTimeInterval = 0
 
     func startIfRequested() {
+        #if !DEBUG
+        return // Test probe: never in a Release build (audit OPS3).
+        #endif
         let secs = UserDefaults.standard.double(forKey: "FONDATION_FRAME_PROBE")
         guard secs > 0, link == nil else { return }
         // Avec -FONDATION_PRELOAD_EARLIER, la sonde démarre après le chargement de l'historique (MobileTimelineMetrics).

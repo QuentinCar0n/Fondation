@@ -18,9 +18,9 @@ struct QRScannerSheet: View {
             VStack(spacing: 16) {
                 #if targetEnvironment(simulator)
                 ContentUnavailableView(
-                    "Simulateur iOS",
+                    "iOS Simulator",
                     systemImage: "qrcode.viewfinder",
-                    description: Text("La caméra n'est pas disponible sur simulateur. Collez l'URI `fondation://pair?...` générée par `fondationd pair` ci-dessous.")
+                    description: Text("The simulator has no camera. Paste the `fondation://pair?...` link from `fondationd pair` below.")
                 )
                 .frame(height: 220)
                 #else
@@ -51,7 +51,7 @@ struct QRScannerSheet: View {
                 #endif
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Ou coller l'URI d'appairage")
+                    Text("Or paste the pairing link")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextField("fondation://pair?env=...#secret=...", text: $manualURI)
@@ -66,7 +66,7 @@ struct QRScannerSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("fd.pair.error") // E2E contract
                     }
-                    Button("Appairer maintenant") {
+                    Button("Pair now") {
                         guard PairingLink.parse(manualURI) != nil else {
                             manualError = "This pairing link is incomplete. Copy the whole link from the Mac, or scan its QR code."
                             return
@@ -85,11 +85,11 @@ struct QRScannerSheet: View {
                 Spacer()
             }
             .padding()
-            .navigationTitle("Scanner QR Mac")
+            .navigationTitle("Scan Mac QR code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Fermer") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
             }
         }

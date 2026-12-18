@@ -10,6 +10,9 @@ steps:
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
   - ios: { screenshot: "G1-AX5" }
-  - audit: true
+  # Same tracked debt as G3: fixed point sizes (spec, section 11) and the table's synthetic "Row n:"
+  # children. Code that scrolled under the clear header samples low contrast (G3 decision
+  # 2026-12-17). The composer's clipped device chip ("2") stays a finding.
+  - audit: { screen: "screen", debt: [dynamicType], ignore: ["^Row \\d+:"], debt_items: [{ type: contrast, element: "^(notes-app|bash|def add|python3 -m unittest)" }] }
 teardown:
   - simulator: { content_size: "large" }

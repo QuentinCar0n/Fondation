@@ -16,6 +16,18 @@ enum PrCodePrefs {
     static let fileTree = "activity.pr.code.fileTree"
 }
 
+/// Merge method of the pull request pages: Settings > Source control > Default merge method, or
+/// with "Last selected" the method picked last in a merge menu on this device.
+enum PrMergeMethod {
+    static func initial(_ d: UserDefaults = .standard) -> String {
+        let setting = d.string(forKey: Pref.mergeMethod) ?? "last"
+        if ["squash", "merge", "rebase"].contains(setting) { return setting }
+        return d.string(forKey: Pref.lastMergeMethod) ?? "squash"
+    }
+
+    static func remember(_ method: String) { UserDefaults.standard.set(method, forKey: Pref.lastMergeMethod) }
+}
+
 /// Fichiers de test masqués par "Hide test files".
 func prIsTestFile(_ path: String) -> Bool {
     let p = path.lowercased()

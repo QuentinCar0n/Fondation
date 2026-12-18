@@ -72,8 +72,8 @@ public struct DiffInspectorView: View {
     public let onSendComment: (String) -> Void
 
     @State private var expanded: Set<String> = []
-    @State private var split = UserDefaults.standard.string(forKey: "pref.diff.layout") == "split"
-    @State private var wrap = UserDefaults.standard.object(forKey: "pref.appearance.wordWrap") as? Bool ?? false
+    @State private var split = SharedPrefs.diffIsSplit()
+    @State private var wrap = SharedPrefs.wrapsLines()
     @State private var commentDraft: [String: String] = [:]
     @State private var hideTests = UserDefaults.standard.bool(forKey: "pref.diff.hideTestFiles")
     /// Ligne en cours de commentaire : "chemin#hunk#ligne#côté".
@@ -154,11 +154,11 @@ public struct DiffInspectorView: View {
             .task(id: store.selectedThreadId) { refresh() }
             .onChange(of: store.currentDiffs.map(\.path)) { _, paths in
                 // T3 : fichiers dépliés par défaut (réglage Default diff file state).
-                if UserDefaults.standard.string(forKey: "pref.diff.fileState") != "collapsed" { expanded.formUnion(paths) }
+                if SharedPrefs.diffFilesExpanded() { expanded.formUnion(paths) }
             }
             .onAppear {
-                if UserDefaults.standard.string(forKey: "pref.diff.fileState") != "collapsed" { expanded = Set(store.currentDiffs.map(\.path)) }
-                if UserDefaults.standard.bool(forKey: "pref.diff.hideWhitespace") { store.diffIgnoreWhitespace = true }
+                if SharedPrefs.diffFilesExpanded() { expanded = Set(store.currentDiffs.map(\.path)) }
+                if SharedPrefs.diffHidesWhitespace() { store.diffIgnoreWhitespace = true }
             }
 
             if let hook = store.pendingHookApproval {

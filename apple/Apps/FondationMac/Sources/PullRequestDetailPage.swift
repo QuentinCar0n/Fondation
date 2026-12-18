@@ -234,7 +234,8 @@ struct PullRequestDetailPage: View {
     @State private var busy = false
     @State private var banner: (String, Bool)?
     @State private var pending: ForgeConfirmation?
-    @AppStorage("activity.pr.mergeMethod") private var mergeMethod = "squash"
+    /// Starts from the default merge method (PrMergeMethod); a pick in the Merge menu sticks for this page.
+    @State private var mergeMethod = PrMergeMethod.initial()
     @AppStorage("activity.pr.timelineNewest") private var timelineNewest = false
 
     // Composer
@@ -520,6 +521,7 @@ struct PullRequestDetailPage: View {
                         ForEach(["squash", "merge", "rebase"], id: \.self) { m in
                             Button {
                                 mergeMethod = m
+                                PrMergeMethod.remember(m)
                                 confirmMerge(method: m)
                             } label: {
                                 if m == mergeMethod { Label(prMergeMethodLabel(m), systemImage: "checkmark") } else { Text(prMergeMethodLabel(m)) }

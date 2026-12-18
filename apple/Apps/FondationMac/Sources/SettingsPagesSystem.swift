@@ -971,7 +971,7 @@ struct LabsSettingsPage: View {
     @AppStorage(Pref.guestLinks) private var guestLinks = false
     @AppStorage(Pref.linkedEnvironments) private var linkedEnvironments = false
     @AppStorage(Pref.workflows) private var workflows = false
-    @AppStorage(Pref.suggestNextPrompt) private var suggestNextPrompt = false
+    @AppStorage(Pref.suggestNextPrompt) private var suggestNextPrompt = Pref.suggestNextPromptDefault
     @AppStorage(Pref.mcpGateway) private var mcpGateway = false
     @AppStorage(Pref.simlock) private var simlock = false
     @AppStorage(Pref.fastWorktreeCheckout) private var fastCheckout = false

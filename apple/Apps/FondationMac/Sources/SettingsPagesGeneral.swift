@@ -135,15 +135,16 @@ struct AppearanceSettingsPage: View {
     @AppStorage(Pref.glassOpacity) private var glassOpacity = 80.0
     @AppStorage(Pref.chatWidth) private var chatWidth = "comfortable"
     @AppStorage(Pref.htmlPreviewWidth) private var htmlPreviewWidth = "chat"
-    @AppStorage(Pref.threadDetails) private var threadDetails = AppearanceSettingsPage.defaultThreadDetails
-    @AppStorage(Pref.sidebarRows) private var sidebarRows = AppearanceSettingsPage.defaultSidebarRows
+    // Same keys as the thread details card (ThreadDetailsLayout), so both lists agree.
+    @AppStorage(ThreadDetailsLayout.itemsKey) private var threadDetailsItems = ""
+    @AppStorage(ThreadDetailsLayout.orderKey) private var threadDetailsOrder = ""
     @AppStorage(Pref.effortDisplay) private var effortDisplay = "label"
     @AppStorage(Pref.renderMath) private var renderMath = true
     @AppStorage(Pref.uiFontFamily) private var uiFontFamily = ""
     @AppStorage(Pref.uiFontSize) private var uiFontSize = 16
     @AppStorage(Pref.monoFontFamily) private var monoFontFamily = ""
     @AppStorage(Pref.codeFontSize) private var codeFontSize = 13
-    @AppStorage(Pref.wordWrap) private var wordWrap = true
+    @AppStorage(Pref.wordWrap) private var wordWrap = SharedPrefs.wordWrapDefault
     @AppStorage(Pref.panelAnimationMs) private var panelAnimationMs = 0
     @AppStorage(Pref.envIdentification) private var envIdentification = "artwork"
     @AppStorage(Pref.composerContext) private var composerContext = false
@@ -165,19 +166,6 @@ struct AppearanceSettingsPage: View {
     @State private var removeSelection: Set<String> = []
     @State private var confirmRemove = false
     @State private var themeQuery = ""
-
-    static let threadDetailItems: [(String, String)] = [
-        ("status", "Status"), ("provider", "Provider"), ("model", "Model"), ("effort", "Effort"),
-        ("branch", "Branch"), ("worktree", "Worktree"), ("pr", "Pull request"), ("diff", "Diff stats"),
-        ("tokens", "Context usage"), ("cost", "Cost"), ("duration", "Duration"), ("created", "Created"),
-        ("updated", "Updated"), ("project", "Project"),
-    ]
-    static let defaultThreadDetails = "status,provider,model,effort,branch,worktree,pr,diff,tokens,duration"
-    static let sidebarRowItems: [(String, String)] = [
-        ("project", "Project badge"), ("status", "Status"), ("branch", "Branch"), ("diff", "Diff stats"),
-        ("pr", "Pull request"), ("time", "Relative time"), ("provider", "Provider icon"), ("unread", "Unread dot"),
-    ]
-    static let defaultSidebarRows = "project,status,diff,pr,time,unread"
 
     private var customThemes: [CustomTheme] { PrefJSON.decode(customThemesJSON, as: [CustomTheme].self) ?? [] }
 
@@ -285,7 +273,14 @@ struct AppearanceSettingsPage: View {
                 SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
             }
             SRow("Thread details", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.") {
-                SToggleListButton(summaryWidth: 160, items: Self.threadDetailItems, csv: $threadDetails, title: "Thread details")
+                let shown = ThreadDetailsItem.allCases.filter { ThreadDetailsLayout.isVisible($0, csv: threadDetailsItems) }.count
+                Menu {
+                    ThreadDetailsChooseMenu(itemsCSV: $threadDetailsItems, orderCSV: $threadDetailsOrder)
+                } label: {
+                    SDropdownLabel(text: "\(shown) of \(ThreadDetailsItem.allCases.count) on", width: 160)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Thread details: \(shown) of \(ThreadDetailsItem.allCases.count) on")
             }
             SRow("Sidebar thread rows", "Choose what sidebar thread cards show, and where.") {
                 SButton("Customize") { customizingRows = true }
@@ -375,7 +370,7 @@ struct AppearanceSettingsPage: View {
             SRow("Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.") {
                 SSwitch(isOn: $wordWrap, label: "Wrap code, diffs, and file previews by default")
             }
-            .titleExtra { resetIcon(wordWrap != true, label: "Reset word wrapping to default") { wordWrap = true } }
+            .titleExtra { resetIcon(wordWrap != SharedPrefs.wordWrapDefault, label: "Reset word wrapping to default") { wordWrap = SharedPrefs.wordWrapDefault } }
             SAdvanced {
                 SRow("Separate fonts", "Set the prompt, code, and terminal fonts separately instead of one monospace font.") {
                     SSwitch(isOn: $separateFonts, label: "Separate fonts")
@@ -648,9 +643,10 @@ struct ChatSettingsPage: View {
 // ── Diffs & pull requests ──
 
 struct DiffsSettingsPage: View {
-    @AppStorage(Pref.diffLayout) private var layout = "stacked"
-    @AppStorage(Pref.diffHideWhitespace) private var hideWhitespace = true
-    @AppStorage(Pref.diffFileState) private var fileState = "collapsed"
+    // Same defaults as the diff panel (SharedPrefs), so a fresh install shows what it does.
+    @AppStorage(Pref.diffLayout) private var layout = SharedPrefs.diffLayoutDefault
+    @AppStorage(Pref.diffHideWhitespace) private var hideWhitespace = SharedPrefs.diffHideWhitespaceDefault
+    @AppStorage(Pref.diffFileState) private var fileState = SharedPrefs.diffFileStateDefault
     @AppStorage(Pref.diffColors) private var colors = "red-green"
     @AppStorage(Pref.openPanelsProactively) private var proactive = true
     @AppStorage(Pref.openPRsInApp) private var openInApp = true
@@ -660,14 +656,14 @@ struct DiffsSettingsPage: View {
             SRow("Diff layout", "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.") {
                 SPicker(value: $layout, options: [("stacked", "Stacked"), ("split", "Side by side")], width: 160, label: "Diff layout")
             }
-            .titleExtra { SResetIcon(layout != "stacked", label: "Reset diff layout to default") { layout = "stacked" } }
+            .titleExtra { SResetIcon(layout != SharedPrefs.diffLayoutDefault, label: "Reset diff layout to default") { layout = SharedPrefs.diffLayoutDefault } }
             SRow("Hide whitespace changes", "Set whether the diff panel ignores whitespace-only edits by default.") {
                 SSwitch(isOn: $hideWhitespace, label: "Hide whitespace changes by default")
             }
             SRow("Default diff file state", "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.") {
                 SPicker(value: $fileState, options: [("collapsed", "Collapsed"), ("expanded", "Expanded")], width: 160, label: "Default diff file state")
             }
-            .titleExtra { SResetIcon(fileState != "collapsed", label: "Reset default diff file state to default") { fileState = "collapsed" } }
+            .titleExtra { SResetIcon(fileState != SharedPrefs.diffFileStateDefault, label: "Reset default diff file state to default") { fileState = SharedPrefs.diffFileStateDefault } }
             SRow("Diff colors", "Choose colors for additions and deletions, including change counts.") {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
                         dots: colors == "blue-orange" ? [T3.hex(0xF97316), T3.hex(0x3B82F6)] : [T3.hex(0xEF4444), T3.hex(0x22C55E)])

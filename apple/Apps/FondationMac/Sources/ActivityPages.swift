@@ -839,7 +839,7 @@ struct PullRequestsPage: View {
     @State private var sweepOrigin: String?
     @State private var sweepKeys: [String] = []
     @State private var rowFrames: [String: CGRect] = [:]
-    @AppStorage("activity.pr.mergeMethod") private var mergeMethod = "squash"
+    private var mergeMethod: String { PrMergeMethod.initial() } // Settings default, else the last pick
 
     @State private var result: AggregatedList<AggregatedPullRequest>?
     /// État et limite de la liste affichée ("open|30").

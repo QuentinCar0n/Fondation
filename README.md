@@ -101,6 +101,7 @@ Fondation needs one agent that is installed and signed in. For example, install 
 Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before you report a bug or open a pull request.
+- Run `scripts/install-hooks.sh` once per clone: the pre-commit hook checks that each commit builds on its own.
 - Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 - Releases are described in [docs/release/RELEASING.md](docs/release/RELEASING.md).
 

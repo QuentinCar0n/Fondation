@@ -74,7 +74,7 @@ L'iPhone passe par un proxy TCP du banc (`lib/proxy.mjs`, port daemon + 3). Le s
 
 | Pièce | Contenu |
 |---|---|
-| Cible `FondationMobileUITests` (schéma `FondationMobile`) | `testCommandServer` : lance l'app, sert `POST /cmd` sur 47931 (`tap`, `type`, `key`, `swipe`, `wait`, `query`, `tree`, `screenshot`, `background`, `foreground`, `terminate`, `launch`, `openURL`, `rotate`, `notification`, `audit`, `quit`). Motif WebDriverAgent. |
+| Cible `FondationMobileUITests` (schéma `FondationMobile`) | `testCommandServer` : lance l'app, sert `POST /cmd` sur 47931 (`tap`, `type`, `key`, `swipe`, `wait`, `query`, `tree`, `screenshot`, `background`, `foreground`, `terminate`, `launch`, `openURL`, `rotate`, `allowNotifications`, `notification`, `audit`, `quit`). Motif WebDriverAgent. |
 | Identifiants `fd.<écran>.<élément>` | Liste et valeurs dans `CONTRACT.md`. Mêmes ids sur Mac et iOS. |
 | `scripts/e2e-user/run.mjs` | Orchestrateur : build, voies, scénarios, invariants, relance FLAKY, rapport. |
 | `scripts/e2e-user/lib/` | `yaml.mjs` (lecteur YAML sans dépendance), `daemon.mjs` (daemon jetable + oracle), `mac.mjs`, `ios.mjs`, `proxy.mjs`. |
@@ -212,7 +212,7 @@ checks:
 
 Étapes disponibles :
 
-- `mac` / `ios` / `both` : `press`, `tap`, `type` (+ `text`), `key`, `choose` (avec `press`), `visible`, `gone`, `count` (+ `equals`), `value` (+ `equals`), `screenshot`, `swipe` (+ `on`), `background`, `foreground`, `terminate`, `launch` (arguments iOS ou `env` Mac), `openURL`, `rotate`, `notification`, `esc`. Options : `timeout_ms`, `sla_ms`, `optional`.
+- `mac` / `ios` / `both` : `press`, `tap`, `type` (+ `text`), `key`, `choose` (avec `press`), `visible`, `gone`, `count` (+ `equals`), `value` (+ `equals`), `screenshot`, `swipe` (+ `on`), `background`, `foreground`, `terminate`, `launch` (arguments iOS ou `env` Mac), `openURL`, `rotate`, `allow_notifications` (iOS), `notification`, `esc`. Options : `timeout_ms`, `sla_ms`, `optional`.
 - `wait: { daemon: <expr> }`, `check: { daemon: <expr>, blocking }`, `let: { nom: <expr> }`.
 - `daemon` : `create_thread`, `send`, `dispatch`, `settle`, `respond_approval`, `pair`, `restart`, `get`, `post`, `find_thread`, `second_daemon`, `seed_turns`.
 - `race` (actions parallèles avec `delay_ms`), `net: { cut_ms }`, `write`, `sh`, `script`, `simulator` (`content_size`, `appearance`), `audit`, `memory`, `sleep`, `set`, `note`, et `teardown`.

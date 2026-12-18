@@ -383,6 +383,29 @@ final class CommandServer: XCTestCase {
             }
             return NSNull()
 
+        case "allowNotifications":
+            // C5: the simulator drops what an app is not allowed to post, and `simctl privacy` has no
+            // notifications service. Grant it through the app's own switch, once per simulator.
+            app.terminate()
+            app.launchArguments = baseArguments + ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications"]
+            app.launchEnvironment = baseEnvironment
+            app.launch()
+            let any = app.descendants(matching: .any)
+            let toggle = app.switches["Device Notifications"].firstMatch
+            guard toggle.waitForExistence(timeout: 8) else { throw CommandError.failed("no Device Notifications switch") }
+            let allowed = any.matching(NSPredicate(format: "label CONTAINS %@", "Allowed")).firstMatch
+            // The switch reads on only with the system permission and the app's own setting.
+            let thumb = toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle
+            func isOn() -> Bool { "\(thumb.value ?? "")" == "1" }
+            if allowed.waitForExistence(timeout: 2), isOn() { return "already allowed" }
+            // The thumb, not the row's label: a SwiftUI Toggle flips on a tap of its switch.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+            if allow.waitForExistence(timeout: 5) { allow.tap() }
+            guard allowed.waitForExistence(timeout: 5) else { throw CommandError.failed("notifications not allowed") }
+            guard isOn() else { throw CommandError.failed("Device Notifications still off") }
+            return "allowed"
+
         case "notification":
             // C5: a local notification whose text contains `text`, on the Lock Screen or as a
             // banner; tapping it opens the app on the thread.

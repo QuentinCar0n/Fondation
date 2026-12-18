@@ -120,12 +120,15 @@ func valueText(_ e: AXUIElement) -> String {
 // MARK: - Events
 
 func activate() {
+    // A scenario can hide the app (cmd+h, C5): unhide before bringing it forward.
+    NSRunningApplication(processIdentifier: pid)?.unhide()
     NSRunningApplication(processIdentifier: pid)?.activate()
     usleep(200_000)
 }
 
 /// Brings the app forward and checks that the topmost window at `p` is the app's.
 func ensureOnTop(_ p: CGPoint) throws {
+    NSRunningApplication(processIdentifier: pid)?.unhide()
     NSRunningApplication(processIdentifier: pid)?.activate()
     usleep(400_000)
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []

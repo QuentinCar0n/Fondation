@@ -75,3 +75,26 @@ fn protocol_negotiation_bounds() {
         assert!(msg.contains("Update the app"));
     }
 }
+
+#[test]
+fn environment_extensions_are_additive() {
+    let mut old = serde_json::json!({
+        "environment_id": "env_1", "name": "Mac", "hostname": "mac", "os": "macos",
+        "arch": "aarch64", "always_on": true, "protocol_version": 1, "daemon_version": "0.1",
+        "idle_rss_kb": 1, "routes": [], "capabilities": ["triage"]
+    });
+    // A daemon from before the field: no extension, the flat capabilities unchanged.
+    let (a, b) = decode_both::<EnvironmentDescriptor>(old.clone());
+    assert!(a.extensions.is_empty() && b.extensions.is_empty());
+    assert_eq!(a.capabilities, vec!["triage".to_string()]);
+    // A daemon that announces one: `{ id, version }`.
+    old["extensions"] = serde_json::json!([{ "id": "simulators", "version": "1.2.0" }]);
+    let (a, _) = decode_both::<EnvironmentDescriptor>(old);
+    assert_eq!(
+        a.extensions,
+        vec![ExtensionDescriptor {
+            id: "simulators".into(),
+            version: "1.2.0".into()
+        }]
+    );
+}

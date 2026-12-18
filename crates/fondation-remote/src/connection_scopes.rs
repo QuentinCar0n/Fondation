@@ -9,7 +9,9 @@
 //! `settings_extras::scopes_for`, or exact scope names such as `orchestration:read`). Unset means all.
 //!
 //! - `GET /api/connection/scopes`: `{ "scopes": ["orchestration:read", ...] }`.
-//! - `refusal(command)`: 403 for a dispatched command the grant does not cover.
+//! - `refusal(command)`: 403 for a dispatched command the grant does not cover, on
+//!   `/api/dispatch` and on the WebSocket `Dispatch` frame alike. The `Welcome` frame announces
+//!   the same grant.
 
 use std::sync::Arc;
 
@@ -35,8 +37,13 @@ fn parse(raw: &str) -> Vec<AuthScope> {
 
 /// Scopes of the HTTP listener.
 pub fn granted() -> Vec<AuthScope> {
-    match std::env::var("FONDATION_CONNECTION_SCOPES") {
-        Ok(raw) if !raw.trim().is_empty() => parse(&raw),
+    granted_from(std::env::var("FONDATION_CONNECTION_SCOPES").ok().as_deref())
+}
+
+/// The grant for a `FONDATION_CONNECTION_SCOPES` value: unset or blank means all scopes.
+fn granted_from(raw: Option<&str>) -> Vec<AuthScope> {
+    match raw {
+        Some(raw) if !raw.trim().is_empty() => parse(raw),
         _ => AuthScope::ALL.to_vec(),
     }
 }
@@ -90,6 +97,9 @@ mod tests {
             vec![AuthScope::OrchestrationRead, AuthScope::SourceControlWrite]
         );
         assert!(parse("nonsense").is_empty());
+        assert_eq!(granted_from(None), AuthScope::ALL.to_vec());
+        assert_eq!(granted_from(Some("  ")), AuthScope::ALL.to_vec());
+        assert!(!granted_from(Some("read-only")).contains(&AuthScope::OrchestrationOperate));
     }
 
     #[test]

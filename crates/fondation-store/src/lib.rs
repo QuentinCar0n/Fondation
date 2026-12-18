@@ -2988,6 +2988,7 @@ mod tests {
             tailscale_ip: None,
             quic_port: None,
             capabilities: vec![],
+            extensions: vec![],
         }
     }
 

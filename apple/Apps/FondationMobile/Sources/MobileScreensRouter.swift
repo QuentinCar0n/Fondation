@@ -90,6 +90,7 @@ enum MobileScreens {
         case "repositories": return .repositories(projectId: UserDefaults.standard.string(forKey: "FONDATION_PROJECT") ?? "")
         case "bots": return .bots()
         case "health": return .health
+        case "pair": return nil // pairing sheet over the home screen (MobilePairingHost)
         case "usage": return .usage
         case "bots-new": return .bots(newBot: true)
         case "automations": return .automations

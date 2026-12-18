@@ -104,6 +104,8 @@ extension MobileWelcomeScreen {
 enum MobileWelcomeGate {
     static var forced: Bool { MobileListsDebug.flag("FONDATION_WELCOME") }
     static func shouldShow(store: FondationStoreViewModel) -> Bool {
-        forced || (MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected && !AccountStore.shared.isSignedIn)
+        // `-FONDATION_SCREEN pair` is the pairing step itself (MobilePairingHost): no welcome over it.
+        if UserDefaults.standard.string(forKey: "FONDATION_SCREEN") == "pair" { return false }
+        return forced || (MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected && !AccountStore.shared.isSignedIn)
     }
 }

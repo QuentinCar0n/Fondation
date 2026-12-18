@@ -1,4 +1,5 @@
 import AVFoundation
+import FondationKit
 import SwiftUI
 import UIKit
 
@@ -7,6 +8,8 @@ struct QRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onScanned: (String) -> Void
     @State private var manualURI = ""
+    /// The pasted link is incomplete (a truncated copy): said under the field, the sheet stays.
+    @State private var manualError: String?
     /// Camera refused (now or earlier): the preview would stay black, so say why instead.
     @State private var cameraDenied = [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
 
@@ -56,7 +59,19 @@ struct QRScannerSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("fd.pair.manualField") // E2E contract
+                    if let manualError {
+                        Text(manualError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("fd.pair.error") // E2E contract
+                    }
                     Button("Appairer maintenant") {
+                        guard PairingLink.parse(manualURI) != nil else {
+                            manualError = "This pairing link is incomplete. Copy the whole link from the Mac, or scan its QR code."
+                            return
+                        }
+                        manualError = nil
                         onScanned(manualURI)
                         dismiss()
                     }

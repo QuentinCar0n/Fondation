@@ -209,7 +209,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .sharing: ["Network access", "MCP URL", "Preview tunnel", "Authorized clients", "Create link", "Pairing", "QR"]
         case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
-        case .about: ["Version", "Mobile app", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
+        case .about: ["Version", "Mobile app", "Paired devices", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
         case .archive: ["Archived chats", "Archived threads", "Restore", "Data controls"]
         case .customize: ["Customize Fondation", "Providers", "MCP servers", "Skills", "Connectors", "Personality", "Memory"]
         case .connectors: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]
@@ -813,6 +813,8 @@ struct T3SettingsView: View {
                 NotificationCenter.default.post(name: Self.openWelcomeNotification, object: nil)
                 onClose()
             }
+            // Under "Mobile app", in simple mode too: devices paired through a link (SettingsPairedClients.swift).
+            PairedClientsSettingsSection(store: store)
         case .archive: ArchiveSettingsPage(store: store, scopeProject: $scopeProject)
         case .customize: CustomizeSettingsPage(store: store) { go($0.destination, section: $0) }
         case .connectors: MacConnectorsPage(store: store)

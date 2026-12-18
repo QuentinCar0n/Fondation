@@ -54,7 +54,7 @@ struct PanelSurfaceLauncher: View {
         .accessibilityLabel("Open a surface")
     }
 
-    private func letter(_ s: RightSurface) -> String { String(s.key.prefix(1).uppercased()) }
+    private func letter(_ s: RightSurface) -> String { s.shortcutLetter }
 
     /// Raccourci global de la surface (boutons ⌘⌥ + lettre de l'en-tête du panneau).
     private func shortcut(_ s: RightSurface) -> String { "⌥⌘" + letter(s) }

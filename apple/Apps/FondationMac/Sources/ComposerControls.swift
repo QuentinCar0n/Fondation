@@ -410,8 +410,9 @@ struct ModelPickerButton: View {
         // E2E bench (scripts/e2e-user/CONTRACT.md): the value is the provider instance id; Fast
         // mode stays readable in the label (", Fast").
         .e2eMarker("fd.composer.model", value: providerInstanceId)
-        // T3 composer.effort (⌘⇧E) : ouvre le sélecteur de modèle et d'effort.
-        .background(Button("") { open.toggle() }.keyboardShortcut("e", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true))
+        // T3 composer.effort (⇧⌘E) and modelPicker.toggle (⇧⌘M) open the picker. ShellKeyRouter takes
+        // both keys (they follow Settings > Keybindings) and posts this notification.
+        .onReceive(NotificationCenter.default.publisher(for: .fondationModelPickerToggle)) { _ in open.toggle() }
         .t3Popover(isPresented: $open, id: "model", placement: .aboveTrailing) {
             if simple || pickerStyle == ModelPickerStyle.minimal.rawValue {
                 ModelMenuMinimalPanel(model: $model, effort: $effort, fast: $fast, models: allModels,

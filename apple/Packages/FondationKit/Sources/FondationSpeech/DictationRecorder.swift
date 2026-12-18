@@ -105,6 +105,9 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     @discardableResult
     private func install() throws -> AVAudioFormat {
         if engine.isRunning { engine.stop() }
+        #if os(macOS)
+        MacMicrophoneOrder.apply(to: engine) // Settings > Voice > Microphones: first connected one in the user's order
+        #endif
         let input = engine.inputNode
         input.removeTap(onBus: 0)
         let format = input.outputFormat(forBus: 0)

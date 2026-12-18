@@ -1420,8 +1420,10 @@ impl FrameRouter {
             .rt
             .store
             .get_settings()
-            .map(|s| s.require_device_approval)
-            .unwrap_or(false);
+            .map(|s| s.device_approval)
+            .unwrap_or_default()
+            // A relayed device is never on the local network.
+            .required(false);
         // A device approved on the account (checked above) needs no second approval here: it
         // proves presence with Face ID per sensitive session instead (presence.rs).
         let account_approved = device.verified && device.status == "approved";

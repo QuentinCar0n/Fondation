@@ -725,8 +725,16 @@ struct SharingSettingsPage: View {
                 SSwitch(isOn: $previewTunnel, label: "Allow the preview tunnel")
                     .disabled(ManagedPolicyModel.shared.denial("previewTunnel") != nil)
             }
-            // « Require approval for new devices » n'est plus montré : un appareil vérifié et approuvé
-            // sur le compte se connecte sans clic ici (spec 2026-12-17-trusted-device-biometric-design.md).
+            // Liens d'appairage. Un appareil vérifié et approuvé sur le compte Fondation Connect se
+            // connecte sans clic ici (spec 2026-12-17-trusted-device-biometric-design.md).
+            SRow("Approve new devices", "A device that opens a pairing link waits until you approve it on this Mac. Both screens show the same 4-digit code.") {
+                SPicker(value: store.serverBinding(\.deviceApprovalMode, fallback: "always"),
+                        options: [("always", "Always"), ("outside_local_network", "Outside the local network"), ("never", "Never")],
+                        width: 240, label: "Approve new devices",
+                        details: ["outside_local_network": "Devices on this Wi-Fi pair with the link alone",
+                                  "never": "Anyone with the link can pair"],
+                        segmented: false)
+            }
         }
         HStack(spacing: 8) {
             Button { showClients.toggle() } label: {

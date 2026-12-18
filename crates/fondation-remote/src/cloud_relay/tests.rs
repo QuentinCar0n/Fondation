@@ -200,7 +200,7 @@ async fn verified_account_device_needs_no_machine_approval() {
     let dir = tempfile::tempdir().unwrap();
     let rt = test_runtime(dir.path());
     let mut settings = rt.store.get_settings().unwrap();
-    settings.require_device_approval = true;
+    settings.device_approval = fondation_protocol::DeviceApproval::Always;
     rt.store.save_settings(&settings, 0).unwrap();
     let st = CloudState::load(dir.path());
     let dev = TestDevice::new(21);

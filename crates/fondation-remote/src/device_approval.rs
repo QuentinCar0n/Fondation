@@ -1,13 +1,14 @@
 //! Device approval (T3 parity: "A device wants to connect to <environment>" toast with
 //! Approve / Deny / Review).
 //!
-//! When Settings > Sharing & access > "Require approval for new devices" is on, a device that
+//! When Settings > Sharing & access > "Approve new devices" asks for it (always by default, or
+//! only outside the local network), a device that
 //! uses a pairing link first files a connection request here: `POST /api/pair/exchange` files it
 //! and keeps the link's ticket until the request is approved (local_guard/client_pairing.rs).
 //! The request carries a short verification code the device also shows, so the person approves
 //! only the device that shows the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
 //! request until it is approved, denied, or expires (5 minutes, like T3's `remainingMs`).
-//! When the setting is off the request is approved at once.
+//! When it does not, the request is approved at once.
 //!
 //! A Fondation Connect device whose certificate chains to the account root and that is approved
 //! on the account no longer files a request here (the gate in `cloud_relay`): the account
@@ -175,19 +176,25 @@ struct FileBody {
     device: String,
 }
 
-pub(crate) fn require_approval(rt: &FondationRuntime) -> bool {
+/// Whether a new device must be approved on the Mac (Settings > "Approve new devices"). A
+/// settings read error asks for approval: the safe side.
+pub(crate) fn require_approval(rt: &FondationRuntime, from_local_network: bool) -> bool {
     rt.store
         .get_settings()
-        .map(|s| s.require_device_approval)
-        .unwrap_or(false)
+        .map(|s| s.device_approval)
+        .unwrap_or_default()
+        .required(from_local_network)
 }
 
 /// A device files a connection request (the daemon-side trigger of the T3 toast).
 async fn api_file(
     State(rt): State<Arc<FondationRuntime>>,
+    extensions: axum::http::Extensions,
+    headers: HeaderMap,
     Json(b): Json<FileBody>,
 ) -> Json<DeviceRequest> {
-    Json(requests().file(&b.device, require_approval(&rt), now_ms()))
+    let local = crate::local_guard::from_local_network(&extensions, &headers);
+    Json(requests().file(&b.device, require_approval(&rt, local), now_ms()))
 }
 
 /// Pending requests. Long polled (`?wait=` + `If-None-Match`, see [`crate::long_poll`]); the

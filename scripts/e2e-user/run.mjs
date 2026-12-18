@@ -265,6 +265,11 @@ async function daemonStep(a, vars) {
     if (!req) throw new StepError("no pending approval");
     return { value: await d.dispatch({ type: "respond_approval", thread_id: vars.thread, request_id: req.kind.request_id, decision: a.respond_approval }) };
   }
+  if (a.settings) return { value: await d.setSettings(a.settings) };
+  if (a.approve_pairing) {
+    try { return { value: (await d.approvePairing(a.approve_pairing.timeout_ms)).join(",") }; }
+    catch (e) { throw new StepError(e.message); }
+  }
   if (a.pair) { const link = await d.pairingLink(a.pair); vars[a.as ?? "pair"] = link; return { value: link.uri }; }
   if (a.wait_paired) {
     // The app redeemed a pairing link: the daemon lists a client with that label (GET /api/pair/clients).
@@ -305,6 +310,8 @@ async function daemonStep(a, vars) {
     await d2.start();
     ctx.extraDaemons.push(d2);
     if (a.second_daemon.seed) await seed(d2, root);
+    // Links pair at once here; A2 turns the Mac approval back on to test it.
+    await d2.setSettings({ device_approval: "never" });
     vars[a.as ?? "second"] = { base: d2.base, tokenFile: d2.tokenFile, port };
     return { value: d2.base };
   }
@@ -577,6 +584,8 @@ async function startAll() {
   ctx.daemon = new Daemon({ bin: DAEMON_BIN, root: RUN, port: O.port, share: !!O.device });
   say("daemon up in", await ctx.daemon.start(), "ms on", ctx.daemon.base, "data", ctx.daemon.data);
   ctx.seed = await seed(ctx.daemon, RUN);
+  // New devices need the Mac's approval by default; A2 tests that path, the others pair at once.
+  await ctx.daemon.setSettings({ device_approval: "never" });
   say("seeded", Object.keys(ctx.seed.threads).length, "threads");
   if (!O.noMac) {
     const app = findApp(path.join(MAC_DD, "Build/Products/Debug"));

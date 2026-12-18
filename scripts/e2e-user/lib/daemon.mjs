@@ -117,6 +117,33 @@ export class Daemon {
   }
 
   /// Pairing link through the daemon's own API (same as Settings > Access > Create link).
+  /// Changes daemon settings (`GET` then `PUT /api/settings`), e.g. `{ device_approval: "never" }`.
+  async setSettings(patch) {
+    const cur = await this.get("/api/settings");
+    if (cur.status !== 200) throw new Error(`settings ${cur.status} ${cur.text}`);
+    const r = await this.http("PUT", "/api/settings", { ...cur.json, ...patch });
+    if (r.status !== 200) throw new Error(`settings PUT ${r.status} ${r.text}`);
+    return r.json;
+  }
+
+  /// Approves the pairing requests waiting on this daemon, as the Mac's toast does. Waits for one.
+  async approvePairing(timeoutMs = 10_000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeoutMs) {
+      const r = await this.get("/api/pair/requests");
+      const list = (Array.isArray(r.json) ? r.json : r.json?.requests ?? []).filter((x) => (x.status ?? "pending") === "pending");
+      if (list.length) {
+        for (const x of list) {
+          const a = await this.http("POST", `/api/pair/requests/${x.id}/approve`, {});
+          if (a.status !== 200) throw new Error(`approve ${x.id}: ${a.status} ${a.text}`);
+        }
+        return list.map((x) => x.verification_code);
+      }
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    throw new Error("no pairing request to approve");
+  }
+
   async pairingLink({ scopes = "all", label = "e2e-phone", host = "127.0.0.1" } = {}) {
     const q = new URLSearchParams({ scopes, label, host });
     const r = await this.get(`/api/pair/scoped?${q}`);

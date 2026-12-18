@@ -3,7 +3,7 @@
 //! - `POST /api/pair/exchange` `{ "secret": "tkt_..." }`: redeems the one-time ticket of a
 //!   pairing link and answers `{ token, client_id, label, scopes }`. Open to every peer: the
 //!   ticket is the credential (the guard lets this route through without the API token).
-//!   With "Require approval for new devices" on, the first call files a device request
+//!   When "Approve new devices" asks for it, the first call files a device request
 //!   (device_approval.rs) and answers 202 `{ status: "pending", request_id, verification_code,
 //!   expires_ms }` without redeeming the ticket; the device calls again with `request_id` until
 //!   the Mac approves (the ticket is then redeemed), denies (403) or the request expires (401).
@@ -48,14 +48,15 @@ fn link_requests() -> &'static Mutex<HashMap<String, String>> {
     R.get_or_init(Mutex::default)
 }
 
-/// With "Require approval for new devices" on: None once the Mac approved this ticket's
+/// When "Approve new devices" asks for this device: None once the Mac approved this ticket's
 /// request, else the answer to send now (pending, denied, expired).
 fn approval_gate(
     rt: &FondationRuntime,
     secret: &str,
     request_id: Option<&str>,
+    from_local_network: bool,
 ) -> Option<Response> {
-    if !device_approval::require_approval(rt) {
+    if !device_approval::require_approval(rt, from_local_network) {
         return None;
     }
     let Ok(ticket) = rt.tickets.peek(secret) else {
@@ -115,11 +116,14 @@ fn error(status: StatusCode, message: &str) -> Response {
 
 async fn api_exchange(
     State(rt): State<Arc<FondationRuntime>>,
+    extensions: axum::http::Extensions,
+    headers: axum::http::HeaderMap,
     Json(body): Json<ExchangeBody>,
 ) -> Response {
     let secret = body.secret.trim();
     let secret = secret.strip_prefix("secret=").unwrap_or(secret);
-    if let Some(answer) = approval_gate(&rt, secret, body.request_id.as_deref()) {
+    let local = super::from_local_network(&extensions, &headers);
+    if let Some(answer) = approval_gate(&rt, secret, body.request_id.as_deref(), local) {
         return answer;
     }
     let Ok(ticket) = rt.tickets.redeem(secret) else {

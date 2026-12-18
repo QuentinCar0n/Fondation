@@ -951,8 +951,21 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     public var translucentSidebar: Bool
     public var defaultProviderInstanceId: String
     public var defaultRuntimeMode: String
+    /// "always" | "outside_local_network" | "never". Optional: older daemons do not send it, and
+    /// a save that omits it keeps the daemon's default (always).
+    public var deviceApproval: String?
+    /// Kept so a save from this app never resets the daemon's preview tunnel switch.
+    public var enablePreviewTunnel: Bool?
+
+    /// Settings > Sharing & access > Approve new devices.
+    public var deviceApprovalMode: String {
+        get { deviceApproval ?? "always" }
+        set { deviceApproval = newValue }
+    }
 
     enum CodingKeys: String, CodingKey {
+        case deviceApproval = "device_approval"
+        case enablePreviewTunnel = "enable_preview_tunnel"
         case keepAwakeWhileWorking = "keep_awake_while_working"
         case streamReasoning = "stream_reasoning"
         case autoCaptureCheckpoints = "auto_capture_checkpoints"

@@ -27,6 +27,10 @@ async fn spawn() -> (SocketAddr, Arc<FondationRuntime>, tempfile::TempDir) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let rt = FondationRuntime::new(id, store, assets, reg, addr.port());
+    // These tests are about tokens: links pair at once. The approval tests turn it back on.
+    let mut settings = rt.store.get_settings().unwrap();
+    settings.device_approval = fondation_protocol::DeviceApproval::Never;
+    rt.store.save_settings(&settings, 0).unwrap();
     let app = build_router(Arc::clone(&rt)).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
@@ -437,7 +441,7 @@ async fn exchange_waiting(addr: SocketAddr, secret: &str, request_id: &str) -> (
 async fn exchange_waits_for_approval_when_required() {
     let (addr, rt, dir) = spawn().await;
     let mut settings = rt.store.get_settings().unwrap();
-    settings.require_device_approval = true;
+    settings.device_approval = fondation_protocol::DeviceApproval::Always;
     rt.store.save_settings(&settings, 0).unwrap();
     let api_token = std::fs::read_to_string(dir.path().join("api-token")).unwrap();
     let auth = bearer(api_token.trim());
@@ -475,4 +479,49 @@ async fn exchange_waits_for_approval_when_required() {
     assert_eq!(c, 200);
     let (c, v) = exchange_waiting(addr, &secret, &id).await;
     assert_eq!(c, 403, "{v}");
+}
+
+#[tokio::test]
+async fn approval_defaults_to_always() {
+    assert_eq!(
+        fondation_protocol::ServerSettings::default().device_approval,
+        fondation_protocol::DeviceApproval::Always
+    );
+    let old: fondation_protocol::ServerSettings =
+        serde_json::from_value(json!({ "require_device_approval": false })).unwrap();
+    assert_eq!(
+        old.device_approval,
+        fondation_protocol::DeviceApproval::Always
+    );
+    let unknown: fondation_protocol::ServerSettings =
+        serde_json::from_value(json!({ "device_approval": "someday" })).unwrap();
+    assert_eq!(
+        unknown.device_approval,
+        fondation_protocol::DeviceApproval::Always
+    );
+}
+
+#[tokio::test]
+async fn outside_local_network_pairs_loopback_at_once_and_holds_tailnet() {
+    let (addr, rt, _dir) = spawn().await;
+    let mut settings = rt.store.get_settings().unwrap();
+    settings.device_approval = fondation_protocol::DeviceApproval::OutsideLocalNetwork;
+    rt.store.save_settings(&settings, 0).unwrap();
+
+    // Same machine: no approval.
+    let secret = link(addr, "all", "local").await;
+    let (c, v) = exchange(addr, &secret, &[]).await;
+    assert_eq!(c, 200, "{v}");
+    assert!(v["token"].as_str().is_some(), "{v}");
+
+    // Through `tailscale serve` (loopback peer, tailnet Host): waits for the Mac.
+    let secret = link(addr, "all", "tailnet").await;
+    let (c, v) = exchange(addr, &secret, &[("Host", "mac.tail1234.ts.net")]).await;
+    assert_eq!(c, 202, "{v}");
+    assert_eq!(v["status"], "pending", "{v}");
+
+    // Behind a proxy: waits too.
+    let secret = link(addr, "all", "proxied").await;
+    let (c, v) = exchange(addr, &secret, &[("X-Forwarded-For", "203.0.113.9")]).await;
+    assert_eq!(c, 202, "{v}");
 }

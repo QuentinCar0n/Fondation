@@ -60,7 +60,9 @@ enum MacKV {
     /// Écriture : cache, file d'attente persistante, 3 essais.
     static func write(_ store: FondationStoreViewModel, _ key: String, _ data: Data) {
         touched.insert(key)
-        put(cacheKey, store, key, data)
+        // Variables des fournisseurs : pas de copie en clair des valeurs dans le cache (SEC2),
+        // la prochaine lecture y met la version masquée du démon.
+        put(cacheKey, store, key, key.hasPrefix("provider-env.") ? nil : data)
         put(pendingKey, store, key, data)
         Task { @MainActor in
             for attempt in 0..<3 {

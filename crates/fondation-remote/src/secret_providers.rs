@@ -8,6 +8,11 @@
 //! Nothing read is stored, logged or returned to the apps: "Check" answers resolved or the
 //! error only. Removing a provider unsets the variables that read from it; the secrets
 //! themselves are untouched.
+//!
+//! A variable's own value is not kept in the row either: it lives in the login Keychain and
+//! reads mask it (SEC2, [`env_values`]).
+
+pub mod env_values;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -161,6 +166,7 @@ pub async fn provider_env(
     kv: impl Fn(&str) -> Option<Value>,
     instance: &str,
     op: Option<&Path>,
+    values: &dyn env_values::ValueStore,
 ) -> (Vec<(String, String)>, Vec<String>) {
     let Some(rows) = kv(&format!("provider-env.{instance}")) else {
         return (vec![], vec![]);
@@ -178,11 +184,76 @@ pub async fn provider_env(
                 Ok(v) => env.push((name.to_string(), v)),
                 Err(m) => errors.push(format!("{name}: {m}")),
             }
-        } else if let Some(v) = e["value"].as_str() {
-            env.push((name.to_string(), v.to_string()));
+        } else {
+            // A stored value is read from the Keychain now (SEC2), a plain one from the row.
+            match env_values::resolve(values, e) {
+                Ok(Some(v)) => env.push((name.to_string(), v)),
+                Ok(None) => {}
+                Err(m) => errors.push(format!("{name}: {m}")),
+            }
         }
     }
     (env, errors)
+}
+
+/// [`provider_env`] of a provider instance of this daemon: its KV rows, `op`, its value store.
+pub(crate) async fn provider_env_of(
+    rt: &FondationRuntime,
+    instance: &str,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let values = env_values::store_for(rt.store.data_dir());
+    provider_env(
+        |k| rt.store.get_kv(k).ok().flatten(),
+        instance,
+        ps::find_op().as_deref(),
+        values.as_ref(),
+    )
+    .await
+}
+
+/// `PUT /api/kv/{key}`: saves the value and returns what a read of it returns. A
+/// `provider-env.*` row keeps references only, its values go to the Keychain (SEC2).
+pub(crate) fn put_kv(
+    rt: &FondationRuntime,
+    key: &str,
+    value: Value,
+) -> Result<Value, (StatusCode, String)> {
+    let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    if !key.starts_with(env_values::KV_PREFIX) {
+        rt.store
+            .put_kv(key, &value, crate::now_ms())
+            .map_err(|e| internal(e.to_string()))?;
+        return Ok(value);
+    }
+    let values = env_values::store_for(rt.store.data_dir());
+    let old = rt.store.get_kv(key).ok().flatten();
+    let (rows, dropped) = env_values::prepare(values.as_ref(), old.as_ref(), value)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    rt.store
+        .put_kv(key, &rows, crate::now_ms())
+        .map_err(|e| internal(e.to_string()))?;
+    for r in dropped {
+        if let Err(e) = values.delete(&r) {
+            tracing::warn!(key, error = %e, "provider_env_value_not_deleted");
+        }
+    }
+    Ok(env_values::masked(key, rows))
+}
+
+/// `DELETE /api/kv/{key}` of a `provider-env.*` row: its stored values go with it.
+pub(crate) fn forget_kv(rt: &FondationRuntime, key: &str) {
+    if !key.starts_with(env_values::KV_PREFIX) {
+        return;
+    }
+    let Some(row) = rt.store.get_kv(key).ok().flatten() else {
+        return;
+    };
+    let values = env_values::store_for(rt.store.data_dir());
+    for r in env_values::references(&row) {
+        if let Err(e) = values.delete(&r) {
+            tracing::warn!(key, error = %e, "provider_env_value_not_deleted");
+        }
+    }
 }
 
 fn kv_reader(rt: &FondationRuntime) -> impl Fn(&str) -> Option<Value> + '_ {
@@ -373,7 +444,8 @@ mod tests {
             ])),
             _ => None,
         };
-        let (env, errors) = provider_env(kv, "codex", Some(&op)).await;
+        let values = env_values::FileStore::new(d.join(env_values::FILE_NAME));
+        let (env, errors) = provider_env(kv, "codex", Some(&op), &values).await;
         assert_eq!(
             env,
             vec![

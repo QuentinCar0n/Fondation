@@ -8,6 +8,8 @@ struct ProviderEnvVarRow: View {
     @Binding var value: String
     /// Secret lu depuis un fournisseur de secrets (Réglages > Secrets) au lieu d'une valeur.
     var secret: Binding<SecretRefW3?> = .constant(nil)
+    /// Valeur rangée par le démon (trousseau) : jamais réaffichée, même cochée en clair.
+    var stored = false
     var baseURL: URL? = nil
     let onSave: () -> Void
     let onRemove: () -> Void
@@ -15,11 +17,12 @@ struct ProviderEnvVarRow: View {
 
     @State private var draft = ""
 
-    init(instanceId: String, name: Binding<String>, value: Binding<String>, secret: Binding<SecretRefW3?> = .constant(nil), baseURL: URL? = nil, onSave: @escaping () -> Void, onRemove: @escaping () -> Void) {
+    init(instanceId: String, name: Binding<String>, value: Binding<String>, secret: Binding<SecretRefW3?> = .constant(nil), stored: Bool = false, baseURL: URL? = nil, onSave: @escaping () -> Void, onRemove: @escaping () -> Void) {
         self.instanceId = instanceId
         _name = name
         _value = value
         self.secret = secret
+        self.stored = stored
         self.baseURL = baseURL
         self.onSave = onSave
         self.onRemove = onRemove
@@ -48,7 +51,7 @@ struct ProviderEnvVarRow: View {
             }
             if secret.wrappedValue != nil {
                 EmptyView()
-            } else if isPlain {
+            } else if isPlain && !stored {
                 TextField("value", text: $value).textFieldStyle(.roundedBorder).onSubmit { onSave() }
                     .accessibilityLabel("\(name) value")
             } else {

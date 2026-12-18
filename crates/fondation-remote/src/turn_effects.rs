@@ -240,12 +240,8 @@ impl FondationRuntime {
         &self,
         provider_instance_id: &str,
     ) -> Vec<(String, String)> {
-        let (env, errors) = crate::secret_providers::provider_env(
-            |k| self.store.get_kv(k).ok().flatten(),
-            provider_instance_id,
-            crate::device_connectors::password_sources::find_op().as_deref(),
-        )
-        .await;
+        let (env, errors) =
+            crate::secret_providers::provider_env_of(self, provider_instance_id).await;
         for e in errors {
             tracing::warn!(provider = %provider_instance_id, "provider env secret unresolved: {e}");
         }

@@ -3,6 +3,9 @@
 //!
 //! The workload is fixed: one project, `--threads` threads each with one turn on the replay
 //! provider, then `--idle-secs` of quiet. Nothing touches the user's data directory.
+//! `--history-threads` adds the long-history scenario of [`history`] after the quiet window.
+
+mod history;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,7 +25,15 @@ struct Measure {
     unit: &'static str,
 }
 
-pub(crate) async fn run(threads: usize, idle_secs: u64, budgets: Option<&Path>) -> i32 {
+/// Long-history scenario: threads, and items per thread. `None` skips it.
+pub(crate) type History = Option<(usize, usize)>;
+
+pub(crate) async fn run(
+    threads: usize,
+    idle_secs: u64,
+    budgets: Option<&Path>,
+    long_history: History,
+) -> i32 {
     let budgets = match budgets.map(read_budgets).transpose() {
         Ok(b) => b,
         Err(e) => {
@@ -120,7 +131,7 @@ pub(crate) async fn run(threads: usize, idle_secs: u64, budgets: Option<&Path>) 
         .map(|m| m.len() as f64 / 1_048_576.0)
         .unwrap_or(0.0);
 
-    let measures = [
+    let mut measures = vec![
         Measure {
             key: "boot_ms",
             value: boot_ms,
@@ -151,6 +162,10 @@ pub(crate) async fn run(threads: usize, idle_secs: u64, budgets: Option<&Path>) 
     println!("=== Fondation Benchmark ({threads} threads, {idle_secs} s idle) ===");
     println!("  {threads} threads created + turns : {scale_ms:.2} ms");
     println!("  Shell snapshot wire       : {wire_bytes} B (rmp+zstd) vs {json_bytes} B (JSON)");
+    if let Some((h_threads, h_items)) = long_history {
+        measures.extend(history::run(&rt, h_threads, h_items));
+    }
+
     let mut over = 0;
     for m in &measures {
         let budget = budgets.as_ref().and_then(|b| b.get(m.key)).copied();

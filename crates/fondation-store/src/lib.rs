@@ -2,6 +2,7 @@ mod bot_team;
 pub mod bots;
 pub mod migrations;
 pub mod queue_ops;
+mod read_pool;
 mod state_cache;
 mod state_index;
 pub mod thread_archive;
@@ -216,7 +217,9 @@ const SEARCH_COMMIT_INTERVAL: Duration = Duration::from_secs(1);
 
 pub struct FondationStore {
     db_path: PathBuf,
+    /// The one writer. Reads that need no write transaction use `readers` (PERF1).
     conn: Mutex<Connection>,
+    readers: read_pool::ReadPool,
     search: Arc<Mutex<SearchEngine>>,
     /// Last `load_orchestrator_state()` result, shared with readers (PERF2), kept exact by
     /// `commit_decision` for the hot events (items, thread/project upserts) and dropped
@@ -542,6 +545,7 @@ impl FondationStore {
                 }
             });
         let store = Self {
+            readers: read_pool::ReadPool::new(db_path.clone()),
             db_path,
             conn: Mutex::new(conn),
             search,
@@ -556,7 +560,7 @@ impl FondationStore {
     /// Remplit l'index recréé (schéma d'avant le champ `source`) depuis l'historique SQLite.
     fn reindex_all_search(&self) -> Result<(), StoreError> {
         let ids: Vec<String> = {
-            let conn = self.conn.lock();
+            let conn = self.readers.get()?;
             let mut stmt = conn.prepare("SELECT DISTINCT thread_id FROM proj_turn_items")?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             rows.collect::<Result<_, _>>()?
@@ -574,7 +578,7 @@ impl FondationStore {
     }
 
     pub fn get_receipt(&self, idempotency_key: &str) -> Result<Option<CommandReceipt>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         conn.query_row(
             "SELECT committed_seq, thread_id FROM command_receipts WHERE idempotency_key = ?1",
             params![idempotency_key],
@@ -611,7 +615,7 @@ impl FondationStore {
     /// Full rebuild from SQLite: every project and thread is deserialized; of the turn items,
     /// only those `state_kind` marks (C5).
     fn load_orchestrator_state_uncached(&self) -> Result<OrchestratorState, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut state = OrchestratorState::default();
 
         {
@@ -1179,7 +1183,7 @@ impl FondationStore {
     /// messages retirés ne ressortent plus dans la recherche).
     fn reindex_thread_search(&self, thread_id: &str) -> Result<(), StoreError> {
         let (title, items) = {
-            let conn = self.conn.lock();
+            let conn = self.readers.get()?;
             let title = conn
                 .query_row(
                     "SELECT payload FROM proj_threads WHERE id = ?1",
@@ -1271,7 +1275,7 @@ impl FondationStore {
         &self,
         checkpoint_id: &str,
     ) -> Result<Option<String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         conn.query_row(
             "SELECT git_ref FROM checkpoints WHERE checkpoint_id = ?1",
             params![checkpoint_id],
@@ -1286,7 +1290,7 @@ impl FondationStore {
         &self,
         thread_id: &str,
     ) -> Result<Vec<(String, String, u32, u32, i64)>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT checkpoint_id, git_ref, added, removed, created_at FROM checkpoints WHERE thread_id = ?1 ORDER BY created_at DESC",
         )?;
@@ -1318,7 +1322,7 @@ impl FondationStore {
         &self,
         environment: EnvironmentDescriptor,
     ) -> Result<ShellSnapshot, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut projects = Vec::new();
         {
             let mut stmt =
@@ -1363,7 +1367,7 @@ impl FondationStore {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<ThreadSummary>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT payload FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL \
              ORDER BY updated_at DESC LIMIT ?1 OFFSET ?2",
@@ -1379,7 +1383,7 @@ impl FondationStore {
 
     /// Number of active (not settled, not archived) threads.
     pub fn active_thread_count(&self) -> Result<u64, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         Ok(conn.query_row(
             "SELECT COUNT(*) FROM proj_threads WHERE settled_at IS NULL AND archived_at IS NULL",
             [],
@@ -1388,7 +1392,7 @@ impl FondationStore {
     }
 
     pub fn get_settled_threads(&self, limit: usize) -> Result<Vec<ThreadSummary>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT payload FROM proj_threads WHERE settled_at IS NOT NULL AND archived_at IS NULL ORDER BY settled_at DESC LIMIT ?1",
         )?;
@@ -1435,7 +1439,7 @@ impl FondationStore {
         before_ordinal: Option<u64>,
         limit: u32,
     ) -> Result<TimelinePage, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let thread_blob: Vec<u8> = conn
             .query_row(
                 "SELECT payload FROM proj_threads WHERE id = ?1",
@@ -1493,7 +1497,7 @@ impl FondationStore {
         thread_id: &str,
         up_to_ordinal: Option<u64>,
     ) -> Result<Vec<TurnItem>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 AND ordinal <= ?2 ORDER BY ordinal ASC",
         )?;
@@ -1507,7 +1511,7 @@ impl FondationStore {
 
     /// One stored item by id, if it is stored and readable.
     pub fn get_item(&self, item_id: &str) -> Result<Option<TurnItem>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         Ok(conn
             .query_row(
                 "SELECT payload FROM proj_turn_items WHERE id = ?1",
@@ -1521,7 +1525,7 @@ impl FondationStore {
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
         let mut hits = self.search.lock().query(query, limit)?;
         // Documents indexed before a rename keep the old title: show the thread's current one.
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut titles: std::collections::HashMap<String, Option<String>> =
             std::collections::HashMap::new();
         for hit in &mut hits {
@@ -1546,7 +1550,7 @@ impl FondationStore {
 
     /// Ordinal of the timeline item `item_id`, if it is stored.
     pub fn item_ordinal(&self, item_id: &str) -> Result<Option<u64>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         Ok(conn
             .query_row(
                 "SELECT ordinal FROM proj_turn_items WHERE id = ?1",
@@ -1563,7 +1567,7 @@ impl FondationStore {
         thread_id: &str,
         ordinal: u64,
     ) -> Result<Option<String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         Ok(conn
             .query_row(
                 "SELECT id FROM proj_turn_items WHERE thread_id = ?1 AND ordinal = ?2",
@@ -1575,7 +1579,7 @@ impl FondationStore {
 
     /// Every project, most recently updated first.
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt =
             conn.prepare("SELECT payload FROM proj_projects ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
@@ -1588,7 +1592,7 @@ impl FondationStore {
     // ── Settings, Providers, MCP, Schedules, Workflows, Peers, Review, Hooks ──
 
     pub fn get_settings(&self) -> Result<ServerSettings, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let json: Option<String> = conn
             .query_row(
                 "SELECT json FROM kv_settings WHERE key = 'server'",
@@ -1615,7 +1619,7 @@ impl FondationStore {
     /// Generic client-owned JSON blob (keybindings, UI preferences) stored next to the
     /// server settings. The key `server` is reserved for `ServerSettings`.
     pub fn get_kv(&self, key: &str) -> Result<Option<serde_json::Value>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let json: Option<String> = conn
             .query_row(
                 "SELECT json FROM kv_settings WHERE key = ?1",
@@ -1715,7 +1719,7 @@ impl FondationStore {
         &self,
         prefix: &str,
     ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT key, json FROM kv_settings WHERE substr(key, 1, ?2) = ?1 ORDER BY key",
         )?;
@@ -1734,7 +1738,7 @@ impl FondationStore {
     }
 
     pub fn list_provider_configs(&self) -> Result<Vec<ProviderInstanceConfig>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt =
             conn.prepare("SELECT json FROM provider_configs ORDER BY instance_id ASC")?;
         let mut out = Vec::new();
@@ -1768,7 +1772,7 @@ impl FondationStore {
     }
 
     pub fn list_mcp_servers(&self) -> Result<Vec<McpServerConfig>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare("SELECT json FROM mcp_servers ORDER BY name ASC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
@@ -1794,7 +1798,7 @@ impl FondationStore {
     }
 
     pub fn list_scheduled_tasks(&self) -> Result<Vec<ScheduledTask>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare("SELECT json FROM scheduled_tasks ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
@@ -1824,7 +1828,7 @@ impl FondationStore {
     }
 
     pub fn list_peer_links(&self) -> Result<Vec<PeerLink>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare("SELECT json FROM peer_links ORDER BY updated_at DESC")?;
         let mut out = Vec::new();
         for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
@@ -1853,7 +1857,7 @@ impl FondationStore {
     }
 
     pub fn list_review_comments(&self, thread_id: &str) -> Result<Vec<ReviewComment>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT json FROM review_comments WHERE thread_id = ?1 ORDER BY created_at ASC",
         )?;
@@ -1879,7 +1883,7 @@ impl FondationStore {
     }
 
     pub fn list_viewed_files(&self, thread_id: &str) -> Result<Vec<String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt =
             conn.prepare("SELECT file_path FROM viewed_files WHERE thread_id = ?1 AND viewed = 1")?;
         let mut out = Vec::new();
@@ -1905,7 +1909,7 @@ impl FondationStore {
     }
 
     pub fn is_push_hook_approved(&self, repo_root: &str, digest: &str) -> Result<bool, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let exists: Option<i64> = conn
             .query_row(
                 "SELECT approved_at FROM push_hook_approvals WHERE repo_root = ?1 AND digest = ?2",
@@ -1964,7 +1968,7 @@ impl FondationStore {
         thread_id: &str,
         kind: &str,
     ) -> Result<Vec<String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT url FROM thread_external_links WHERE thread_id = ?1 AND kind = ?2 ORDER BY created_at ASC",
         )?;
@@ -1977,7 +1981,7 @@ impl FondationStore {
 
     /// Every link of one kind across threads, oldest first: (thread_id, url).
     pub fn list_all_external_links(&self, kind: &str) -> Result<Vec<(String, String)>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT thread_id, url FROM thread_external_links WHERE kind = ?1 ORDER BY created_at ASC",
         )?;
@@ -1995,7 +1999,7 @@ impl FondationStore {
         &self,
         kind: &str,
     ) -> Result<Vec<(String, String, i64)>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT thread_id, url, created_at FROM thread_external_links WHERE kind = ?1 ORDER BY created_at ASC",
         )?;
@@ -2015,7 +2019,7 @@ impl FondationStore {
     /// T3 `latestMillis([createdAt, latestResumingMessageAt])`: the later of the thread's first
     /// event and its latest user message (steers excluded). `None` for an unknown thread.
     pub fn thread_resumed_at_ms(&self, thread_id: &str) -> Result<Option<i64>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         // The thread's first item (`ThreadCreated`) dates it: the event log is pruned (C4).
         let first_item: Option<i64> = conn
             .query_row(
@@ -2060,7 +2064,7 @@ impl FondationStore {
     }
 
     pub fn db_metrics(&self) -> Result<(u64, u64, u64, u64, u64), StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let total_events: u64 = conn.query_row("SELECT COUNT(*) FROM events", [], |r| {
             Ok(r.get::<_, i64>(0)? as u64)
         })?;
@@ -2093,7 +2097,7 @@ impl FondationStore {
     /// T3 DatabaseStorageStatus: file size, bytes held by free pages, and whether incremental
     /// auto_vacuum returns them on its own (auto_vacuum = 2).
     pub fn database_storage(&self) -> Result<(u64, u64, bool), StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
         let free_pages: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
         let auto_vacuum: i64 = conn.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
@@ -2895,7 +2899,7 @@ mod tests {
         assert!(store.search("old", 5).unwrap().is_empty());
     }
 
-    fn test_env() -> EnvironmentDescriptor {
+    pub(crate) fn test_env() -> EnvironmentDescriptor {
         EnvironmentDescriptor {
             environment_id: "env".into(),
             name: "Mac".into(),

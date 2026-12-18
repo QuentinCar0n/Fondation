@@ -19,6 +19,17 @@ idle_cpu_pct = 0.5
 # Size of the release binary (stripped, LTO).
 binary_mib = 32
 
+# Long histories (--history-threads 200 --history-items 5000, audit PERF1/PERF2). Measured
+# 2026-12-18 on an Apple Silicon Mac (thin-LTO release): state rebuild 49 ms, cached state read
+# 5 ns, page of 80 items 0.13 ms, worst page + shell read during a 5000-item write 1.8 ms (100 ms
+# before the read connections: every read waited for the writer). Budget = max + 20 %, x2 for CI;
+# the read-during-write budget stays far below the 100 ms of a read stuck behind the writer.
+history_state_load_ms = 120
+# A shared pointer copy (PERF2), not a copy of the state.
+history_state_read_ns = 1000
+history_page_ms = 1
+history_read_in_write_ms = 25
+
 [core]
 # Extension crates fondationd should not link once phase 1 is done (scripts/check-core-deps.sh).
 # Informative in phase 0. Bots, GitHub and the other frontier features are not extensions.

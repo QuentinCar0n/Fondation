@@ -108,7 +108,7 @@ impl FondationStore {
                  ORDER BY archived_at DESC LIMIT ?1 OFFSET ?2"
             }
         };
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(sql)?;
         let mut out = Vec::new();
         for r in stmt.query_map(params![limit as i64, offset as i64], |r| {
@@ -126,7 +126,7 @@ impl FondationStore {
         project_id: Option<&str>,
         query: Option<&str>,
     ) -> Result<Vec<ThreadSummary>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt = conn.prepare(
             "SELECT payload FROM proj_threads WHERE archived_at IS NOT NULL ORDER BY archived_at DESC",
         )?;

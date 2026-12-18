@@ -496,13 +496,13 @@ impl FondationStore {
 
     /// Ledger rows of the turns started at or after `since_ms`, oldest first.
     pub fn ledger_rows_since(&self, since_ms: i64) -> Result<Vec<LedgerRow>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         ledger_rows_since(&conn, since_ms)
     }
 
     /// Ledger rows of every turn of one thread, oldest first.
     pub fn ledger_rows_for_thread(&self, thread_id: &str) -> Result<Vec<LedgerRow>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let sql = format!(
             "SELECT {ROW_COLUMNS} FROM usage_ledger WHERE thread_id = ?1 ORDER BY started_at, turn_id"
         );
@@ -513,7 +513,7 @@ impl FondationStore {
 
     /// Ledger row of one turn.
     pub fn ledger_row(&self, turn_id: &str) -> Result<Option<LedgerRow>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let sql = format!("SELECT {ROW_COLUMNS} FROM usage_ledger WHERE turn_id = ?1");
         Ok(conn
             .query_row(&sql, params![turn_id], row_from)

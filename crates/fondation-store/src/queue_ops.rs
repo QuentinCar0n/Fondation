@@ -7,7 +7,7 @@ use super::*;
 impl FondationStore {
     /// Queued messages of a thread, oldest (next to send) first.
     pub fn list_queued_turns(&self, thread_id: &str) -> Result<Vec<QueuedTurn>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.readers.get()?;
         let mut stmt =
             conn.prepare("SELECT payload FROM turn_queue WHERE thread_id = ?1 ORDER BY id ASC")?;
         let rows = stmt.query_map(params![thread_id], |r| r.get::<_, Vec<u8>>(0))?;

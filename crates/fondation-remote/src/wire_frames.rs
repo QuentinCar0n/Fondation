@@ -51,11 +51,11 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
             },
         },
         FramePayload::Ping { nonce } => FramePayload::Pong { nonce },
-        FramePayload::GetShell => match rt.store.get_shell_snapshot(rt.descriptor()) {
+        FramePayload::GetShell => match crate::store_reads::shell(rt).await {
             Ok(snapshot) => FramePayload::Shell { snapshot },
-            Err(e) => FramePayload::Error {
+            Err(message) => FramePayload::Error {
                 code: "store".into(),
-                message: e.to_string(),
+                message,
             },
         },
         FramePayload::Dispatch { envelope } => match dispatch_refusal(rt, &envelope.command) {
@@ -75,11 +75,11 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
             thread_id,
             before_ordinal,
             limit,
-        } => match rt.store.get_thread_page(&thread_id, before_ordinal, limit) {
+        } => match crate::store_reads::thread_page(rt, thread_id, before_ordinal, limit).await {
             Ok(page) => FramePayload::ThreadPage { page },
-            Err(e) => FramePayload::Error {
+            Err(message) => FramePayload::Error {
                 code: "not_found".into(),
-                message: e.to_string(),
+                message,
             },
         },
         // REL1: a thread without a folder on disk has an empty diff, never the diff of the

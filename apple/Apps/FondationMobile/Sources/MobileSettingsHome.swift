@@ -54,6 +54,7 @@ enum MSHomeIndex {
     /// Toutes les pages, pour la recherche. Les titres restent ceux des routes existantes.
     static let leaves: [MSHomeEntry] = main + advanced + [
         .init(title: "Fondation Account", icon: "person.crop.circle"),
+        .init(title: "Help", icon: "questionmark.circle", keywords: ["Support", "Report a problem", "Contact", "Pairing", "Troubleshooting"]),
         .init(title: "Computers", icon: "desktopcomputer", route: "Environments", keywords: ["Remote control", "Environments", "Machines", "Fondation Connect"]),
         .init(title: "Usage", icon: "chart.bar.xaxis", keywords: ["Limits", "Plan"]),
         .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
@@ -299,7 +300,7 @@ struct MSHomeRowLabel: View {
         HStack(spacing: MSHome.gap) {
             Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(T3M.fg)
                 .frame(width: MSHome.iconWidth)
-            Text(title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(loc: title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
             Spacer(minLength: 8)
             if let value {
                 Text(value).font(T3.status(16)).foregroundStyle(valueColor ?? T3M.muted).lineLimit(1)

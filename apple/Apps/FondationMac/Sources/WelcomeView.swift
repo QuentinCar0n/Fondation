@@ -87,6 +87,7 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if uiMode == .advanced {
                         header
+                        setupChecklist // WelcomeSetupChecklist.swift
                         OnbSeparator()
                         agentsSection
                         OnbSeparator()
@@ -100,6 +101,7 @@ struct WelcomeView: View {
                         OnbSeparator()
                     } else {
                         simpleHeader
+                        setupChecklist // WelcomeSetupChecklist.swift
                         OnbSeparator()
                         WelcomeConnectSection(label: "1  Sign in") // WelcomeConnectSection.swift
                         OnbSeparator()
@@ -150,6 +152,14 @@ struct WelcomeView: View {
         } message: {
             Text("This runs on your Mac:\n\n" + pendingInstall.compactMap(\.installCommandLine).joined(separator: "\n"))
         }
+    }
+
+    /// First-run checklist (service, agent, project, phone, first chat) above the detailed sections.
+    private var setupChecklist: some View {
+        WelcomeSetupChecklist(store: store, agents: core, isReady: isReady, onRecheck: {
+            await loadCatalog()
+            await store.refreshProviders()
+        }, onFinish: onFinish)
     }
 
     private var confirmTitle: String {
@@ -951,7 +961,14 @@ struct WelcomeView: View {
             }
         }
         completed = true
+        SetupGuideFlags.markFinished() // the guide is not resumed at the next launch
         onFinish()
+        // First working chat: open one in the project just added (WelcomeSetupChecklist does the same).
+        if !(store.shell?.projects.isEmpty ?? true) && readyCount > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                NotificationCenter.default.post(name: .fondationCommand, object: "chat.new")
+            }
+        }
     }
 }
 

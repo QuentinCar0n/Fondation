@@ -687,7 +687,8 @@ struct FondationMacRootView: View {
             if !q.isEmpty { Task { await store.search(q) } }
         }
         if env["FONDATION_FLAT"] == "1" { flatOverride = true }
-        if env["FONDATION_WELCOME"] == "1" || (!onboarded && (store.shell?.projects.isEmpty ?? true)) { showWelcome = true }
+        // First-run guide: shown until finished or skipped, resumed after a quit half way (FondationKit SetupProgress.swift).
+        if env["FONDATION_WELCOME"] == "1" || (!onboarded && SetupGuideFlags.shouldShowAtLaunch(hasProjects: !(store.shell?.projects.isEmpty ?? true))) { showWelcome = true }
         if let pg = env["FONDATION_PAGE"] {
             page = MainPage(rawValue: pg)
             // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
@@ -4519,6 +4520,7 @@ struct FondationMacRootView: View {
         case "reopenTab": reopenClosedTab()
         case "rename": if let t = store.selectedThread { startRename(t) }
         case "welcome": showWelcome = true
+        case "help.open", "help.report", "help.contact": MacSupportCenter.shared.handle(cmd, store: store) // MacHelpSupport.swift
         case "pin": if let t = store.selectedThread { setPinned([t.id], t.pinned != true) }
         case "settle": if let t = store.selectedThread, !isBotHomeThread(t.id) { settle([t.id]) }
         case "providerSettings": openSettings(.providers)

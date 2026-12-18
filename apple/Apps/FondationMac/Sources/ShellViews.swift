@@ -418,7 +418,9 @@ struct ThreadBannerStack: View {
             // T3 ThreadErrorBanner : "Copy request for admin" seulement pour la limite de l'espace de travail
             // (partage du forfait ChatGPT) ; sinon le texte de l'erreur et la croix.
             let workspaceLimit = Self.isWorkspaceLimit(t.runState.code, msg)
-            ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: "Something went wrong", expandableDetail: msg,
+            // Human title from the daemon's code ([THR-2]); the raw text stays under "Show full error".
+            let agent = store.providers.first { $0.instanceId == t.providerInstanceId }?.label
+            ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: HumanErrors.title(code: t.runState.code, agent: agent), expandableDetail: msg,
                         actions: workspaceLimit ? [("Copy request for admin", {
                             let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): thread \(t.id) failed with \"\(msg)\"."
                             if shellCopy(req, what: "the request") {

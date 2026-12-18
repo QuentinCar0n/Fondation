@@ -25,7 +25,7 @@ public struct ThreadLoadFailedView: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(4)
             Button("Retry") { onRetry() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("fd.thread.loadRetry")
         }
         .padding(24)

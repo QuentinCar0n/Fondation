@@ -1,15 +1,10 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
-// Failed turn in the feed, drawn like the other system rows (TimelineHandoffRow, T3 WorkLogRow):
-// a 24 pt icon slot with a small muted warning glyph, one line "<Provider> couldn't respond:
-// <reason>", a relative time, then quiet text actions "Retry" and "Details". No card, no border:
-// the reason itself is what stands out. "Details" opens the daemon's technical detail (exit code,
-// stderr tail) inline, with a copy button. Consecutive identical failures show once, with a count.
+// Failed turn in the feed, human first ([THR-2], design review 2026-12-18): a 24 pt icon slot with
+// a muted warning glyph, a clear title from the daemon's code (HumanErrors), the cause in one line,
+// then Retry as a small prominent button and "Details", which opens the raw text (JSON body, exit
+// code, stderr tail) in a monospaced box with Copy (FErrorParts.swift, shared with FInlineError).
+// No card, no border. Consecutive identical failures show once, with a count.
 
 /// Failures that repeat: the same cause (code, message, account) with only the user's new
 /// messages and the failed runs' own steps between them. Only the last one of a streak is drawn;
@@ -181,7 +176,6 @@ public struct TimelineFailureRow: View {
     let onRetry: (() -> Void)?
     let onSwitchAccount: (() -> Void)?
     @State private var showDetails = false
-    @State private var copied = false
 
     /// `detailsOpen`: starts with "Details" open (proof renders).
     public init(item: TurnItem, providerName: String?, modelId: String? = nil, repeatCount: Int = 1,
@@ -197,38 +191,41 @@ public struct TimelineFailureRow: View {
 
     #if os(iOS)
     private let textSize: CGFloat = 14
+    private let titleSize: CGFloat = 15
     #else
     private let textSize: CGFloat = 13
+    private let titleSize: CGFloat = 14
     #endif
 
     private var code: String { item.kind.code ?? "" }
     private var isUsageLimit: Bool { code == "usage_limit" }
     /// A daemon restart stopped the turn: not the agent's failure.
     private var isRestart: Bool { code == RestartResume.code }
-    private var name: String { providerName ?? "The agent" }
+    private var name: String { HumanErrors.shortName(providerName) }
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
 
-    /// "couldn't respond" or "usage limit reached".
-    var title: String {
-        if isRestart { return "Interrupted by restart" }
-        return isUsageLimit ? "\(name) usage limit reached" : "\(name) couldn't respond"
+    /// Title, cause and raw text from the daemon's code and message.
+    var human: HumanError {
+        HumanErrors.describe(code: code, message: item.kind.message, detail: item.kind.detail, agent: providerName)
     }
 
-    /// The reason after the title: the daemon's plain message, or when the limit resets.
+    /// "Sign in to Claude", "Replay couldn't respond", "Interrupted by restart".
+    var title: String { human.title }
+
+    /// The cause in one line: the daemon's plain message, a JSON body's message, or when the limit resets.
     var reason: String {
         if isUsageLimit {
             guard let ms = item.kind.resetAtMs, ms > 0 else { return "Try again later." }
             let reset = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
             return "Resets \(TimestampFormat.current.time(reset))."
         }
-        let m = (item.kind.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.isEmpty ? "It stopped without giving a reason." : m
+        return human.cause
     }
 
     /// Switching account or model helps for these causes (sign-in, limits, unknown model).
     static func suggestsSwitch(code: String) -> Bool {
-        ["auth", "usage_limit", "rate_limit", "overloaded", "model_not_found", "unauthorized", "forbidden", "quota",
-         "subscription_sharing_usage_limit_exceeded"].contains(code)
+        ["auth", "provider_auth", "usage_limit", "rate_limit", "overloaded", "model_not_found", "unauthorized",
+         "forbidden", "quota", "subscription_sharing_usage_limit_exceeded"].contains(code)
     }
 
     /// Muted amber: a failure is worth a look, not an alarm.
@@ -236,13 +233,13 @@ public struct TimelineFailureRow: View {
         scheme == .dark ? Color(red: 0.86, green: 0.66, blue: 0.38) : Color(red: 0.66, green: 0.42, blue: 0.08)
     }
 
-    /// Everything "Details" shows and copies.
+    /// Everything "Details" shows and copies: the summary, then the raw text, then the context.
     var details: String {
         var lines = ["\(title): \(reason)"]
         if repeatCount > 1 { lines.append("Happened \(repeatCount) times in a row.") }
         lines.append("")
-        if let d = item.kind.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
-            lines.append(d)
+        if let raw = human.details {
+            lines.append(raw)
             lines.append("")
         }
         lines.append("Provider: \(item.kind.providerInstanceId ?? providerName ?? "unknown")")
@@ -255,33 +252,33 @@ public struct TimelineFailureRow: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            #if os(iOS)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                glyph
-                VStack(alignment: .leading, spacing: 4) {
-                    sentence.lineLimit(showDetails ? nil : 3)
-                    HStack(spacing: 14) {
-                        meta
-                        Spacer(minLength: 0)
-                        actions
-                    }
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            glyph
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .font(.system(size: titleSize, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    meta
+                }
+                Text(reason)
+                    .font(.system(size: textSize))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(showDetails ? nil : 1)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+                    #if os(macOS)
+                    .help(reason)
+                    #endif
+                actions.padding(.top, 2)
+                if showDetails {
+                    FErrorDetailsBox(details)
+                        .padding(.top, 2)
+                        .transition(.opacity)
                 }
             }
-            #else
-            // The reason is the point of the row: up to two lines before "Details" shows it all.
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                glyph
-                sentence
-                    .lineLimit(showDetails ? nil : 2)
-                    .truncationMode(.tail)
-                    .help("\(title): \(reason)")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                meta
-                actions
-            }
-            #endif
-            if showDetails { detailsBox.transition(.opacity) }
         }
         .padding(.horizontal, 2)
         .padding(.vertical, 4)
@@ -291,22 +288,13 @@ public struct TimelineFailureRow: View {
         .accessibilityIdentifier("timeline-failure-row")
     }
 
-    /// T3 WorkLogLine icon slot: 24 pt, glyph one point under the text size.
+    /// T3 WorkLogLine icon slot: 24 pt, glyph one point under the title size.
     private var glyph: some View {
         Image(systemName: isRestart ? "arrow.clockwise" : isUsageLimit ? "clock" : "exclamationmark.triangle")
-            .font(.system(size: textSize - 1, weight: .regular))
+            .font(.system(size: titleSize - 1, weight: .regular))
             .foregroundStyle(glyphTint)
             .frame(width: 24, height: 18)
             .accessibilityHidden(true)
-    }
-
-    private var sentence: some View {
-        (Text(title).foregroundStyle(.primary.opacity(0.85))
-            + Text(": ").foregroundStyle(.secondary)
-            + Text(reason).foregroundStyle(.secondary))
-            .font(.system(size: textSize))
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: showDetails)
     }
 
     /// "3 times · 5 min ago".
@@ -327,10 +315,11 @@ public struct TimelineFailureRow: View {
         }
     }
 
+    /// Retry first, as a button; the other ways out stay quiet.
     private var actions: some View {
         HStack(spacing: 12) {
             if let onRetry {
-                FailureRowAction(title: "Retry", size: textSize - 1, action: onRetry)
+                FErrorRetryButton(action: onRetry)
                     .help(isRestart ? "Resume \(name)'s session where it stopped" : "Send the same message again to \(name)")
             }
             if let onSwitchAccount, Self.suggestsSwitch(code: code) {
@@ -339,40 +328,9 @@ public struct TimelineFailureRow: View {
             if let raw = item.kind.verificationUrl, let url = URL(string: raw) {
                 FailureRowAction(title: "Verify account", size: textSize - 1) { openURL(url) }
             }
-            FailureRowAction(title: "Details", size: textSize - 1, chevron: showDetails ? .open : .closed) {
-                withAnimation(.easeOut(duration: 0.16)) { showDetails.toggle() }
-            }
-            .accessibilityLabel(showDetails ? "Hide details" : "Show details")
+            FErrorDetailsToggle(open: $showDetails)
         }
         .fixedSize()
-    }
-
-    private var detailsBox: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(details)
-                .font(.system(size: textSize - 2, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            FailureRowAction(title: copied ? "Copied" : "Copy details", size: textSize - 1.5) { copy() }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(scheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.035)))
-        .padding(.leading, 30)
-    }
-
-    private func copy() {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(details, forType: .string)
-        #else
-        UIPasteboard.general.string = details
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        #endif
-        copied = true
-        Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
     }
 
     /// "now", "5 min ago", "2 hr ago", "Dec 14".

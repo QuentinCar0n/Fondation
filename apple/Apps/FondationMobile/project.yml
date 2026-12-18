@@ -129,8 +129,22 @@ targets:
       - sdk: UserNotifications.framework
       - sdk: UserNotificationsUI.framework
       - sdk: SwiftUI.framework
+    # The display name and the NSExtension block are required: without them the simulator (and a
+    # device) refuses to install the whole app ("extensionDictionary must be set in placeholder
+    # attributes", then MissingBundleDisplayNameString).
     info:
       path: NotificationContent/Info.plist
+      properties:
+        CFBundleDisplayName: Fondation
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory:
+              - fondation.approval
+              - fondation.approval.bot
+            UNNotificationExtensionInitialContentSizeRatio: 0.5
+            UNNotificationExtensionDefaultContentHidden: false
     settings:
       base:
         E2E_BUNDLE_SUFFIX: ""

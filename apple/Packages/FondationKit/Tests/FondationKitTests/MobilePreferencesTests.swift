@@ -24,6 +24,37 @@ import Testing
         d.removePersistentDomain(forName: "MobilePreferencesTests.migrate")
     }
 
+    @Test func migrateMovesTheFormerWordBreakKeyToTheSharedOne() throws {
+        let d = try #require(UserDefaults(suiteName: "MobilePreferencesTests.wordBreak"))
+        d.removePersistentDomain(forName: "MobilePreferencesTests.wordBreak")
+        d.set(true, forKey: MobilePref.wordBreak.key)
+        MobilePref.migrate(d)
+        #expect(SharedPrefs.wrapsLines(d))
+        #expect(d.object(forKey: MobilePref.wordBreak.key) == nil)
+        // The shared value wins over a former one.
+        d.set(false, forKey: SharedPrefs.wordWrap)
+        d.set(true, forKey: MobilePref.wordBreak.key)
+        MobilePref.migrate(d)
+        #expect(!SharedPrefs.wrapsLines(d))
+        d.removePersistentDomain(forName: "MobilePreferencesTests.wordBreak")
+    }
+
+    @Test func migrateDropsFontsThatWereNeverBundled() throws {
+        let d = try #require(UserDefaults(suiteName: "MobilePreferencesTests.fonts"))
+        d.removePersistentDomain(forName: "MobilePreferencesTests.fonts")
+        d.set("dm-sans", forKey: MobilePref.font.key)
+        d.set("meslo", forKey: MobilePref.monoFont.key)
+        MobilePref.migrate(d)
+        #expect(d.string(forKey: MobilePref.font.key) == "system")
+        #expect(d.string(forKey: MobilePref.monoFont.key) == "system")
+        d.set("serif", forKey: MobilePref.font.key)
+        d.set("menlo", forKey: MobilePref.monoFont.key)
+        MobilePref.migrate(d)
+        #expect(d.string(forKey: MobilePref.font.key) == "serif")
+        #expect(d.string(forKey: MobilePref.monoFont.key) == "menlo")
+        d.removePersistentDomain(forName: "MobilePreferencesTests.fonts")
+    }
+
     @Test func replyScaleFollowsTextSizeWithinItsRange() {
         #expect(MobilePref.replyScale(baseFontSize: 16) == 1)
         #expect(MobilePref.replyScale(baseFontSize: 20) == 1.25)

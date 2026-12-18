@@ -5,6 +5,8 @@ import SwiftUI
 /// liens vers des fichiers cliquables et `code` inline sur fond gris arrondi.
 public struct MarkdownView: View {
     @Environment(\.openURL) private var systemOpenURL
+    /// Font design, monospace font, code size and math (iOS Settings > Appearance).
+    @Environment(\.markdownTextStyle) private var style
     public let source: String
     public var fontSize: CGFloat
     /// Appelé pour un lien qui pointe vers un fichier (chemin relatif, absolu ou `file://`).
@@ -244,7 +246,7 @@ public struct MarkdownView: View {
             if MarkdownLargeText.showsPlain(source) {
                 MarkdownLargeTextView(source: source, fontSize: fontSize)
             } else {
-                MarkdownBlocksView(source: source, fontSize: fontSize)
+                MarkdownBlocksView(source: source, fontSize: fontSize, style: style)
                     .equatable()
             }
         }
@@ -258,9 +260,10 @@ struct MarkdownBlocksView: View, Equatable {
     @Environment(\.colorScheme) private var scheme
     let source: String
     let fontSize: CGFloat
+    var style = MarkdownTextStyle.standard
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.fontSize == b.fontSize && a.source == b.source
+        a.fontSize == b.fontSize && a.style == b.style && a.source == b.source
     }
 
     /// [threads-A] Rotor VoiceOver (T3 : « Headings », « Links », « Images »).
@@ -290,7 +293,7 @@ struct MarkdownBlocksView: View, Equatable {
         return VStack(alignment: .leading, spacing: 14) {
             if ChatPerfFlags.streamBaseline {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
-                    MarkdownBlockView(block: block, fontSize: fontSize)
+                    MarkdownBlockView(block: block, fontSize: fontSize, style: style)
                         .accessibilityRotorEntry(id: idx, in: rotorNS)
                 }
             } else {
@@ -306,9 +309,9 @@ struct MarkdownBlocksView: View, Equatable {
                     let end = min(first + Self.groupSize, blocks.count)
                     let group = blocks[first..<end]
                     let complete = end - first == Self.groupSize && end <= stable
-                    MarkdownBlockFirewall(sizeKey: complete ? MarkdownBlockSizes.key(group, fontSize: fontSize) : nil) {
+                    MarkdownBlockFirewall(sizeKey: complete ? MarkdownBlockSizes.key(group, fontSize: fontSize, style: style) : nil) {
                         MarkdownBlockGroup(blocks: Array(group), first: first, stable: max(0, min(stable, end) - first),
-                                           fontSize: fontSize, rotor: rotorNS)
+                                           fontSize: fontSize, rotor: rotorNS, style: style)
                             .equatable()
                     }
                 }
@@ -372,16 +375,18 @@ struct MarkdownBlockGroup: View, Equatable {
     let stable: Int
     let fontSize: CGFloat
     let rotor: Namespace.ID
+    var style = MarkdownTextStyle.standard
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.first == b.first && a.stable == b.stable && a.fontSize == b.fontSize && a.rotor == b.rotor && a.blocks == b.blocks
+        a.first == b.first && a.stable == b.stable && a.fontSize == b.fontSize && a.rotor == b.rotor && a.style == b.style
+            && a.blocks == b.blocks
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
-                MarkdownBlockFirewall(sizeKey: i < stable ? MarkdownBlockSizes.key(blocks[i...i], fontSize: fontSize) : nil) {
-                    MarkdownBlockView(block: block, fontSize: fontSize).equatable()
+                MarkdownBlockFirewall(sizeKey: i < stable ? MarkdownBlockSizes.key(blocks[i...i], fontSize: fontSize, style: style) : nil) {
+                    MarkdownBlockView(block: block, fontSize: fontSize, style: style).equatable()
                 }
                 .accessibilityRotorEntry(id: first + i, in: rotor)
             }
@@ -396,6 +401,7 @@ enum MarkdownBlockSizes {
     struct Key: Hashable {
         let blocks: [MarkdownView.Block]
         let fontSize: CGFloat
+        let style: MarkdownTextStyle
     }
 
     private struct Entry: Hashable {
@@ -407,14 +413,14 @@ enum MarkdownBlockSizes {
     nonisolated(unsafe) private static var sizes: [Entry: CGSize] = [:]
     static let capacity = 512
 
-    static func key(_ blocks: ArraySlice<MarkdownView.Block>, fontSize: CGFloat) -> Key? {
+    static func key(_ blocks: ArraySlice<MarkdownView.Block>, fontSize: CGFloat, style: MarkdownTextStyle = .standard) -> Key? {
         for block in blocks {
             switch block {
             case .paragraph, .heading, .bullet, .numbered, .quote, .math, .table: continue
             case .code, .template, .image: return nil
             }
         }
-        return Key(blocks: Array(blocks), fontSize: fontSize)
+        return Key(blocks: Array(blocks), fontSize: fontSize, style: style)
     }
 
     static func size(_ key: Key, width: CGFloat) -> CGSize? {
@@ -433,14 +439,15 @@ struct MarkdownBlockView: View, Equatable {
     @Environment(\.colorScheme) private var scheme
     let block: MarkdownView.Block
     let fontSize: CGFloat
+    var style = MarkdownTextStyle.standard
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.fontSize == b.fontSize && a.block == b.block
+        a.fontSize == b.fontSize && a.style == b.style && a.block == b.block
     }
 
     /// `inlineUncached(s)` mémorisé ; le résultat dépend aussi de la taille et du thème.
     @MainActor func inline(_ s: String) -> AttributedString {
-        let key = "\(scheme == .dark ? "d" : "l")\(fontSize)|\(s)" as NSString
+        let key = "\(scheme == .dark ? "d" : "l")\(fontSize)|\(style.cacheKey)|\(s)" as NSString
         if let hit = MarkdownView.inlineCache.object(forKey: key) { return hit.value }
         let attr = inlineUncached(s)
         MarkdownView.inlineCache.setObject(MarkdownView.AttributedBox(attr), forKey: key)
@@ -449,19 +456,19 @@ struct MarkdownBlockView: View, Equatable {
 
     func inlineUncached(_ s: String) -> AttributedString {
         var attr = (try? AttributedString(
-            markdown: s,
+            markdown: style.inline(s),
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         )) ?? AttributedString(s)
         for run in attr.runs {
             if let intent = run.inlinePresentationIntent {
                 if intent.contains(.code) {
-                    attr[run.range].font = .system(size: fontSize - 1.5, design: .monospaced)
+                    attr[run.range].font = style.monoFont(size: fontSize - 1.5)
                     attr[run.range].backgroundColor = scheme == .dark
                         ? Color(white: 0.16) : Color(white: 0.925)
                     attr[run.range].foregroundColor = scheme == .dark ? Color(white: 0.86) : Color(white: 0.15)
                 }
                 if intent.contains(.stronglyEmphasized) {
-                    attr[run.range].font = .system(size: fontSize, weight: .semibold)
+                    attr[run.range].font = style.font(size: fontSize, weight: .semibold)
                 }
             }
             if run.link != nil {
@@ -476,7 +483,8 @@ struct MarkdownBlockView: View, Equatable {
     #if os(iOS)
     /// Texte sélectionnable (UITextView) : "Cite" au menu de sélection, menu T3 sur les liens de fichier.
     @MainActor private func selectable(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false) -> some View {
-        SelectableMarkdownTextIOS(text: MarkdownInlineAttributedIOS.cached(s, size: size, weight: weight, muted: muted))
+        SelectableMarkdownTextIOS(text: MarkdownInlineAttributedIOS.cached(style.inline(s), size: size, weight: weight, muted: muted,
+                                                                           style: style))
     }
     #endif
 
@@ -570,7 +578,8 @@ struct MarkdownBlockView: View, Equatable {
         case .math(let tex):
             // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(tex).font(.system(size: fontSize, design: .serif)).italic().foregroundStyle(textColor)
+                Text(style.renderMath ? MathText.render(tex) : tex).font(.system(size: fontSize, design: .serif)).italic()
+                    .foregroundStyle(textColor)
                     .padding(.vertical, 4)
             }
             .frame(maxWidth: .infinity, alignment: .center)
@@ -583,7 +592,7 @@ struct MarkdownBlockView: View, Equatable {
             case "markdown", "md":
                 MarkdownFenceBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
             default:
-                MarkdownCodeBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor)
+                MarkdownCodeBlock(language: lang, code: c, fontSize: fontSize, textColor: textColor, style: style)
             }
         case .table(let header, let rows, let aligns):
             tableView(header: header, rows: rows, aligns: aligns)
@@ -640,12 +649,16 @@ struct MarkdownCodeBlock: View {
     let code: String
     let fontSize: CGFloat
     let textColor: Color
+    var style = MarkdownTextStyle.standard
     @Environment(\.markdownRunInTerminal) private var runInTerminal
-    @State private var wrap = false
+    /// Starts from Word break / Word wrap (`SharedPrefs.wordWrap`), then follows the header button.
+    @State private var wrap = SharedPrefs.wrapsLines()
     @State private var copied = false
 
     /// [chat-ui] iPhone : code à 82 % du corps (13 pt pour 16 pt), plus de colonnes visibles avant défilement.
+    /// iOS Settings > Appearance > Code font size replaces it (`MarkdownTextStyle.codeSize`).
     private var codeSize: CGFloat {
+        if let fixed = style.codeSize { return fixed }
         #if os(iOS)
         return (fontSize * 0.82).rounded()
         #else
@@ -717,7 +730,7 @@ struct MarkdownCodeBlock: View {
             Group {
                 if wrap {
                     Text(code)
-                        .font(.system(size: codeSize, design: .monospaced))
+                        .font(style.monoFont(size: codeSize))
                         .foregroundStyle(textColor)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -727,7 +740,7 @@ struct MarkdownCodeBlock: View {
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(code)
-                            .font(.system(size: codeSize, design: .monospaced))
+                            .font(style.monoFont(size: codeSize))
                             .foregroundStyle(textColor)
                             .fixedSize()
                             .padding(.horizontal, 12)

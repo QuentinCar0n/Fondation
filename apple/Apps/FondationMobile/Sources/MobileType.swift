@@ -6,10 +6,15 @@ import UIKit
 extension Font {
     /// The app's fixed sizes, scaled with the user's text size (Dynamic Type). At the default size it
     /// is exactly `size`; larger settings grow it up to 1.4×, which the fixed-height rows still hold.
-    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default,
+    /// Without a design, the text takes the Font setting (`.fontDesign` set at the root, MobileTextStyle);
+    /// `.monospaced` takes the Monospace font setting.
+    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil,
                        relativeTo style: UIFont.TextStyle = .body) -> Font {
-        let grown = UIFontMetrics(forTextStyle: style).scaledValue(for: size)
-        return .system(size: min(max(grown, size * 0.9), size * 1.4), weight: weight, design: design)
+        let grown = min(max(UIFontMetrics(forTextStyle: style).scaledValue(for: size), size * 0.9), size * 1.4)
+        if design == .monospaced, let mono = MobileTextStyle.monoName {
+            return .custom(mono, fixedSize: grown).weight(weight)
+        }
+        return .system(size: grown, weight: weight, design: design)
     }
 }
 

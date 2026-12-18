@@ -425,6 +425,7 @@ impl FondationRuntime {
             // No QUIC listener: the field stays in the descriptor for older clients.
             quic_port: None,
             capabilities: environment_capabilities(),
+            extensions: Vec::new(), // No extension is installed yet (phase 2 of the audit).
         }
     }
 

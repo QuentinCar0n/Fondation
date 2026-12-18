@@ -599,6 +599,17 @@ pub struct EnvironmentDescriptor {
     /// Fonctions optionnelles du démon (T3 `environment.capabilities`), ex. `triage`.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// Installed extensions, each with its version. Additive: `capabilities` keeps its flat T3
+    /// form, and an older peer that sends no list reads as none.
+    #[serde(default)]
+    pub extensions: Vec<ExtensionDescriptor>,
+}
+
+/// One installed extension announced in [`EnvironmentDescriptor::extensions`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtensionDescriptor {
+    pub id: String,
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

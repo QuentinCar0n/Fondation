@@ -1,5 +1,16 @@
 import Foundation
 
+/// Une extension annoncée par le démon (`EnvironmentDescriptor.extensions`).
+public struct ExtensionDescriptor: Codable, Sendable, Equatable, Hashable {
+    public let id: String
+    public let version: String
+
+    public init(id: String, version: String) {
+        self.id = id
+        self.version = version
+    }
+}
+
 public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let environmentId: String
     public let name: String
@@ -15,9 +26,11 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let quicPort: UInt16?
     /// Fonctions optionnelles annoncées par le démon (T3 `environment.capabilities`), ex. "triage".
     public var capabilities: [String]? = nil
+    /// Extensions installées, chacune avec sa version. Absent chez un démon plus ancien.
+    public var extensions: [ExtensionDescriptor]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case capabilities
+        case capabilities, extensions
         case environmentId = "environment_id"
         case name, hostname, os, arch
         case alwaysOn = "always_on"

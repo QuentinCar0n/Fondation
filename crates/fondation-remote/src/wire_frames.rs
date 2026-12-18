@@ -4,10 +4,27 @@
 use std::sync::Arc;
 
 use fondation_protocol::{
-    AuthScope, FramePayload, PROTOCOL_VERSION, WireFrame, negotiate_protocol,
+    FramePayload, OrchestrationCommand, PROTOCOL_VERSION, WireFrame, negotiate_protocol,
 };
 
-use crate::FondationRuntime;
+use crate::{
+    FondationRuntime, bots_team_host, connection_scopes, thread_handoff, workspace_folder,
+};
+
+/// What `api_dispatch` refuses before `dispatch`, for the `Dispatch` frame: a socket client gets
+/// no more than the HTTP route gives (connection scopes, the read-only team room, project
+/// folder moves, threads handed off to another environment).
+fn dispatch_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<String> {
+    if let Some((_, message)) = connection_scopes::refusal(cmd) {
+        return Some(message);
+    }
+    if let Some(message) = bots_team_host::room_write_refusal(rt, cmd) {
+        return Some(message);
+    }
+    workspace_folder::move_refusal(rt, cmd)
+        .or_else(|| thread_handoff::send_refusal(rt, cmd))
+        .map(|(_, message)| message)
+}
 
 pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireFrame) -> WireFrame {
     let req_id = frame.request_id;
@@ -22,9 +39,10 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 protocol_version = v;
                 FramePayload::Welcome {
                     environment: rt.descriptor(),
-                    // Not yet tied to the connection's token: scopes are not enforced anywhere
-                    // today (see the security audit before changing this).
-                    granted_scopes: AuthScope::ALL.to_vec(),
+                    // The grant the HTTP routes and the `Dispatch` frame enforce. The local
+                    // listener has no per-client token: the grant is the listener's
+                    // (`FONDATION_CONNECTION_SCOPES`, see `connection_scopes`).
+                    granted_scopes: connection_scopes::granted(),
                 }
             }
             Err((code, message)) => FramePayload::Error {
@@ -40,11 +58,17 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 message: e.to_string(),
             },
         },
-        FramePayload::Dispatch { envelope } => match rt.dispatch(envelope) {
-            Ok(receipt) => FramePayload::Receipt { receipt },
-            Err(e) => FramePayload::Error {
-                code: "dispatch".into(),
-                message: e,
+        FramePayload::Dispatch { envelope } => match dispatch_refusal(rt, &envelope.command) {
+            Some(message) => FramePayload::Error {
+                code: "forbidden".into(),
+                message,
+            },
+            None => match rt.dispatch(envelope) {
+                Ok(receipt) => FramePayload::Receipt { receipt },
+                Err(e) => FramePayload::Error {
+                    code: "dispatch".into(),
+                    message: e,
+                },
             },
         },
         FramePayload::GetThreadPage {
@@ -143,7 +167,12 @@ mod tests {
         let rt = runtime(dir.path());
 
         let ok = answer(&rt, hello(MIN_PROTOCOL_VERSION)).await;
-        assert!(matches!(ok.payload, FramePayload::Welcome { .. }));
+        match &ok.payload {
+            FramePayload::Welcome { granted_scopes, .. } => {
+                assert_eq!(granted_scopes, &connection_scopes::granted())
+            }
+            other => panic!("expected a welcome, got {other:?}"),
+        }
         assert_eq!(ok.protocol_version, MIN_PROTOCOL_VERSION);
 
         let newer = answer(&rt, hello(PROTOCOL_VERSION + 1)).await;

@@ -8,6 +8,10 @@
 //! - [`catch_panics`] is the outermost HTTP middleware: a handler that panics answers
 //!   `500 Internal Server Error` instead of cutting the connection, and the client retries or
 //!   shows an error.
+//! - [`store`] keeps an anonymised record of each panic on disk (bounded) for the apps'
+//!   "Export diagnostics" and opt-in crash reports.
+
+pub mod store;
 
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
@@ -44,6 +48,13 @@ pub fn install_hook() {
             kind = "panic",
             "panic at {location} on thread {}",
             thread.name().unwrap_or("unnamed")
+        );
+        // Redacted on disk (store::redact): location, thread, and the payload without its
+        // quoted values. Written only once `store::set_data_dir` ran.
+        store::record(
+            &location,
+            thread.name().unwrap_or("unnamed"),
+            payload_message(info.payload()),
         );
         previous(info);
     }));

@@ -444,7 +444,9 @@ public final class AccountStore {
     /// Sends this install's APNs token. Returns the service's `push_configured`, nil on failure.
     public func registerPushToken(_ hex: String, sandbox: Bool) async -> Bool? {
         guard unavailable == nil, isSignedIn,
-              let data = try? await authed("POST", "v1/devices/push-token", body: ["token": hex, "sandbox": sandbox]),
+              let data = await FondationLog.attempt(.notifications, "push_token.register", {
+                  try await authed("POST", "v1/devices/push-token", body: ["token": hex, "sandbox": sandbox])
+              }),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return o["push_configured"] as? Bool
     }
@@ -452,14 +454,14 @@ public final class AccountStore {
     /// Removes this install's APNs token from the service (notifications turned off).
     public func unregisterPushToken() async -> Bool {
         guard unavailable == nil, isSignedIn else { return false }
-        return (try? await authed("DELETE", "v1/devices/push-token")) != nil
+        return await FondationLog.attempt(.notifications, "push_token.unregister") { try await authed("DELETE", "v1/devices/push-token") } != nil
     }
 
     /// Push token of the Live Activity of a thread; nil removes it (the activity ended).
     public func registerActivityToken(threadID: String, hex: String?, sandbox: Bool) async -> Bool {
         guard unavailable == nil, isSignedIn else { return false }
         let body: [String: Any] = ["thread_id": threadID, "token": hex ?? "", "sandbox": sandbox]
-        return (try? await authed("POST", "v1/devices/activity-token", body: body)) != nil
+        return await FondationLog.attempt(.notifications, "activity_token.register") { try await authed("POST", "v1/devices/activity-token", body: body) } != nil
     }
 
     public func signOutLocally() {

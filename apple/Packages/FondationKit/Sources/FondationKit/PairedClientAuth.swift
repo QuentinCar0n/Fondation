@@ -144,7 +144,7 @@ public final class PairedClientTokens: @unchecked Sendable {
         defer { lock.unlock() }
         if let cached = cache[key] { return cached }
         let entry = storage.load(Self.account(key))
-            .flatMap { try? JSONDecoder().decode(Entry.self, from: Data($0.utf8)) }
+            .flatMap { text in FondationLog.attempt(.pairing, "client_token.read") { try JSONDecoder().decode(Entry.self, from: Data(text.utf8)) } }
         cache[key] = entry
         return entry
     }
@@ -156,7 +156,7 @@ public final class PairedClientTokens: @unchecked Sendable {
 
     public func save(_ entry: Entry, for url: URL) {
         guard let key = Self.endpointKey(url),
-              let data = try? JSONEncoder().encode(entry),
+              let data = FondationLog.attempt(.pairing, "client_token.encode", { try JSONEncoder().encode(entry) }),
               let text = String(data: data, encoding: .utf8) else { return }
         lock.lock()
         defer { lock.unlock() }
@@ -217,12 +217,13 @@ public enum PairingExchange {
     public static func outcome(status: Int, data: Data) -> Result<PairedClientTokens.Entry, Failure> {
         switch status {
         case 200:
-            guard let a = try? JSONDecoder().decode(Answer.self, from: data), a.token.hasPrefix("fct_") else {
+            guard let a = FondationLog.attempt(.pairing, "pair.exchange.decode", { try JSONDecoder().decode(Answer.self, from: data) }),
+                  a.token.hasPrefix("fct_") else {
                 return .failure(.failed("The Mac sent an answer this app does not understand."))
             }
             return .success(.init(token: a.token, clientId: a.client_id, label: a.label, scopes: a.scopes))
         case 202:
-            guard let p = try? JSONDecoder().decode(Pending.self, from: data) else {
+            guard let p = FondationLog.attempt(.pairing, "pair.exchange.pending_decode", { try JSONDecoder().decode(Pending.self, from: data) }) else {
                 return .failure(.failed("The Mac sent an answer this app does not understand."))
             }
             return .failure(.pending(requestId: p.request_id, code: p.verification_code))
@@ -232,6 +233,7 @@ public enum PairingExchange {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             return .failure(.refused(message ?? "This pairing link is invalid, expired or already used. Create a new link on the Mac."))
         default:
+            FondationLog.problem(.pairing, "pair.exchange", "HTTP \(status)")
             return .failure(.failed("The Mac answered with HTTP \(status)."))
         }
     }

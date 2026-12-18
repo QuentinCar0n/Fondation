@@ -90,10 +90,10 @@ public final class DaemonClient: @unchecked Sendable {
     public func data(for request: URLRequest, via other: URLSession? = nil,
                      delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) {
         let s = other ?? session
-        let first = try await s.data(for: authorized(request), delegate: delegate)
+        let first = try await Self.logged(request) { try await s.data(for: authorized(request), delegate: delegate) }
         guard Self.status(first.1) == 401, let url = request.url,
               currentAuthorizer?.retryAfterUnauthorized(url) == true else { return first }
-        return try await s.data(for: authorized(request), delegate: delegate)
+        return try await Self.logged(request) { try await s.data(for: authorized(request), delegate: delegate) }
     }
 
     public func data(from url: URL, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
@@ -103,17 +103,17 @@ public final class DaemonClient: @unchecked Sendable {
     /// Upload with the credential (no retry: the body may be large).
     public func upload(for request: URLRequest, from body: Data, via other: URLSession? = nil,
                        delegate: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) {
-        try await (other ?? session).upload(for: authorized(request), from: body, delegate: delegate)
+        try await Self.logged(request) { try await (other ?? session).upload(for: authorized(request), from: body, delegate: delegate) }
     }
 
     /// Streamed answer with the credential.
     public func bytes(for request: URLRequest, via other: URLSession? = nil) async throws -> (URLSession.AsyncBytes, URLResponse) {
-        try await (other ?? session).bytes(for: authorized(request))
+        try await Self.logged(request) { try await (other ?? session).bytes(for: authorized(request)) }
     }
 
     /// Download to a temporary file with the credential. The caller moves or deletes the file.
     public func download(from url: URL, via other: URLSession? = nil) async throws -> (URL, URLResponse) {
-        try await (other ?? session).download(for: authorized(URLRequest(url: url)))
+        try await Self.logged(URLRequest(url: url)) { try await (other ?? session).download(for: authorized(URLRequest(url: url))) }
     }
 
     /// WebSocket to a daemon, with the credential on the upgrade request.
@@ -142,6 +142,39 @@ public final class DaemonClient: @unchecked Sendable {
         } catch {
             return (0, Self.errorBody(error))
         }
+    }
+
+    // MARK: Logging (audit REL3)
+
+    /// Runs one transport call and logs, under `network`, a transport failure or a 5xx/401
+    /// answer: callers that swallow the result with `try?` still leave a trace. The path is
+    /// logged with its ids masked and without the query (`logPath`).
+    public static func logged<R>(_ request: URLRequest,
+                                 isolation: isolated (any Actor)? = #isolation,
+                                 _ call: () async throws -> (R, URLResponse)) async throws -> (R, URLResponse) {
+        let method = request.httpMethod?.uppercased() ?? "GET"
+        do {
+            let answer = try await call()
+            let code = status(answer.1)
+            if code >= 500 || code == 401 {
+                FondationLog.problem(.network, "\(method) \(logPath(request.url))", "HTTP \(code)")
+            }
+            return answer
+        } catch {
+            FondationLog.failure(.network, "\(method) \(logPath(request.url))", error)
+            throw error
+        }
+    }
+
+    /// The URL path with every segment that may be an id (digits, long, or not plain words)
+    /// replaced by `:id`, without host, query or fragment: `/api/threads/:id/messages`.
+    public static func logPath(_ url: URL?) -> String {
+        guard let url else { return "?" }
+        let segments = url.path.split(separator: "/").map { seg -> String in
+            let plain = seg.count <= 32 && seg.allSatisfy { $0.isASCII && ($0.isLetter || $0 == "-" || $0 == "_" || $0 == ".") }
+            return plain ? String(seg) : ":id"
+        }
+        return "/" + segments.joined(separator: "/")
     }
 
     /// `{"error": "<why>"}` for a thrown error.

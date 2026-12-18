@@ -76,10 +76,12 @@ public enum ThreadPageCache {
     /// Synchronous save, for tests.
     static func write(_ page: TimelinePage, base: URL) {
         let entry = Entry(baseURL: base.absoluteString, savedAtMs: Int64(Date().timeIntervalSince1970 * 1000), page: trimmed(page))
-        guard let data = try? JSONEncoder().encode(entry) else { return }
+        guard let data = FondationLog.attempt(.persistence, "thread_page_cache.encode", { try JSONEncoder().encode(entry) }) else { return }
         let dir = directory(for: base)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? data.write(to: fileURL(base: base, threadId: page.thread.id), options: writeOptions)
+        FondationLog.attempt(.persistence, "thread_page_cache.write") {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: fileURL(base: base, threadId: page.thread.id), options: writeOptions)
+        }
         prune(dir)
     }
 

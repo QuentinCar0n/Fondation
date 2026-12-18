@@ -256,7 +256,9 @@ public final class SystemAppNoticeDelivery: AppNoticeDelivery {
         Task {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {
-                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+                _ = await FondationLog.attempt(.notifications, "notice.request_authorization") {
+                    try await center.requestAuthorization(options: [.alert, .sound, .badge])
+                }
             }
             let c = UNMutableNotificationContent()
             c.title = n.title
@@ -266,7 +268,8 @@ public final class SystemAppNoticeDelivery: AppNoticeDelivery {
             c.categoryIdentifier = n.kind.categoryIdentifier
             c.userInfo = [NoticeCenter.appNoticeKey: n.id]
             if n.needsAnswer { c.interruptionLevel = .timeSensitive }
-            try? await center.add(UNNotificationRequest(identifier: n.id, content: c, trigger: nil))
+            let request = UNNotificationRequest(identifier: n.id, content: c, trigger: nil)
+            await FondationLog.attempt(.notifications, "notice.deliver") { try await center.add(request) }
         }
     }
 

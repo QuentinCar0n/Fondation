@@ -180,7 +180,8 @@ extension FondationStoreViewModel {
     /// token and one retry after a 401 (see `LocalDaemonAuth.send`).
     func daemonData(for request: URLRequest, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
         let s = other ?? session
-        let result = try await localAuth.send(request) { try await s.data(for: $0) }
+        // Logged like DaemonClient's own requests (REL3): a `try?` caller still leaves a trace.
+        let result = try await DaemonClient.logged(request) { try await localAuth.send(request) { try await s.data(for: $0) } }
         applyLocalAuth()
         return result
     }

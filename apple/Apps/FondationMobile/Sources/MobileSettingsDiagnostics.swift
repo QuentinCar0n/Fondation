@@ -5,7 +5,7 @@ import FondationKit
 // « Diagnostics » de T3 iOS (diagnostics/SettingsDiagnosticsRouteScreen.tsx, crash-log-model.ts,
 // observability/ConnectionTracesSwitch.tsx). Les plantages au démarrage viennent de MetricKit
 // (CrashDiagnosticsCollector, gardés sur l'appareil) au lieu du journal expo-updates.
-// « Send crash reports » et « Send connection traces » envoient à l'environnement connecté
+// « Send crashes to your Mac » et « Send connection traces » envoient à l'environnement connecté
 // (KV "diagnostics.*"), pas à une équipe externe : Fondation n'a pas de service cloud.
 
 struct MSCrashRecord: Identifiable, Equatable {
@@ -54,13 +54,14 @@ struct MobileSettingsDiagnostics: View {
     var body: some View {
         MSPage(spacing: 21) {
             VStack(alignment: .leading, spacing: 12) {
-                MSSection("Crash reports", footer: "Never includes your messages or files.") {
-                    MSSwitch(icon: "tray.and.arrow.up", label: "Send crash reports", hint: "Sends startup crash reports from this device to your connected environment. Reports contain the app version and the crash details, never your messages or files.", isOn: Binding(get: { crashReports }, set: { v in
+                MSSection("Crashes on your Mac", footer: "Startup crashes of this app go to the Mac it is connected to, and nowhere else. Never includes your messages or files.") {
+                    MSSwitch(icon: "tray.and.arrow.up", label: "Send crashes to your Mac", hint: "Sends startup crash reports from this device to your connected environment, so its Diagnostics page lists them. Reports contain the app version and the crash details, never your messages or files.", isOn: Binding(get: { crashReports }, set: { v in
                         crashReports = v
                         if v { Task { await sendCrashes() } }
                     }))
                 }
             }
+            MobileDiagnosticsSharingSection(store: store)
             VStack(alignment: .leading, spacing: 12) {
                 MSSection("Connection diagnostics", footer: "Never includes messages, files or credentials.") {
                     MSSwitch(icon: "point.3.connected.trianglepath.dotted", label: "Send connection traces", hint: "When the app connects to an environment, it sends that environment how long each step took, any error type, an ID for this app session, and the app version.", isOn: Binding(get: { connectionTraces }, set: { v in

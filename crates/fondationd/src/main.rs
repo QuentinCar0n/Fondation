@@ -18,6 +18,7 @@ mod connect_cmd;
 mod data_dir_lock;
 mod import_t3;
 mod log_filter;
+mod log_rotation;
 mod login_path;
 mod update_cmd;
 
@@ -614,8 +615,14 @@ async fn async_main() {
             .with(traces)
             .init();
     }
-    // A panicking request or task is logged once and isolated; the daemon keeps running.
+    // A panicking request or task is logged once and isolated; the daemon keeps running. Each
+    // panic is also kept, redacted, under diagnostics/panics (OPS2).
+    fondation_remote::panic_guard::store::set_data_dir(&data_dir);
     fondation_remote::panic_guard::install_hook();
+    // fondationd.log and fondationd.err.log: rotated at 10 MiB, three generations (OPS4).
+    if matches!(cli.command, Commands::Up { .. }) {
+        log_rotation::start(&data_dir);
+    }
 
     match cli.command {
         Commands::Connect { port, action } => {

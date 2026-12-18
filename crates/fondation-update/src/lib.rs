@@ -18,7 +18,8 @@ pub mod manifest;
 
 pub use fetch::{Source, fetch_bytes, fetch_verified_manifest, resolve_source};
 pub use install::{
-    backup_path, install_binary, install_with_rollback, rollback, version_health_check,
+    backup_path, install_binary, install_with_rollback, previous_schema, record_previous_schema,
+    rollback, version_health_check,
 };
 pub use manifest::*;
 

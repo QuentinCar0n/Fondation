@@ -2612,7 +2612,7 @@ struct FondationMacRootView: View {
                         .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
                         .t3Popover(isPresented: open, id: "newBranch", placement: .aboveTrailing) { branchPicker }
                     }
-                    PermissionsMenuButton(mode: permissionBinding)
+                    // Permission mode: shield chip in the composer row (ComposerPermissionChip, THR-3).
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
@@ -2849,7 +2849,7 @@ struct FondationMacRootView: View {
                 Spacer(minLength: 8)
 
                 HStack(spacing: 8) {
-                    MoreComposerControlsButton(permission: permissionBinding)
+                    ComposerPermissionChip(mode: permissionBinding) // THR-3: always visible
                     ModelPickerButton(model: Binding(get: {
                         // T3 : dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
                         let t = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }

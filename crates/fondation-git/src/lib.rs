@@ -276,7 +276,7 @@ impl GitService {
                 let upstream = repo
                     .find_reference(tracking.as_ref())
                     .ok()?
-                    .peel_to_id_in_place()
+                    .peel_to_id()
                     .ok()?
                     .detach();
                 Some(Some((head.detach(), upstream)))
@@ -581,7 +581,10 @@ impl GitService {
             .ok()?
             .id;
         let b = repo.head_id().ok()?.detach();
-        repo.merge_base(a, b).ok().map(|id| id.to_string())
+        repo.merge_base(a, b)
+            .ok()
+            .flatten()
+            .map(|id| id.to_string())
     }
 
     /// Resolves the "Automatic" comparison target: the remote default branch

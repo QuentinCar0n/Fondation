@@ -6,21 +6,17 @@ all-features = true
 
 [advisories]
 # Every RustSec advisory (vulnerability, unsound, unmaintained crate) fails the check.
-# To accept one, add its id here with the reason. The entries below wait for major upgrades
-# (listed in docs/audits/2026-12-17-five-step-audit.md); remove each one with its upgrade.
+# To accept one, add its id here with the reason. Fixed by the 2026-12-18 upgrades (audit SEC4)
+# and no longer ignored: rusqlite 0.44 (RUSTSEC-2026-0459), gix 0.91 (RUSTSEC-2025-0140,
+# RUSTSEC-2025-0021, faster-hex RUSTSEC-2026-0306), p256 0.14 (crypto-bigint RUSTSEC-2026-0387),
+# tantivy 0.27 (lru RUSTSEC-2026-0253 and RUSTSEC-2026-0002, instant RUSTSEC-2024-0384),
+# ed25519-dalek 3 and snow 0.10 (curve25519-dalek RUSTSEC-2026-0620).
+unsound = "all"
 ignore = [
-    # libsqlite3-sys 0.30 (bundled SQLite): needs rusqlite 0.32 -> 0.44.
-    { id = "RUSTSEC-2026-0459", reason = "upgrade rusqlite to 0.44 (bundled SQLite CVE)" },
-    # gix-date / gix-features: need gix 0.70 -> 0.91.
-    { id = "RUSTSEC-2025-0140", reason = "upgrade gix to 0.91" },
-    { id = "RUSTSEC-2025-0021", reason = "upgrade gix to 0.91" },
-    # curve25519-dalek 4 via ed25519-dalek 2: the AVX-512 backend needs nightly, not built here.
-    { id = "RUSTSEC-2026-0620", reason = "ed25519-dalek 3 upgrade; AVX-512 backend not compiled on stable" },
-    # crypto-bigint 0.5 via p256 0.13 (presence proofs verify public signatures).
-    { id = "RUSTSEC-2026-0387", reason = "upgrade p256 to 0.14" },
-    # Unmaintained, no fixed release: chrono (automations, bots, remote), instant (via tantivy).
-    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no replacement chosen yet" },
-    { id = "RUSTSEC-2024-0384", reason = "instant via tantivy 0.22; tantivy 0.27 drops it" },
+    # chrono 0.4 (automations, bots, remote, store): marked unmaintained, no vulnerability and
+    # no fixed release; replacing it touches every date computation, so it waits for its own
+    # change. Remove this entry when chrono is replaced or the advisory is withdrawn.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (no vulnerability, no fixed release); replacement not chosen yet" },
 ]
 
 [licenses]

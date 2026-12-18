@@ -42,10 +42,10 @@ chrono.workspace = true
 rusqlite.workspace = true
 regex = "1"
 tantivy.workspace = true
-snow = "0.9"
+snow = "0.10"
 ed25519-dalek.workspace = true
 # Proof of presence (presence.rs): Secure Enclave P-256 ECDSA signatures from the devices.
-p256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

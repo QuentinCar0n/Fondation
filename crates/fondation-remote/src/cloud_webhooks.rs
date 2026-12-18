@@ -47,10 +47,11 @@ pub fn open(private: &[u8], host_id: &str, sealed: &[u8]) -> Result<Vec<u8>, Str
     if sealed.len() < 48 {
         return Err("sealed request too short".into());
     }
+    let pro = prologue(host_id);
     let mut hs = snow::Builder::new(SEALED_PARAMS.parse().map_err(|_| "noise params")?)
         .local_private_key(private)
-        .prologue(prologue(host_id).as_bytes())
-        .build_responder()
+        .and_then(|b| b.prologue(pro.as_bytes()))
+        .and_then(|b| b.build_responder())
         .map_err(|e| e.to_string())?;
     let mut scratch = [0u8; 64];
     hs.read_message(&sealed[..48], &mut scratch)

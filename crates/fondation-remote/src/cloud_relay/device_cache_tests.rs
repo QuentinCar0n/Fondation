@@ -96,8 +96,11 @@ async fn handshake(
     let prologue = format!("fondation-relay/1\n{}\n{}", host_id_of(rt), dev.id());
     let mut init = snow::Builder::new(NOISE_PARAMS.parse().unwrap())
         .local_private_key(&dev.noise_priv)
+        .unwrap()
         .remote_public_key(&st.noise_public)
+        .unwrap()
         .prologue(prologue.as_bytes())
+        .unwrap()
         .build_initiator()
         .unwrap();
     let mut m1 = vec![0u8; 256];

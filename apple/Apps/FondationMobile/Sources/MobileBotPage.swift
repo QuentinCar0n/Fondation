@@ -2,17 +2,18 @@ import FondationKit
 import SwiftUI
 
 // [bots] Page of a bot on iPad (docs/bots/SPEC.md 8.2 and 13.7): a large title with the bot's face
-// and its status word, then a segmented control Today · Chat · Screen · Journal; Settings opens
-// as a sheet from the menu. It opens in the main column from the sidebar's Bots section.
-// On iPhone (compact width) the page is the chat itself, Messages style, with the bot's settings
-// sheet opened from its header: MobileBotPhonePage (MobileBotPhone.swift) and MobileBotSheet.
+// and its status word, then a segmented control Chat · Today · Screen · Journal (design review
+// BOT-1: the same surfaces and order on Mac, iPhone and iPad; the page opens on the chat); Settings
+// opens as a sheet from the menu. It opens in the main column from the sidebar's Bots section.
+// On iPhone (compact width): MobileBotPhonePage (MobileBotPhone.swift), the chat under a slim
+// header with the same segments, and the settings sheet MobileBotSheet.
 
-/// The tabs of a bot's page: the first four in the segmented control, Settings in a sheet.
+/// The tabs of a bot's page: the first four in the segmented control (Chat first), Settings in a sheet.
 enum MobileBotTab: String, CaseIterable, Hashable, Identifiable {
     case today, conversation, screen, journal, settings
 
     var id: String { rawValue }
-    static let segments: [MobileBotTab] = [.today, .conversation, .screen, .journal]
+    static let segments: [MobileBotTab] = [.conversation, .today, .screen, .journal]
 
     var segmentTitle: String { self == .conversation ? "Chat" : title }
 
@@ -37,8 +38,8 @@ enum MobileBotTab: String, CaseIterable, Hashable, Identifiable {
     }
 
     /// Launch setting for proofs: `FONDATION_BOT_TAB=today|conversation|screen|journal|settings`.
-    /// On iPhone: `conversation` is the chat, `settings` the profile, `today`, `screen` and
-    /// `journal` the profile with that page pushed.
+    /// On iPhone: `conversation` is the chat, `settings` the settings sheet, `today`, `screen` and
+    /// `journal` that segment.
     static func launchOverride() -> MobileBotTab? {
         let raw = UserDefaults.standard.string(forKey: "FONDATION_BOT_TAB") ?? ProcessInfo.processInfo.environment["FONDATION_BOT_TAB"]
         return raw.flatMap(MobileBotTab.init(rawValue:))
@@ -68,13 +69,13 @@ struct MobileBotPage: View {
     /// The page asked for, before the launch override (iPhone: `.today` from a list is the chat).
     private let requestedTab: MobileBotTab
 
-    init(store: FondationStoreViewModel, botId: String, initialTab: MobileBotTab = .today) {
+    init(store: FondationStoreViewModel, botId: String, initialTab: MobileBotTab = .conversation) {
         self.store = store
         self.botId = botId
         self.requestedTab = initialTab
         let tab = MobileBotTab.launchOverride() ?? initialTab
         self.initialTab = tab
-        _segment = State(initialValue: tab == .settings ? .today : tab)
+        _segment = State(initialValue: tab == .settings ? .conversation : tab)
     }
 
     private var bot: Bot? { store.bots.first { $0.id == botId } }
@@ -87,13 +88,10 @@ struct MobileBotPage: View {
         }
     }
 
-    /// iPhone: the page pushed over the chat at launch, nil for the chat alone.
+    /// iPhone: the segment (or the settings sheet) opened first, nil for the chat.
     private var phoneStart: MobileBotTab? {
-        if let forced = MobileBotTab.launchOverride() { return forced == .conversation ? nil : forced }
-        switch requestedTab {
-        case .today, .conversation: return nil
-        default: return requestedTab
-        }
+        let tab = MobileBotTab.launchOverride() ?? requestedTab
+        return tab == .conversation ? nil : tab
     }
 
     // Large title, segmented control, then the segment. The chat keeps its composer at the bottom.
@@ -127,7 +125,7 @@ struct MobileBotPage: View {
             await proactive.refresh(botId, store: store)
             proactive.startPolling(store: store)
         }
-        .sensoryFeedback(.selection, trigger: segment)
+        .haptic(.select, trigger: segment)
         .onAppear { selection.activeBotId = botId }
         .onDisappear { if selection.activeBotId == botId { selection.activeBotId = nil } }
     }
@@ -151,6 +149,7 @@ struct MobileBotPage: View {
                 }
                 if !large { identity(bot, feed: feed, large: false) }
                 Spacer(minLength: 0)
+                MobileBotPauseButton(store: store, botId: bot.id) // BOT-2: Pause and Resume in the header
                 menu(bot)
             }
             if large { identity(bot, feed: feed, large: true) }

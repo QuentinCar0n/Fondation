@@ -437,19 +437,28 @@ struct FondationMacRootView: View {
                     .overlay { sidebarResizeHandle }
             }
 
-            if !(rightMaximized && showRightPanel) {
+            if !(rightMaximized && showRightPanel && !botInspectorShown) {
             chatColumn
                 .frame(maxWidth: .infinity)
                 .background(T3.canvas(scheme).ignoresSafeArea())
                 // La carte à la demande ne vit qu'avec le panneau droit ouvert.
                 .onChange(of: showRightPanel) { _, open in
                     if !open { envCardPeek = false }
+                    // [bots] Opening the right panel on a bot's page closes its live surface.
+                    if open && botInspectorShown { BotPaneState.shared.pane = nil }
                     // Rouvert après la fermeture du dernier onglet : revenir sur Diff plutôt qu'un panneau vide.
                     if open && openTabs.isEmpty && !showBlankTab { openTabs = [.diff]; rightSurface = .diff }
                 }
             }
 
-            if showRightPanel {
+            if botInspectorShown, let botId = selectedBotId {
+                // [bots] BOT-1: a bot's Today, Screen or Journal takes the right panel's place.
+                Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1).ignoresSafeArea()
+                BotInspectorPanel(store: store, botId: botId) { botTab = .settings }
+                    .frame(width: BotInspectorPanel.width)
+                    .background(T3.canvas(scheme).ignoresSafeArea())
+                    .transition(.move(edge: .trailing))
+            } else if showRightPanel {
                 Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1).ignoresSafeArea()
                 rightPanel
                     .frame(width: rightMaximized ? nil : rightWidth)
@@ -652,7 +661,12 @@ struct FondationMacRootView: View {
         }
         .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
         .onAppear { applyLaunchStateIfNeeded() }
-        .botsSheetHost(store: store) { openBot($0) } // New bot and helper permissions sheets
+        .botsSheetHost(store: store) { openBot($0, tab: $1) } // New bot and helper permissions sheets
+        // Bots menu (menu bar): the bot whose page is open gets Today, Screen, Journal and Pause.
+        .onChange(of: page == .bot ? selectedBotId : nil, initial: true) { _, id in MacBotFocus.shared.botId = id }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationBotDeleted)) { n in
+            if page == .bot, selectedBotId == n.object as? String { closeBot() }
+        }
         .onChange(of: store.isConnected) { _, _ in applyLaunchStateIfNeeded() }
         .onChange(of: store.shell?.activeThreads) { _, threads in
             let working = threads?.contains(where: { $0.runState.isWorking }) ?? false
@@ -1277,6 +1291,8 @@ struct FondationMacRootView: View {
 
     /// Home thread of the bot whose page is open.
     private var botHomeThreadId: String? { store.bots.first { $0.id == selectedBotId }?.homeThreadId }
+    /// [bots] A bot's page with one of its live surfaces open (BotInspector.swift).
+    private var botInspectorShown: Bool { page == .bot && selectedBotId != nil && BotPaneState.shared.pane != nil }
 
     /// Settled count of the shelf: the bots' home threads are hidden (only the loaded ones are
     /// known, the daemon leaves them out of its count too once it filters them).
@@ -2043,14 +2059,18 @@ struct FondationMacRootView: View {
                     MainPageTitle(title: showNoProjectsHero || columnPage == .health ? "" : columnPageTitle ?? "New chat", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
                 }
                 Spacer()
-                if page == .bot, selectedBotId != nil { BotSettingsGear(tab: $botTab) }
+                if page == .bot, let id = selectedBotId {
+                    BotPauseButton(store: store, botId: id) // BOT-2: Pause and Resume in the header
+                    BotPanePicker(store: store, botId: id)
+                    BotSettingsGear(tab: $botTab)
+                }
                 if columnPage == nil && page != .bot && !showNoProjectsHero {
                     T3IconButton(icon: .panelList, active: envCardShown, help: "Toggle thread details panel (⌘⇧B)") {
                         toggleThreadDetails()
                     }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { envCardButtonFrame = $0 }
                 }
-                if !showRightPanel && !showNoProjectsHero {
+                if !showRightPanel && !showNoProjectsHero && !botInspectorShown {
                     // Pas de bouton terminal : le terminal est une surface du panneau droit (⌥⌘T, ⌘J).
                     T3IconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { showRightPanel = true }
                 }

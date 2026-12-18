@@ -3,8 +3,8 @@ import FondationKit
 import SwiftUI
 
 /// Screen tab of a bot: its latest capture, refreshed by long-poll (`botScreen(since:waitMs:)`),
-/// with the target of the card waiting for an answer ringed, who drives the screen now, and
-/// "Take control" (pauses the bot) or "Resume".
+/// with a freshness chip, the target of the card waiting for an answer ringed, who drives the
+/// screen now (under the capture), and "Take control" (pauses the bot) or "Resume".
 struct BotScreenTab: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
@@ -17,18 +17,14 @@ struct BotScreenTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+            capture
+            HStack(alignment: .center, spacing: 10) {
                 holderLabel
                 Spacer(minLength: 12)
                 controlButton
             }
             if let actionError {
                 Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
-            }
-            capture
-            if let updatedAt {
-                Text("Captured \(updatedAt.formatted(date: .omitted, time: .standard))")
-                    .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
             }
         }
         .padding(20)
@@ -38,30 +34,21 @@ struct BotScreenTab: View {
 
     // MARK: Screen holder
 
-    /// One bot drives the screen at a time (daemon screen lease).
+    /// Who drives the screen, under the capture. One bot at a time (daemon screen lease).
     private var holderLabel: some View {
         let holder = store.botScreenHolder
-        let text: String
-        let color: Color
-        if holder == bot.id {
-            text = "\(bot.name) is using the screen"
-            color = FondationPalette.workingBlue
-        } else if let holder {
-            let name = store.bots.first(where: { $0.id == holder })?.name ?? "Another bot"
-            text = "\(name) is using the screen"
-            color = FondationPalette.amber
-        } else {
-            text = "No bot is using the screen"
-            color = T3.textMuted(scheme)
-        }
+        let name = holder.flatMap { h in store.bots.first(where: { $0.id == h })?.name }
+        let waits = holder != nil && holder != bot.id
         return HStack(spacing: 7) {
-            Image(systemName: "display").font(.system(size: 12)).foregroundStyle(color)
-            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(holder == nil ? T3.textMuted(scheme) : T3.fg(scheme))
-            if let holder, holder != bot.id {
-                Text("This bot waits for the screen before it acts on it.")
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-            }
+            Image(systemName: "display").font(.system(size: 12))
+                .foregroundStyle(waits ? FondationPalette.amber : T3.textMuted(scheme))
+            Text(BotScreenHolderText.line(botName: bot.name, botId: bot.id, holderId: holder, holderName: name))
+                .font(.system(size: 12.5, weight: holder == nil ? .regular : .medium))
+                .foregroundStyle(holder == nil ? T3.textMuted(scheme) : T3.fg(scheme))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .help(waits ? String("This bot waits for the screen before it acts on it.") : String(""))
         .accessibilityElement(children: .combine)
     }
 
@@ -69,18 +56,40 @@ struct BotScreenTab: View {
     private var controlButton: some View {
         switch bot.status {
         case .paused:
-            SButton("Resume", systemImage: "play.fill", prominent: true) { run { await store.resumeBot(bot.id) } }
+            Button { run { await store.resumeBot(bot.id) } } label: { Label("Resume", systemImage: "play.fill") }
+                .buttonStyle(.borderedProminent)
                 .disabled(busy || store.botsStopped)
         case .idle, .working, .waitingApproval:
-            SButton("Take control", systemImage: "hand.raised") { run { await store.pauseBot(bot.id) } }
+            Button { run { await store.pauseBot(bot.id) } } label: { Label("Take control", systemImage: "hand.raised") }
+                .buttonStyle(.bordered)
                 .disabled(busy)
                 .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
         case .blocked:
-            SButton("Try again", systemImage: "arrow.clockwise", prominent: true) { run { await store.resumeBot(bot.id) } }
+            Button { run { await store.resumeBot(bot.id) } } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                .buttonStyle(.borderedProminent)
                 .disabled(busy || store.botsStopped)
                 .help("Once the permission is granted in System Settings, let the bot work again")
         default:
             EmptyView()
+        }
+    }
+
+    /// "Live" (green dot) under 5 s, "12 s ago" after, "Paused" while the bot is paused.
+    private func freshnessChip(_ at: Date) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let f = BotScreenFreshness.of(capturedAt: at, paused: bot.status == .paused, now: ctx.date)
+            HStack(spacing: 5) {
+                if f == .live { Circle().fill(Color.green).frame(width: 6, height: 6) }
+                Text(f.label).font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(f == .live ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(.regularMaterial, in: Capsule())
+            .padding(8)
+            .help("Captured \(at.formatted(date: .omitted, time: .standard))")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(f.label), captured \(at.formatted(date: .omitted, time: .standard))")
         }
     }
 
@@ -106,7 +115,8 @@ struct BotScreenTab: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .overlay(alignment: .topLeading) { if let updatedAt { freshnessChip(updatedAt) } }
+                .frame(maxWidth: .infinity, alignment: .top)
                 .accessibilityLabel("Latest screenshot taken by \(bot.name)")
         } else {
             VStack(spacing: 8) {

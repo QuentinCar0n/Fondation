@@ -11,23 +11,28 @@ struct MobileUndoNotice: Identifiable {
     let kind: Kind
     let threads: [(String, Int64?)]
 
-    var text: String {
+    /// Simple mode says "chat", like the rest of its list; advanced mode keeps "thread".
+    func text(simple: Bool) -> String {
         let n = threads.count
+        let one = simple ? "chat" : "thread", many = simple ? "chats" : "threads"
+        let verb: String
         switch kind {
-        case .settled: return n == 1 ? "Settled thread" : "Settled \(n) threads"
-        case .snoozed: return n == 1 ? "Snoozed thread" : "Snoozed \(n) threads"
-        case .unpinned: return n == 1 ? "Unpinned thread" : "Unpinned \(n) threads"
-        case .archived: return n == 1 ? "Archived thread" : "Archived \(n) threads"
+        case .settled: verb = "Settled"
+        case .snoozed: verb = "Snoozed"
+        case .unpinned: verb = "Unpinned"
+        case .archived: verb = "Archived"
         }
+        return n == 1 ? "\(verb) \(one)" : "\(verb) \(n) \(many)"
     }
 }
 
 struct MobileUndoNoticeView: View {
     let notice: MobileUndoNotice
     let onUndo: () -> Void
+    @UIModeSetting private var uiMode
     var body: some View {
         HStack(spacing: 12) {
-            Text(notice.text).font(.scaled(15)).foregroundStyle(T3M.fg)
+            Text(notice.text(simple: uiMode == .simple)).font(.scaled(15)).foregroundStyle(T3M.fg)
             Spacer(minLength: 8)
             Button("Undo", action: onUndo).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.primary)
         }

@@ -778,7 +778,7 @@ struct MobileChatsListScreen: View {
             .padding(.bottom, 104)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: undo.id) {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: .seconds(8)) // time to read the bar and reach Undo
                 if self.undo?.id == undo.id { withAnimation { self.undo = nil } }
             }
     }

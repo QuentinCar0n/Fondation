@@ -21,8 +21,10 @@ struct MobileNativeRoot: View {
     @State private var phoneSettingsOpen = false
     // Écran d'ouverture fixé avant la première image (MobileLaunchRoute.swift) : l'accueil par défaut.
     @State private var path: [MobileRoute] = MobileLaunchRoute.initialPath()
-    /// Liste des chats plein écran par-dessus l'accueil (iPhone, MobileHome.swift).
+    /// iPhone (NAV-7): the chats list is the root of the Chats stack; false shows the home (new chat) there instead.
+    /// A pushed screen always has the list under it, so going back lands on the list.
     @State private var chatsOpen = MobileLaunchRoute.initialChatsOpen(path: MobileLaunchRoute.initialPath())
+        || !MobileLaunchRoute.initialPath().isEmpty
     /// Projet du brouillon de l'accueil, et génération : l'accueil repart neuf à chaque retour sur lui.
     @State private var homeProjectId: String? = MobileLaunchRoute.homeProjectId
     @State private var homeGeneration = 0
@@ -41,18 +43,24 @@ struct MobileNativeRoot: View {
     var body: some View {
         tabs
         .onChange(of: path) { old, new in
-            // Le fil est déjà en place (poussé sans animation) : seule la liste glisse, l'en-tête ne saute pas.
-            if !new.isEmpty, chatsOpen { withAnimation(MobileHomeChatsPage<EmptyView, EmptyView>.spring) { chatsOpen = false } }
+            // A pushed screen sits on the list (NAV-7): the home under it becomes the list, unseen.
+            if !new.isEmpty, !chatsOpen {
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { chatsOpen = true }
+            }
             // Retour sur l'accueil : brouillon neuf (fil sélectionné remis à zéro, dernier projet).
             if new.isEmpty, !old.isEmpty { homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1 }
         }
         .onChange(of: tab) { old, new in
             // iPhone : l'onglet Chats de la barre ramène à la liste des chats (là où vit la barre), sauf « New chat ».
             if composing { composing = false; return }
-            if phone, new == .chats, old != .chats, path.isEmpty { chatsOpen = true } else if chatsOpen { chatsOpen = false }
+            if phone, new == .chats, old != .chats, path.isEmpty { chatsOpen = true }
         }
         .tint(T3M.primary)
         .mobileActionFailures(store)
+        .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // Usage tab badge (NAV-7)
+        .mobileTurnHaptics(store)
         // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
         .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
         .mobileColorScheme()
@@ -121,16 +129,7 @@ struct MobileNativeRoot: View {
         TabView(selection: tabBinding) {
             Tab(value: MobileTab.chats) {
                 // AnyView : casse la profondeur du type (sinon débordement de pile au lancement sur appareil).
-                AnyView(MobileHomeChatsPage(isOpen: phone ? $chatsOpen : .constant(false), edgeSwipeEnabled: phone && tab == .chats && path.isEmpty) {
-                    chatsColumn // [ios-screens] vue partagée iPad (MobileScreensIPad.swift)
-                } page: {
-                    if phone {
-                        NavigationStack {
-                            MobileChatsListScreen(store: store, onOpen: { openFromChats(.thread($0)) }, onCompose: compose)
-                                .modifier(MobileChatsPageCloseItem { withAnimation(MobileHomeChatsPage<EmptyView, EmptyView>.spring) { chatsOpen = false } })
-                        }
-                    }
-                }
+                AnyView(chatsColumn // [ios-screens] vue partagée iPad (MobileScreensIPad.swift)
                 // iPhone : barre d'onglets système (Liquid Glass) dans la liste des chats, jamais sur l'accueil ni dans un fil.
                 .toolbar(phone && showsTabBarInChats ? .visible : .hidden, for: .tabBar)
                 .animation(MobileMotion.snappy, value: chatsOpen)
@@ -198,6 +197,8 @@ struct MobileNativeRoot: View {
                 if phone { Label("Usage", systemImage: "chart.bar") }
                 else { (tab == .usage ? Image(systemName: "chart.bar.fill") : MobileTabGlyph.symbol("chart.bar")).accessibilityLabel("Usage") }
             }
+            // NAV-7: the usage ring left the Chats header; past the alert threshold the tab carries the figure.
+            .badge(phone ? MobileUsageStore.shared.tabBadge(now: .now) : nil)
             Tab(value: MobileTab.settings) {
                 MobileSettingsTab(store: store, onClose: { tab = .chats }).toolbar(.hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible))
             } label: {
@@ -224,16 +225,6 @@ struct MobileNativeRoot: View {
                     .ignoresSafeArea(edges: .bottom)
                     .transition(.opacity)
             }
-        }
-    }
-
-    /// Chat choisi dans la liste plein écran : il s'ouvre par-dessus l'accueil, la liste se ferme.
-    private func openFromChats(_ route: MobileRoute) {
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) {
-            tab = .chats
-            path = [route]
         }
     }
 
@@ -265,12 +256,21 @@ struct MobileNativeRoot: View {
                             // iPad : même accueil que l'iPhone dans le détail, la barre latérale garde la liste.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId)
                                 .id(homeGeneration)
+                        } else if chatsOpen {
+                            // iPhone (NAV-7): the chats list is the root of the Chats tab, no close button.
+                            MobileChatsListScreen(store: store, onOpen: { tab = .chats; path = [.thread($0)] }, onCompose: compose)
+                                .transition(.opacity)
                         } else {
-                            // Accueil (style app Claude) : nouveau chat, liste des chats en page plein écran (bouton menu).
+                            // Home (new chat), opened by New chat in the list header; its menu button goes back to the list.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
-                                             onMenu: { chatsOpen = true },
+                                             onMenu: { withAnimation(MobileMotion.spring) { chatsOpen = true } },
                                              bottomInset: 0)
                                 .id(homeGeneration)
+                                // Swipe from the left screen edge goes back to the chats list (kept from the old page).
+                                .modifier(MobileHomeEdgeSwipeToChats(enabled: tab == .chats && path.isEmpty) {
+                                    withAnimation(MobileMotion.spring) { chatsOpen = true }
+                                })
+                                .transition(MobileHomeReveal.transition)
                         }
                     }
                         .navigationDestination(for: MobileRoute.self) { route in

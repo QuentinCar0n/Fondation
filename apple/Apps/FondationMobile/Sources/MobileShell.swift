@@ -1876,7 +1876,8 @@ struct MobileShellView: View {
             if showScrollToEnd {
                 // [chat-ui] Au-dessus du composer flottant.
                 MobileAboveFloatingComposer {
-                    MobileScrollToEndButton { scrollToEndToken += 1 }
+                    // "3 new messages" capsule once messages land below (MobileNewMessagesPill.swift).
+                    MobileScrollToEndControl(store: store, threadId: threadId) { scrollToEndToken += 1 }
                         .frame(maxWidth: .infinity, alignment: .trailing) // calm chrome: at the edge, off the text
                         .padding(.trailing, 12).padding(.bottom, 8)
                 }

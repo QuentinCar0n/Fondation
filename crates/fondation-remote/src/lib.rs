@@ -987,9 +987,9 @@ impl FondationRuntime {
                     return;
                 }
 
-                let cwd = self
-                    .resolve_thread_cwd(&thread_id)
-                    .unwrap_or_else(|| PathBuf::from("."));
+                let Some(cwd) = self.existing_thread_dir(&thread_id) else {
+                    return self.fail_turn_thread_dir_missing(thread_id, run_id).await;
+                };
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 // First-event watchdog: a turn whose agent never answers fails with a reason.
                 let progress = turn_watchdog::Progress::default();
@@ -1526,9 +1526,7 @@ impl FondationRuntime {
                 }
             }
             OutboxEffect::CaptureCheckpoint { thread_id, run_id } => {
-                let cwd = self
-                    .resolve_thread_cwd(&thread_id)
-                    .unwrap_or_else(|| PathBuf::from("."));
+                let cwd = self.existing_thread_dir(&thread_id);
                 let git = Arc::clone(&self.git);
                 let tid = thread_id.clone();
                 // `auto_capture_checkpoints = false`: no git snapshot is taken, but the
@@ -1540,7 +1538,7 @@ impl FondationRuntime {
                     .unwrap_or(true);
                 let capture_task = tokio::task::spawn_blocking(move || {
                     // `is_repo` only: `repo_status` would also walk the whole worktree.
-                    if capture && git.is_repo(&cwd) {
+                    if capture && let Some(cwd) = cwd.filter(|c| git.is_repo(c)) {
                         git.capture_checkpoint(&cwd, &tid, now_ms() as u64).ok()
                     } else {
                         None

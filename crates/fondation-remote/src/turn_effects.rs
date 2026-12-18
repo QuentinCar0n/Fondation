@@ -11,6 +11,9 @@
 //!   panics included.
 //! - **Worktree gates (B6).** A thread's first turn waits for its `EnsureWorktree` effect and
 //!   fails when the worktree cannot be created, instead of running in the main checkout.
+//! - **Thread folder (REL1).** A turn, a compaction or a checkpoint never runs in the daemon's
+//!   own directory: when the thread's folder cannot be resolved or no longer exists, the turn
+//!   fails with [`THREAD_DIR_MISSING_CODE`], the checkpoint is `none` and the diff is empty.
 //! - **Queue drain (B4, B12, C8).** A queued message leaves the queue only once its turn
 //!   committed, under one idempotency key shared by the drain, "Send now" and "Resume queue".
 
@@ -33,6 +36,9 @@ pub const PROVIDER_EXITED_MESSAGE: &str =
 
 /// Failure code of a turn whose worktree could not be created (B6).
 pub const WORKTREE_FAILED_CODE: &str = "worktree_failed";
+
+/// Failure code of a turn whose thread folder is unknown or was deleted (REL1).
+pub const THREAD_DIR_MISSING_CODE: &str = "thread_dir_missing";
 
 /// Delays between attempts of a retried provider report (C3): about 8 s in all, beyond the
 /// store's own 5 s busy timeout per attempt.
@@ -270,21 +276,26 @@ impl FondationRuntime {
                     "The provider {} is not available.",
                     t.provider_instance_id
                 )),
-                (Some(session), Some(adapter)) => {
-                    let req = fondation_providers::CompactionRequest {
-                        thread_id: thread_id.clone(),
-                        cwd: self
-                            .resolve_thread_cwd(&thread_id)
-                            .unwrap_or_else(|| std::path::PathBuf::from(".")),
-                        provider_session_id: session,
-                        model_id: t.model_id.clone(),
-                        env: self.resolve_provider_env(&t.provider_instance_id).await,
-                    };
-                    adapter
-                        .compact_session(&req)
-                        .await
-                        .map_err(|e| e.to_string())
-                }
+                // REL1: never compact in the daemon's own directory.
+                (Some(session), Some(adapter)) => match self.existing_thread_dir(&thread_id) {
+                    None => Err(
+                        "The thread's folder no longer exists. Restore it, then compact again."
+                            .to_string(),
+                    ),
+                    Some(cwd) => {
+                        let req = fondation_providers::CompactionRequest {
+                            thread_id: thread_id.clone(),
+                            cwd,
+                            provider_session_id: session,
+                            model_id: t.model_id.clone(),
+                            env: self.resolve_provider_env(&t.provider_instance_id).await,
+                        };
+                        adapter
+                            .compact_session(&req)
+                            .await
+                            .map_err(|e| e.to_string())
+                    }
+                },
             },
         };
         let key = uuid::Uuid::now_v7().simple();
@@ -394,6 +405,46 @@ impl FondationRuntime {
 }
 
 impl FondationRuntime {
+    /// The thread's folder (its worktree, else its project root) when it still exists on disk
+    /// (REL1). `None` for an unknown thread, a thread without a folder, or a folder that was
+    /// deleted or moved: callers fail closed instead of falling back to the daemon's own
+    /// directory.
+    pub fn existing_thread_dir(&self, thread_id: &str) -> Option<std::path::PathBuf> {
+        self.resolve_thread_cwd(thread_id).filter(|p| p.is_dir())
+    }
+
+    /// Ends run `run_id` with [`THREAD_DIR_MISSING_CODE`] before its agent starts (REL1).
+    pub(crate) async fn fail_turn_thread_dir_missing(
+        self: &Arc<Self>,
+        thread_id: String,
+        run_id: String,
+    ) {
+        let folder = self.resolve_thread_cwd(&thread_id);
+        tracing::warn!(thread_id = %thread_id, run_id = %run_id, known = folder.is_some(), "provider_turn_thread_dir_missing");
+        let message = match &folder {
+            Some(p) => format!(
+                "The thread's folder {} no longer exists. Restore it or move the thread to another project, then send the message again.",
+                p.display()
+            ),
+            None => "The thread's folder could not be found. Open the project again, then send the message again.".to_string(),
+        };
+        let _ = self
+            .report(
+                CommandEnvelope {
+                    idempotency_key: format!("fail_{run_id}"),
+                    command: OrchestrationCommand::ProviderTurnFailed {
+                        thread_id,
+                        run_id,
+                        code: THREAD_DIR_MISSING_CODE.into(),
+                        message,
+                        detail: None,
+                    },
+                },
+                true,
+            )
+            .await;
+    }
+
     /// Publishes the thread as stored after a queue change made outside the orchestrator (a
     /// message removed, sent now, drained): its `queued_turns` is recounted from the queue rows
     /// by the store and the apps see the new count at once (B14).
@@ -1027,6 +1078,84 @@ mod tests {
         send(&rt, "s1", turn("r1"));
         wait_for(&rt, failed_with(WORKTREE_FAILED_CODE)).await;
         assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    /// REL1: a thread whose project folder was deleted never starts its agent in the daemon's
+    /// own directory: the turn fails with `thread_dir_missing` and the diff is empty.
+    #[tokio::test]
+    async fn a_turn_whose_project_folder_was_deleted_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let adapter = scripted(Run::Complete);
+        let runs = Arc::clone(&adapter.runs);
+        let rt = runtime_with(dir.path(), adapter);
+        create(&rt, project.path(), false);
+        assert!(rt.existing_thread_dir("t1").is_some());
+        drop(project);
+        assert!(
+            rt.resolve_thread_cwd("t1").is_some(),
+            "the index still knows the folder"
+        );
+        assert!(rt.existing_thread_dir("t1").is_none());
+
+        send(&rt, "s1", turn("r1"));
+        let s = wait_for(&rt, failed_with(THREAD_DIR_MISSING_CODE)).await;
+        assert!(
+            matches!(&s, RunState::Failed { message, .. } if message.contains("no longer exists"))
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "the CLI never started");
+
+        let frame = crate::wire_frames::handle_single_frame(
+            &rt,
+            fondation_protocol::WireFrame {
+                protocol_version: fondation_protocol::PROTOCOL_VERSION,
+                request_id: Some(1),
+                payload: fondation_protocol::FramePayload::GetDiff {
+                    thread_id: "t1".into(),
+                },
+            },
+        )
+        .await;
+        assert!(
+            matches!(&frame.payload, fondation_protocol::FramePayload::Diff { files } if files.is_empty()),
+            "{:?}",
+            frame.payload
+        );
+    }
+
+    /// REL1: a checkpoint of a thread whose folder is gone is `none`, never a snapshot of the
+    /// daemon's own directory (a git repository when the tests run).
+    #[tokio::test]
+    async fn a_checkpoint_without_the_thread_folder_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let rt = runtime_with(dir.path(), scripted(Run::Silent));
+        create(&rt, project.path(), false);
+        for (key, cmd) in [
+            ("s1", turn("r1")),
+            (
+                "done",
+                OrchestrationCommand::ProviderTurnCompleted {
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                },
+            ),
+        ] {
+            let st = rt.store.load_orchestrator_state().unwrap();
+            let d = fondation_orchestrator::decide(&st, cmd, 1).unwrap();
+            rt.store.commit_decision(key, &d, 1).unwrap();
+        }
+        drop(project);
+        Arc::clone(&rt)
+            .execute_effect(fondation_protocol::OutboxEffect::CaptureCheckpoint {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            })
+            .await;
+        let checkpoints = rt.store.list_checkpoints("t1").unwrap();
+        assert_eq!(checkpoints.len(), 1, "{checkpoints:?}");
+        assert_eq!(checkpoints[0].1, "none");
+        assert!(matches!(state(&rt), RunState::Completed { .. }));
     }
 
     /// A1: a steer the adapter could not deliver becomes a queued turn, never "delivered".

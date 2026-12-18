@@ -82,16 +82,18 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 message: e.to_string(),
             },
         },
-        FramePayload::GetDiff { thread_id } => {
-            let cwd = rt
-                .resolve_thread_cwd(&thread_id)
-                .unwrap_or_else(|| std::path::PathBuf::from("."));
-            let git = Arc::clone(&rt.git);
-            match tokio::task::spawn_blocking(move || git.workspace_diff(&cwd)).await {
-                Ok(Ok(files)) => FramePayload::Diff { files },
-                _ => FramePayload::Diff { files: vec![] },
+        // REL1: a thread without a folder on disk has an empty diff, never the diff of the
+        // daemon's own directory.
+        FramePayload::GetDiff { thread_id } => match rt.existing_thread_dir(&thread_id) {
+            None => FramePayload::Diff { files: vec![] },
+            Some(cwd) => {
+                let git = Arc::clone(&rt.git);
+                match tokio::task::spawn_blocking(move || git.workspace_diff(&cwd)).await {
+                    Ok(Ok(files)) => FramePayload::Diff { files },
+                    _ => FramePayload::Diff { files: vec![] },
+                }
             }
-        }
+        },
         FramePayload::Search { query, limit } => match rt.store.search(&query, limit as usize) {
             Ok(hits) => FramePayload::SearchResults { hits },
             Err(e) => FramePayload::Error {

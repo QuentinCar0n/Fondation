@@ -879,6 +879,7 @@ pub fn route_capability(method: &Method, path: &str) -> Option<Capability> {
     }
     if path.starts_with("/api/schedules/")
         && ((post && path.ends_with("/rotate-webhook"))
+            || (post && path.ends_with("/webhook-secret"))
             || (put && path.ends_with("/webhook-signature")))
     {
         return Some(Capability::WebhookTasks);

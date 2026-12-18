@@ -218,6 +218,8 @@ struct ScheduledTaskEditorSheet: View {
     @State private var sigPrefix = "sha256="
     @State private var sigEncoding = "hex"
     @State private var sigSecret = ""
+    /// SEC5 : secret généré par le démon, affiché une seule fois.
+    @State private var generatedSecret: String?
     @State private var runAt = Date().addingTimeInterval(3600)
     @State private var timeMinutes = 9 * 60
     /// nil : liste en cours de chargement.
@@ -548,6 +550,12 @@ struct ScheduledTaskEditorSheet: View {
                 Spacer()
                 SSwitch(isOn: $requireSignature, label: "Require signature")
             }
+            if relayHook != nil && o.signature == nil {
+                SMuted("Requests to the public URL are refused until this task requires a signature. Generate a secret to keep them running.")
+            }
+            if let t = live, task != nil {
+                webhookSecretGenerator(t.id)
+            }
             if requireSignature {
                 HStack(alignment: .top, spacing: 12) {
                     SchedField(label: "Header") { STextField(placeholder: "x-hub-signature-256", text: $sigHeader, width: 200, mono: true).accessibilityLabel("Header") }
@@ -561,6 +569,44 @@ struct ScheduledTaskEditorSheet: View {
                 }
             }
         }
+    }
+
+    /// SEC5 : secret Fondation généré par le démon, montré une fois (signature sur
+    /// « {timestamp}.{body} », horodatage à 5 minutes près).
+    @ViewBuilder private func webhookSecretGenerator(_ id: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            SButton(o.signature?.header == "x-fondation-signature" ? "New secret" : "Generate secret") {
+                Task { await generateSecret(id) }
+            }
+            SMuted("Send x-fondation-timestamp (unix seconds) and x-fondation-signature: sha256= followed by the hex HMAC-SHA256 of \"timestamp.body\". Requests more than 5 minutes old are refused.")
+        }
+        if let secret = generatedSecret {
+            HStack(spacing: 6) {
+                Text(secret).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled).padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).sField()
+                    .accessibilityLabel("Webhook signing secret")
+                SButton("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(secret, forType: .string)
+                }
+            }
+            SMuted("Shown once. Copy it into the sender now; it cannot be read again.")
+        }
+    }
+
+    private func generateSecret(_ id: String) async {
+        let (code, data) = await MacSchedule.request(store, "api/schedules/\(id)/webhook-secret", method: "POST")
+        guard (200..<300).contains(code),
+              let v = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let secret = v["secret"] as? String else {
+            failure = ("Could not generate a secret", "The environment did not answer.")
+            return
+        }
+        generatedSecret = secret
+        let sig = MacScheduleOptions.Signature(header: "x-fondation-signature", encoding: "hex", prefix: "sha256=")
+        o.signature = sig
+        requireSignature = true
+        sigHeader = sig.header; sigEncoding = sig.encoding; sigPrefix = "sha256="; sigSecret = ""
     }
 
     // T3 WebhookFiltersField.

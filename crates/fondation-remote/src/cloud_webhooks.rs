@@ -286,6 +286,11 @@ async fn deliver(st: &CloudState, env: &Envelope, id: i64) -> Result<String, Str
         .http()
         .post(url)
         .header("x-fondation-connect-webhook", id.to_string())
+        // When the relay got it: a held request is checked against that time (SEC5).
+        .header(
+            crate::schedule_options::webhook_auth::RELAY_RECEIVED_HEADER,
+            env.received_ms,
+        )
         .header(
             crate::local_guard::TUNNEL_SECRET_HEADER,
             crate::local_guard::tunnel_secret(),
@@ -293,6 +298,7 @@ async fn deliver(st: &CloudState, env: &Envelope, id: i64) -> Result<String, Str
     for (k, v) in &env.headers {
         if matches!(k.as_str(), "host" | "content-length" | "connection")
             || k.eq_ignore_ascii_case(crate::local_guard::TUNNEL_SECRET_HEADER)
+            || k.eq_ignore_ascii_case(crate::schedule_options::webhook_auth::RELAY_RECEIVED_HEADER)
         {
             continue;
         }

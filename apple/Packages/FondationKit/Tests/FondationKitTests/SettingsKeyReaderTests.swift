@@ -46,8 +46,6 @@ struct SettingsKeyReaderTests {
         "uiFontFamily": "views set the system font themselves; a family needs each view to take AppFonts",
         "envIdentification": "no Dev or Nightly artwork",
         "richTextComposer": "no Markdown editor in the composer",
-        "micOrder": "dictation records from the system input",
-        "silenceFiltering": "transcription does not read it",
         "cleanupTranscripts": "no transcript cleanup pass",
         "compactIdleThreads": "no scheduled compaction in the daemon",
         "resumeAfterLimits": "the daemon does not read it",

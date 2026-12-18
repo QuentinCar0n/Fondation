@@ -333,7 +333,7 @@ public final class DictationSession {
 
     private func transcribe(_ chunk: AudioChunk, settings: DictationSettings, gen: Int) async -> String {
         let vocabulary = DictationBuiltinVocabulary.merged(settings.vocabulary)
-        guard chunk.hasSpeech else { return "" }
+        guard settings.sends(chunk) else { return "" }
         let wav = WAVCodec.encode(chunk.samples)
         var i = 0
         var prompt = ""
@@ -507,7 +507,7 @@ public enum DictationRecovery {
         var chunker = AudioChunker()
         var chunks = chunker.append(samples)
         if let last = chunker.flush() { chunks.append(last) }
-        guard chunks.contains(where: \.hasSpeech) else {
+        guard chunks.contains(where: settings.sends) else {
             journal.update(id) { $0.state = .failed; $0.attempts += 1; $0.lastError = "no-speech" }
             throw Failure.noSpeech
         }
@@ -530,7 +530,7 @@ public enum DictationRecovery {
         let vocabulary = DictationBuiltinVocabulary.merged(settings.vocabulary)
         let language = journal.recording(id)?.language ?? settings.language
         var parts: [String] = []
-        for chunk in chunks where chunk.hasSpeech {
+        for chunk in chunks where settings.sends(chunk) {
             let wav = WAVCodec.encode(chunk.samples)
             var text: String?
             for e in engines {

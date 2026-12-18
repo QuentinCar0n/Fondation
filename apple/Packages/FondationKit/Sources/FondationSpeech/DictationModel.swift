@@ -142,13 +142,20 @@ public struct DictationSettings: Equatable, Sendable {
     public var cloudModel: String
     /// Moteur du Mac quand `engine == .mac` : "whisper" ou "apple".
     public var macEngine: String
+    /// Settings > Voice > Silence filtering (Mac; on by default and on iPhone): segments with only
+    /// silence are not sent to the engines that transcribe segments. Off sends every segment.
+    public var skipSilence: Bool
 
     public init(engine: DictationEngineKind = .apple, language: DictationLanguage = .auto, vocabulary: [String] = [],
                 removeFillers: Bool = false, cloudProvider: CloudSpeechProvider = .openai, cloudModel: String = "",
-                macEngine: String = "whisper") {
+                macEngine: String = "whisper", skipSilence: Bool = true) {
         self.engine = engine; self.language = language; self.vocabulary = vocabulary; self.removeFillers = removeFillers
         self.cloudProvider = cloudProvider; self.cloudModel = cloudModel; self.macEngine = macEngine
+        self.skipSilence = skipSilence
     }
+
+    /// Whether a segment goes to the engines.
+    public func sends(_ chunk: AudioChunk) -> Bool { chunk.hasSpeech || !skipSilence }
 
     /// Lecture des réglages enregistrés (clés partagées Mac / iPhone, voir `DictationPrefs`).
     public static func load(_ d: UserDefaults = .standard) -> DictationSettings {
@@ -159,7 +166,8 @@ public struct DictationSettings: Equatable, Sendable {
             removeFillers: d.bool(forKey: DictationPrefs.removeFillers),
             cloudProvider: CloudSpeechProvider(rawValue: d.string(forKey: DictationPrefs.cloudProvider) ?? "") ?? .openai,
             cloudModel: d.string(forKey: DictationPrefs.cloudModel) ?? "",
-            macEngine: d.string(forKey: DictationPrefs.macEngine) ?? "whisper")
+            macEngine: d.string(forKey: DictationPrefs.macEngine) ?? "whisper",
+            skipSilence: d.object(forKey: DictationPrefs.silenceFiltering) as? Bool ?? true)
     }
 }
 
@@ -172,6 +180,7 @@ public enum DictationPrefs {
     public static let cloudProvider = "dictation.cloudProvider"
     public static let cloudModel = "dictation.cloudModel"
     public static let macEngine = "dictation.macEngine"         // "whisper" | "apple"
+    public static let silenceFiltering = "pref.voice.silenceFiltering" // Bool, Mac Settings > Voice
     public static let lastDetected = "dictation.lastDetected"   // DictationLanguage de la dernière dictée
     public static let diagnostics = "dictation.diagnostics"     // Bool : ligne de diagnostic par prise (console)
     public static let lastLatencyMs = "dictation.lastLatencyMs"

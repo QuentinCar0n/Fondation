@@ -769,7 +769,6 @@ struct VoiceSettingsPage: View {
         SSection(uiMode == .advanced ? "Input" : "Dictation") {
             Group {
                 VoiceMicrophoneList { firstMic = $0 }
-                    .unwiredSetting("Dictation records from the system input; the order is not read yet.")
                 VoiceMicTestRow(deviceId: firstMic)
             }
             .advancedOnly()
@@ -790,7 +789,6 @@ struct VoiceSettingsPage: View {
             SRow("Silence filtering", silenceDetail) {
                 SSwitch(isOn: $silenceFiltering, label: "Silence filtering").disabled(silenceHandled)
             }
-            .unwiredSetting("Transcription does not read this switch yet.")
             SRow("Remove filler words", "Drop “um” and “uh” from transcripts.") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
         }
         SSection("Dictionary") {

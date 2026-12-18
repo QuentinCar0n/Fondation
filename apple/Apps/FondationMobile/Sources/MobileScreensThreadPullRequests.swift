@@ -47,7 +47,7 @@ final class MobileScreensThreadPRModel {
         var out: [Line] = []
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/thread-links"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "kind", value: "pr")]
-        if let url = comps?.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+        if let url = comps?.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let links = try? JSONDecoder().decode([Link].self, from: data) {
             for l in links where l.thread_id == threadId {
@@ -59,11 +59,11 @@ final class MobileScreensThreadPRModel {
         let mine = prs.filter { thread == nil || $0.projectId == thread?.projectId }
         for i in out.indices { out[i].pr = mine.first { $0.number == out[i].number } }
         var dismissed: [String] = []
-        if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/dismissed")),
+        if let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/dismissed")),
            (r as? HTTPURLResponse)?.statusCode == 200 { dismissed = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
         // [wave19] T3 : une PR trouvée par la branche du fil peut aussi être suivie (Watch for changes).
         var watched: [String] = []
-        if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/watched")),
+        if let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/watched")),
            (r as? HTTPURLResponse)?.statusCode == 200 { watched = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
         if let branch = thread?.branch, !branch.isEmpty {
             for pr in mine where pr.headBranch == branch && !out.contains(where: { $0.number == pr.number }) && !dismissed.contains(pr.url) {
@@ -72,7 +72,7 @@ final class MobileScreensThreadPRModel {
         }
         lines = out
         if let pid = thread?.projectId,
-           let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),
+           let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),
            (r as? HTTPURLResponse)?.statusCode == 200,
            let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             term = Self.term(remote: (o["remote_url"] as? String) ?? "")
@@ -87,7 +87,7 @@ final class MobileScreensThreadPRModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 10
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let code = (r as? HTTPURLResponse)?.statusCode else { return "Try again." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), let code = (r as? HTTPURLResponse)?.statusCode else { return "Try again." }
         if (200..<300).contains(code) { return nil }
         let t = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return t.isEmpty ? "Try again." : t
@@ -108,7 +108,7 @@ final class MobileScreensThreadPRModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["kind": "pr", "url": p.url])
-        guard let (d, resp) = try? await URLSession.shared.data(for: req),
+        guard let (d, resp) = try? await DaemonClient.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode else { return "Try again." }
         guard (200..<300).contains(code) else {
             let t = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

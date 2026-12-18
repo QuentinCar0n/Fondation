@@ -64,7 +64,7 @@ struct MSDatabaseStorageNotice: View {
         var bases: [(String, String, URL)] = [(store.baseURL.absoluteString, msHostLabel(store), store.baseURL)]
         bases += targets.remotes.map { ($0.url.absoluteString, $0.label, $0.url) }
         for (id, label, url) in bases {
-            guard let (d, r) = try? await URLSession.shared.data(from: url.appendingPathComponent("api/database-storage")),
+            guard let (d, r) = try? await DaemonClient.shared.data(from: url.appendingPathComponent("api/database-storage")),
                   (r as? HTTPURLResponse)?.statusCode == 200,
                   let s = try? JSONDecoder().decode(MSDatabaseStorageStatus.self, from: d), s.recommended else { continue }
             out.append((id, label, s))

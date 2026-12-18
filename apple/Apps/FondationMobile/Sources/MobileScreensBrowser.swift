@@ -26,7 +26,7 @@ final class MobileScreensPreviewRegistry {
     var floatDismissed: Set<String> = []
 
     func refresh(base: URL) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/preview")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/preview")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let list = try? JSONDecoder().decode([PreviewTabInfo].self, from: d) else { return }
         if list != tabs { tabs = list }
@@ -38,7 +38,7 @@ final class MobileScreensPreviewRegistry {
     func close(_ tabId: String, base: URL) async {
         var req = URLRequest(url: base.appendingPathComponent("api/preview/\(tabId)"))
         req.httpMethod = "DELETE"
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
         await refresh(base: base)
     }
 
@@ -50,7 +50,7 @@ final class MobileScreensPreviewRegistry {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
         await refresh(base: base)
     }
 }

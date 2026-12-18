@@ -26,7 +26,7 @@ enum MobileThreadB2Git {
     /// Terme de la forge d'après l'adresse du dépôt (T3 changeRequestTermKind).
     static func term(_ store: FondationStoreViewModel) async -> MobileScreensThreadPRModel.Term {
         guard let pid = store.selectedThread?.projectId ?? store.activeProject?.id,
-              let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),
+              let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/projects/\(pid)/clone-source")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return .pull }
         return MobileScreensThreadPRModel.term(remote: (o["remote_url"] as? String) ?? "")

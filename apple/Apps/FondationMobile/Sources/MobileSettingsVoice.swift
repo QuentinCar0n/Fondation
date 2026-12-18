@@ -31,7 +31,7 @@ enum MSSpeechModels: Equatable {
         if MSTest.on("cloud-models-fail") || MSTest.on("speech-fail") { return .failed }
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/speech/models"))
         req.timeoutInterval = 10
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return .failed }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else { return .failed }
         if http.statusCode == 404 { return .unavailable }
         guard http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) else { return .failed }
         let list = (json as? [String: Any])?["models"] as? [[String: Any]] ?? (json as? [[String: Any]]) ?? []

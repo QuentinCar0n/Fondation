@@ -301,7 +301,7 @@ struct MobileCommandPalette: View {
         comps?.queryItems = [URLQueryItem(name: "q", value: q)]
         do {
             guard let url = comps?.url else { return }
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, _) = try await DaemonClient.shared.data(from: url)
             guard !Task.isCancelled else { return }
             messageHits = try JSONDecoder().decode([SearchHit].self, from: data)
             searchFailed = false

@@ -19,7 +19,7 @@ final class MobileStopState {
         comps?.queryItems = [URLQueryItem(name: "thread_id", value: threadId)]
         guard let url = comps?.url else { return }
         while requestedAt[threadId] != nil, !Task.isCancelled {
-            if let (data, _) = try? await URLSession.shared.data(from: url),
+            if let (data, _) = try? await DaemonClient.shared.data(from: url),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let alive = obj["alive"] as? Bool {
                 if alive { aliveAfterStop.insert(threadId) } else { aliveAfterStop.remove(threadId); requestedAt[threadId] = nil }
             }

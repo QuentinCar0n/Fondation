@@ -274,7 +274,7 @@ struct MobileLinkedThreadView: View {
     }
 
     private func fetch(before: UInt64?) async -> Result<TimelinePage, LinkedFailure> {
-        guard let (data, resp) = try? await URLSession.shared.data(from: url(before: before)),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url(before: before)),
               let http = resp as? HTTPURLResponse else {
             return .failure(LinkedFailure(("Could not read this thread through \(via)", "\(via) may need an update before it can read linked threads.", true)))
         }
@@ -291,7 +291,7 @@ struct MobileLinkedThreadView: View {
     }
 
     private func load() async {
-        if let (d, _) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
+        if let (d, _) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
            let list = try? JSONDecoder().decode([PeerLink].self, from: d) {
             peerList = list
         }
@@ -337,7 +337,7 @@ struct MobileLinkedThreadView: View {
         }
         var req = URLRequest(url: base.appendingPathComponent("api/providers"))
         req.timeoutInterval = 4
-        if let (_, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 {
+        if let (_, resp) = try? await DaemonClient.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 {
             connect = .idle
             MobileEnvironmentStore.shared.add(url: base.absoluteString, label: label)
             dismiss()

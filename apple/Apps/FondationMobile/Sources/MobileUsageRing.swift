@@ -67,7 +67,7 @@ final class MobileUsageStore {
         var request = URLRequest(url: url)
         request.timeoutInterval = fresh ? 45 : 20
         do {
-            let (d, r) = try await URLSession.shared.data(for: request)
+            let (d, r) = try await DaemonClient.shared.data(for: request)
             let status = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
                 throw RequestError(message: String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)")

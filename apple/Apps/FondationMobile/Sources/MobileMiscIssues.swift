@@ -1002,7 +1002,7 @@ struct MobileIssueDetailScreen: View {
     private func loadIssueLinks() async {
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/thread-links"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "kind", value: "issue")]
-        guard let url = comps?.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let url = comps?.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let links = try? JSONDecoder().decode([IssueLink].self, from: data) else { return }
         let projectThreads = Set(((store.shell?.activeThreads ?? []) + store.settledThreads).filter { $0.projectId == item.projectId }.map(\.id))

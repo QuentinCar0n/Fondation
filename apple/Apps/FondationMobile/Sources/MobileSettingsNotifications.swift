@@ -423,7 +423,7 @@ enum MSNotificationActions {
     }
 
     private static func page(base: URL, threadId: String) async -> TimelinePage? {
-        guard let (data, resp) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
     }
@@ -478,7 +478,7 @@ enum MSNotificationActions {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
             req.httpBody = try JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
-            let (_, resp) = try await URLSession.shared.data(for: req)
+            let (_, resp) = try await DaemonClient.shared.data(for: req)
             guard let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else {
                 AccountRelayTunnel.appendDiagnostic("[notify-action] dispatch refused: HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)")
                 return false

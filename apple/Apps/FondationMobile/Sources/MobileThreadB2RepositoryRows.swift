@@ -159,7 +159,7 @@ struct MobileThreadB2RepositoryRows: View {
     private func load() async {
         await pins.loadTracked(store: store, projectId: projectId)
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/task-folder")
-        if let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 {
+        if let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 {
             taskFolder = (try? JSONDecoder().decode(MobileThreadB2TaskFolder?.self, from: d)) ?? nil
         }
         taskLoaded = true
@@ -182,7 +182,7 @@ struct MobileThreadB2RepositoryRows: View {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["repository_path": repo.repositoryPath])
-            let res = try? await URLSession.shared.data(for: req)
+            let res = try? await DaemonClient.shared.data(for: req)
             addingName = nil
             let code = (res?.1 as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(code) else {

@@ -242,8 +242,7 @@ enum MobileGitRunner {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return (0, Data()) }
-        return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
+        return await DaemonClient.shared.statusAndData(for: req)
     }
 
     private static func ok(_ r: (Int, Data)) throws {
@@ -940,7 +939,7 @@ struct MobileGitCommitSheet: View {
         files = list
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/threads/\(t.id)/diff"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "scope", value: "uncommitted")]
-        if let url = comps?.url, let (d, _) = try? await URLSession.shared.data(from: url),
+        if let url = comps?.url, let (d, _) = try? await DaemonClient.shared.data(from: url),
            let diffs = try? JSONDecoder().decode([DiffFile].self, from: d) {
             stats = Dictionary(diffs.map { ($0.path, (Int($0.added), Int($0.removed))) }, uniquingKeysWith: { a, _ in a })
         }

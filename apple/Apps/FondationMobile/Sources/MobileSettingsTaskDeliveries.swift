@@ -36,13 +36,13 @@ struct MobileWebhookDelivery: Decodable, Identifiable, Equatable {
 enum MobileWebhookDeliveries {
     static func list(_ store: FondationStoreViewModel, _ taskId: String) async -> [MobileWebhookDelivery]? {
         struct R: Decodable { let deliveries: [MobileWebhookDelivery] }
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/schedules/\(taskId)/deliveries")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/schedules/\(taskId)/deliveries")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return (try? JSONDecoder().decode(R.self, from: d))?.deliveries
     }
     static func one(_ store: FondationStoreViewModel, _ taskId: String, _ id: String) async -> MobileWebhookDelivery? {
         struct R: Decodable { let delivery: MobileWebhookDelivery }
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/schedules/\(taskId)/deliveries/\(id)")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/schedules/\(taskId)/deliveries/\(id)")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return (try? JSONDecoder().decode(R.self, from: d))?.delivery
     }

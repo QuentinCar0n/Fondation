@@ -28,7 +28,7 @@ enum MobileThreadFork {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let code = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+        let code = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             MobileThreadPRLinks.alert("Could not confirm fork", "Reconnect and check the thread list before trying again.")
             return nil

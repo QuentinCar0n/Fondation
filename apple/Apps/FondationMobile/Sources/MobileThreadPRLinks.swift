@@ -71,7 +71,7 @@ enum MobileThreadPRLinks {
     static func threadOpenFailure(store: FondationStoreViewModel, threadId: String) async -> String? {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)")
         do {
-            let (_, resp) = try await URLSession.shared.data(from: url)
+            let (_, resp) = try await DaemonClient.shared.data(from: url)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 404 { return "This thread no longer exists." }
             return (200..<300).contains(code) ? nil : "Try again."

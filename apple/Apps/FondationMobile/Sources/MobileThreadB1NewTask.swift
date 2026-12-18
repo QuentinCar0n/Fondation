@@ -232,10 +232,10 @@ enum MobileThreadB1Projects {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         struct NoProject: Decodable { let project_id: String }
-        var answer = try? await URLSession.shared.data(for: req)
+        var answer = try? await DaemonClient.shared.data(for: req)
         if answer == nil {
             try? await Task.sleep(for: .milliseconds(1500))
-            answer = try? await URLSession.shared.data(for: req)
+            answer = try? await DaemonClient.shared.data(for: req)
         }
         guard let (data, resp) = answer, let http = resp as? HTTPURLResponse else {
             return .failure(.init(title: title, message: "\(msHostLabel(store)) could not be reached. Check that it is online, then try again."))
@@ -392,7 +392,7 @@ final class MobileThreadB1Clone {
 
     func refresh(_ store: FondationStoreViewModel, projectId: String) async {
         let url = store.baseURL.appendingPathComponent("api/projects/\(projectId)/clone")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
         status[projectId] = try? JSONDecoder().decode(MobileThreadB1CloneStatus?.self, from: d) ?? nil
     }
 
@@ -400,7 +400,7 @@ final class MobileThreadB1Clone {
     func post(_ store: FondationStoreViewModel, _ path: String) async -> String?? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent(path))
         req.httpMethod = "POST"
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let http = r as? HTTPURLResponse else { return .some(nil) }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else { return .some(nil) }
         if (200..<300).contains(http.statusCode) { return nil }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return .some(text.isEmpty ? nil : text)

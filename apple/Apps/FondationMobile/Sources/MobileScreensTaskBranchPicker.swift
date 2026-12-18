@@ -107,7 +107,7 @@ struct MobileScreensTaskBranchPicker: View {
         error = nil
         if UserDefaults.standard.string(forKey: "FONDATION_BRANCHES_SLOW") == "1" { try? await Task.sleep(for: .seconds(4)) }
         let url = store.baseURL.appendingPathComponent("api/projects/\(project.id)/git/refs")
-        guard let (d, r) = try? await URLSession.shared.data(from: url) else { error = "Could not reach the environment."; return }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url) else { error = "Could not reach the environment."; return }
         guard (r as? HTTPURLResponse)?.statusCode == 200 else {
             let t = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             error = t.isEmpty ? "Could not load branches." : t

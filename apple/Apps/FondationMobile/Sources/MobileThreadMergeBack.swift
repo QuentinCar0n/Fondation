@@ -42,7 +42,7 @@ final class MobileThreadMergeBackStore {
 
     func refresh(_ store: FondationStoreViewModel, threadId: String, projectId: String?) async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/merge-back")
-        if let (data, resp) = try? await URLSession.shared.data(from: url),
+        if let (data, resp) = try? await DaemonClient.shared.data(from: url),
            (resp as? HTTPURLResponse)?.statusCode == 200,
            let info = try? JSONDecoder().decode(MobileMergeBackInfo.self, from: data), infos[threadId] != info {
             infos[threadId] = info
@@ -50,7 +50,7 @@ final class MobileThreadMergeBackStore {
         guard let projectId else { return }
         struct Repo: Decodable { let relative_path: String }
         let rurl = store.baseURL.appendingPathComponent("api/projects/\(projectId)/repositories")
-        guard let (data, resp) = try? await URLSession.shared.data(from: rurl),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: rurl),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let repos = try? JSONDecoder().decode([Repo].self, from: data) else { return }
         let rootIsRepo = repos.contains { $0.relative_path == "." }
@@ -68,7 +68,7 @@ final class MobileThreadMergeBackStore {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["run_id": info.runId ?? ""])
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         guard ((result?.1 as? HTTPURLResponse)?.statusCode ?? 0) == 200 else {
             let text = result.flatMap { String(data: $0.0, encoding: .utf8) }?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

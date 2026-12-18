@@ -26,7 +26,7 @@ final class MobileThreadBRemoteAgents {
     func refresh(store: FondationStoreViewModel, threadId: String) async {
         struct Body: Decodable { let agents: [MobileThreadBRemoteAgent] }
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/remote-agents")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase

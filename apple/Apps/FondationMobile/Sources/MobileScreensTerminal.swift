@@ -602,7 +602,7 @@ struct MobileScreensTerminalScreen: View {
     }
 
     private func listSessions() async -> [String] {
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/terminals")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/terminals")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let ids = try? JSONDecoder().decode([String].self, from: d) else { return sessions }
         return ids.filter { $0.hasPrefix(prefix) }.sorted { a, b in
@@ -842,7 +842,7 @@ enum MobileTerminalAccess: Equatable {
         #endif
         struct R: Decodable { let scopes: [String] }
         let data: Data, resp: URLResponse
-        do { (data, resp) = try await URLSession.shared.data(from: base.appendingPathComponent("api/connection/scopes")) } catch {
+        do { (data, resp) = try await DaemonClient.shared.data(from: base.appendingPathComponent("api/connection/scopes")) } catch {
             return .failed(FondationErrorText.describe(error))
         }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0

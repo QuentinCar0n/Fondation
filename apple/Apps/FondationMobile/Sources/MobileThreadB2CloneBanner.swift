@@ -89,7 +89,7 @@ struct MobileThreadB2CloneBanner: View {
 
     private func refresh(_ projectId: String) async {
         let url = store.baseURL.appendingPathComponent("api/projects/\(projectId)/clone")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 else { return }
         let s = try? JSONDecoder().decode(MobileThreadB2CloneStatus?.self, from: d)
         if s != status { status = s ?? nil }
     }
@@ -98,7 +98,7 @@ struct MobileThreadB2CloneBanner: View {
         guard let projectId else { return }
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/projects/\(projectId)/clone/\(verb)"))
         req.httpMethod = "POST"
-        let res = try? await URLSession.shared.data(for: req)
+        let res = try? await DaemonClient.shared.data(for: req)
         let code = (res?.1 as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(code) {
             let text = res.flatMap { String(data: $0.0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -58,7 +58,7 @@ final class MobileWidgetPublisher {
     func refreshLimits(_ store: FondationStoreViewModel) async {
         guard Date().timeIntervalSince(lastLimits) >= 5 * 60 else { return }
         lastLimits = .now
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(WidgetLimitsReport.self, from: d) else { return }
         limits = Self.usage(report.pools)

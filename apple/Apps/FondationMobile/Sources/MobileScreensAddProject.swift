@@ -26,7 +26,7 @@ enum MobileAddProjectAPI {
     static func browse(_ base: URL, path: String?) async -> MobileBrowseListing? {
         var c = URLComponents(url: base.appendingPathComponent("api/sources/browse"), resolvingAgainstBaseURL: false)
         if let path { c?.queryItems = [URLQueryItem(name: "path", value: path)] }
-        guard let u = c?.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let u = c?.url, let (d, r) = try? await DaemonClient.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(MobileBrowseListing.self, from: d)
     }
 
@@ -37,7 +37,7 @@ enum MobileAddProjectAPI {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 620
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else { return (nil, "Could not reach the environment.") }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return (nil, "Could not reach the environment.") }
         if (r as? HTTPURLResponse)?.statusCode == 200, let p = try? JSONDecoder().decode(MobileAddedProject.self, from: d) { return (p.project_id, nil) }
         return (nil, String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Request failed.")
     }
@@ -48,7 +48,7 @@ enum MobileAddProjectAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": projectId])
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else { return "Could not reach the environment." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the environment." }
         if (r as? HTTPURLResponse)?.statusCode == 200 { return nil }
         return String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Request failed."
     }
@@ -59,7 +59,7 @@ enum MobileAddProjectAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["mode": mode, "path": path])
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else { return "Could not reach the environment." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the environment." }
         if (r as? HTTPURLResponse)?.statusCode == 200 { return nil }
         return String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Could not change the workspace."
     }
@@ -67,7 +67,7 @@ enum MobileAddProjectAPI {
     static func ghAvailable(_ base: URL) async -> Bool {
         var c = URLComponents(url: base.appendingPathComponent("api/sources/github-repos"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "limit", value: "1")]
-        guard let u = c?.url, let (_, r) = try? await URLSession.shared.data(from: u) else { return false }
+        guard let u = c?.url, let (_, r) = try? await DaemonClient.shared.data(from: u) else { return false }
         return (r as? HTTPURLResponse)?.statusCode == 200
     }
 
@@ -79,7 +79,7 @@ enum MobileAddProjectAPI {
     static func lookupGitHub(_ base: URL, repo: String) async -> Result<GitHubRepository, LookupError> {
         var c = URLComponents(url: base.appendingPathComponent("api/sources/github-repo"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "repo", value: repo)]
-        guard let u = c?.url, let (d, r) = try? await URLSession.shared.data(from: u) else {
+        guard let u = c?.url, let (d, r) = try? await DaemonClient.shared.data(from: u) else {
             return .failure(LookupError(text: "Could not reach the environment."))
         }
         if (r as? HTTPURLResponse)?.statusCode == 200, let v = try? JSONDecoder().decode(GitHubRepository.self, from: d) { return .success(v) }
@@ -638,7 +638,7 @@ enum MobileScreensThreadMove {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": projectId])
         req.timeoutInterval = 20
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let http = r as? HTTPURLResponse else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else {
             return "Could not move the thread."
         }
         if (200..<300).contains(http.statusCode) { return nil }

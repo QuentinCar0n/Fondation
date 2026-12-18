@@ -112,12 +112,12 @@ struct MobilePRAppAccessNotice: View {
     private func load() async {
         guard host.lowercased().contains("github"), !repository.isEmpty else { return }
         let base = store.baseURL
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/github-app")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/github-app")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(GitHubAppStatus.self, from: d), s.signedIn else { return }
         var c = URLComponents(url: base.appendingPathComponent("api/github-app/reach"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "repository", value: repository)]
-        guard let url = c?.url, let (rd, rr) = try? await URLSession.shared.data(from: url),
+        guard let url = c?.url, let (rd, rr) = try? await DaemonClient.shared.data(from: url),
               (rr as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: rd) as? [String: Any] else { return }
         status = s
@@ -148,13 +148,13 @@ struct MobileAppAccessSuggestion: Identifiable, Equatable {
 
     static func check(_ base: URL, remote: String) async -> MobileAppAccessSuggestion? {
         guard let repo = repository(fromRemote: remote),
-              let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/github-app")),
+              let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/github-app")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(GitHubAppStatus.self, from: d), s.signedIn,
               let install = s.installUrl.flatMap(URL.init(string:)) else { return nil }
         var c = URLComponents(url: base.appendingPathComponent("api/github-app/reach"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "repository", value: repo)]
-        guard let url = c?.url, let (rd, rr) = try? await URLSession.shared.data(from: url),
+        guard let url = c?.url, let (rd, rr) = try? await DaemonClient.shared.data(from: url),
               (rr as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: rd) as? [String: Any],
               (obj["reach"] as? String) == "not-covered" else { return nil }

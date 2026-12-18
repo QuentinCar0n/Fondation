@@ -258,7 +258,7 @@ final class MobileBotActivity {
     private static func pageWithRaw(base: URL, threadId: String) async -> (TimelinePage, [[String: Any]])? {
         var req = URLRequest(url: base.appendingPathComponent("api/threads/\(threadId)"))
         req.timeoutInterval = requestTimeout
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let page = try? JSONDecoder().decode(TimelinePage.self, from: data) else { return nil }
         let raw = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["items"] as? [[String: Any]] ?? []
@@ -273,7 +273,7 @@ final class MobileBotActivity {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode else { return false }
         return (200..<300).contains(code)
     }

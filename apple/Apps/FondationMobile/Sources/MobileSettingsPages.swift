@@ -610,7 +610,7 @@ struct MSSourceControlDiscovery: Decodable {
     static func fetch(_ base: URL) async -> MSSourceControlDiscovery? {
         var req = URLRequest(url: base.appendingPathComponent("api/source-control/discovery"))
         req.timeoutInterval = 20
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(MSSourceControlDiscovery.self, from: data)
     }
 }

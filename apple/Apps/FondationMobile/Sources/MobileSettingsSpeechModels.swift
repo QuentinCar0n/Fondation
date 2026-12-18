@@ -66,7 +66,7 @@ final class MSEnvSpeech {
         guard store.isConnected else { status = .unsupported("Not available on this environment"); return }
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/speech/models"))
         req.timeoutInterval = 10
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else {
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else {
             status = .ready; failed = true; return
         }
         if http.statusCode == 404 { status = .unsupported("Not available on this environment"); return }
@@ -138,7 +138,7 @@ final class MSEnvSpeech {
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/speech/models/\(m.id)"))
             req.httpMethod = "DELETE"
             req.timeoutInterval = 15
-            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
             if !ok { error = "Could not delete the model" }
             await load(store)
         }
@@ -174,7 +174,7 @@ final class MSEnvSpeech {
             var req = URLRequest(url: store.baseURL.appendingPathComponent(path))
             req.httpMethod = "POST"
             req.timeoutInterval = 15
-            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
             if !ok { error = failure; return }
             await load(store)
         }

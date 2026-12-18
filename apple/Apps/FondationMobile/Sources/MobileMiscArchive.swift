@@ -203,7 +203,7 @@ struct MobileArchivedThreadsScreen: View {
             return
         }
         do {
-            let (_, resp) = try await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads/archived"))
+            let (_, resp) = try await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads/archived"))
             if let http = resp as? HTTPURLResponse, http.statusCode >= 400 {
                 loadError = "\(envLabel): HTTP \(http.statusCode)"
                 return

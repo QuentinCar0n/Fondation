@@ -24,7 +24,7 @@ final class MobileThreadARepositoryPins {
 
     func loadTracked(store: FondationStoreViewModel, projectId: String) async {
         let url = store.baseURL.appendingPathComponent("api/projects/\(projectId)/repositories")
-        if let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
+        if let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
            let list = try? JSONDecoder().decode([MobileThreadARepository].self, from: d) {
             tracked[projectId] = list
         }

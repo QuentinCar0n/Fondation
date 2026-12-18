@@ -40,7 +40,7 @@ final class MobileScreensRepositoriesModel {
             try? await Task.sleep(for: .seconds(n)) // test : "Loading repositories…"
         }
         let base = store.baseURL
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/projects/\(projectId)/repositories")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/projects/\(projectId)/repositories")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let list = try? JSONDecoder().decode([MSProjectRepo].self, from: d) else {
             failed = true
@@ -48,7 +48,7 @@ final class MobileScreensRepositoriesModel {
             return
         }
         struct Choice: Decodable { let repositories: [String]? }
-        if let (cd, cr) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/projects/\(projectId)/worktree-repositories")),
+        if let (cd, cr) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/projects/\(projectId)/worktree-repositories")),
            (cr as? HTTPURLResponse)?.statusCode == 200, let c = try? JSONDecoder().decode(Choice.self, from: cd) {
             saved = c.repositories
         }

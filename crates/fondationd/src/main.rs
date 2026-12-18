@@ -724,6 +724,8 @@ async fn async_main() {
             // just-moved folder and the turn failed ("Can't access working directory").
             fondation_remote::worktree_migration::migrate_legacy_worktrees(&rt);
             fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
+            // SEC2: provider variable values an older build kept in clear move to the Keychain.
+            fondation_remote::secret_providers::env_values::migrate_clear_values(&rt.store);
             // SIGTERM and SIGINT run the clean shutdown below, not the browser's exit handler.
             fondation_remote::restart_resume::claim_exit_signals();
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;

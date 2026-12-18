@@ -447,12 +447,7 @@ pub async fn generate(
     }) else {
         return Ok(None);
     };
-    let (env, _) = crate::secret_providers::provider_env(
-        |k| rt.store.get_kv(k).ok().flatten(),
-        &target.instance_id,
-        crate::device_connectors::password_sources::find_op().as_deref(),
-    )
-    .await;
+    let (env, _) = crate::secret_providers::provider_env_of(rt, &target.instance_id).await;
     let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
     let cmd = command_for(
         &target,

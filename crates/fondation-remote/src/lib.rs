@@ -81,7 +81,7 @@ pub(crate) mod review_guide;
 pub mod schedule_options;
 pub(crate) mod scm_discovery;
 pub(crate) mod screens_extras;
-pub(crate) mod secret_providers;
+pub mod secret_providers;
 pub(crate) mod secret_requests;
 pub mod self_update;
 pub(crate) mod settings_extras;
@@ -3447,7 +3447,8 @@ async fn api_get_kv(
         return Ok(Json(managed));
     }
     match stored {
-        Ok(Some(v)) => Ok(Json(v)),
+        // SEC2: provider variable values are masked, never served.
+        Ok(Some(v)) => Ok(Json(secret_providers::env_values::masked(&key, v))),
         Ok(None) => Err((StatusCode::NOT_FOUND, format!("no value for {key}"))),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
@@ -3470,10 +3471,7 @@ async fn api_put_kv(
     if let Some(reason) = bots_glue::kv_token_refusal(&rt, &key) {
         return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
-    rt.store
-        .put_kv(&key, &value, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(value))
+    Ok(Json(secret_providers::put_kv(&rt, &key, value)?))
 }
 
 async fn api_delete_kv(
@@ -3489,6 +3487,7 @@ async fn api_delete_kv(
     if let Some(reason) = bots_glue::kv_token_refusal(&rt, &key) {
         return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
+    secret_providers::forget_kv(&rt, &key);
     rt.store
         .delete_kv(&key)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

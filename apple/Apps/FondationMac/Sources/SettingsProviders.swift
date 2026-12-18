@@ -97,6 +97,11 @@ struct ProvidersSettingsPage: View {
         var value: String
         /// Valeur lue depuis un fournisseur de secrets (secret_providers.rs), sinon `value`.
         var secret: SecretRefW3? = nil
+        /// Texte en clair (chemin, URL) : le démon garde la valeur dans la ligne et la renvoie.
+        var plain: Bool? = nil
+        /// Valeur rangée par le démon dans le trousseau (SEC2) : `value` vaut le masque, et le
+        /// renvoyer telle quelle garde la valeur enregistrée.
+        var stored: Bool? = nil
     }
 
     private var envName: String { store.shell?.environment.name ?? "This Mac" }
@@ -500,7 +505,7 @@ struct ProvidersSettingsPage: View {
         }) {
             if envVars.isEmpty { SRow("No variables", "") }
             ForEach($envVars) { $v in
-                ProviderEnvVarRow(instanceId: p.instanceId, name: $v.name, value: $v.value, secret: $v.secret, baseURL: store.baseURL, onSave: { saveEnv(p) }) {
+                ProviderEnvVarRow(instanceId: p.instanceId, name: $v.name, value: $v.value, secret: $v.secret, stored: v.stored == true, baseURL: store.baseURL, onSave: { saveEnv(p) }) {
                     envVars.removeAll { $0.id == v.id }; saveEnv(p)
                 }
             }
@@ -577,9 +582,13 @@ struct ProvidersSettingsPage: View {
     }
 
     private func envField(_ name: String, placeholder: String, _ p: ProviderInstanceStatus) -> some View {
-        SCommitField(placeholder: placeholder, value: envVars.first(where: { $0.name == name })?.value ?? "", width: 260, mono: true) { v in
+        // Chemins en clair (`plain`) ; une valeur déjà rangée dans le trousseau n'est pas réaffichée.
+        let stored = envVars.first(where: { $0.name == name })?.stored == true
+        return SCommitField(placeholder: stored ? "Saved, hidden. Enter a new value to replace it" : placeholder,
+                            value: stored ? "" : envVars.first(where: { $0.name == name })?.value ?? "", width: 260, mono: true) { v in
+            if v.isEmpty && stored { return }
             envVars.removeAll { $0.name == name }
-            if !v.isEmpty { envVars.append(EnvVar(name: name, value: v)) }
+            if !v.isEmpty { envVars.append(EnvVar(name: name, value: v, plain: true)) }
             saveEnv(p)
         }
     }
@@ -680,7 +689,15 @@ struct ProvidersSettingsPage: View {
     }
 
     private func saveEnv(_ p: ProviderInstanceStatus) {
-        let list = envVars.filter { !$0.name.isEmpty }
+        // Les lignes cochées « en clair » (ProviderEnvVarRow) le disent au démon ; les autres
+        // valeurs vont au trousseau et ne sont plus jamais renvoyées (SEC2).
+        let plainNames = Set((UserDefaults.standard.string(forKey: "pref.provider.plainVars.\(p.instanceId)") ?? "")
+            .split(separator: ",").map(String.init))
+        let list = envVars.filter { !$0.name.isEmpty }.map { v in
+            var v = v
+            if v.plain != true { v.plain = plainNames.contains(v.name) ? true : nil }
+            return v
+        }
         MacKV.write(store, "provider-env.\(p.instanceId)", list)
     }
 

@@ -2,8 +2,10 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Menu bar extra of the bots (SPEC 8.1 and 4.2): Fondation icon, one row per bot with its
-/// status word (design v4: "Needs you", "Working", "Sleeping", "Paused"), who holds the screen, "Stop all" or "Resume", and "New bot…". Shown once a bot
+/// Menu bar extra of the bots (SPEC 8.1 and 4.2, design review BOT-6): the Fondation mark, with an
+/// amber dot when a bot needs you, a slow pulse while one works, and a stop symbol when all are
+/// stopped. One submenu per bot (face, name, status word: Open, Today, Screen, Journal, Pause),
+/// who holds the screen, "Stop All Bots" with the global shortcut, "New Bot…". Shown once a bot
 /// exists (or while bots are stopped), like the sidebar's Bots section.
 struct BotsMenuBarExtra: Scene {
     @Bindable var store: FondationStoreViewModel
@@ -13,11 +15,39 @@ struct BotsMenuBarExtra: Scene {
         MenuBarExtra(isInserted: .constant(shown)) {
             BotsMenuBarContent(store: store)
         } label: {
-            // Stopped: a stop symbol in place of the mark, so the state shows without opening the menu.
-            Image(nsImage: store.botsStopped ? BotsMenuBarContent.stoppedIcon : BotsMenuBarContent.icon)
-                .accessibilityLabel(store.botsStopped ? "Fondation bots, all stopped" : "Fondation bots")
+            BotsMenuBarIcon(store: store)
         }
         .menuBarExtraStyle(.menu)
+    }
+}
+
+/// The status item's icon. The pulse alternates opacity 1 and 0.6 every 1.2 s, and stays still
+/// with Reduce Motion.
+struct BotsMenuBarIcon: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var dim = false
+
+    private var words: [BotStatusWord] { store.bots.map { MacBotStatus.word($0, store: store) } }
+
+    var body: some View {
+        let waiting = words.contains(.needsYou)
+        let working = !store.botsStopped && words.contains(.working)
+        let image: NSImage = store.botsStopped ? BotsMenuBarContent.stoppedIcon
+            : waiting ? BotsMenuBarContent.waitingIcon
+            : (working && dim) ? BotsMenuBarContent.dimIcon : BotsMenuBarContent.icon
+        Image(nsImage: image)
+            .accessibilityLabel(store.botsStopped ? "Fondation bots, all stopped"
+                                : waiting ? "Fondation bots, a bot needs you"
+                                : working ? "Fondation bots, working" : "Fondation bots")
+            .task(id: working && !waiting) {
+                dim = false
+                guard working, !waiting, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1.2))
+                    if Task.isCancelled { break }
+                    dim.toggle()
+                }
+            }
     }
 }
 
@@ -29,26 +59,25 @@ struct BotsMenuBarContent: View {
     var body: some View {
         if store.botsStopped {
             Text("All bots are stopped")
+            Divider()
         }
-        Text(Self.screenLine(holder: store.botScreenHolder, bots: store.bots))
-        Divider()
         ForEach(store.bots) { bot in
-            Button(Self.row(bot, word: MacBotStatus.word(bot, store: store))) {
-                BotsRouter.shared.request(.openBot(bot.id), openWindow: openWindow)
+            Menu { BotSubmenuItems(store: store, bot: bot) } label: {
+                BotMenuLabel(bot: bot, word: MacBotStatus.word(bot, store: store))
             }
         }
         Divider()
+        Text(Self.screenLine(holder: store.botScreenHolder, bots: store.bots))
+        Divider()
         if store.botsStopped {
-            Button("Resume") { Task { await store.resumeAllBots() } }
+            Button("Resume All Bots") { BotMenuActions.resumeAll(store: store) }
         } else {
-            // Same path as the stop shortcut: this Mac's daemon first, then the connected one.
-            Button("Stop all") { Task { await BotsStopHotkey.shared.stopAll(connected: store) } }
-        }
-        if let registered = hotkey.registered {
-            Text("Stop shortcut: \(registered.display)")
+            // The global stop shortcut shows as the item's shortcut.
+            Button("Stop All Bots") { BotMenuActions.stopAll(store: store) }
+                .keyboardShortcut(BotMenuActions.stopShortcut(hotkey.registered))
         }
         Divider()
-        Button("New bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
+        Button("New Bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
         Button("Open Fondation") { BotsRouter.shared.request(nil, openWindow: openWindow) }
     }
 
@@ -72,6 +101,42 @@ struct BotsMenuBarContent: View {
         let image = (source.copy() as? NSImage) ?? source
         image.size = NSSize(width: 18, height: 18)
         image.isTemplate = true
+        return image
+    }()
+
+    /// The mark at 0.6 opacity: the low step of the working pulse.
+    static let dimIcon: NSImage = {
+        let image = NSImage(size: icon.size, flipped: false) { rect in
+            icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.6)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
+    /// The mark in the menu bar's text color with a 5 pt amber dot at the top right: a bot needs you.
+    /// Drawn at display time, so the mark follows the menu bar's appearance.
+    static let waitingIcon: NSImage = {
+        let image = NSImage(size: icon.size, flipped: false) { rect in
+            let mark = NSImage(size: rect.size, flipped: false) { r in
+                icon.draw(in: r)
+                NSColor.labelColor.set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            mark.draw(in: rect)
+            let d: CGFloat = 5
+            let dot = NSRect(x: rect.maxX - d, y: rect.maxY - d, width: d, height: d)
+            // A 1 pt gap around the dot, cut out of the mark.
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1, dy: -1)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor(FTone.needsYou.color).set()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Fondation bots, a bot needs you"
         return image
     }()
 

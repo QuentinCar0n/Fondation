@@ -414,7 +414,7 @@ struct MobileThreadGitMenuItems: View {
             if let b = store.selectedThread?.branch {
                 Button {} label: {
                     Label(MobileGitLogic.compactBranch(b), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    Text("Repository worktrees")
+                    Text("Switch branch or worktree")
                 }
             }
         } else {
@@ -457,7 +457,7 @@ struct MobileThreadGitMenuItems: View {
         return Button(action: onReview) {
             Label("Review changes", systemImage: "text.bubble")
             Text(isDraft ? "Available after the first message"
-                 : s.isRepo && !shape.repositoriesOnly ? "Turn diffs and worktree changes" : "Turn diffs")
+                 : "See what the agent changed")
         }
         .disabled(!(s.isRepo || shape.repositoriesOnly) || isDraft)
         .accessibilityIdentifier("fd.diff.open") // E2E contract

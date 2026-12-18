@@ -132,10 +132,9 @@ export class IOSDriver {
   foreground() { return this.cmd({ op: "foreground" }); }
   terminate() { return this.cmd({ op: "terminate" }); }
   launch(args = [], env = {}) { return this.cmd({ op: "launch", args, env }); }
-  openURL(url) {
-    if (!this.device) { try { simctl("openurl", SIMULATOR, url); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }
-    return this.cmd({ op: "openURL", url });
-  }
+  /// Through the command server (`XCUIApplication.open`), never `simctl openurl`: other Fondation
+  /// builds on the simulator also claim fondation://, and simctl hands the link to any of them.
+  openURL(url) { return this.cmd({ op: "openURL", url }); }
   async choose(target, option) {
     const r = await this.tap(target);
     if (!r.ok) return r;

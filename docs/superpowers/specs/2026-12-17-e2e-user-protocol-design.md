@@ -214,7 +214,7 @@ checks:
 
 - `mac` / `ios` / `both` : `press`, `tap`, `type` (+ `text`), `key`, `choose` (avec `press`), `visible`, `gone`, `count` (+ `equals`), `value` (+ `equals`), `screenshot`, `swipe` (+ `on`), `background`, `foreground`, `terminate`, `launch` (arguments iOS ou `env` Mac), `openURL`, `rotate`, `allow_notifications` (iOS), `notification`, `esc`. Options : `timeout_ms`, `sla_ms`, `optional`.
 - `wait: { daemon: <expr> }`, `check: { daemon: <expr>, blocking }`, `let: { nom: <expr> }`.
-- `daemon` : `create_thread`, `send`, `dispatch`, `settle`, `respond_approval`, `pair`, `restart`, `get`, `post`, `find_thread`, `second_daemon`, `seed_turns`.
+- `daemon` : `create_thread`, `send`, `dispatch`, `settle`, `respond_approval`, `pair`, `wait_paired` (le démon liste un client appairé de ce libellé, `GET /api/pair/clients`), `restart`, `get`, `post`, `find_thread`, `second_daemon`, `seed_turns`. `on: <nom>` vise le démon lancé par `second_daemon` (`as: <nom>`).
 - `race` (actions parallèles avec `delay_ms`), `net: { cut_ms }`, `write`, `sh`, `script`, `simulator` (`content_size`, `appearance`), `audit`, `memory`, `sleep`, `set`, `note`, et `teardown`.
 
 Expressions d'oracle : `thread`, `items`, `run.state`, `approval`, `question`, `shell`, `vars`, et `count(items where <expr>)` où `kind` est le type d'élément. `sla_ms` mesure le temps depuis la dernière action jusqu'à l'apparition sur l'autre appareil.

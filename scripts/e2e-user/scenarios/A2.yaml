@@ -4,13 +4,14 @@ persona: P1
 lane: [nightly]
 mode: pairing
 steps:
-  - mac: { launch: true, env: { FONDATION_SETTINGS_PAGE: "about", FONDATION_SETTINGS_SHEET: "pairing" } }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "about", FONDATION_SETTINGS_SHEET: "pairing" } }
   - mac: { visible: "fd.settings.pairing.uri", timeout_ms: 8000 }
   - daemon: { pair: { scopes: "all", label: "e2e-iphone" }, as: link }
   - ios: { openURL: "${link.uri}" }
-  - ios: { visible: "fd.sidebar.thread.${seed.markdown}", timeout_ms: 15000 }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - check: { daemon: "shell.active_threads.length >= 9" }
-  - mac: { launch: true, env: { FONDATION_SETTINGS_PAGE: "access", FONDATION_SETTINGS_SHEET: "1" } }
+  # Settings > About lists the paired devices under "Mobile app" (simple mode too).
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "about" } }
   - mac: { visible: "e2e-iphone", timeout_ms: 8000 }
   - both: { screenshot: "A2-paired" }
 teardown:

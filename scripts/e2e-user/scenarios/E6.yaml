@@ -6,5 +6,21 @@ mode: pairing
 devices: [ios]
 steps:
   - daemon: { second_daemon: { offset: 10, seed: true }, as: other }
-  - note: "Appairer le second daemon demande l'appairage réel (voie nocturne)."
-  - ios: { visible: "fd.sidebar.thread.${seed.markdown}", timeout_ms: 10000 }
+  # Un fil propre au second Mac : les deux démons ont le même jeu de données (mêmes ids).
+  - daemon: { on: other, create_thread: { id: "thr_e6_${uid}", title: "Second Mac ${uid}" }, as: otherThread }
+  - daemon: { on: other, pair: { scopes: "all", label: "e2e-second" }, as: link2 }
+  - ios: { launch: [] }
+  - ios: { openURL: "${link2.uri}" }
+  - daemon: { on: other, wait_paired: "e2e-second" }
+  - ios: { visible: "fd.sidebar.thread.${otherThread}", timeout_ms: 15000 }
+  - ios: { screenshot: "E6-second-mac" }
+  # Retour au premier Mac par son propre lien : chaque démon garde son jeton client.
+  - daemon: { pair: { scopes: "all", label: "e2e-first" }, as: link1 }
+  - ios: { openURL: "${link1.uri}" }
+  - daemon: { wait_paired: "e2e-first" }
+  # Relance à froid : l'app reprend le premier Mac avec son jeton (la liste, cachée sous l'écran
+  # « New chat », gardait ses anciennes cellules dans l'arbre d'accessibilité).
+  - ios: { launch: [] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - ios: { gone: "fd.sidebar.thread.${otherThread}", timeout_ms: 5000 }
+  - ios: { screenshot: "E6-first-mac" }

@@ -1359,7 +1359,7 @@ struct MobileShellView: View {
             promptText = ""
             pendingAttachments = []
             composerFocused = false
-            let mode = permission == "full_access" ? "full_access" : (permission == "supervised" ? "supervised" : parent.runtimeMode)
+            let mode = RuntimeModes.validated(permission)
             let plan = sendPlan(threadId: parent.id, threadProvider: parent.providerInstanceId)
             Task {
                 if let f = await MobileThreadBSideChat.start(store: store, parent: parent, question: parsed.argument, attachments: files,
@@ -1429,7 +1429,8 @@ struct MobileShellView: View {
         composerExpanded = false
         composerFocused = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let mode = permission == "full_access" ? "full_access" : (permission == "supervised" ? "supervised" : "auto")
+        // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
+        let mode = RuntimeModes.validated(permission)
         if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
             // Tour en cours : Queue (après le tour) ou Steer now (réoriente l'agent), comme T3.
             let action = followUp ?? MobileFollowUp(rawValue: followUpSetting) ?? .queue

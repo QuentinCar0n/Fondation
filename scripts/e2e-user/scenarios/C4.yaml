@@ -10,5 +10,6 @@ steps:
   - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
   - ios: { type: "fd.composer.field", text: "Do not push, open a PR instead" }
   - ios: { tap: "fd.composer.send" }
-  - wait: { daemon: "approval.decision && approval.decision.startsWith('decline')", timeout_ms: 5000 }
+  # A refusal is serialized as { deny: { feedback } } (fondation-protocol ApprovalDecision).
+  - wait: { daemon: "approval.decision?.deny?.feedback === 'Do not push, open a PR instead'", timeout_ms: 5000 }
   - mac: { visible: "Do not push, open a PR instead", sla_ms: 1500 }

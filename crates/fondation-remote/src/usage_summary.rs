@@ -209,7 +209,9 @@ pub async fn agent_usage(
     let home_s = home.to_string_lossy().into_owned();
     let k = key(store.data_dir(), &home_s, days, prices, tz);
     let since = since_ms_for(days, tz);
-    let (cached, start) = {
+    // `refreshing` is read under the same lock as the staleness check: read after the spawn,
+    // a fast refresh could already have ended and the stale report would claim to be current.
+    let (cached, start, refreshing) = {
         let mut c = cache().lock();
         ensure_loaded(&mut c, store.data_dir());
         let cached = c.entries.get(&k).cloned();
@@ -217,7 +219,8 @@ pub async fn agent_usage(
             .as_ref()
             .is_none_or(|e| now_ms() - e.generated_ms > FRESH_MS || e.report.since_ms != since);
         let start = stale && (cached.is_some() || progress) && c.inflight.insert(k.clone());
-        (cached, start)
+        let refreshing = start || c.inflight.contains(&k);
+        (cached, start, refreshing)
     };
     if start {
         spawn_refresh(
@@ -229,7 +232,6 @@ pub async fn agent_usage(
             k.clone(),
         );
     }
-    let refreshing = cache().lock().inflight.contains(&k);
     if let Some(e) = cached {
         let mut rep = e.report;
         rep.generated_at_ms = Some(e.generated_ms);

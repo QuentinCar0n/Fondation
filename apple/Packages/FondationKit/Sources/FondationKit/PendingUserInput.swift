@@ -215,7 +215,7 @@ public extension FondationStoreViewModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let envelope: [String: Any] = ["idempotency_key": "k_\(UUID().uuidString)", "command": command]
         req.httpBody = try? JSONSerialization.data(withJSONObject: envelope)
-        guard let (data, resp) = try? await session.data(for: req) else {
+        guard let (data, resp) = try? await daemonData(for: req) else {
             return "The connection to the host was lost."
         }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0

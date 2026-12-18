@@ -120,6 +120,8 @@ public final class FondationStoreViewModel {
     /// Output chunks received since the last write to `commandOutputs`.
     @ObservationIgnored private var commandOutputBuffer = CommandOutputBuffer()
     @ObservationIgnored private var commandOutputFlush: Task<Void, Never>?
+    /// Streaming deltas waiting for their batch (PERF3, WireFrameInbox.swift).
+    @ObservationIgnored let frameCoalescer = WireFrameCoalescer()
     /// T3 thread-command-output : message d'échec du chargement de la sortie, par commande.
     public var commandOutputErrors: [String: String] = [:]
 
@@ -261,8 +263,9 @@ public final class FondationStoreViewModel {
     }
 
     private func writeShellCache(_ snap: ShellSnapshot) {
-        let entry = CachedShell(baseURL: baseURL.absoluteString, snapshot: snap)
-        if let data = try? JSONEncoder().encode(entry) { try? data.write(to: cacheURL, options: ThreadPageCache.writeOptions) }
+        // PERF3: encoded and written off the main thread, at most one write per `ShellCacheWriter.delay`.
+        let entry = CachedShell(baseURL: baseURL.absoluteString, snapshot: snap), url = cacheURL
+        Task { await ShellCacheWriter.shared.schedule(url) { try? JSONEncoder().encode(entry) } }
     }
 
     /// Le démon actif ne répond plus : l'état affiché devient périmé.
@@ -306,6 +309,7 @@ public final class FondationStoreViewModel {
         syncLoopTask?.cancel()
         wsTask?.cancel(with: .goingAway, reason: nil)
         wsTask = nil
+        frameCoalescer.discard()
         startLifecycleObservers()
         markLatency("start")
         syncLoopTask = Task { [weak self] in
@@ -450,6 +454,7 @@ public final class FondationStoreViewModel {
         #elseif canImport(AppKit)
         names.append((NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification))
         #endif
+        lifecycleObservers.append(contentsOf: ShellCacheWriter.observeAppExit())
         for (center, name) in names {
             lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let port = note.userInfo?["port"] as? UInt16
@@ -652,12 +657,11 @@ public final class FondationStoreViewModel {
                 switch message {
                 case .string(let text):
                     wsBytesReceived &+= text.utf8.count
-                    await handleWireFrameJSON(text)
+                    // PERF3: parsed off the main actor; awaited in turn, so frames keep their order.
+                    if let frame = await DecodedWireFrame.decodeOffMain(Data(text.utf8)) { await acceptWireFrame(frame) }
                 case .data(let data):
                     wsBytesReceived &+= data.count
-                    if let text = String(data: data, encoding: .utf8) {
-                        await handleWireFrameJSON(text)
-                    }
+                    if let frame = await DecodedWireFrame.decodeOffMain(data) { await acceptWireFrame(frame) }
                 @unknown default:
                     break
                 }
@@ -684,21 +688,48 @@ public final class FondationStoreViewModel {
         task.cancel(with: .normalClosure, reason: nil)
         // A newer loop may own the stream now (startSync called again): leave its state alone.
         guard self.wsTask === task else { return }
+        flushWireDeltas()
         self.wsTask = nil
         self.isRealtimeStreaming = false
     }
 
-    func handleWireFrameJSON(_ raw: String) async {
-        guard let data = raw.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let payload = obj["payload"] as? [String: Any],
-              let frameType = payload["frame"] as? String else { return }
+    /// Streaming deltas: synchronous, so a batch lands in one main-actor turn.
+    func applyStreamingDelta(_ frame: DecodedWireFrame) {
+        let payload = frame.payload
+        switch frame.type {
+        case "event_delta":
+            guard let ev = frame.event else { return }
+            // A finished command shows all of its output at once, not at the next flush.
+            if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
+               kind["exit_code"] is NSNumber {
+                commandOutputBuffer.finish(cid)
+                if commandOutputBuffer.hasPending { flushCommandOutputs() }
+            }
+            // Perf: the event carries the item; refetch the page only when it cannot be placed.
+            if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
 
-        switch frameType {
+        case "stream_append":
+            if let gap = applyStreamAppend(payload) { requestStreamResync(gap) }
+
+        case "terminal_grid_diff":
+            applyTerminalGridDiff(payload)
+
+        case "command_output_chunk":
+            if let cid = payload["command_id"] as? String,
+               let bytes = payload["data"] as? [Int] {
+                commandOutputBuffer.append(bytes.map { UInt8(clamping: $0) }, to: cid)
+                scheduleCommandOutputFlush()
+            }
+
+        default:
+            break
+        }
+    }
+
+    func applyWireFrame(_ frame: DecodedWireFrame) async {
+        switch frame.type {
         case "shell":
-            if let snapObj = payload["snapshot"],
-               let snapData = try? JSONSerialization.data(withJSONObject: snapObj),
-               let snap = try? JSONDecoder().decode(ShellSnapshot.self, from: snapData) {
+            if let snap = frame.shell {
                 self.shell = shellArrived(snap)
                 self.shellSourceURL = baseURL
                 self.shellIsStale = false
@@ -714,8 +745,7 @@ public final class FondationStoreViewModel {
             }
 
         case "event_delta":
-            guard let ev = payload["event"] as? [String: Any],
-                  let evType = ev["type"] as? String else { return }
+            guard let ev = frame.event, let evType = frame.eventType else { return }
             switch evType {
             case "project_upserted", "project_deleted", "thread_upserted", "thread_deleted":
                 let settled = eventTouchesSettled(evType, ev)
@@ -738,72 +768,14 @@ public final class FondationStoreViewModel {
                     applyTruncation(threadId: tid, from: from)
                     if tid == selectedThreadId || tid == sideChatThreadId { requestRefresh { $0.thread = true; $0.diff = true } }
                 }
-            case "turn_item_upserted":
-                // A finished command shows all of its output at once, not at the next flush.
-                if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
-                   kind["exit_code"] is NSNumber {
-                    commandOutputBuffer.finish(cid)
-                    if commandOutputBuffer.hasPending { flushCommandOutputs() }
-                }
-                // Perf: the event carries the item; refetch the page only when it cannot be placed.
-                if !applyStreamedItem(ev) { requestRefresh { $0.thread = true } }
             case "bot.updated", "bot.journal", "bot.deleted", "bots.stopped", "bots.screen":
                 applyBotEvent(evType, ev)
             default:
                 break
             }
 
-        case "stream_append":
-            if let gap = applyStreamAppend(payload) { requestStreamResync(gap) }
-
-        case "terminal_grid_diff":
-            guard let termId = payload["terminal_id"] as? String,
-                  let cols = payload["cols"] as? Int,
-                  let rows = payload["rows"] as? Int,
-                  let dirty = payload["dirty_rows"] as? [[String: Any]],
-                  // A malformed frame is dropped: UInt16(_) and Array(repeating:count:) trap
-                  // out of range. The daemon bounds terminals to 1000x500.
-                  (1...1000).contains(cols), (1...500).contains(rows) else { return }
-            let curRow = UInt16(clamping: payload["cursor_row"] as? Int ?? 0)
-            let curCol = UInt16(clamping: payload["cursor_col"] as? Int ?? 0)
-            var snap = terminalSnapshots[termId] ?? TerminalSnapshot(
-                terminalId: termId,
-                cols: UInt16(cols),
-                rows: UInt16(rows),
-                cursorRow: curRow,
-                cursorCol: curCol,
-                lines: Array(repeating: "", count: rows)
-            )
-            if snap.lines.count != rows {
-                snap.lines = Array(repeating: "", count: rows)
-            }
-            for rowObj in dirty {
-                if let idx = rowObj["row"] as? Int, let txt = rowObj["text"] as? String, snap.lines.indices.contains(idx) {
-                    snap.lines[idx] = txt
-                }
-            }
-            terminalSnapshots[termId] = TerminalSnapshot(
-                terminalId: termId,
-                cols: UInt16(cols),
-                rows: UInt16(rows),
-                cursorRow: curRow,
-                cursorCol: curCol,
-                lines: snap.lines
-            )
-
         case "terminal_snapshot_data":
-            if let snapObj = payload["snapshot"],
-               let snapData = try? JSONSerialization.data(withJSONObject: snapObj),
-               let snap = try? JSONDecoder().decode(TerminalSnapshot.self, from: snapData) {
-                terminalSnapshots[snap.terminalId] = snap
-            }
-
-        case "command_output_chunk":
-            if let cid = payload["command_id"] as? String,
-               let bytes = payload["data"] as? [Int] {
-                commandOutputBuffer.append(bytes.map { UInt8(clamping: $0) }, to: cid)
-                scheduleCommandOutputFlush()
-            }
+            if let snap = frame.terminalSnapshot { terminalSnapshots[snap.terminalId] = snap }
 
         default:
             break

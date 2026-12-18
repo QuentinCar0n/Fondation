@@ -69,7 +69,7 @@ final class DaemonSpeechModels {
     func load(_ base: URL) async {
         var req = URLRequest(url: base.appendingPathComponent("api/speech/models"))
         req.timeoutInterval = 10
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
               let rows = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["models"] as? [[String: Any]] else {
             failed = true
             return
@@ -102,7 +102,7 @@ final class DaemonSpeechModels {
         var req = URLRequest(url: base.appendingPathComponent("api/speech/models/\(path)"))
         req.httpMethod = method
         req.timeoutInterval = 15
-        let resp = try? await URLSession.shared.data(for: req)
+        let resp = try? await DaemonClient.shared.data(for: req)
         await load(base)
         return (200..<300).contains((resp?.1 as? HTTPURLResponse)?.statusCode ?? 0)
     }

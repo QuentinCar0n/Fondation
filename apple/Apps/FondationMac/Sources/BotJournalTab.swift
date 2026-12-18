@@ -293,7 +293,7 @@ struct BotJournalThumb: View {
             .task(id: url) {
                 guard let url else { return }
                 if let hit = Self.cache.object(forKey: url as NSURL) { image = hit; return }
-                guard let (data, resp) = try? await URLSession.shared.data(from: url),
+                guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
                       (resp as? HTTPURLResponse)?.statusCode == 200, let loaded = NSImage(data: data) else { return }
                 Self.cache.setObject(loaded, forKey: url as NSURL)
                 image = loaded

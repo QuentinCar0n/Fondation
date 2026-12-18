@@ -291,8 +291,7 @@ enum VoiceDaemon {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: json)
         }
-        guard let (d, resp) = try? await URLSession.shared.data(for: r) else { return (0, Data()) }
-        return ((resp as? HTTPURLResponse)?.statusCode ?? 0, d)
+        return await DaemonClient.shared.statusAndData(for: r)
     }
 }
 

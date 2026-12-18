@@ -58,7 +58,7 @@ final class SecretProvidersModel {
         let (code, data) = await W3HTTP.send(base, "api/secret-providers/\(id)", method: "PUT",
                                              json: ["kind": "one_password", "label": label, "account": account])
         if code == 200 { await load(base); return nil }
-        return code == 0 ? "Could not reach the server" : (String(data: data, encoding: .utf8) ?? "Error \(code)")
+        return W3HTTP.failure(code, data)
     }
 
     func remove(_ base: URL, id: String) async -> Bool {
@@ -71,7 +71,7 @@ final class SecretProvidersModel {
     func check(_ base: URL, _ ref: SecretRefW3) async -> String? {
         let (code, data) = await W3HTTP.send(base, "api/secret-providers/check", method: "POST",
                                              json: ["provider": ref.provider, "reference": ref.reference], timeout: 40)
-        guard code == 200 else { return "Could not reach the server" }
+        guard code == 200 else { return W3HTTP.failure(code, data) }
         let o = W3HTTP.object(data)
         return o["status"] as? String == "resolved" ? nil : (o["detail"] as? String ?? "Could not reach the server")
     }

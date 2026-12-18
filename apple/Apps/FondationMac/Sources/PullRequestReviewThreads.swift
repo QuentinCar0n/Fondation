@@ -33,7 +33,7 @@ func prFetchReviewThreads(base: URL, projectId: String, number: UInt64, comments
     var c = URLComponents(url: base.appendingPathComponent("api/activity/projects/\(projectId)/prs/\(number)/review-threads"),
                           resolvingAgainstBaseURL: false)
     c?.queryItems = [URLQueryItem(name: "comments", value: String(comments))]
-    guard let url = c?.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+    guard let url = c?.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
           (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
     return try? JSONDecoder().decode([PrReviewThread].self, from: data)
 }
@@ -43,7 +43,7 @@ private func prPost(_ base: URL, _ path: String, _ body: [String: Any], fallback
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-    guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return fallback }
+    guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else { return fallback }
     if (resp as? HTTPURLResponse)?.statusCode == 200 { return nil }
     return String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? fallback
 }

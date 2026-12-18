@@ -33,7 +33,7 @@ final class MacThreadGoalStore {
 
     func refresh(_ store: FondationStoreViewModel, threadId: String) async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/goal")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let v = try? JSONDecoder().decode(MacGoalView.self, from: data) else { return }
         if views[threadId] != v { views[threadId] = v }
@@ -47,7 +47,7 @@ final class MacThreadGoalStore {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["command": command])
-        let r = try? await URLSession.shared.data(for: req)
+        let r = try? await DaemonClient.shared.data(for: req)
         if ((r?.1 as? HTTPURLResponse)?.statusCode ?? 0) == 200, let d = r?.0, let v = try? JSONDecoder().decode(MacGoalView.self, from: d) {
             views[threadId] = v
             await store.refreshShell()
@@ -141,7 +141,7 @@ struct MacMergeBackButton: View {
 
     private func refresh() async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(thread.id)/merge-back")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
               let i = try? JSONDecoder().decode(MacMergeBackInfo.self, from: d) else { return }
         info = i
     }
@@ -154,7 +154,7 @@ struct MacMergeBackButton: View {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["run_id": i.run_id ?? ""])
-        let r = try? await URLSession.shared.data(for: req)
+        let r = try? await DaemonClient.shared.data(for: req)
         guard ((r?.1 as? HTTPURLResponse)?.statusCode ?? 0) == 200 else {
             ToastCenter.shared.show(.error, "Couldn't merge back", description: r.flatMap { String(data: $0.0, encoding: .utf8) })
             return
@@ -222,7 +222,7 @@ struct MacMissingWorkspaceCard: View {
         checking = true
         defer { checking = false }
         let url = store.baseURL.appendingPathComponent("api/threads/\(thread.id)/workspace")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
               let i = try? JSONDecoder().decode(MacWorkspaceInfo.self, from: d) else { return }
         info = i
     }
@@ -233,7 +233,7 @@ struct MacMissingWorkspaceCard: View {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": pid])
-        let r = try? await URLSession.shared.data(for: req)
+        let r = try? await DaemonClient.shared.data(for: req)
         if ((r?.1 as? HTTPURLResponse)?.statusCode ?? 0) != 200 {
             ToastCenter.shared.show(.error, "Could not change the workspace.")
         }
@@ -293,7 +293,7 @@ struct MacWorkspaceFolderSheet: View {
     private func browse() async {
         var c = URLComponents(url: store.baseURL.appendingPathComponent("api/sources/browse"), resolvingAgainstBaseURL: false)
         if !path.isEmpty { c?.queryItems = [URLQueryItem(name: "path", value: path)] }
-        guard let u = c?.url, let (d, _) = try? await URLSession.shared.data(from: u),
+        guard let u = c?.url, let (d, _) = try? await DaemonClient.shared.data(from: u),
               let l = try? JSONDecoder().decode(MacBrowseListing.self, from: d) else { return }
         listing = l
         if path.isEmpty { path = l.path }
@@ -307,7 +307,7 @@ struct MacWorkspaceFolderSheet: View {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["mode": changeProject ? "project-directory" : "directory",
                                                                    "path": path.trimmingCharacters(in: .whitespaces)])
-        let r = try? await URLSession.shared.data(for: req)
+        let r = try? await DaemonClient.shared.data(for: req)
         guard ((r?.1 as? HTTPURLResponse)?.statusCode ?? 0) == 200 else {
             error = r.flatMap { String(data: $0.0, encoding: .utf8) } ?? "Could not change the workspace."
             return

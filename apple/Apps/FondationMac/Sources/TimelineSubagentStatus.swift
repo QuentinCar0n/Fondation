@@ -75,7 +75,7 @@ final class ThreadArrivals {
         guard !asked.contains(threadId) else { return }
         asked.insert(threadId)
         struct State: Decodable { let arrival: ThreadArrival? }
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let st = try? JSONDecoder().decode(State.self, from: d), let a = st.arrival else { return }
         byThread[threadId] = a
@@ -155,7 +155,7 @@ enum PlanWorkspaceSave {
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             let text = result.flatMap { String(data: $0.0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

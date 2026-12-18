@@ -6,7 +6,8 @@ import SwiftUI
 // commandes `worktreeLayout` du t3.json à approuver (démon : worktree_layout.rs), badges d'action
 // « on settle » / « preview · desktop only », et lancement des actions `runOnSettle` au réglage d'un fil.
 
-/// Requête JSON brute vers le démon (mêmes routes que les apps mobiles).
+/// Requête JSON brute vers le démon (mêmes routes que les apps mobiles), par `DaemonClient` :
+/// jeton, délai et, sur échec de transport, statut 0 avec la raison dans `{"error": ...}`.
 enum W3HTTP {
     static func send(_ base: URL, _ path: String, method: String = "GET", json: Any? = nil, timeout: TimeInterval = 15) async -> (Int, Data) {
         var req = URLRequest(url: base.appendingPathComponent(path))
@@ -16,8 +17,12 @@ enum W3HTTP {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return (0, Data()) }
-        return (http.statusCode, data)
+        return await DaemonClient.shared.statusAndData(for: req)
+    }
+
+    /// Text for a failed answer: why the server could not be reached (status 0) or its error.
+    static func failure(_ code: Int, _ data: Data) -> String {
+        DaemonClient.errorText(data) ?? (code == 0 ? "Could not reach the server" : "HTTP \(code)")
     }
 
     static func object(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:] }
@@ -104,7 +109,7 @@ struct ProjectWorktreeLayoutSection: View {
         let (code, data) = await W3HTTP.send(store.baseURL, "api/projects/\(project.id)/layout-commands")
         if code == 200 { loadError = nil; apply(data) }
         else if code == 404 { commands = [] }
-        else { loadError = code == 0 ? "Could not reach the server" : String(data: data, encoding: .utf8) ?? "HTTP \(code)" }
+        else { loadError = W3HTTP.failure(code, data) }
     }
 
     /// Approuver envoie le texte affiché : un fichier modifié entre-temps n'est pas approuvé à l'aveugle (409).

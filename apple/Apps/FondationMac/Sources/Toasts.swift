@@ -285,7 +285,7 @@ final class SlowRequestWatch {
             let t0 = Date()
             var req = URLRequest(url: base.appendingPathComponent(path))
             req.timeoutInterval = Self.busyTimeout
-            do { _ = try await URLSession.shared.data(for: req) } catch let e as URLError where e.code == .timedOut { timedOut = true } catch {}
+            do { _ = try await DaemonClient.shared.data(for: req) } catch let e as URLError where e.code == .timedOut { timedOut = true } catch {}
             let ms = Date().timeIntervalSince(t0) * 1000
             if ms >= threshold { slow.append(String(format: "GET /%@  %.0f ms", path, ms)) }
         }

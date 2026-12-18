@@ -187,7 +187,7 @@ struct CitationCommentEditor: View {
 
     private static func data(from url: URL) async throws -> Data {
         if url.isFileURL { return try Data(contentsOf: url) }
-        return try await URLSession.shared.data(from: url).0
+        return try await DaemonClient.shared.data(from: url).0
     }
 
     private static func save(from src: URL) {

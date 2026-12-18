@@ -2912,7 +2912,7 @@ struct WorkflowsClient {
         var r = URLRequest(url: base.appendingPathComponent(path))
         r.httpMethod = method
         if let body { r.httpBody = try? JSONSerialization.data(withJSONObject: body); r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        guard let (d, resp) = try? await URLSession.shared.data(for: r) else { return nil }
+        guard let (d, resp) = try? await DaemonClient.shared.data(for: r) else { return nil }
         return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
     func definitions() async -> WfListDTO? {

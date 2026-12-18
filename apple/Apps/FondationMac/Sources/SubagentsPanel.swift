@@ -203,7 +203,7 @@ struct SubagentsPanelView: View {
 
     private func load(_ id: String) async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(id)")
-        if let (data, _) = try? await URLSession.shared.data(from: url) {
+        if let (data, _) = try? await DaemonClient.shared.data(from: url) {
             page = try? JSONDecoder().decode(TimelinePage.self, from: data)
         }
     }

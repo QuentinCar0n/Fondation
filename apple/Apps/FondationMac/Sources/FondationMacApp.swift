@@ -3713,7 +3713,7 @@ struct FondationMacRootView: View {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return (false, "The server did not answer.") }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else { return (false, "The server did not answer.") }
         let ok = (200..<300).contains(http.statusCode)
         return (ok, ok ? nil : String(data: data, encoding: .utf8))
     }

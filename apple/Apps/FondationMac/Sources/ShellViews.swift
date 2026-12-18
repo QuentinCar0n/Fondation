@@ -1008,7 +1008,7 @@ final class SidebarSectionState {
             try? await Task.sleep(for: .milliseconds(400))
             return false
         }
-        guard let (data, resp) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/shell/archived")),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/shell/archived")),
               (resp as? HTTPURLResponse)?.statusCode ?? 500 < 400,
               let list = try? JSONDecoder().decode([ThreadSummary].self, from: data) else { return false }
         store.settledThreads = list

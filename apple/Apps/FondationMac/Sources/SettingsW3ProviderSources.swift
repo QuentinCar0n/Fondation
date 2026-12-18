@@ -154,7 +154,7 @@ struct AddUsageLimitSourceSheet: View {
         if !label.trimmingCharacters(in: .whitespaces).isEmpty { body["label"] = label.trimmingCharacters(in: .whitespaces) }
         if let s = keySecret { body["managementKey"] = ["provider": s.provider, "reference": s.reference] } else { body["managementKey"] = key }
         let (code, data) = await W3HTTP.send(store.baseURL, "api/usage-limit-sources/\(String(id.prefix(64)))", method: "PUT", json: body)
-        if code == 200 { onClose() } else { error = code == 0 ? "Could not reach the server" : String(data: data, encoding: .utf8) }
+        if code == 200 { onClose() } else { error = W3HTTP.failure(code, data) }
     }
 }
 
@@ -211,7 +211,7 @@ struct TextGeneratorsSection: View {
     static func models(_ store: FondationStoreViewModel, baseUrl: String, apiKey: String) async -> Result<[String], TextGeneratorError> {
         let (code, data) = await W3HTTP.send(store.baseURL, "api/text-generators/models", method: "POST",
                                              json: ["baseUrl": baseUrl, "apiKey": apiKey], timeout: 30)
-        guard code == 200 else { return .failure(TextGeneratorError(message: "Could not reach the server")) }
+        guard code == 200 else { return .failure(TextGeneratorError(message: W3HTTP.failure(code, data))) }
         let o = W3HTTP.object(data)
         if let e = o["error"] as? String { return .failure(TextGeneratorError(message: e)) }
         return .success(o["models"] as? [String] ?? [])

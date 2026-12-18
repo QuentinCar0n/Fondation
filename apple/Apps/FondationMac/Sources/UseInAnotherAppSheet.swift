@@ -225,7 +225,7 @@ struct UseInAnotherAppSheet: View {
         defer { pending = false }
         var comps = URLComponents(url: store.baseURL.appendingPathComponent("api/pair/scoped"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "label", value: appName ?? "MCP client"), URLQueryItem(name: "scopes", value: Self.scopes(access))]
-        guard let url = comps?.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let url = comps?.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let c = obj["code"] as? String else {
             codeError = "Could not get a code from \(envName). Try again."

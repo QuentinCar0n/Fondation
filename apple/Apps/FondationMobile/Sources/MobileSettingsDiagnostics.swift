@@ -154,7 +154,7 @@ struct MobileSettingsDiagnostics: View {
         let start = Date()
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/kv/diagnostics.connection-traces"))
         req.timeoutInterval = 10
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         let ms = Int(Date().timeIntervalSince(start) * 1000)
         let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
         let error: String? = result == nil ? "unreachable" : nil

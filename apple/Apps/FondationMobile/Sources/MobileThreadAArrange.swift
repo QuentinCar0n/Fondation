@@ -101,7 +101,7 @@ final class MobileThreadIssueLinks {
     func refresh(baseURL: URL) async {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/thread-links"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "kind", value: "issue")]
-        guard let url = comps?.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let url = comps?.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let links = try? JSONDecoder().decode([Link].self, from: data) else { return }
         var out: [String: [Link]] = [:]
@@ -221,7 +221,7 @@ enum MobileThreadATurnIntoProject {
     static func run(store: FondationStoreViewModel, threadId: String) async -> String? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/shell/threads/\(threadId)/turn-into-project"))
         req.httpMethod = "POST"
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else {
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else {
             return "The environment did not answer."
         }
         await store.refreshShell()

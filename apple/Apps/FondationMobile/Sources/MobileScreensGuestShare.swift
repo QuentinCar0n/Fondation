@@ -148,9 +148,9 @@ struct MobileScreensGuestShareSheet: View {
     }
 
     private func load() async {
-        let thread = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/threads").appendingPathComponent(threadId).appending(queryItems: [URLQueryItem(name: "limit", value: "1")]))
+        let thread = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads").appendingPathComponent(threadId).appending(queryItems: [URLQueryItem(name: "limit", value: "1")]))
         if (thread?.1 as? HTTPURLResponse)?.statusCode != 200 { deleted = true; return }
-        if let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 {
+        if let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200 {
             active = try? JSONDecoder().decode(MobileScreensGuestShare.Share?.self, from: d)
         }
         loaded = true
@@ -168,7 +168,7 @@ struct MobileScreensGuestShareSheet: View {
         req.httpMethod = "POST"
         defer { creating = false }
         guard UserDefaults.standard.string(forKey: "FONDATION_GUEST_FAIL") != "1",
-              let (d, r) = try? await URLSession.shared.data(for: req) else {
+              let (d, r) = try? await DaemonClient.shared.data(for: req) else {
             failed = "Could not create a guest link."
             return
         }

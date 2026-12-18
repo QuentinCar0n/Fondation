@@ -380,7 +380,7 @@ enum MSProviderSignOut {
         var req = URLRequest(url: base.appendingPathComponent("api/providers").appendingPathComponent(instanceId).appendingPathComponent("sign-out"))
         req.httpMethod = "POST"
         req.timeoutInterval = 40
-        let code = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
+        let code = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode ?? 0
         return (200..<300).contains(code)
     }
 }

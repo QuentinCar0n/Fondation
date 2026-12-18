@@ -1710,7 +1710,7 @@ final class MobileThreadGoalIndex {
     private(set) var active: Set<String> = []
 
     func refresh(_ base: URL) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/goals/active")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/goals/active")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let ids = o["thread_ids"] as? [String] else { return }

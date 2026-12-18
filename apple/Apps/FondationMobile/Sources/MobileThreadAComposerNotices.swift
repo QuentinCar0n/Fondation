@@ -68,7 +68,7 @@ final class MobileThreadAComposerState {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["reason": reason])
-            let result = try? await URLSession.shared.data(for: req)
+            let result = try? await DaemonClient.shared.data(for: req)
             let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
             let body = result?.0 ?? Data()
             if code == 200, let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -90,7 +90,7 @@ final class MobileThreadAComposerState {
     /// T3 `openUsageLimits` : panneau si le fournisseur du fil rapporte des limites, sinon alerte.
     func openUsageLimits(store: FondationStoreViewModel, threadId: String) async {
         let driver = Self.driver(for: store.selectedThread?.providerInstanceId, providers: store.providers)
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(Report.self, from: d),
               let pool = report.pools.first(where: { $0.driver == driver }) else {
@@ -297,7 +297,7 @@ final class MobileThreadAManagedLimits {
     }
 
     func load(_ store: FondationStoreViewModel) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/managed-policy")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/managed-policy")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else {
             organization = nil; ceiling = nil; return

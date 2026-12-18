@@ -43,7 +43,7 @@ final class MobileThreadLinks {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/thread-links"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "kind", value: "pr")]
         guard let url = comps?.url,
-              let (data, resp) = try? await URLSession.shared.data(from: url),
+              let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let links = try? JSONDecoder().decode([Link].self, from: data) else { return }
         var out: [String: UInt64] = [:]

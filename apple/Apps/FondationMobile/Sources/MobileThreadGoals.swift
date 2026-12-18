@@ -39,7 +39,7 @@ final class MobileThreadGoalStore {
 
     func refresh(_ store: FondationStoreViewModel, threadId: String) async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/goal")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let v = try? JSONDecoder().decode(MobileThreadGoalView.self, from: data) else { return }
         if views[threadId] != v { views[threadId] = v }
@@ -54,7 +54,7 @@ final class MobileThreadGoalStore {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["command": command])
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code), let data = result?.0,
            let v = try? JSONDecoder().decode(MobileThreadGoalView.self, from: data) {

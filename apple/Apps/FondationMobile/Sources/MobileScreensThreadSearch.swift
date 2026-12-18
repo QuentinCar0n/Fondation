@@ -65,7 +65,7 @@ final class MobileThreadMessageSearch {
         comps?.queryItems = [URLQueryItem(name: "q", value: q)]
         guard let url = comps?.url else { phase = .failed; return }
         do {
-            let (data, resp) = try await URLSession.shared.data(from: url)
+            let (data, resp) = try await DaemonClient.shared.data(from: url)
             guard !Task.isCancelled else { return }
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { phase = .failed; return }
             let hits = try JSONDecoder().decode([SearchHit].self, from: data)

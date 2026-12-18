@@ -165,7 +165,7 @@ struct MobileScreensResetCreditsCard: View {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["account": accountKey])
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         busy = false
         if let (d, r) = result {
             let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -297,7 +297,7 @@ struct MobileScreensUsageLimits: View {
 
     private func load() async {
         do {
-            let (d, r) = try await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits"))
+            let (d, r) = try await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits"))
             let status = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
                 // A failed request is not "no provider reports limits": show the daemon's answer.
@@ -723,7 +723,7 @@ struct MobileScreensChatGptUsageSummary: View {
             }
         }
         .task(id: store.baseURL) {
-            guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
+            guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/usage/limits")),
                   (r as? HTTPURLResponse)?.statusCode == 200,
                   let report = try? JSONDecoder().decode(MobileScreensLimitsReport.self, from: d) else { hasCodex = false; return }
             hasCodex = report.pools.contains { $0.driver == "codex" && $0.accounts.contains { $0.plan != nil } }

@@ -99,7 +99,7 @@ extension MobileTimelineHeader {
         var waits = 0
         while !Task.isCancelled {
             var next: WorktreeSetupSnapshot?
-            if let (data, resp) = try? await URLSession.shared.data(from: url),
+            if let (data, resp) = try? await DaemonClient.shared.data(from: url),
                (resp as? HTTPURLResponse)?.statusCode == 200,
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 next = WorktreeSetupSnapshot(json: obj)

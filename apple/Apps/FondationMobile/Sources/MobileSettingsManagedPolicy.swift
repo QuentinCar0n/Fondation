@@ -57,7 +57,7 @@ final class MSManagedPolicy {
     var policy: MSManagedPolicyDoc?
 
     func load(_ store: FondationStoreViewModel) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/managed-policy")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/managed-policy")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return }
         policy = try? JSONDecoder().decode(MSManagedPolicyDoc.self, from: d)
     }

@@ -82,7 +82,7 @@ final class MobileThreadBMoveModel {
     }
 
     func refresh(_ base: URL, threadId: String) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let s = try? Self.decoder.decode(MobileThreadBMoveState.self, from: d) else { return }
         if states[threadId] != s { states[threadId] = s }
@@ -95,7 +95,7 @@ final class MobileThreadBMoveModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 25
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let http = r as? HTTPURLResponse else { return fallback }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else { return fallback }
         if (200..<300).contains(http.statusCode) { return nil }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return text.isEmpty ? fallback : text
@@ -103,7 +103,7 @@ final class MobileThreadBMoveModel {
 
     func options(_ base: URL, threadId: String) async -> Result<[MobileThreadBMoveOption], MobileThreadBMoveError> {
         struct R: Decodable { let options: [MobileThreadBMoveOption] }
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff/options")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)/handoff/options")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let o = try? Self.decoder.decode(R.self, from: d) else { return .failure(.init(message: "Could not ask linked machines.")) }
         return .success(o.options)

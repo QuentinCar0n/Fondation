@@ -114,7 +114,7 @@ enum MobileThreadBAgents {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req) else { return false }
         return ((resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) }) ?? false
     }
 }
@@ -493,7 +493,7 @@ struct MobileThreadBNativeChildWorkSheet: View {
         defer { pending = false }
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/native-child-work")
         do {
-            let (data, resp) = try await URLSession.shared.data(from: url)
+            let (data, resp) = try await DaemonClient.shared.data(from: url)
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 error = String(data: data, encoding: .utf8) ?? "The host did not answer."
                 return

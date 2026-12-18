@@ -176,7 +176,7 @@ struct MobileScreensLocalPreview: View {
     }
 
     private func readTunnelSetting() async {
-        guard let (d, r) = try? await URLSession.shared.data(from: daemon.appendingPathComponent("api/settings")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: daemon.appendingPathComponent("api/settings")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         if let on = obj["enable_preview_tunnel"] as? Bool { tunnelOff = !on; outdated = false } else { outdated = true }

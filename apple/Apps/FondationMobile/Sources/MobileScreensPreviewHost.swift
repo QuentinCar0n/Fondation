@@ -1,3 +1,4 @@
+import FondationKit
 import SwiftUI
 import UIKit
 
@@ -13,7 +14,7 @@ struct MobileScreensPreviewHost: Decodable, Equatable {
 
     /// nil si le démon ne connaît pas la route (ancien démon) ou ne répond pas : l'aperçu continue.
     static func fetch(_ base: URL) async -> MobileScreensPreviewHost? {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/preview-host")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/preview-host")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(MobileScreensPreviewHost.self, from: d)
     }

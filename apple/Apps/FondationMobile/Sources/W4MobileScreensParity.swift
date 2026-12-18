@@ -66,7 +66,7 @@ struct W4BrowserDownloadOffer: ViewModifier {
 
     private func save(_ d: W4Download) async {
         do {
-            let (tmp, resp) = try await URLSession.shared.download(from: d.url)
+            let (tmp, resp) = try await DaemonClient.shared.download(from: d.url)
             if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 failed = "The server answered \(http.statusCode)."
                 return
@@ -356,7 +356,7 @@ enum W4AddProject {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["provider": "github", "name": name, "public": false, "repository": ""])
         req.timeoutInterval = 120
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return "The environment did not answer." }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else { return "The environment did not answer." }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code) { return nil }
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -436,7 +436,7 @@ enum W4PromptLinks {
         for p in store.shell?.projects ?? [] {
             var c = URLComponents(url: store.baseURL.appendingPathComponent("api/projects/\(p.id)/clone-source"), resolvingAgainstBaseURL: false)
             c?.queryItems = [URLQueryItem(name: "query", value: "\u{1}")]
-            guard let url = c?.url, let (d, resp) = try? await URLSession.shared.data(from: url),
+            guard let url = c?.url, let (d, resp) = try? await DaemonClient.shared.data(from: url),
                   (resp as? HTTPURLResponse)?.statusCode == 200,
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let remote = (o["remote_url"] as? String)?.lowercased(), !remote.isEmpty else { continue }

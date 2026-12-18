@@ -57,7 +57,7 @@ final class MobileThreadB2Scopes {
         // With this device's client token: the daemon answers for this device, not for loopback.
         var req = URLRequest(url: base.appendingPathComponent("api/connection/scopes"))
         LocalDaemonAuth.shared.authorize(&req)
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
               let v = try? JSONDecoder().decode(R.self, from: d) else { granted = paired; return }
         granted = Set(v.scopes)
     }
@@ -68,7 +68,7 @@ extension MobileThreadB2 {
     @MainActor static func refreshModels(_ store: FondationStoreViewModel) async -> String? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/providers/refresh"))
         req.httpMethod = "POST"
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else {
             return "Could not reach the environment."
         }
         let code = (r as? HTTPURLResponse)?.statusCode ?? 0
@@ -112,7 +112,7 @@ extension MobileThreadB2 {
         var c = URLComponents(url: store.baseURL.appendingPathComponent("api/projects/\(projectId)/clone-source"),
                               resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "query", value: "\u{1}")]
-        guard let url = c?.url, let (d, r) = try? await URLSession.shared.data(from: url),
+        guard let url = c?.url, let (d, r) = try? await DaemonClient.shared.data(from: url),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return false }
         return ((o["remote_url"] as? String) ?? "").isEmpty
@@ -134,7 +134,7 @@ struct MobileThreadB2Environment: Hashable, Sendable {
 
     /// Machines liées à la machine courante (GET /api/peers), sans la machine courante.
     @MainActor static func load(_ store: FondationStoreViewModel) async -> [MobileThreadB2Environment] {
-        guard let (d, _) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
+        guard let (d, _) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
               let list = try? JSONDecoder().decode([PeerLink].self, from: d) else { return [] }
         let current = store.shell?.environment.environmentId
         return list.filter { $0.environmentId != current }.map { .init(id: $0.environmentId, name: $0.name) }

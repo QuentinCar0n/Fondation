@@ -189,7 +189,7 @@ struct MobileScreensPreviewControl: Decodable, Equatable {
     var anotherViewer: Bool { controller == "viewer" && viewer != Self.me }
 
     static func fetch(_ base: URL, tab: String) async -> MobileScreensPreviewControl? {
-        guard let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/preview/\(tab)/control")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/preview/\(tab)/control")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: d)
     }
@@ -199,7 +199,7 @@ struct MobileScreensPreviewControl: Decodable, Equatable {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["action": action, "viewer": me])
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: d)
     }
 }

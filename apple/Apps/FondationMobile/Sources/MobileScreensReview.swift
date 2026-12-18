@@ -418,7 +418,7 @@ struct MobileScreensReviewScreen: View {
         if let repo { comps?.queryItems?.append(URLQueryItem(name: "repo", value: repo)) }
         guard let url = comps?.url else { return }
         do {
-            let (d, r) = try await URLSession.shared.data(from: url)
+            let (d, r) = try await DaemonClient.shared.data(from: url)
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { error = String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(code)"; files = []; return }
             files = try JSONDecoder().decode([DiffFile].self, from: d)
@@ -433,7 +433,7 @@ struct MobileScreensReviewScreen: View {
 extension MobileScreensReviewScreen {
     fileprivate func loadRepositories() async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/repositories")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
               let list = try? JSONDecoder().decode([MobileReviewRepository].self, from: d) else { return }
         repositories = list.filter { $0.relativePath != "." }
     }

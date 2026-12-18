@@ -32,7 +32,7 @@ enum MobileThreadWorkspaceMode: String, Identifiable {
 enum MobileThreadWorkspaceAPI {
     static func fetch(_ store: FondationStoreViewModel, threadId: String) async -> MobileThreadWorkspaceInfo? {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/workspace")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(MobileThreadWorkspaceInfo.self, from: data)
     }
@@ -52,7 +52,7 @@ enum MobileThreadWorkspaceAPI {
         if projectId == nil {
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/shell/no-project"))
             req.httpMethod = "POST"
-            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+            guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
                   (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let id = obj["project_id"] as? String else { return "Could not change the workspace." }
@@ -70,7 +70,7 @@ enum MobileThreadWorkspaceAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let http = resp as? HTTPURLResponse else { return "Could not change the workspace." }
         // [threads-B] T3 ThreadWorkspaceSheet : errorDisplayMessage(échec) ?? "Could not change the workspace." :
         // le texte du refus du démon (dossier du projet introuvable, projet inconnu) s'affiche s'il existe.

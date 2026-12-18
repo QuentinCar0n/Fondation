@@ -64,7 +64,7 @@ struct MobileFilesAPI {
     func list(_ path: String) async -> ListResult {
         var c = URLComponents(url: base.appendingPathComponent("api/projects/\(projectId)/files"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "path", value: path)]
-        guard let (d, r) = try? await URLSession.shared.data(from: c.url!) else { return .failed }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: c.url!) else { return .failed }
         let code = (r as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 || code == 403 { return .denied }
         guard code == 200, let list = try? JSONDecoder().decode([FileEntry].self, from: d) else { return .failed }
@@ -74,7 +74,7 @@ struct MobileFilesAPI {
     func search(_ q: String, limit: Int) async -> [FileEntry]? {
         var c = URLComponents(url: base.appendingPathComponent("api/projects/\(projectId)/files/search"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "limit", value: String(limit))]
-        guard let (d, r) = try? await URLSession.shared.data(from: c.url!), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: c.url!), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode([FileEntry].self, from: d)
     }
 
@@ -85,14 +85,14 @@ struct MobileFilesAPI {
     }
 
     func raw(_ path: String) async -> Data? {
-        guard let (d, r) = try? await URLSession.shared.data(from: rawURL(path)),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: rawURL(path)),
               (r as? HTTPURLResponse)?.statusCode ?? 0 < 300 else { return nil }
         return d
     }
 
     /// [ios-screens] Comme raw, avec le code HTTP (PdfPreview.tsx : « The server returned HTTP <code>. »).
     func rawWithStatus(_ path: String) async -> (Data?, Int) {
-        guard let (d, r) = try? await URLSession.shared.data(from: rawURL(path)) else { return (nil, 0) }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: rawURL(path)) else { return (nil, 0) }
         let code = (r as? HTTPURLResponse)?.statusCode ?? 0
         return code < 300 ? (d, code) : (nil, code)
     }
@@ -893,7 +893,7 @@ final class MobileAudioModel {
     /// Copie locale avec l'extension du chemin, puis lecture du fichier.
     static func localCopy(_ url: URL) async -> URL? {
         if MobileListsDebug.flag("FONDATION_FILES_SLOW") { try? await Task.sleep(for: .seconds(3)) }
-        guard let (tmp, r) = try? await URLSession.shared.download(from: url),
+        guard let (tmp, r) = try? await DaemonClient.shared.download(from: url),
               (r as? HTTPURLResponse)?.statusCode ?? 0 < 300 else { return nil }
         let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value ?? url.path
         let ext = (path as NSString).pathExtension
@@ -1228,7 +1228,7 @@ struct MobileZipArchiveView: View {
         task = Task {
             var req = URLRequest(url: api.rawURL(path))
             req.httpMethod = "HEAD"
-            let head = try? await URLSession.shared.data(for: req)
+            let head = try? await DaemonClient.shared.data(for: req)
             let total = Int((head?.1 as? HTTPURLResponse)?.expectedContentLength ?? -1)
             if total > limit && !loadAnyway {
                 phase = .failed("This file is too large to preview.", nil, total, true, false)
@@ -1414,7 +1414,7 @@ final class MobileZipDownload: NSObject, URLSessionDownloadDelegate, @unchecked 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { c in
                 d.cont = c
-                let t = session.downloadTask(with: url)
+                let t = session.downloadTask(with: DaemonClient.shared.withCredential(URLRequest(url: url)))
                 d.task = t
                 t.resume()
             }

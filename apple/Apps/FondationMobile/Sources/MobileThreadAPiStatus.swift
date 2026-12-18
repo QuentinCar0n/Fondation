@@ -19,7 +19,7 @@ final class MobileThreadAPiStatusStore {
 
     func refresh(_ store: FondationStoreViewModel, threadId: String) async {
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)/extension-statuses")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let v = try? JSONDecoder().decode([MobileThreadAExtensionStatus].self, from: data) else { return }
         if statuses[threadId] != v { statuses[threadId] = v }

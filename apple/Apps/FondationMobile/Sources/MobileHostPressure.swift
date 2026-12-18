@@ -51,7 +51,7 @@ final class MobileHostPressure {
             return
         }
         let url = baseURL.appendingPathComponent("api/host-pressure")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(MobileHostPressureSample.self, from: data) else { return }
         // A kind that cleared may warn again next time (host-pressure-dismissals "untilClear").

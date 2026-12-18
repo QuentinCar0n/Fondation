@@ -637,7 +637,7 @@ struct MobileSettingsTaskEditor: View {
         while !Task.isCancelled {
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/schedules"))
             req.timeoutInterval = 5
-            if let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+            if let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
                let list = try? JSONDecoder().decode([ScheduledTask].self, from: d) {
                 taskMissing = !list.contains { $0.id == id }
             }
@@ -716,7 +716,7 @@ struct MobileSettingsTaskEditor: View {
         Task {
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/schedules/\(t.id)/rotate-webhook"))
             req.httpMethod = "POST"
-            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
+            let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
             await store.refreshAdminData()
             rotating = false
             if !ok { alert = ("Could not rotate URL", "The environment did not answer.") }

@@ -55,12 +55,12 @@ final class MSSettingsTargets {
         var out: [MSRemoteTarget] = []
         for env in saved {
             guard let url = URL(string: env.url) else { continue }
-            guard let (d, r) = try? await session.data(from: url.appendingPathComponent("api/settings")),
+            guard let (d, r) = try? await DaemonClient.shared.data(from: url.appendingPathComponent("api/settings"), via: session),
                   (r as? HTTPURLResponse)?.statusCode == 200,
                   let s = try? JSONDecoder().decode(ServerSettings.self, from: d) else { continue }
             var t = MSRemoteTarget(id: env.id, label: env.label, url: url, settings: s)
             for k in keys {
-                if let (kd, kr) = try? await session.data(from: url.appendingPathComponent("api/kv/settings.\(k)")),
+                if let (kd, kr) = try? await DaemonClient.shared.data(from: url.appendingPathComponent("api/kv/settings.\(k)"), via: session),
                    (kr as? HTTPURLResponse)?.statusCode == 200 { t.kv[k] = kd }
             }
             out.append(t)
@@ -99,7 +99,7 @@ final class MSSettingsTargets {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONEncoder().encode(s)
             do {
-                let (d, r) = try await session.data(for: req)
+                let (d, r) = try await DaemonClient.shared.data(for: req, via: session)
                 if (r as? HTTPURLResponse)?.statusCode == 200, let saved = try? JSONDecoder().decode(ServerSettings.self, from: d) {
                     remotes[i].settings = saved
                 } else { failures.append(failure(remotes[i], r, nil)) }
@@ -130,7 +130,7 @@ final class MSSettingsTargets {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = json
         do {
-            let (_, r) = try await session.data(for: req)
+            let (_, r) = try await DaemonClient.shared.data(for: req, via: session)
             guard (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0) else { return failure(target, r, nil) }
             if let j = remotes.firstIndex(where: { $0.id == target.id }) { remotes[j].kv[key] = json }
             return nil

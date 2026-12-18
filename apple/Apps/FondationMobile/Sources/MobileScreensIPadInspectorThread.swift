@@ -142,7 +142,7 @@ struct MobileScreensInspectorThreadView: View {
     private func load() async {
         failed = false
         let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let p = try? JSONDecoder().decode(TimelinePage.self, from: data) else {
             if page == nil { failed = true }

@@ -65,7 +65,7 @@ enum MobileThreadGroups {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
+                let (data, resp) = try await DaemonClient.shared.data(for: req)
                 if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     failures.append(String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyB ?? "HTTP \(http.statusCode)")
                 }

@@ -39,7 +39,7 @@ final class MobileScreensEnvironmentProbe {
         let previous = results[url]
         let trace = String(UUID().uuidString.prefix(8)).lowercased()
         do {
-            let (d, r) = try await URLSession.shared.data(for: req)
+            let (d, r) = try await DaemonClient.shared.data(for: req)
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             let version = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["version"] as? String
             if code == 200 {
@@ -282,7 +282,7 @@ final class MobileScreensLinks {
         do {
             var req = URLRequest(url: base.appendingPathComponent("api/peers"))
             req.timeoutInterval = 8
-            let (d, r) = try await URLSession.shared.data(for: req)
+            let (d, r) = try await DaemonClient.shared.data(for: req)
             let code = (r as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 else { state = .failed("HTTP \(code)"); return }
             peers = try JSONDecoder().decode([MobileScreensPeer].self, from: d)
@@ -296,7 +296,7 @@ final class MobileScreensLinks {
                 .replacingOccurrences(of: "ws://", with: "http://")) else { reachable[p.endpoint] = false; continue }
             var req = URLRequest(url: u.appendingPathComponent("api/health"))
             req.timeoutInterval = 3
-            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
+            let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
             reachable[p.endpoint] = ok
         }
     }
@@ -546,7 +546,7 @@ struct MobileScreensLinkSeveralSheet: View {
         guard let u = comps.url else { return nil }
         var req = URLRequest(url: u)
         req.timeoutInterval = 6
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let p = obj["payload"] as? [String: Any],
               let env = p["environment_id"] as? String else { return nil }
@@ -574,7 +574,7 @@ struct MobileScreensLinkSeveralSheet: View {
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     req.httpBody = try? JSONSerialization.data(withJSONObject: body)
                     req.timeoutInterval = 8
-                    let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
+                    let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
                     outcome = ok ? .linked : .failed("Could not link")
                     if ok { machineEnv[m.id] = p.env }
                 }

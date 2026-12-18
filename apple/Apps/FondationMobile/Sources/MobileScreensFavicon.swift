@@ -30,7 +30,7 @@ final class MobileScreensFavicons {
         let url = base.appendingPathComponent("api/projects").appendingPathComponent(id).appendingPathComponent("favicon")
         Task { @MainActor in
             defer { inFlight.remove(id) }
-            guard let (data, resp) = try? await URLSession.shared.data(from: url),
+            guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
                   let http = resp as? HTTPURLResponse, http.statusCode == 200,
                   !(http.value(forHTTPHeaderField: "Content-Type") ?? "").contains("svg"),
                   let img = UIImage(data: data) else { missing.insert(id); return }

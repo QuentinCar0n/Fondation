@@ -64,7 +64,7 @@ final class MSEnvUpdate {
     private func url(_ base: URL, _ path: String) -> URL { base.appendingPathComponent(path) }
 
     func refresh(_ store: FondationStoreViewModel) async {
-        guard let (d, r) = try? await URLSession.shared.data(from: url(store.baseURL, "api/server/update")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url(store.baseURL, "api/server/update")),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(MSUpdateStatus.self, from: d) else { return }
         status = s
@@ -75,7 +75,7 @@ final class MSEnvUpdate {
         if s.channelConfigured, release == nil, !running {
             var req = URLRequest(url: url(store.baseURL, "api/server/update/check"), timeoutInterval: 20)
             req.httpMethod = "POST"
-            if let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+            if let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
                let c = try? JSONDecoder().decode(MSReleaseCheck.self, from: d) {
                 belowMinimum = c.required
             }
@@ -89,7 +89,7 @@ final class MSEnvUpdate {
         var req = URLRequest(url: url(store.baseURL, "api/server/update/check"), timeoutInterval: 25)
         req.httpMethod = "POST"
         do {
-            let (d, r) = try await URLSession.shared.data(for: req)
+            let (d, r) = try await DaemonClient.shared.data(for: req)
             if (r as? HTTPURLResponse)?.statusCode == 200, let c = try? JSONDecoder().decode(MSReleaseCheck.self, from: d) {
                 release = c
             } else if (r as? HTTPURLResponse)?.statusCode == 403 {
@@ -111,7 +111,7 @@ final class MSEnvUpdate {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["targetVersion": target])
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else {
             stage = nil; error = "The action could not be completed. Try again."; return
         }
         guard (r as? HTTPURLResponse)?.statusCode == 202 else {
@@ -122,7 +122,7 @@ final class MSEnvUpdate {
             try? await Task.sleep(for: .milliseconds(700))
             var poll = URLRequest(url: url(store.baseURL, "api/server/update"), timeoutInterval: 3)
             poll.cachePolicy = .reloadIgnoringLocalCacheData
-            guard let (pd, pr) = try? await URLSession.shared.data(for: poll),
+            guard let (pd, pr) = try? await DaemonClient.shared.data(for: poll),
                   (pr as? HTTPURLResponse)?.statusCode == 200,
                   let s = try? JSONDecoder().decode(MSUpdateStatus.self, from: pd) else {
                 // Le démon redémarre : plus de réponse pendant quelques instants.
@@ -152,7 +152,7 @@ final class MSEnvUpdate {
     func updateProvider(_ store: FondationStoreViewModel, _ id: String) async {
         var req = URLRequest(url: url(store.baseURL, "api/providers/\(id)/update"))
         req.httpMethod = "POST"
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 202 else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 202 else {
             error = "The action could not be completed. Try again."
             return
         }

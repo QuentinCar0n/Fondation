@@ -698,7 +698,7 @@ struct MobileShellView: View {
                         b1ExtraDraftAttachments = ["seeded"]
                     }
                     // T3 names the machine of an attached thread from another environment: linked machines.
-                    if store.peers.isEmpty, let (d, _) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
+                    if store.peers.isEmpty, let (d, _) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
                        let list = try? JSONDecoder().decode([PeerLink].self, from: d) { store.peers = list }
                     await MobileThreadB1ShareInbox.shared.importInto(projectId: draftProjectId ?? embeddedProjectId, store: store,
                                                                     existingCount: pendingAttachments.count + uploads.items.count,

@@ -14,9 +14,10 @@
 // --ios-host <ip> for its command server), --pairing (real pairing instead of Direct mode),
 // --direct (nightly lane in Direct mode: the pairing scenarios are skipped),
 // --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices).
+// Two lanes at once: E2E_SIM="iPhone Duo" ... --no-mac --no-build --port 47960 next to a Mac lane.
 //
 // Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulator "iPhone" only,
-// everything stopped and removed at the end, one driver per run (lock file).
+// everything stopped and removed at the end, one driver per app or simulator (lock files).
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -81,7 +82,9 @@ const IOS_SCHEME = process.env.E2E_IOS_SCHEME ?? "FondationMobile";
 const MAC_PROJECT = path.join(REPO, "apple/Apps/FondationMac/FondationMac.xcodeproj");
 const DAEMON_BIN = process.env.E2E_DAEMON_BIN ?? path.join(REPO, "target/debug/fondationd");
 const AX_BIN = path.join(BUILD, "mac-ax");
-const LOCK = path.join(os.tmpdir(), "fd-e2e-user.lock");
+// One lock per driven resource, under /tmp so every session sees the same files.
+const LOCKS = [!O.noMac && "mac", !O.noIos && !O.device && `sim-${SIMULATOR.replace(/\W+/g, "-")}`, O.device && `device-${O.device}`]
+  .filter(Boolean).map((k) => path.join("/tmp", `fd-e2e-user-${k}.lock`));
 
 // ── Journal ─────────────────────────────────────────────────────────────────────────────────
 const RUN_LOG = path.join(OUT, "run.jsonl");
@@ -93,15 +96,18 @@ const say = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padS
 
 // ── Lock: one driver per run ────────────────────────────────────────────────────────────────
 function takeLock() {
-  if (fs.existsSync(LOCK)) {
-    const pid = Number(fs.readFileSync(LOCK, "utf8"));
+  for (const lock of LOCKS) {
+    if (!fs.existsSync(lock)) continue;
+    const pid = Number(fs.readFileSync(lock, "utf8"));
     let alive = false;
-    try { process.kill(pid, 0); alive = true; } catch { /* stale */ }
-    if (alive) { console.error(`another bench run (pid ${pid}) is driving the apps: stopping (spec section 1)`); process.exit(3); }
+    try { process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === "EPERM"; }
+    if (alive) { console.error(`another bench run (pid ${pid}) holds ${path.basename(lock)}: stopping (spec section 1)`); process.exit(3); }
   }
-  fs.writeFileSync(LOCK, String(process.pid));
+  for (const lock of LOCKS) fs.writeFileSync(lock, String(process.pid));
 }
-const dropLock = () => { try { if (Number(fs.readFileSync(LOCK, "utf8")) === process.pid) fs.rmSync(LOCK); } catch { /* none */ } };
+const dropLock = () => {
+  for (const lock of LOCKS) { try { if (Number(fs.readFileSync(lock, "utf8")) === process.pid) fs.rmSync(lock); } catch { /* none */ } }
+};
 
 // ── Build ───────────────────────────────────────────────────────────────────────────────────
 function run(cmd, args, opts = {}) {
@@ -606,7 +612,7 @@ async function startAll() {
     }
     ctx.ios = new IOSDriver({ project: IOS_PROJECT, scheme: IOS_SCHEME, derivedData: IOS_DD, daemon: ctx.daemon,
       daemonUrl: ctx.proxy?.base ?? null, log: path.join(RUN, "logs/ios-runner.log"),
-      device: O.device, commandHost: O.iosHost });
+      device: O.device, commandHost: O.iosHost, port: O.port + 1 });
     await ctx.ios.boot();
     ctx.ios.resetApp();
     await ctx.ios.start({ direct: !O.pairing });
@@ -702,6 +708,10 @@ function startControlServer(file, budget) {
     if (c.note) {
       fs.appendFileSync(file, JSON.stringify({ t: (Date.now() - t0) / 1000, ...c.note }) + "\n");
       return send({ ok: true });
+    }
+    // A lane without the Mac (or the iPhone) answers, never crashes the run.
+    if ((c.device === "mac" && !ctx.mac) || (c.device === "ios" && !ctx.ios)) {
+      return send({ ok: false, error: `${c.device} is not driven in this run: use the other device` });
     }
     if (c.device === "ios" && c.step?.tree) return send(await ctx.ios.tree());
     if (c.device === "mac" && c.step?.tree) return send(await ctx.mac.tree());

@@ -5,7 +5,10 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { sleep, waitFor } from "./daemon.mjs";
 
-export const SIMULATOR = "iPhone";
+// E2E_SIM picks the simulator of a second lane; only the existing family devices are allowed.
+export const SIMULATORS = ["iPhone", "iPhone Duo"];
+export const SIMULATOR = process.env.E2E_SIM ?? "iPhone";
+if (!SIMULATORS.includes(SIMULATOR)) throw new Error(`E2E_SIM must be one of ${SIMULATORS.join(", ")} (the bench never creates a simulator)`);
 export const IOS_BUNDLE = "com.ultra.fondation.mobile.e2e";
 
 const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8" });

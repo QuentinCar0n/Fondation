@@ -40,7 +40,7 @@ final class ComposerExtras {
     var dismissedSuggestionRuns: Set<String> = []
     /// Préférence T3 `promptSuggestionsEnabled` (activée par défaut dans Fondation : prédiction locale gratuite).
     @ObservationIgnored var suggestionsEnabled: Bool {
-        UserDefaults.standard.object(forKey: "pref.chat.suggestNextPrompt") as? Bool ?? true
+        UserDefaults.standard.object(forKey: Pref.suggestNextPrompt) as? Bool ?? Pref.suggestNextPromptDefault
     }
 
     func visibleSuggestion(store: FondationStoreViewModel, text: String) -> String? {

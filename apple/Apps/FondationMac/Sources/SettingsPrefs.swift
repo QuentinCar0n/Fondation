@@ -32,15 +32,13 @@ enum Pref {
     static let glassOpacity = "pref.appearance.glassOpacity"      // Double 0...100 (%)
     static let chatWidth = "pref.appearance.chatWidth"            // "compact" | "comfortable" | "wide" | "full"
     static let htmlPreviewWidth = "pref.appearance.htmlPreviewWidth" // "chat" | "wide" | "full"
-    static let threadDetails = "pref.appearance.threadDetails"    // CSV d'identifiants visibles
-    static let sidebarRows = "pref.appearance.sidebarRows"        // CSV d'identifiants visibles
     static let effortDisplay = "pref.appearance.effortDisplay"    // "label" | "bars"
     static let renderMath = "pref.appearance.renderMath"          // Bool
     static let uiFontFamily = "pref.appearance.uiFontFamily"      // String ("" = système)
     static let uiFontSize = "pref.appearance.uiFontSize"          // Int px
     static let monoFontFamily = "pref.appearance.monoFontFamily"  // String ("" = SF Mono)
     static let codeFontSize = "pref.appearance.codeFontSize"      // Int px
-    static let wordWrap = "pref.appearance.wordWrap"              // Bool
+    static let wordWrap = SharedPrefs.wordWrap                    // Bool
     static let codeLigatures = "pref.appearance.codeLigatures"    // Bool
     static let reduceMotion = "pref.appearance.reduceMotion"      // Bool
     static let panelAnimationMs = "pref.appearance.panelAnimationMs" // Int 0...500
@@ -66,9 +64,9 @@ enum Pref {
     static let screenReaderWindowTitle = "pref.chat.srWindowTitle" // Bool
 
     // Diffs & pull requests
-    static let diffLayout = "pref.diff.layout"                    // "stacked" | "split"
-    static let diffHideWhitespace = "pref.diff.hideWhitespace"    // Bool
-    static let diffFileState = "pref.diff.fileState"              // "collapsed" | "expanded"
+    static let diffLayout = SharedPrefs.diffLayout                // "stacked" | "split"
+    static let diffHideWhitespace = SharedPrefs.diffHideWhitespace // Bool
+    static let diffFileState = SharedPrefs.diffFileState          // "collapsed" | "expanded"
     static let diffColors = "pref.diff.colors"                    // "red-green" | "blue-orange"
     static let openPanelsProactively = "pref.pr.openPanelsProactively" // Bool
     static let openPRsInApp = "pref.pr.openInApp"                 // Bool
@@ -143,6 +141,7 @@ enum Pref {
     static let autoPull = "pref.sc.autoPull"
     static let removeAgentCredits = "pref.sc.removeAgentCredits"
     static let mergeMethod = "pref.sc.mergeMethod"                // "last" | "squash" | "merge" | "rebase"
+    static let lastMergeMethod = "activity.pr.mergeMethod"        // last method picked in a merge menu
     static let gitEnabled = "pref.sc.gitEnabled"
     static func offerHost(_ id: String) -> String { "pref.sc.offer.\(id)" }
     static let commitWriting = "pref.sc.commitWriting"            // "repo_conventions" | "conventional" | "plain"
@@ -188,7 +187,9 @@ enum Pref {
     static let guestLinks = "pref.labs.guestLinks"
     static let linkedEnvironments = "pref.labs.linkedEnvironments"
     static let workflows = "pref.labs.workflows"
-    static let suggestNextPrompt = "pref.labs.suggestNextPrompt"
+    /// Read by the composer (ComposerExtras.suggestionsEnabled), on by default.
+    static let suggestNextPrompt = "pref.chat.suggestNextPrompt"
+    static let suggestNextPromptDefault = true
     static let mcpGateway = "pref.labs.mcpGateway"
     static let simlock = "pref.labs.simlock"
     static let fastWorktreeCheckout = "pref.labs.fastWorktreeCheckout"

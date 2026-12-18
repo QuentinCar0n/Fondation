@@ -1581,42 +1581,6 @@ struct SMuted: View {
     }
 }
 
-/// Liste de bascules affichée dans un popover ("10 of 14 on").
-struct SToggleListButton: View {
-    let summaryWidth: CGFloat
-    let items: [(String, String)]
-    @Binding var csv: String
-    var title: String = ""
-    @State private var open = false
-
-    private var enabled: Set<String> { Set(csv.split(separator: ",").map(String.init)) }
-
-    var body: some View {
-        Button { open.toggle() } label: {
-            SDropdownLabel(text: "\(items.filter { enabled.contains($0.0) }.count) of \(items.count) on", width: summaryWidth)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(title): \(items.filter { enabled.contains($0.0) }.count) of \(items.count) on")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(items, id: \.0) { item in
-                    Toggle(item.1, isOn: Binding(
-                        get: { enabled.contains(item.0) },
-                        set: { on in
-                            var s = enabled
-                            if on { s.insert(item.0) } else { s.remove(item.0) }
-                            csv = items.map(\.0).filter { s.contains($0) }.joined(separator: ",")
-                        }
-                    ))
-                    .toggleStyle(.checkbox)
-                }
-            }
-            .padding(14)
-            .frame(minWidth: 220, alignment: .leading)
-        }
-    }
-}
-
 /// Zone de texte multiligne T3 (textarea, bordure de champ).
 struct STextArea: View {
     @Environment(\.colorScheme) private var scheme

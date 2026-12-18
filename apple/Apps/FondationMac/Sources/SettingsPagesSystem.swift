@@ -718,11 +718,6 @@ struct SharingSettingsPage: View {
                 SMuted(store.isConnected ? "Up to date" : "Offline")
             }
             SharingAccessRows(store: store)
-            SRow("Network access", (store.settings?.enableQuicTransport ?? false)
-                 ? "Other devices on your network or Tailscale can pair over QUIC (port \(store.settings?.quicPort ?? 7434)). Restart the daemon to apply."
-                 : "Only this machine can connect. Turn on to let paired phones and tablets connect; restart the daemon to apply.") {
-                SSwitch(isOn: store.serverBinding(\.enableQuicTransport, fallback: false), label: "Enable network access")
-            }
             SRow("MCP URL", "Give this URL to an agent running on this machine: \(mcpURL)") {
                 SButton(copied == "mcp" ? "Copied" : "Copy") { SettingsShell.copy(mcpURL); copied = "mcp" }
             }

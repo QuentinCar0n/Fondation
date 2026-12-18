@@ -100,6 +100,53 @@ pub struct ReplayAdapter {
     alt: bool,
     #[allow(clippy::type_complexity)]
     pending_resolvers: Mutex<HashMap<String, oneshot::Sender<(bool, Option<String>)>>>,
+    /// Stop signal of the `/longturn` in progress, by thread. `cancel_turn` ends it at once, the
+    /// way a real provider process exits on Stop: without it the stopped turn kept streaming
+    /// for its whole length and its late completion turned the stopped thread into a completed
+    /// one long after the user pressed Stop.
+    stops: StopSignals,
+}
+
+type StopSignals = Mutex<HashMap<String, std::sync::Arc<tokio::sync::Notify>>>;
+
+/// Unregisters a turn's stop signal when the turn ends, unless a newer turn of the same thread
+/// replaced it.
+struct StopGuard<'a> {
+    stops: &'a StopSignals,
+    thread_id: String,
+    signal: std::sync::Arc<tokio::sync::Notify>,
+}
+
+impl<'a> StopGuard<'a> {
+    fn register(stops: &'a StopSignals, thread_id: &str) -> Self {
+        let signal = std::sync::Arc::new(tokio::sync::Notify::new());
+        stops.lock().insert(thread_id.into(), signal.clone());
+        Self {
+            stops,
+            thread_id: thread_id.into(),
+            signal,
+        }
+    }
+
+    /// Waits `ms`; false when the turn was stopped meanwhile (or before).
+    async fn pause(&self, ms: u64) -> bool {
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_millis(ms)) => true,
+            _ = self.signal.notified() => false,
+        }
+    }
+}
+
+impl Drop for StopGuard<'_> {
+    fn drop(&mut self) {
+        let mut stops = self.stops.lock();
+        if stops
+            .get(&self.thread_id)
+            .is_some_and(|s| std::sync::Arc::ptr_eq(s, &self.signal))
+        {
+            stops.remove(&self.thread_id);
+        }
+    }
 }
 
 impl ReplayAdapter {
@@ -108,6 +155,7 @@ impl ReplayAdapter {
             id: id.into(),
             alt: false,
             pending_resolvers: Mutex::new(HashMap::new()),
+            stops: Mutex::new(HashMap::new()),
         }
     }
 
@@ -242,8 +290,10 @@ impl ProviderAdapter for ReplayAdapter {
         let lower = req.text.trim().to_lowercase();
 
         // `/longturn N`: a turn with a native session that works N seconds, one streamed line per
-        // half second. Restart tests stop the daemon in the middle of it.
+        // half second. Restart tests stop the daemon in the middle of it. Stop ends it at once,
+        // with no completion (a stopped process reports nothing more).
         if let Some(secs) = replay_long_turn_secs(&lower) {
+            let stop = StopGuard::register(&self.stops, &req.thread_id);
             let session_id = format!("replay_sess_{}", req.thread_id);
             let _ = tx.send(ProviderEvent::SessionBound {
                 thread_id: req.thread_id.clone(),
@@ -252,7 +302,9 @@ impl ProviderAdapter for ReplayAdapter {
             let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
             let mut text = String::new();
             for step in 1..=secs * 2 {
-                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                if !stop.pause(500).await {
+                    return Ok(());
+                }
                 text.push_str(&format!("Step {step} done.\n"));
                 let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
                     id: msg_id.clone(),
@@ -1173,7 +1225,11 @@ impl ProviderAdapter for ReplayAdapter {
         Ok(())
     }
 
-    async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {
+    async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
+        // `notify_one` keeps a permit, so a Stop that lands between two steps is not lost.
+        if let Some(signal) = self.stops.lock().get(thread_id) {
+            signal.notify_one();
+        }
         Ok(())
     }
 

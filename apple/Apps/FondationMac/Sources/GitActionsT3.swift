@@ -459,7 +459,8 @@ struct PublishDialogT3: View {
         busy = true
         Task {
             let e = await store.gitPublish(projectId: pid, repository: looksLikeURL ? repository : "", remote: remote,
-                                           provider: provider, name: looksLikeURL ? "" : (repository.isEmpty ? name : repository), isPublic: isPublic)
+                                           provider: provider, name: looksLikeURL ? "" : (repository.isEmpty ? name : repository), isPublic: isPublic,
+                                           gitProtocol: proto)
             busy = false
             if let e { error = e } else { publishedURL = looksLikeURL ? repository : provider.capitalized }
         }

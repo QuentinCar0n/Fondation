@@ -5,10 +5,10 @@ import Testing
 @Suite struct FondationBotActivityTests {
     @Test func headlineForStatuses() {
         #expect(FondationBotText.headline("working") == "Working")
-        #expect(FondationBotText.headline("waiting_approval") == "Needs your OK")
+        #expect(FondationBotText.headline("waiting_approval") == "Needs you")
         #expect(FondationBotText.headline("paused") == "Paused")
-        #expect(FondationBotText.headline("idle") == "Idle")
-        #expect(FondationBotText.headline("blocked") == "Needs attention")
+        #expect(FondationBotText.headline("idle") == "Sleeping")
+        #expect(FondationBotText.headline("blocked") == "Needs you")
         #expect(FondationBotText.headline("stopped") == "Stopped")
     }
 
@@ -32,8 +32,8 @@ import Testing
     }
 
     @Test func approvalNotificationText() {
-        #expect(FondationBotText.approvalTitle(botName: "Scout") == "Scout needs your OK")
-        #expect(FondationBotText.approvalTitle(botName: " ") == "Your bot needs your OK")
+        #expect(FondationBotText.approvalTitle(botName: "Scout") == "Scout needs you")
+        #expect(FondationBotText.approvalTitle(botName: " ") == "Your bot needs you")
         // The daemon titles a card "<tool> in <bundle id>": only the short app name is kept.
         #expect(FondationBotText.approvalBody(cardTitle: "type in com.apple.TextEdit") == "type in TextEdit")
         #expect(FondationBotText.approvalBody(cardTitle: "click in an unknown app") == "click in an unknown app")

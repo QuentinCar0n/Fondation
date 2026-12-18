@@ -9,7 +9,8 @@ public enum BotProactiveStyle {
     public static func pinkText(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF472B6) : T3.hex(0xBE185D) }
     public static let sparkle = "sparkle"
 
-    public static let amber = T3.hex(0xF59E0B)
+    /// The single "Needs you" amber (FStatus), not a second one.
+    public static var amber: Color { FStatus.needsYouColor }
     public static let blue = T3.hex(0x3B82F6)
     public static let green = T3.hex(0x22C55E)
     public static let violet = T3.hex(0xA855F7)

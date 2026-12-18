@@ -52,10 +52,10 @@ struct BotModelsTests {
     }
 
     @Test func statusLabelsMatchSpec() {
-        #expect(BotStatus.idle.label == "Idle")
-        #expect(BotStatus.waitingApproval.label == "Needs your OK")
+        #expect(BotStatus.idle.label == "Sleeping")
+        #expect(BotStatus.waitingApproval.label == "Needs you")
         #expect(BotStatus.paused.label == "Paused")
-        #expect(BotStatus.blocked.label == "Needs attention")
+        #expect(BotStatus.blocked.label == "Needs you")
         #expect(BotStatus.working.label == "Working")
         #expect(BotStatus.stopped.label == "Stopped")
     }

@@ -46,15 +46,8 @@ private struct BotStatusIcon: View {
         Image(systemName: FondationBotText.symbol(status)).foregroundStyle(tint)
     }
 
-    private var tint: Color {
-        switch status {
-        case "working": .blue
-        case "waiting_approval": .orange
-        case "paused": .brown
-        case "blocked", "stopped": .red
-        default: .secondary
-        }
-    }
+    /// FStatus color: amber for "Needs you" only.
+    private var tint: Color { FStatus(botStatus: status)?.color ?? .secondary }
 }
 
 private struct BotTitleLines: View {

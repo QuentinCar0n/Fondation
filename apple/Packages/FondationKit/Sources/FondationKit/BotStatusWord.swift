@@ -4,39 +4,35 @@ import Foundation
 // the current action under its name while it works, and what its approval card says.
 
 /// The one status word of a bot, the same in the Chats strip, the thread header and the Mac
-/// sidebar: "Needs you", "Working", "Sleeping" or "Paused". Only "Needs you" is drawn in amber.
+/// sidebar: "Needs you", "Working", "Sleeping" or "Paused". Words, symbols and colors come from
+/// `FStatus`; only "Needs you" is drawn in amber.
 public enum BotStatusWord: String, CaseIterable, Sendable {
     case needsYou, working, sleeping, paused
 
-    public var label: String {
+    /// The shared status this word stands for.
+    public var status: FStatus {
         switch self {
-        case .needsYou: "Needs you"
-        case .working: "Working"
-        case .sleeping: "Sleeping"
-        case .paused: "Paused"
+        case .needsYou: .needsYou
+        case .working: .working
+        case .sleeping: .idle
+        case .paused: .paused
         }
     }
+
+    public var label: String { status.label }
 
     /// True only for "Needs you": the amber dot, word and ring.
     public var isNeedsYou: Bool { self == .needsYou }
 
-    /// The word for a bot's state.
+    /// The word for a bot's state (see `FStatus.init(bot:waiting:allStopped:)`).
     /// - `waiting`: cards or items waiting for the user (open approvals, "Needs you" of a proactive bot).
     /// - `allStopped`: the global stop is on.
-    ///
-    /// A bot that waits on the user, or cannot go on without them (blocked), needs you. A bot that
-    /// cannot act because it was paused or stopped is paused. Otherwise it works or sleeps.
     public static func of(status: BotStatus, waiting: Bool, allStopped: Bool) -> BotStatusWord {
-        switch status {
-        case .waitingApproval, .blocked: return .needsYou
-        default: break
-        }
-        if waiting { return .needsYou }
-        if allStopped { return .paused }
-        switch status {
-        case .paused, .stopped: return .paused
-        case .working: return .working
-        default: return .sleeping
+        switch FStatus(bot: status, waiting: waiting, allStopped: allStopped) {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .paused, .stopped: .paused
+        default: .sleeping
         }
     }
 

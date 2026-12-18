@@ -5,19 +5,18 @@ import Foundation
 // named by its bundle ID.
 
 /// The gray line under a bot's name: "Asleep until 08:00", "Next check in 12 min", "Working", or
-/// "Waiting for you" (the only case drawn with a small amber dot).
+/// "Needs you" (the only case drawn with a small amber dot). Status words come from FStatus.
 public enum BotStatusLine {
     public static func text(bot: Bot, feed: BotTodayFeed?, waiting: Bool, allStopped: Bool, now: Date) -> (text: String, waiting: Bool) {
-        if allStopped || bot.status == .stopped { return ("Stopped", false) }
+        if allStopped || bot.status == .stopped { return (FStatus.stopped.label, false) }
         switch bot.status {
-        case .waitingApproval: return ("Waiting for you", true)
-        case .paused: return ("Paused", false)
-        case .blocked: return ("Needs attention", false)
+        case .waitingApproval, .blocked: return (FStatus.needsYou.label, true)
+        case .paused: return (FStatus.paused.label, false)
         default: break
         }
-        if waiting { return ("Waiting for you", true) }
-        if bot.status == .working { return ("Working", false) }
-        guard let feed, feed.proactive.enabled, let at = feed.proactive.nextCheckAt else { return ("Idle", false) }
+        if waiting { return (FStatus.needsYou.label, true) }
+        if bot.status == .working { return (FStatus.working.label, false) }
+        guard let feed, feed.proactive.enabled, let at = feed.proactive.nextCheckAt else { return (FStatus.idle.label, false) }
         if feed.proactive.quietNow { return ("Asleep until \(BotProactiveText.clock(at))", false) }
         let mins = Int(((Double(at) / 1000 - now.timeIntervalSince1970) / 60).rounded(.up))
         if mins <= 0 { return ("Checking now", false) }

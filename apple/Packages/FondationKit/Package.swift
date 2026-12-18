@@ -27,7 +27,8 @@ let package = Package(
         ),
         .target(
             name: "FondationKit",
-            dependencies: ["FondationSpeech", "FondationHTTP"],
+            // FondationWidgetCore: FStatus, the one status vocabulary (re-exported).
+            dependencies: ["FondationSpeech", "FondationHTTP", "FondationWidgetCore"],
             path: "Sources/FondationKit",
             // Health suggestion card art (Mac and iOS).
             resources: [.process("Health/HealthCards.xcassets")]

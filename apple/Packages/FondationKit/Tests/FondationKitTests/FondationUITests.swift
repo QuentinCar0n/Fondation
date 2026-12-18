@@ -30,10 +30,10 @@ struct FondationUITests {
         #endif
     }
 
-    @Test func tonesAreFiveDistinctSemanticColors() {
-        #expect(FTone.allCases.count == 5)
-        #expect(FTone.allCases.map(\.rawValue) == ["neutral", "accent", "success", "warning", "danger"])
-        #expect(Set(FTone.allCases.map { "\($0.color)" }).count == 5)
+    @Test func tonesAreSevenDistinctSemanticColors() {
+        #expect(FTone.allCases.count == 7)
+        #expect(FTone.allCases.map(\.rawValue) == ["neutral", "accent", "success", "warning", "danger", "needsYou", "proactive"])
+        #expect(Set(FTone.allCases.map { "\($0.color)" }).count == 7)
     }
 
     @Test func statusCapsuleTonesMapToFTones() {

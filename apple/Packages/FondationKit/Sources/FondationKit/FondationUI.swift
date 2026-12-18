@@ -6,9 +6,11 @@ import SwiftUI
 //
 //   FMetrics                                   Layout values, Mac or iOS: rowMinHeight, rowVPadding,
 //                                              cornerRadius, hPadding, gap, headerSize, pillHeight.
-//   FTone                                      neutral, accent, success, warning, danger. `.color` is a
-//                                              semantic system color (.secondary, accent, .green, .orange,
-//                                              .red); `.style` is the same with `.accent` = environment tint.
+//   FTone                                      neutral, accent, success, warning, danger, needsYou, proactive.
+//                                              `.color` is a semantic system color (.secondary, accent, .green,
+//                                              .orange, .red), the one amber, the proactive pink; `.style` is the
+//                                              same with `.accent` = environment tint.
+//   FStatus (FStatus.swift, FStatusViews.swift) One status vocabulary: word, symbol, tone. FStatusLabel draws it.
 //   FPill("Beta", systemImage:, tone:)         Small capsule label, tinted fill (content layer, no glass).
 //   view.fPillChrome(tone:, glass:)            The same capsule around any content (a chip with a remove
 //                                              button). glass: true for a pill floating over content
@@ -65,6 +67,10 @@ public enum FMetrics {
 /// dark, increased contrast and the app tint.
 public enum FTone: String, CaseIterable, Sendable {
     case neutral, accent, success, warning, danger
+    /// Waiting on the user, only: the single amber of `FStatus.needsYou`.
+    case needsYou
+    /// The "✦ Proactive" badge only, never a button.
+    case proactive
 
     public var color: Color {
         switch self {
@@ -73,6 +79,8 @@ public enum FTone: String, CaseIterable, Sendable {
         case .success: return .green
         case .warning: return .orange
         case .danger: return .red
+        case .needsYou: return FStatus.needsYouColor
+        case .proactive: return BotProactiveStyle.pink
         }
     }
 

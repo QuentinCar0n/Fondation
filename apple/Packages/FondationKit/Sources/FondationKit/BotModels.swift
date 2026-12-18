@@ -60,29 +60,26 @@ public enum BotStatus: BotWireEnum {
     ]
     public static func unknownValue(_ raw: String) -> BotStatus { .unknown(raw) }
 
-    /// Status label (spec 8.1).
-    public var label: String {
+    /// The shared status (FStatus) of this daemon status, nil when unknown.
+    public var fStatus: FStatus? {
         switch self {
-        case .idle: "Idle"
-        case .working: "Working"
-        case .waitingApproval: "Needs your OK"
-        case .paused: "Paused"
-        case .blocked: "Needs attention"
-        case .stopped: "Stopped"
-        case .unknown(let raw): botWireLabel(raw)
+        case .idle: .idle
+        case .working: .working
+        case .waitingApproval, .blocked: .needsYou
+        case .paused: .paused
+        case .stopped: .stopped
+        case .unknown: nil
         }
     }
 
-    /// Color of the status dot.
-    public var color: Color {
-        switch self {
-        case .idle, .unknown: Color.gray
-        case .working: FondationPalette.workingBlue
-        case .waitingApproval, .blocked: FondationPalette.amber
-        case .paused: FondationPalette.terracotta
-        case .stopped: FondationPalette.diffRed
-        }
+    /// Status label, from FStatus (one vocabulary, design review CORE-2).
+    public var label: String {
+        if case .unknown(let raw) = self { return botWireLabel(raw) }
+        return fStatus?.label ?? ""
     }
+
+    /// Color of the status dot, from FStatus: amber for "Needs you" only.
+    public var color: Color { fStatus?.color ?? Color.gray }
 }
 
 public enum BotMode: BotWireEnum {

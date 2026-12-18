@@ -104,8 +104,10 @@ struct MobileListStatus: Equatable {
             case .connected: break
             }
         }
-        if t.waitsOnApproval { return .init(label: "Approval", symbol: "exclamationmark.shield", color: T3M.warning) }
-        if t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" { return .init(label: "Input", symbol: "questionmark.bubble", color: T3M.indigo) }
+        // One "Needs you" (FStatus, CORE-2) for an approval or a question.
+        if t.waitsOnApproval || t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" {
+            return .init(label: FStatus.needsYou.label, symbol: FStatus.needsYou.symbol, color: FStatus.needsYouColor)
+        }
         if k == "starting" { return .init(label: "Setting up", symbol: "circle.dashed", color: T3M.sky, timerStartMs: t.runState.startedAtMs) }
         if t.runState.isWorking {
             // T3 threadRowStatusLabel : « Goal » quand le fil travaille vers un objectif actif.

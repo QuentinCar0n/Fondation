@@ -134,16 +134,14 @@ extension FondationWidgetSnapshot.Agents {
         }
     }
 
-    /// Statut court d'une ligne : « Approval », « Input », « Failed », « Done », « Out of date », sinon « Working ».
+    /// Short status of a row, FStatus words: "Needs you", "Failed", "Done", "Working", or "Out of date".
     public static func status(_ phase: String) -> String {
-        switch phase {
-        case "waiting_for_approval": return FondationWidgetText.approval
-        case "waiting_for_input": return FondationWidgetText.input
-        case "failed": return FondationWidgetText.failed
-        case "completed": return FondationWidgetText.done
-        case "stale": return FondationWidgetText.outOfDate
-        default: return "Working"
-        }
+        fStatus(phase)?.label ?? FondationWidgetText.outOfDate
+    }
+
+    /// FStatus of a row; nil when out of date.
+    public static func fStatus(_ phase: String) -> FStatus? {
+        phase == "stale" ? nil : FStatus(turnPhase: phase)
     }
 
     /// Message quand aucune ligne n'est montrée (T3 emptyMessage / sous-titres des états).
@@ -156,12 +154,12 @@ extension FondationWidgetSnapshot.Agents {
         }
     }
 
-    /// Résumé en tête (T3 AgentActivityWidget summary) ; `small` : « needs you » au lieu de « needs attention ».
+    /// Header summary (T3 AgentActivityWidget summary). Always "needs you" (FStatus); `small` kept for callers.
     public func summary(at now: Date, small: Bool) -> String {
         let r = rows(at: now)
         let attention = r.filter { $0.phase == "waiting_for_approval" || $0.phase == "waiting_for_input" }.count
         let working = r.filter { $0.phase == "running" || $0.phase == "starting" }.count
-        if attention > 0 { return small ? FondationWidgetText.needYou(attention) : FondationWidgetText.needAttention(attention) }
+        if attention > 0 { return FondationWidgetText.needYou(attention) }
         if working > 0 { return FondationWidgetText.active(working) }
         if r.contains(where: { $0.phase == "stale" }) { return FondationWidgetText.outOfDate }
         if r.contains(where: { $0.phase == "failed" }) { return FondationWidgetText.failed }

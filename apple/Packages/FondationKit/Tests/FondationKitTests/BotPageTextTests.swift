@@ -11,11 +11,12 @@ struct BotPageTextTests {
 
     @Test func statusLineNamesWhatTheBotDoes() throws {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        #expect(BotStatusLine.text(bot: try Self.bot(status: "waiting_approval"), feed: nil, waiting: false, allStopped: false, now: now) == ("Waiting for you", true))
+        #expect(BotStatusLine.text(bot: try Self.bot(status: "waiting_approval"), feed: nil, waiting: false, allStopped: false, now: now) == ("Needs you", true))
+        #expect(BotStatusLine.text(bot: try Self.bot(status: "blocked"), feed: nil, waiting: false, allStopped: false, now: now) == ("Needs you", true))
         #expect(BotStatusLine.text(bot: try Self.bot(status: "working"), feed: nil, waiting: false, allStopped: false, now: now) == ("Working", false))
-        #expect(BotStatusLine.text(bot: try Self.bot(status: "idle"), feed: nil, waiting: true, allStopped: false, now: now) == ("Waiting for you", true))
+        #expect(BotStatusLine.text(bot: try Self.bot(status: "idle"), feed: nil, waiting: true, allStopped: false, now: now) == ("Needs you", true))
         #expect(BotStatusLine.text(bot: try Self.bot(status: "idle"), feed: nil, waiting: false, allStopped: true, now: now) == ("Stopped", false))
-        #expect(BotStatusLine.text(bot: try Self.bot(status: "idle"), feed: nil, waiting: false, allStopped: false, now: now) == ("Idle", false))
+        #expect(BotStatusLine.text(bot: try Self.bot(status: "idle"), feed: nil, waiting: false, allStopped: false, now: now) == ("Sleeping", false))
     }
 
     @Test func statusLineCountsDownToTheNextCheck() throws {

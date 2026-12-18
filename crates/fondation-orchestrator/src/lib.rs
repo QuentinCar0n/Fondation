@@ -8,6 +8,12 @@ use fondation_protocol::{
 mod error;
 pub use error::OrchestratorError;
 
+mod thread_runs;
+pub use thread_runs::{
+    RECENT_RUNS_PER_THREAD, current_run_id, is_stale_terminal_report, is_superseded_run,
+    note_thread_run, superseded_new_row,
+};
+
 /// `QueuedSender::attribution` of a `SendTurn` that retries the last failed turn: the turn runs
 /// with the text of the user message already in the timeline and adds no new user message, so a
 /// "Retry" never duplicates the message (sent by `POST /api/threads/{id}/retry-turn`).
@@ -125,48 +131,6 @@ pub fn merge_settle_retryable(reason: &str) -> bool {
     )
 }
 
-/// The run a thread is on or last finished, if any.
-pub fn current_run_id(state: &RunState) -> Option<&str> {
-    match state {
-        RunState::Idle => None,
-        RunState::Starting { run_id, .. }
-        | RunState::Running { run_id, .. }
-        | RunState::AwaitingInput { run_id, .. }
-        | RunState::Compacting { run_id, .. }
-        | RunState::PausedUsageLimit { run_id, .. }
-        | RunState::AwaitingCheckpoint { run_id, .. }
-        | RunState::Completed { run_id, .. }
-        | RunState::Cancelled { run_id }
-        | RunState::Failed { run_id, .. } => Some(run_id),
-    }
-}
-
-/// Whether a provider's terminal report (`ProviderTurnCompleted`, or `ProviderTurnFailed` when
-/// `failure`) must be ignored instead of overwriting the thread's run state.
-///
-/// Two cases are stale: the report names a run that is no longer the thread's current run (a
-/// stopped process that exits after the user started a new turn), and a failure report for a run
-/// the user stopped (the CLI exits by signal after Stop: the thread stays Cancelled instead of
-/// showing an error). A completion after Stop still goes through, so the stopped turn's files
-/// are checkpointed. A second failure report for a run that already failed (the turn watchdog
-/// failed it, then the stopped CLI reports its exit) is stale too: one failure row per run. So is
-/// a failure after the provider completed the run (`AwaitingCheckpoint` or `Completed`): the CLI
-/// exiting badly after its last answer adds no error row to a finished turn.
-pub fn is_stale_terminal_report(state: &RunState, run_id: &str, failure: bool) -> bool {
-    match current_run_id(state) {
-        Some(current) if current != run_id => true,
-        _ => {
-            failure
-                && matches!(state,
-                    RunState::Cancelled { run_id: r }
-                        | RunState::Failed { run_id: r, .. }
-                        | RunState::AwaitingCheckpoint { run_id: r, .. }
-                        | RunState::Completed { run_id: r, .. }
-                        if r == run_id)
-        }
-    }
-}
-
 /// Pure in-memory read view passed to `decide()`. Zero I/O, zero async, zero wall-clock reads.
 #[derive(Debug, Clone, Default)]
 pub struct OrchestratorState {
@@ -177,6 +141,10 @@ pub struct OrchestratorState {
     pub open_requests: HashMap<String, TurnItem>,
     pub plan_items: HashMap<String, TurnItem>,
     pub queued_turns: HashMap<String, Vec<QueuedTurn>>,
+    /// Runs each thread really started, oldest first, at most [`RECENT_RUNS_PER_THREAD`]: the
+    /// store records every run id a thread's run state carries. Tells a real run apart from
+    /// the labels system rows use as run id (`run_{k}`, `run_handoff`, `merge_back`, ...).
+    pub thread_runs: HashMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1521,12 +1489,15 @@ fn decide_inner(
             let mut d = Decision::new(Some(item.thread_id.clone()));
             // A process that outlived its Stop (or its failure) keeps streaming for a moment:
             // rows that would show the run still working are dropped, rows that close what was
-            // cut (final text, exit code, stopped tool) stay.
+            // cut (final text, exit code, stopped tool) stay. A run the thread is no longer on
+            // (the next turn started, or "Edit from here") never reopens a row either; its new
+            // rows are dropped before `decide` ([`superseded_new_row`]).
             let stale = state.threads.get(&item.thread_id).is_some_and(|t| {
                 !item.run_id.is_empty()
-                    && matches!(&t.run_state,
+                    && (matches!(&t.run_state,
                         RunState::Cancelled { run_id } | RunState::Failed { run_id, .. }
                             if *run_id == item.run_id)
+                        || is_superseded_run(state, &item.thread_id, &item.run_id))
                     && shows_live_work(&item.kind)
             });
             if !stale {
@@ -2786,6 +2757,8 @@ mod tests {
                     state.projects.remove(project_id);
                 }
                 DomainEvent::ThreadUpserted(t) => {
+                    // As the store does: every run the thread starts is recorded.
+                    note_thread_run(&mut state.thread_runs, t);
                     state.threads.insert(t.id.clone(), t.clone());
                 }
                 DomainEvent::ThreadDeleted { thread_id } => {
@@ -2854,7 +2827,7 @@ mod tests {
         }
     }
 
-    fn base_state() -> OrchestratorState {
+    pub(crate) fn base_state() -> OrchestratorState {
         let mut s = OrchestratorState::default();
         let d = decide(
             &s,
@@ -4083,7 +4056,7 @@ mod tests {
         assert!(d3.events.is_empty());
     }
 
-    fn send_and_start(s: &mut OrchestratorState, run_id: &str, at: i64) {
+    pub(crate) fn send_and_start(s: &mut OrchestratorState, run_id: &str, at: i64) {
         let d = decide(
             s,
             OrchestrationCommand::SendTurn {
@@ -4941,7 +4914,7 @@ mod tests {
 
     // ── Chat reliability audit 2026-12-17, part B ──
 
-    fn run(s: &mut OrchestratorState, cmd: OrchestrationCommand, at: i64) -> Decision {
+    pub(crate) fn run(s: &mut OrchestratorState, cmd: OrchestrationCommand, at: i64) -> Decision {
         let d = decide(s, cmd, at).unwrap();
         apply(s, &d);
         d
@@ -5023,7 +4996,7 @@ mod tests {
         }
     }
 
-    fn cancel() -> OrchestrationCommand {
+    pub(crate) fn cancel() -> OrchestrationCommand {
         OrchestrationCommand::CancelRun {
             thread_id: "t1".into(),
             reason: "user_stop".into(),
@@ -5048,7 +5021,7 @@ mod tests {
         }
     }
 
-    fn state_of(s: &OrchestratorState) -> &RunState {
+    pub(crate) fn state_of(s: &OrchestratorState) -> &RunState {
         &s.threads["t1"].run_state
     }
 

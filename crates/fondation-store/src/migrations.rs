@@ -30,7 +30,7 @@ PRAGMA busy_timeout = 5000;
 type Step = fn(&Transaction<'_>) -> Result<(), StoreError>;
 
 /// Ordered steps: entry `i` takes the file from version `i` to `i + 1`.
-const MIGRATIONS: &[Step] = &[v1_baseline];
+const MIGRATIONS: &[Step] = &[v1_baseline, v2_state_index];
 
 /// Schema version this binary writes.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -46,6 +46,12 @@ fn v1_baseline(tx: &Transaction<'_>) -> Result<(), StoreError> {
     bots::migrate(tx)?;
     tx.execute_batch(bot_team::SQL)?;
     Ok(())
+}
+
+/// Version 2: `proj_turn_items.state_kind` (the rows the state rebuild reads, C5) and
+/// `thread_runs` (the runs each thread started, B7), both filled from the existing rows.
+fn v2_state_index(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    crate::migrate_state_index(tx)
 }
 
 pub(crate) fn user_version(conn: &Connection) -> Result<u32, StoreError> {

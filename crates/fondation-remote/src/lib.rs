@@ -53,7 +53,7 @@ pub(crate) mod mobile_push;
 pub(crate) mod models_refresh;
 pub(crate) mod native_child_work;
 pub mod no_project;
-pub mod notice_presence;
+pub(crate) mod notice_presence;
 pub mod observability;
 pub mod panic_guard;
 pub(crate) mod peer_link_map;
@@ -61,13 +61,13 @@ pub(crate) mod peer_threads;
 pub(crate) mod pr_code;
 pub(crate) mod pr_poll;
 pub mod presence;
-pub mod preview_browser;
-pub mod preview_control;
-pub mod preview_host;
-pub mod preview_stream;
-pub mod project_clone;
-pub mod project_icon;
-pub mod project_repositories;
+pub(crate) mod preview_browser;
+pub(crate) mod preview_control;
+pub(crate) mod preview_host;
+pub(crate) mod preview_stream;
+pub(crate) mod project_clone;
+pub(crate) mod project_icon;
+pub(crate) mod project_repositories;
 pub mod provider_accounts;
 pub(crate) mod provider_order;
 pub(crate) mod provider_sign_out;
@@ -110,12 +110,12 @@ pub(crate) mod usage_limit_sources;
 pub(crate) mod usage_limits;
 pub(crate) mod usage_prices;
 pub mod usage_summary;
-pub mod voice;
-pub mod voice_openrouter;
-pub mod webhook_deliveries;
-// Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
-pub mod widgets;
+pub(crate) mod voice;
+pub(crate) mod voice_openrouter;
+pub(crate) mod webhook_deliveries;
 mod wire_frames;
+// Custom Home Screen widgets ("Make your own widgets"): spec, store, sources, MCP tools.
+pub(crate) mod widgets;
 // Health: daily Apple Health summaries synced from the phone, `fondation-health` MCP tools.
 pub(crate) mod health;
 pub(crate) mod workflows_labs;
@@ -808,7 +808,18 @@ impl FondationRuntime {
             }
             item_ordinal::normalize(&self.store, &state, &mut command);
             thread_branch::fill_initial_branch(&state, &mut command);
-            let decision = decide(&state, command, now).map_err(|e| e.to_string())?;
+            // B7: a run the thread is no longer on (Stop then the next turn, "Edit from here")
+            // adds no row; it may only close a row it already has. One indexed lookup, only for
+            // such a run's rows.
+            let superseded = fondation_orchestrator::superseded_new_row(&state, &command, |id| {
+                !matches!(self.store.item_ordinal(id), Ok(None))
+            });
+            let decision = if let Some(item) = superseded {
+                tracing::debug!(thread_id = %item.thread_id, run_id = %item.run_id, item_id = %item.id, "superseded_run_row_dropped");
+                fondation_orchestrator::Decision::superseded_row(item)
+            } else {
+                decide(&state, command, now).map_err(|e| e.to_string())?
+            };
             // C6: the fork's history is copied in the fork's own transaction.
             let fork_copy = fork_info.map(|(src, dst, ord)| fondation_store::ForkCopy {
                 source_thread_id: src,

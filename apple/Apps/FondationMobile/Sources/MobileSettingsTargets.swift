@@ -190,7 +190,7 @@ struct MSAutoSettleAcrossEnvironments: View {
                         Text("Apply auto-settle defaults")
                             .font(.scaled(15, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(T3.pill(.dark))
+                            .background(T3M.chipStrong)
                             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
                     }
                     .buttonStyle(.plain)

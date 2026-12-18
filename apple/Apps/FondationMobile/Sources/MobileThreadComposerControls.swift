@@ -163,11 +163,11 @@ struct MobileComposerActionButton: View {
     var body: some View {
         if working, let blockedReason, blockedReason == "Saving…" {
             // [threads-B1] T3 ThreadComposer: a queued edit being saved keeps a disabled send button labelled "Saving…".
-            circle(icon: "arrow.up", fill: T3.hex(0x3A3A3A), tint: T3M.muted)
+            circle(icon: "arrow.up", fill: T3M.control, tint: T3M.muted)
                 .accessibilityElement().accessibilityLabel(blockedReason).accessibilityAddTraits(.isButton)
         } else if working && !canSend {
             Button(action: onStop) {
-                circle(icon: "stop.fill", fill: T3.hex(0x301214), tint: T3M.danger)
+                circle(icon: "stop.fill", fill: T3M.dangerSoft, tint: T3M.danger)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel("Stop agent")

@@ -147,7 +147,7 @@ struct MobileThreadBWorkflowCard: View {
             }
             .foregroundStyle(selected ? T3M.fg : T3M.muted)
             .padding(.horizontal, 10).frame(height: 30)
-            .background(Capsule().fill(selected ? Color.white.opacity(0.14) : Color.white.opacity(0.06)))
+            .background(Capsule().fill(selected ? T3M.overlay.opacity(0.14) : T3M.overlay.opacity(0.06)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count.map { "\(title) phase, \(tone), \($0) completed" } ?? "\(title) phase, \(tone)")

@@ -433,7 +433,7 @@ struct MobileChatsListScreen: View {
                 Spacer(minLength: 6)
                 Text("Archived").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
                     .padding(.horizontal, 7).frame(height: 20)
-                    .background(T3.hex(0x1F1F1F), in: Capsule())
+                    .background(T3M.chip, in: Capsule())
             }
             .padding(.horizontal, 20).frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -1062,8 +1062,8 @@ struct MobileChatsListScreen: View {
         .foregroundStyle(selected ? T3M.fg : T3M.muted)
         .padding(.horizontal, 11)
         .frame(height: 29)
-        .background(selected ? T3M.primary.opacity(0.35) : T3.hex(0x1F1F1F), in: Capsule())
-        .overlay(Capsule().stroke(T3.hex(0x2A2A2A), lineWidth: 1))
+        .background(selected ? T3M.primary.opacity(0.35) : T3M.chip, in: Capsule())
+        .overlay(Capsule().stroke(T3M.chipStrong, lineWidth: 1))
     }
 
     // MARK: Empty states (HomeScreen.tsx)
@@ -1767,7 +1767,7 @@ struct MobileCustomSnoozeSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 
     private func confirm() {
@@ -1819,7 +1819,7 @@ struct MobileAddProjectSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 }
 

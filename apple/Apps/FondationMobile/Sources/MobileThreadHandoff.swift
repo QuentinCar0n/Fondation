@@ -53,12 +53,12 @@ struct MobileThreadHandoffSheet: View {
                             VStack(spacing: 0) {
                                 ForEach(o.projectChoices) { p in projectRow(p) }
                             }
-                            .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 14))
+                            .background(T3M.chip, in: RoundedRectangle(cornerRadius: 14))
                         }
                         Button { start(o.environmentId, projectId: projectId, addProject: projectId == nil) } label: {
                             Text(projectId == nil ? "Add project and move" : "Move")
                                 .font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
-                                .foregroundStyle(.black).background(T3M.fg, in: Capsule())
+                                .foregroundStyle(T3M.inverseFg).background(T3M.fg, in: Capsule())
                         }
                         .buttonStyle(.plain).disabled(starting != nil || outboxWaiting).padding(.top, 16)
                     }

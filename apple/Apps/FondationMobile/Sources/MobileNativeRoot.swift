@@ -13,34 +13,6 @@ enum MobileTab: Hashable { case chats, pullRequests, usage, settings, compose }
 /// Écrans poussés dans la pile "Chats" (Stack.tsx : Thread, NewTask, NewTaskDraft).
 enum MobileRoute: Hashable { case thread(String), chooseProject, draft(String?), screen(MobileScreensRoute) }
 
-/// Couleurs du thème sombre de T3 mobile (generated-uniwind-themes.css).
-/// Thème courant (FondationThemeStore) : T3 garde ces valeurs, Claude et Codex remplacent les surfaces,
-/// le texte et l'accent. Chaque lecture abonne la vue au thème (Observation).
-enum T3M {
-    private static var p: ThemePalette? { FondationThemeStore.shared.palette(.dark) }
-    static var screen: Color { p.map { T3.hex($0.canvas) } ?? T3.hex(0x0A0A0A) }
-    static var card: Color { p.map { T3.hex($0.cardBg) } ?? T3.hex(0x111111) }
-    static var groupedCard: Color { p.map { T3.hex($0.groupedCard) } ?? T3.hex(0x1A1B1B) }
-    static var fg: Color { p.map { T3.hex($0.fg) } ?? T3.hex(0xF5F5F5) }
-    static var muted: Color { p.map { T3.hex($0.fgMuted) } ?? T3.hex(0x838383) }
-    static var tertiary: Color { p.map { T3.hex($0.textDim) } ?? T3.hex(0x818181) }
-    static var border: Color { p.map { T3.hex($0.divider) } ?? T3.hex(0x191919) }
-    static var borderSubtle: Color { p.map { T3.hex($0.divider, 0.7) } ?? T3.hex(0x191919, 0.7) }
-    static var chevron: Color { p.map { T3.hex($0.fgMuted, 0.42) } ?? T3.hex(0x818181, 0.42) }
-    /// Accent unique (palette d'accent de FondationKit, ou accent du thème Claude / Codex) :
-    /// boutons, interrupteurs, liens, sélection, badges.
-    static var primary: Color { T3.accent(.dark) }
-    /// Glyphe ou texte posé sur `primary` (flèche d'envoi), blanc ou encre selon le contraste.
-    static var onPrimary: Color { T3.onAccent(.dark) }
-    /// Fond léger teinté d'accent (sélection, puces actives).
-    static var primarySoft: Color { T3.accentSoft(.dark) }
-    static let sky = T3.hex(0x00BCFF)        // adaptive-sky-600-400 (sombre)
-    static let emerald = T3.hex(0x5EE9B5)    // adaptive-emerald-700-300
-    static let indigo = T3.hex(0xA3B3FF)     // adaptive-indigo-600-300
-    static let warning = T3.hex(0xFFB900)
-    static let danger = T3.hex(0xFF6467)
-}
-
 struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
@@ -83,7 +55,7 @@ struct MobileNativeRoot: View {
         .mobileActionFailures(store)
         // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
         .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .task(id: store.isConnected) {
             guard store.isConnected else { return }
             await store.pullTheme() // thème partagé avec le Mac
@@ -798,7 +770,6 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        overrideUserInterfaceStyle = .dark
         tabBar.itemPositioning = .fill
         tabBar.delegate = self
         tabBar.tintColor = UIColor(T3M.primary)

@@ -124,7 +124,7 @@ struct MobileScreensThreadPreviewControls: View {
                 .padding(.horizontal, 4)
                 .frame(height: 32)
                 // Même Liquid Glass que le composer, capsule basse : la pilule reste secondaire.
-                .mobileComposerGlass(Capsule(), fallback: T3.hex(0x1A1B1B, 0.9), border: T3M.border)
+                .mobileComposerGlass(Capsule(), fallback: T3M.groupedCard.opacity(0.9), border: T3M.border)
                 .padding(.bottom, 8)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -803,7 +803,7 @@ struct MobileScreensBrowserScreen: View {
                 TextField("Username", text: $dialogText).textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Username")
                 MobileScreensSecretField(placeholder: "Password", text: $dialogPassword) // [ios-screens] SecretTextInput
-                    .padding(.leading, 8).background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.leading, 8).background(T3M.overlay.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             }
             HStack(spacing: 10) {
                 if d.kind != .alert {
@@ -816,7 +816,7 @@ struct MobileScreensBrowserScreen: View {
         .presentationBackground(T3M.groupedCard)
         .interactiveDismissDisabled()
         .onAppear { dialogText = d.defaultText; dialogPassword = "" }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 
     private func finish(_ d: MobileScreensBrowserModel.Dialog, _ ok: Bool) {

@@ -37,7 +37,7 @@ struct PadRoot: View {
         tabs
             .tint(T3M.primary)
             .mobileActionFailures(store)
-            .preferredColorScheme(.dark)
+            .mobileColorScheme()
             .environment(nav)
             .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
             .onChange(of: hiddenTabsRaw) { _, raw in nav.applyHiddenTabs(raw) }

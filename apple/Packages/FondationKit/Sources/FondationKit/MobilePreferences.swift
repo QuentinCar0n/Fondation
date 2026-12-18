@@ -6,7 +6,7 @@ import SwiftUI
 /// read under another ("Show usage consumed" did that). `MobilePreferencesTests` checks that every
 /// case has a reader outside the Settings pages, unless it is listed in `hiddenControls`.
 public enum MobilePref: String, CaseIterable, Sendable {
-    /// "system" | "light" | "dark". Control hidden: the app is dark only (see `hiddenControls`).
+    /// "system" | "light" | "dark", dark by default: read by every screen (`mobileColorScheme()`).
     case colorScheme = "fondation.mobile.colorScheme"
     /// Control hidden: the app ships in English only.
     case language = "fondation.mobile.language"
@@ -52,7 +52,7 @@ public enum MobilePref: String, CaseIterable, Sendable {
     /// Settings whose control is hidden because the app has no feature to apply them yet. The stored
     /// value is kept, so showing the control again later restores the user's choice.
     public static let hiddenControls: Set<MobilePref> = [
-        .colorScheme, .language, .projectGrouping, .font, .monoFont, .renderMath, .codeCustomSize, .codeFontSize,
+        .language, .projectGrouping, .font, .monoFont, .renderMath, .codeCustomSize, .codeFontSize,
         .wordBreak, .toolCalls, .rowSameHeight, .providerStyle,
     ]
 
@@ -70,6 +70,16 @@ public enum MobilePref: String, CaseIterable, Sendable {
             d.set(old, forKey: usageShowUsed.key)
         }
         d.removeObject(forKey: legacyUsageShowUsed.key)
+    }
+
+    /// Scheme for a stored Color scheme: nil follows the device (System). An unknown value is dark,
+    /// the default.
+    public static func colorScheme(_ raw: String) -> ColorScheme? {
+        switch raw {
+        case "light": .light
+        case "system": nil
+        default: .dark
+        }
     }
 
     /// Scale of the agent's reply text for a stored Text size (16 pt is 1).

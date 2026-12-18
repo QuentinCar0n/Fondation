@@ -484,7 +484,7 @@ struct MobileScreensLinkSeveralSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .task { await links.refresh(base: store.baseURL); await resolveMachineIds() }
     }
 

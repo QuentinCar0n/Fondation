@@ -66,6 +66,8 @@ struct MobileScreensTerminalScreen: View {
     var body: some View {
         content
             .background(Color.black.ignoresSafeArea())
+            // The terminal is a dark surface in every color scheme: its tokens resolve as dark.
+            .environment(\.colorScheme, .dark)
             .navigationTitle("Terminal")
             .navigationBarTitleDisplayMode(.inline)
             // System back button (Liquid Glass, interactive swipe back).

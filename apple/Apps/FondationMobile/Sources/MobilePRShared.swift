@@ -6,10 +6,10 @@ import AVKit
 // PullRequestControls.tsx PullRequestCardRow / CardGroup).
 
 enum MobilePR {
-    static let violet = T3.hex(0xA684FF)      // adaptive-violet-600-400 (sombre)
-    static let emerald = T3.hex(0x00D492)     // adaptive-emerald-600-400 (sombre)
-    static let subtle = T3.hex(0xFFFFFF, 0.06)
-    static let subtleStrong = T3.hex(0xFFFFFF, 0.1)
+    static var violet: Color { T3M.adaptive(light: 0x7F22FE, dark: 0xA684FF) } // adaptive-violet-600-400
+    static var emerald: Color { T3M.adaptive(light: 0x009966, dark: 0x00D492) } // adaptive-emerald-600-400
+    static var subtle: Color { T3M.overlay.opacity(0.06) }
+    static var subtleStrong: Color { T3M.overlay.opacity(0.1) }
     static let selected = T3.hex(0x346BF1, 0.18)
 
     struct Status { let label: String; let icon: String; let tint: Color; let custom: Bool }

@@ -270,7 +270,7 @@ struct MobileThreadB1NoProjectsCard: View {
             Text("The connected environment did not report any projects.")
                 .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
             Button(action: onAdd) {
-                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(.black)
+                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.inverseFg)
                     .padding(.horizontal, 20).frame(height: 44).background(T3M.fg, in: Capsule())
             }
             .buttonStyle(.plain).padding(.top, 4)
@@ -278,7 +278,7 @@ struct MobileThreadB1NoProjectsCard: View {
             if canStartScratch {
                 Button(action: onScratch) {
                     Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
-                        .padding(.horizontal, 20).frame(height: 44).background(T3.hex(0x2A2A2A), in: Capsule())
+                        .padding(.horizontal, 20).frame(height: 44).background(T3M.chipStrong, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -436,7 +436,7 @@ struct MobileThreadB1CloneBanner: View {
                         action("Cancel") { await run("Failed to cancel clone", "api/projects/\(project.id)/clone/cancel") }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 16))
+                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16))
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(T3M.border, lineWidth: 1))
                 } else {
                     let cancelled = s.phase == "cancelled"
@@ -473,7 +473,7 @@ struct MobileThreadB1CloneBanner: View {
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
             Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
-                .padding(.horizontal, 12).frame(height: 32).background(T3.hex(0x2A2A2A), in: Capsule())
+                .padding(.horizontal, 12).frame(height: 32).background(T3M.chipStrong, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -539,7 +539,7 @@ struct MobileThreadB1NoModelDraft: View {
                 .font(.scaled(16)).foregroundStyle(T3M.fg)
                 .lineLimit(3...8)
                 .padding(12)
-                .background(T3.hex(0x1A1B1B), in: RoundedRectangle(cornerRadius: 18))
+                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 18))
                 .accessibilityLabel("Ask anything")
         }
         .padding(16)

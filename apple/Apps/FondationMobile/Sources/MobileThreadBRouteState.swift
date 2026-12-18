@@ -158,13 +158,13 @@ struct MobileThreadBUnavailableScreen: View {
     private func button(_ label: String, primary: Bool, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().controlSize(.mini).tint(primary ? .black : T3M.fg) }
+                if busy { ProgressView().controlSize(.mini).tint(primary ? T3M.inverseFg : T3M.fg) }
                 Text(label).font(.scaled(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(primary ? Color.black : T3M.fg)
+                    .foregroundStyle(primary ? T3M.inverseFg : T3M.fg)
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Capsule().fill(primary ? Color.white : Color.clear))
+            .background(Capsule().fill(primary ? T3M.fg : Color.clear))
             .overlay(Capsule().stroke(primary ? Color.clear : T3M.fg.opacity(0.15), lineWidth: 1))
             .opacity(busy ? 0.55 : 1)
         }
@@ -187,8 +187,8 @@ struct MobileThreadBCreationFailedCard: View {
             Text(reason).font(.scaled(14)).foregroundStyle(T3M.fg.opacity(0.8))
             Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(T3M.fg.opacity(0.8))
             Button(action: onEditTask) {
-                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(Color.white))
+                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.inverseFg)
+                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(T3M.fg))
             }
             .buttonStyle(.plain)
         }

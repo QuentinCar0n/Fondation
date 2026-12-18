@@ -231,7 +231,7 @@ struct MobileUsageScreen: View {
                 .buttonStyle(.plain).disabled(!allowClaude).opacity(allowClaude ? 1 : 0.5)
                 Button { answer(false) } label: {
                     Text("Don't allow").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
-                        .frame(maxWidth: .infinity).frame(height: 48).background(Color.white.opacity(0.1), in: Capsule())
+                        .frame(maxWidth: .infinity).frame(height: 48).background(T3M.overlay.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -413,7 +413,7 @@ struct MobileUsageScreen: View {
                 GeometryReader { geo in
                     HStack(spacing: 2) {
                         ForEach(segments, id: \.0) { s in
-                            Rectangle().fill(Color.white.opacity(s.2))
+                            Rectangle().fill(T3M.fg.opacity(s.2))
                                 .frame(width: max(0, geo.size.width * s.1 / total - 2))
                         }
                     }
@@ -422,7 +422,7 @@ struct MobileUsageScreen: View {
                 .clipShape(Capsule())
                 ForEach(segments, id: \.0) { s in
                     HStack {
-                        Circle().fill(Color.white.opacity(s.2)).frame(width: 8, height: 8)
+                        Circle().fill(T3M.fg.opacity(s.2)).frame(width: 8, height: 8)
                         Text(s.0).font(.scaled(14)).foregroundStyle(T3M.muted)
                         Spacer()
                         Text(metric == "cost" ? Self.usd(s.1) : Self.compact(UInt64(s.1)))
@@ -598,7 +598,7 @@ struct MobileUsageScreen: View {
                 Task { await load() }
             } label: {
                 Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
-                    .padding(.horizontal, 20).frame(height: 36).background(Color.white.opacity(0.1), in: Capsule())
+                    .padding(.horizontal, 20).frame(height: 36).background(T3M.overlay.opacity(0.1), in: Capsule())
             }
             .buttonStyle(.plain)
         }

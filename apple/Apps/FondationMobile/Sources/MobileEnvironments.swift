@@ -188,7 +188,7 @@ struct MobileEnvironmentsScreen: View {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
                     .font(.scaled(20)).foregroundStyle(T3M.muted)
                     .frame(width: 48, height: 48)
-                    .background(T3.hex(0x1F1F1F), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text("Connect your Mac to start coding from here.")
                     .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                 Button("Add environment") { adding = true }
@@ -455,7 +455,7 @@ struct MobileAddEnvironmentSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
     }
 
     private func field(_ placeholder: String, text: Binding<String>, label: String) -> some View {
@@ -463,7 +463,7 @@ struct MobileAddEnvironmentSheet: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .font(.scaled(15))
             .padding(.horizontal, 12).frame(height: 44)
-            .background(T3.hex(0x1A1A1A), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.border))
             .accessibilityLabel(label)
     }

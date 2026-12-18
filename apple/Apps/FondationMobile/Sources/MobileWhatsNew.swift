@@ -80,9 +80,9 @@ struct MobileWhatsNewSheet: View {
             Button(action: onContinue) {
                 Text("Continue")
                     .font(.scaled(17, weight: .semibold))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(T3M.inverseFg)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.white, in: Capsule())
+                    .background(T3M.fg, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)

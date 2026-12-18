@@ -427,7 +427,7 @@ struct MobilePageSheet: View {
             }
             .background(T3.canvas(scheme))
         }
-        .preferredColorScheme(.dark)
+        .mobileColorScheme()
         .task {
             if let pid = store.activeProject?.id ?? store.shell?.projects.first?.id {
                 await store.refreshPullRequestsAndIssues(projectId: pid)
@@ -482,7 +482,7 @@ struct MobileSettingsSheet: View {
     @State private var showQRScanner = false
 
     var body: some View {
-        if embedded { form } else { NavigationStack { form }.preferredColorScheme(.dark) }
+        if embedded { form } else { NavigationStack { form }.mobileColorScheme() }
     }
 
     private var form: some View {

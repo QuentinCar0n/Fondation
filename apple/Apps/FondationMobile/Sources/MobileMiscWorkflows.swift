@@ -157,7 +157,7 @@ struct MobileWorkflowChip: View {
     let name: String
     private static let tones: [(Color, Color)] = [
         (T3M.primary.opacity(0.15), T3M.primary), (T3M.warning.opacity(0.2), T3M.warning),
-        (T3M.danger.opacity(0.15), T3M.danger), (Color.white.opacity(0.1), T3M.muted), (Color.white.opacity(0.1), T3M.fg),
+        (T3M.danger.opacity(0.15), T3M.danger), (T3M.overlay.opacity(0.1), T3M.muted), (T3M.overlay.opacity(0.1), T3M.fg),
     ]
     var body: some View {
         let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
@@ -302,7 +302,7 @@ struct MobileWorkflowsScreen: View {
             Text(label).font(.scaled(13, weight: .medium))
                 .foregroundStyle(selected ? T3M.screen : T3M.fg)
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(selected ? T3M.fg : Color.white.opacity(0.08), in: Capsule())
+                .background(selected ? T3M.fg : T3M.overlay.opacity(0.08), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -718,7 +718,7 @@ struct MobileWorkflowRunScreen: View {
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
                         .foregroundStyle(i == 0 ? T3M.onPrimary : T3M.fg)
-                        .background(i == 0 ? T3M.primary : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        .background(i == 0 ? T3M.primary : T3M.overlay.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)
                     .disabled(busy != nil && busy != key + c.value)
@@ -730,7 +730,7 @@ struct MobileWorkflowRunScreen: View {
                     TextField("Why, in a sentence. It goes with whichever answer you pick.",
                               text: Binding(get: { reasons[key]?.text ?? "" }, set: { reasons[key] = (reason.for, $0) }), axis: .vertical)
                         .font(.scaled(14)).padding(10)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .background(T3M.overlay.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
                         .accessibilityLabel("Reason for \(q.title)")
                         .disabled(busy != nil)
                     if reason.text.trimmingCharacters(in: .whitespaces).isEmpty {

@@ -138,7 +138,7 @@ struct MobileSettingsProviders: View {
 
     private var optionsLabel: some View {
         Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
-            .frame(width: 36, height: 36).background(Color.white.opacity(0.08), in: Circle())
+            .frame(width: 36, height: 36).background(T3M.overlay.opacity(0.08), in: Circle())
     }
 
     private func claude_dir(_ c: ProviderInstanceConfig) -> String? {

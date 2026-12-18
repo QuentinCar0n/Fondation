@@ -205,7 +205,7 @@ struct MobileChatsListModel {
     init(shell: ShellSnapshot?, settled settledThreads: [ThreadSummary], pullRequests: [PullRequestSummary],
          linkedPullRequests: [String: UInt64] = [:], scope: String, query: String, messageHits: Set<String> = [],
          connection: MobileConnectionPhase = .connected, goals: Set<String> = [], archived: Set<String> = [],
-         botHomeThreadIds: Set<String> = [], workingSection: Bool = true) {
+         botHomeThreadIds: Set<String> = [], workingSection: Bool = true, scopeProjects: Set<String>? = nil) {
         var prByNumber: [UInt64: PullRequestSummary] = [:]
         for pr in pullRequests { prByNumber[pr.number] = pr }
         guard let shell else { return }
@@ -221,7 +221,8 @@ struct MobileChatsListModel {
             MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds)
         }
         func keep(_ t: ThreadSummary) -> Bool {
-            t.isSideChat != true && !hidden(t) && (scope == "all" || t.projectId == scope)
+            // Project filter: the scoped project and the projects grouped with it (Project grouping).
+            t.isSideChat != true && !hidden(t) && (scope == "all" || (scopeProjects?.contains(t.projectId) ?? (t.projectId == scope)))
                 && (q.isEmpty || t.title.lowercased().contains(q) || (t.branch?.lowercased().contains(q) ?? false)
                     || messageHits.contains(t.id)) // [ios-screens] T3 : fils dont un message correspond
         }
@@ -333,6 +334,8 @@ struct MobileChatsListScreen: View {
     @State private var issueLinks = MobileThreadIssueLinks.shared
     /// Group by project (design/chat-list): Pinned, Chats without a project, then folded projects. On by default.
     @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = true
+    /// Settings > General > Project grouping, applied to the grouped list (MobileProjectGrouping.swift).
+    private var projectGrouping = MobileProjectGroupingReader()
     @AppStorage("fondation.mobile.shelf.working") private var workingExpanded = false
     @AppStorage("fondation.mobile.shelf.snoozed") private var snoozedExpanded = false
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true
@@ -346,7 +349,8 @@ struct MobileChatsListScreen: View {
                                          connection: MobileConnectionPhase.of(store), goals: MobileThreadGoalIndex.shared.active,
                                          archived: store.archivedThreadIds,
                                          botHomeThreadIds: MobileBotsData.homeThreadIds(store),
-                                         workingSection: workingSection || boringSidebar)
+                                         workingSection: workingSection || boringSidebar,
+                                         scopeProjects: projectScope == "all" ? nil : projectGrouping.groups(store.shell).scope(projectScope))
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
         return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
     }
@@ -381,7 +385,7 @@ struct MobileChatsListScreen: View {
         if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
         if boringSidebar {
             organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
-                                                 scope: projectScope, query: query))
+                                                 scope: projectScope, query: query, groups: projectGrouping.groups(store.shell)))
         } else {
             activeEntries(model.active)
         }
@@ -510,6 +514,7 @@ struct MobileChatsListScreen: View {
                 await links.refresh(baseURL: store.baseURL)
                 await issueLinks.refresh(baseURL: store.baseURL) // [threads-A]
             }
+            .task(id: store.shell?.projects.map(\.id)) { await MobileProjectRepositories.shared.refresh(store) } // Project grouping
             .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)") { await pending.keepFlushing(store: store) } // [threads-A] boîte d'envoi (D10: also on stream recovery, then while a task waits)
     }
 

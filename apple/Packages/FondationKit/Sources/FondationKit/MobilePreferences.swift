@@ -14,7 +14,8 @@ public enum MobilePref: String, CaseIterable, Sendable {
     case enterSends = "fondation.mobile.enterSends"
     /// Bool: working threads fold into a Working section when chats are not grouped by project.
     case workingSection = "fondation.mobile.workingSection"
-    /// "repository" | "repository_path" | "separate". Control hidden: the daemon has no repository grouping.
+    /// "repository" | "repository_path" | "separate": projects of one repository show as one in the chat
+    /// list grouped by project (`ProjectGrouping`).
     case projectGrouping = "fondation.mobile.projectGrouping"
     /// JSON `MSRowLayoutModel` of the thread rows: its `hidden` lane drives what a chat row shows.
     case threadRowLayout = "fondation.mobile.threadRowLayout"
@@ -55,7 +56,7 @@ public enum MobilePref: String, CaseIterable, Sendable {
     /// Settings whose control is hidden because the app has no feature to apply them yet. The stored
     /// value is kept, so showing the control again later restores the user's choice.
     public static let hiddenControls: Set<MobilePref> = [
-        .language, .projectGrouping, .rowSameHeight, .providerStyle,
+        .language, .rowSameHeight, .providerStyle,
     ]
 
     /// Keys only read by `migrate`, never by a screen.

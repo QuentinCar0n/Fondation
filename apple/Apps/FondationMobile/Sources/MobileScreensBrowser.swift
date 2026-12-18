@@ -146,12 +146,16 @@ struct MobileScreensThreadPreviewControls: View {
                 Image(systemName: icon).font(.scaled(12, weight: .medium))
                 Text(text).font(.scaled(12, weight: .medium)).monospacedDigit()
             }
+            // Large text sizes squeezed the count to a clipped sliver (E2E G1, AX5): the segment
+            // keeps its width and the model name beside it truncates instead.
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(tint)
             .padding(.horizontal, 10).frame(height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .frame(height: height)
+        .layoutPriority(1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityHint(hint)

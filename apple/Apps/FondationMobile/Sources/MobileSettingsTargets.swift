@@ -110,18 +110,31 @@ final class MSSettingsTargets {
 
     func writeKV(_ key: String, json: Data) async {
         var failures: [String] = []
-        for i in remotes.indices {
-            var req = URLRequest(url: remotes[i].url.appendingPathComponent("api/kv/settings.\(key)"))
-            req.httpMethod = "PUT"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = json
-            do {
-                let (_, r) = try await session.data(for: req)
-                if (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0) { remotes[i].kv[key] = json }
-                else { failures.append(failure(remotes[i], r, nil)) }
-            } catch { failures.append(failure(remotes[i], nil, error)) }
-        }
+        for i in remotes.indices { if let f = await putKV(key, json: json, at: i) { failures.append(f) } }
         report(failures)
+    }
+
+    /// One environment only: a per-environment row (Source control providers · <environment>).
+    func writeKV(_ key: String, json: Data, targetId: String) async {
+        guard let i = remotes.firstIndex(where: { $0.id == targetId }) else { return }
+        if let f = await putKV(key, json: json, at: i) { report([f]) }
+    }
+
+    /// The target as last read or written, not a stale copy kept by a view.
+    func remote(_ id: String) -> MSRemoteTarget? { remotes.first { $0.id == id } }
+
+    private func putKV(_ key: String, json: Data, at i: Int) async -> String? {
+        let target = remotes[i]
+        var req = URLRequest(url: target.url.appendingPathComponent("api/kv/settings.\(key)"))
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = json
+        do {
+            let (_, r) = try await session.data(for: req)
+            guard (200..<300).contains((r as? HTTPURLResponse)?.statusCode ?? 0) else { return failure(target, r, nil) }
+            if let j = remotes.firstIndex(where: { $0.id == target.id }) { remotes[j].kv[key] = json }
+            return nil
+        } catch { return failure(target, nil, error) }
     }
 }
 

@@ -8,6 +8,8 @@ import SwiftUI
 
 struct MobileUsageScreen: View {
     @Bindable var store: FondationStoreViewModel
+    /// Pushed inside another navigation stack (Settings) instead of being a tab root.
+    var embedded = false
     /// Limits par défaut (parité Mac) ; nouvelle clé pour ne pas garder l'ancien choix « cost ».
     @AppStorage("mobile.usage.tab") private var view = "limits"
     @AppStorage("mobile.usage.days") private var days = 30
@@ -39,72 +41,78 @@ struct MobileUsageScreen: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if uiMode == .advanced {
-                        MobileUsageSegments(options: Self.views, selection: $view, height: 36)
-                            .accessibilityLabel("Usage")
-                    }
-                    content
+        // Opened from Settings (hidden Usage tab, search): the settings stack already gives the bar.
+        if embedded { page } else { NavigationStack { page } }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if uiMode == .advanced {
+                    MobileUsageSegments(options: Self.views, selection: $view, height: 36)
+                        .accessibilityLabel("Usage")
                 }
-                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 36)
+                content
             }
-            .refreshable { await load() }
-            .background(T3M.screen.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .mobileTransparentHeader()
-            .toolbar {
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 36)
+        }
+        .refreshable { await load() }
+        .background(T3M.screen.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .mobileTransparentHeader()
+        .toolbar {
+            // Inside Settings the stack's own title already says "Usage".
+            if !embedded {
                 ToolbarItem(placement: .topBarLeading) {
                     MobilePageTitle(text: "Usage")
                         .accessibilityAddTraits(.isHeader)
                 }
                 .withoutGlass()
-                // UsageRouteScreen environmentMenu: shown once an environment exists. One daemon here,
-                // so "All environments" and that environment are both selected.
-                if let env = store.shell?.environment, uiMode == .advanced {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // [w4] T3 filterMenu : « Filters » en coût / tokens (environnements puis fournisseurs),
-                        // « Filter usage environments » en Limits.
-                        let filterTitle = view == "limits" ? "Filter usage environments" : "Filters"
-                        Menu {
-                            Section(filterTitle) {
-                                Button { envSelected = true } label: {
-                                    if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
-                                }
-                                Button { envSelected.toggle() } label: {
-                                    if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
-                                }
+            }
+            // UsageRouteScreen environmentMenu: shown once an environment exists. One daemon here,
+            // so "All environments" and that environment are both selected.
+            if let env = store.shell?.environment, uiMode == .advanced {
+                ToolbarItem(placement: .topBarTrailing) {
+                    // [w4] T3 filterMenu : « Filters » en coût / tokens (environnements puis fournisseurs),
+                    // « Filter usage environments » en Limits.
+                    let filterTitle = view == "limits" ? "Filter usage environments" : "Filters"
+                    Menu {
+                        Section(filterTitle) {
+                            Button { envSelected = true } label: {
+                                if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
                             }
-                            if view != "limits", let r = report {
-                                let ids = Self.providerRows(r).map(\.id).sorted()
-                                if !ids.isEmpty {
-                                    Section {
-                                        Button { hiddenProviders = [] } label: {
-                                            if hiddenProviders.isEmpty { Label("All providers", systemImage: "checkmark") } else { Text("All providers") }
-                                        }
-                                        ForEach(ids, id: \.self) { id in
-                                            Button {
-                                                if hiddenProviders.contains(id) { hiddenProviders.remove(id) } else { hiddenProviders.insert(id) }
-                                            } label: {
-                                                if hiddenProviders.contains(id) { Text(Self.providerLabel(id)) } else { Label(Self.providerLabel(id), systemImage: "checkmark") }
-                                            }
+                            Button { envSelected.toggle() } label: {
+                                if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
+                            }
+                        }
+                        if view != "limits", let r = report {
+                            let ids = Self.providerRows(r).map(\.id).sorted()
+                            if !ids.isEmpty {
+                                Section {
+                                    Button { hiddenProviders = [] } label: {
+                                        if hiddenProviders.isEmpty { Label("All providers", systemImage: "checkmark") } else { Text("All providers") }
+                                    }
+                                    ForEach(ids, id: \.self) { id in
+                                        Button {
+                                            if hiddenProviders.contains(id) { hiddenProviders.remove(id) } else { hiddenProviders.insert(id) }
+                                        } label: {
+                                            if hiddenProviders.contains(id) { Text(Self.providerLabel(id)) } else { Label(Self.providerLabel(id), systemImage: "checkmark") }
                                         }
                                     }
                                 }
                             }
-                        } label: {
-                            let customized = !envSelected || (view != "limits" && !hiddenProviders.isEmpty)
-                            Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.scaled(17, weight: .medium))
-                                .foregroundStyle(T3M.fg)
                         }
-                        .accessibilityLabel(filterTitle)
+                    } label: {
+                        let customized = !envSelected || (view != "limits" && !hiddenProviders.isEmpty)
+                        Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.scaled(17, weight: .medium))
+                            .foregroundStyle(T3M.fg)
                     }
+                    .accessibilityLabel(filterTitle)
                 }
             }
-            // Reruns on reconnect too, so an error shown while offline clears once the daemon answers.
-            .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)-\(days)") { await load() }
         }
+        // Reruns on reconnect too, so an error shown while offline clears once the daemon answers.
+        .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)-\(days)") { await load() }
     }
 
     private var metric: String { view == "tokens" ? "tokens" : "cost" }

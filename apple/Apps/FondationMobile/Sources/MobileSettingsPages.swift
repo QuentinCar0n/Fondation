@@ -48,6 +48,7 @@ struct MobileSettingsDetail: View {
         case "Client Storage": MobileClientStorage(store: store)
         case "Database Storage": MobileDatabaseStoragePage(store: store)
         case "Crash Reports": MobileSettingsDiagnostics(store: store)
+        case _ where MobileSettingsTabPage.ids.contains(title): MobileSettingsTabPage(store: store, id: title)
         default:
             if let section = MSLegacyRoutes.section(for: title) {
                 MobileSettingsPage(store: store, title: section)
@@ -659,7 +660,7 @@ struct MobileSourceControlSettings: View {
                                 MSProviderRow(icon: Self.hostIcons[h.kind] ?? "arrow.triangle.branch", label: h.label, detail: h.available ? h.version : nil,
                                               description: h.summary, ready: h.available, separated: i > 0,
                                               toggleLabel: "Offer \(h.label) when adding or publishing a project",
-                                              isOn: .constant(h.kind != "github"))
+                                              isOn: remoteOffer(env.id, h.kind))
                             }
                         }
                     }
@@ -684,14 +685,26 @@ struct MobileSourceControlSettings: View {
         .task(id: filter.projectId) {
             prefs.loaded = false
             var bools: [String: Bool] = [msScopedKey("removeAgentCredits"): false, msScopedKey("autoPullDefault"): true, "cloneHostFolders": false]
-            for k in ["github", "origin", "gitlab", "gitcafe", "forgejo", "bitbucket", "azure"] { bools["offerHost.\(k)"] = k != "github" }
+            for k in Self.offerHostKinds { bools["offerHost.\(k)"] = k != "github" }
             await prefs.load(store, bools: bools)
             if discovery == nil { await scan() }
-            await targets.load(store: store, keys: [])
+            await targets.load(store: store, keys: Self.offerHostKinds.map { "offerHost.\($0)" })
             var rds: [(MSRemoteTarget, MSSourceControlDiscovery)] = []
             for t in targets.remotes { if let d = await MSSourceControlDiscovery.fetch(t.url) { rds.append((t, d)) } }
             remoteDiscoveries = rds
         }
+        .alert("Could not save settings", isPresented: Binding(get: { targets.saveFailure != nil }, set: { if !$0 { targets.saveFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(targets.saveFailure ?? "") }
+    }
+
+    private static let offerHostKinds = ["github", "origin", "gitlab", "gitcafe", "forgejo", "bitbucket", "azure"]
+
+    /// Another environment's "Offer <host>" switch: read from and written to that environment only.
+    private func remoteOffer(_ envId: String, _ kind: String) -> Binding<Bool> {
+        let key = "offerHost.\(kind)"
+        return Binding(get: { targets.remote(envId).map { targets.kvBool($0, key, default: kind != "github") } ?? (kind != "github") },
+                       set: { v in Task { await targets.writeKV(key, json: Data((v ? "true" : "false").utf8), targetId: envId) } })
     }
 
     private static var scanFailedOnce = false

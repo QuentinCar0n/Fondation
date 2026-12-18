@@ -1,0 +1,60 @@
+//! Compatibility with peers of another version: unknown tags.
+
+use super::*;
+
+/// A value whose tag this build does not know, sent as JSON and as named msgpack.
+fn decode_both<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> (T, T) {
+    let from_json = serde_json::from_value::<T>(v.clone()).unwrap();
+    let from_rmp = rmp_serde::from_slice::<T>(&rmp_serde::to_vec_named(&v).unwrap()).unwrap();
+    (from_json, from_rmp)
+}
+
+#[test]
+fn unknown_tags_decode_to_the_fallback_variant() {
+    let future = |tag: &str, key: &str| serde_json::json!({ key: tag, "thread_id": "thr_1", "extra": [1, 2] });
+
+    let (a, b) = decode_both::<TurnItemKind>(future("hologram", "type"));
+    assert_eq!((a, b), (TurnItemKind::Unknown, TurnItemKind::Unknown));
+    let (a, b) = decode_both::<DomainEvent>(future("thread.teleported", "type"));
+    assert_eq!((a, b), (DomainEvent::Unknown, DomainEvent::Unknown));
+    let (a, b) = decode_both::<OutboxEffect>(future("launch_rocket", "type"));
+    assert_eq!((a, b), (OutboxEffect::Unknown, OutboxEffect::Unknown));
+    let (a, b) = decode_both::<FramePayload>(future("get_hologram", "frame"));
+    assert_eq!((a, b), (FramePayload::Unknown, FramePayload::Unknown));
+    let (a, b) = decode_both::<OrchestrationCommand>(future("teleport_thread", "type"));
+    assert_eq!(
+        (a, b),
+        (
+            OrchestrationCommand::Unsupported,
+            OrchestrationCommand::Unsupported
+        )
+    );
+}
+
+#[test]
+fn unknown_item_kind_keeps_the_rest_of_the_item() {
+    let item = serde_json::json!({
+        "id": "itm_1", "thread_id": "thr_1", "run_id": "run_1", "ordinal": 3,
+        "created_at_ms": 1, "updated_at_ms": 2,
+        "kind": { "type": "hologram", "frames": 24 },
+    });
+    let (a, b) = decode_both::<TurnItem>(item);
+    assert_eq!(a, b);
+    assert_eq!(a.id, "itm_1");
+    assert_eq!(a.kind, TurnItemKind::Unknown);
+}
+
+#[test]
+fn whole_frame_with_an_unknown_payload_still_decodes() {
+    let frame = serde_json::json!({
+        "protocol_version": PROTOCOL_VERSION + 1,
+        "request_id": 9,
+        "payload": { "frame": "get_hologram", "depth": 3 },
+    });
+    let bytes = rmp_serde::to_vec_named(&frame).unwrap();
+    let mut wire = vec![0x00];
+    wire.extend_from_slice(&bytes);
+    let decoded = WireFrame::decode(&wire).unwrap();
+    assert_eq!(decoded.request_id, Some(9));
+    assert_eq!(decoded.payload, FramePayload::Unknown);
+}

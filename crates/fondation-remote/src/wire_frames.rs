@@ -64,11 +64,76 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 message: e.to_string(),
             },
         },
+        FramePayload::Unknown => {
+            tracing::debug!("wire_frame_unknown");
+            FramePayload::Error {
+                code: "unsupported_frame".into(),
+                message: "This request needs a newer Fondation on the Mac.".into(),
+            }
+        }
         _ => FramePayload::Pong { nonce: 0 },
     };
     WireFrame {
         protocol_version: PROTOCOL_VERSION,
         request_id: req_id,
         payload,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fondation_auth::{AssetStore, HostIdentity};
+    use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
+    use fondation_providers::ProviderRegistry;
+    use fondation_store::FondationStore;
+
+    fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+        let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(dir).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
+        FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
+    }
+
+    async fn answer(rt: &Arc<FondationRuntime>, payload: FramePayload) -> WireFrame {
+        let frame = WireFrame {
+            protocol_version: PROTOCOL_VERSION,
+            request_id: Some(1),
+            payload,
+        };
+        handle_single_frame(rt, frame).await
+    }
+
+    fn error_code(frame: &WireFrame) -> &str {
+        match &frame.payload {
+            FramePayload::Error { code, .. } => code,
+            other => panic!("expected an error frame, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_frames_and_commands_get_a_typed_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+
+        let frame = answer(&rt, FramePayload::Unknown).await;
+        assert_eq!(error_code(&frame), "unsupported_frame");
+
+        let cmd = answer(
+            &rt,
+            FramePayload::Dispatch {
+                envelope: CommandEnvelope {
+                    idempotency_key: "k1".into(),
+                    command: OrchestrationCommand::Unsupported,
+                },
+            },
+        )
+        .await;
+        match &cmd.payload {
+            FramePayload::Error { message, .. } => {
+                assert!(message.contains("unsupported_command"), "{message}")
+            }
+            other => panic!("expected an error frame, got {other:?}"),
+        }
     }
 }

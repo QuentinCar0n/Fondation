@@ -1,23 +1,13 @@
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
+
+mod wire;
+#[cfg(test)]
+use wire::FLAG_ZSTD;
+pub use wire::WireError;
+#[cfg(test)]
+mod compat_tests;
 
 pub const PROTOCOL_VERSION: u16 = 2;
-const ZSTD_THRESHOLD_BYTES: usize = 512;
-const FLAG_ZSTD: u8 = 0x01;
-
-#[derive(Debug, Error)]
-pub enum WireError {
-    #[error("empty wire frame")]
-    EmptyFrame,
-    #[error("unsupported wire flags: {0:#x}")]
-    UnsupportedFlags(u8),
-    #[error("msgpack encode error: {0}")]
-    Encode(#[from] rmp_serde::encode::Error),
-    #[error("msgpack decode error: {0}")]
-    Decode(#[from] rmp_serde::decode::Error),
-    #[error("zstd compression error: {0}")]
-    Zstd(#[from] std::io::Error),
-}
 
 // ── 18 Granular Authorization Scopes (1-to-1 with T3 Code) ──
 
@@ -1350,6 +1340,10 @@ pub enum TurnItemKind {
     WorkflowOpening {
         workflow: WorkflowOpening,
     },
+    /// An item kind from a newer build (a downgraded daemon reading its rows, or an older
+    /// client). Shown as a neutral row; its fields are not kept.
+    #[serde(other)]
+    Unknown,
 }
 
 /// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
@@ -1747,6 +1741,9 @@ pub enum OrchestrationCommand {
         added: u32,
         removed: u32,
     },
+    /// A command from a newer client. Refused with `unsupported_command`, never ignored.
+    #[serde(other)]
+    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1820,6 +1817,9 @@ pub enum DomainEvent {
     BotDeleted {
         bot_id: String,
     },
+    /// An event from a newer peer. Clients and the projector skip it.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1880,6 +1880,9 @@ pub enum OutboxEffect {
     DrainTurnQueue {
         thread_id: String,
     },
+    /// An effect written by a newer build. Skipped, never retried.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2300,36 +2303,10 @@ pub enum FramePayload {
     Pong {
         nonce: u64,
     },
-}
-
-impl WireFrame {
-    pub fn encode(&self) -> Result<Vec<u8>, WireError> {
-        let raw = rmp_serde::to_vec_named(self)?;
-        if raw.len() > ZSTD_THRESHOLD_BYTES {
-            let compressed = zstd::bulk::compress(&raw, 1)?;
-            let mut out = Vec::with_capacity(1 + compressed.len());
-            out.push(FLAG_ZSTD);
-            out.extend_from_slice(&compressed);
-            Ok(out)
-        } else {
-            let mut out = Vec::with_capacity(1 + raw.len());
-            out.push(0x00);
-            out.extend_from_slice(&raw);
-            Ok(out)
-        }
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
-        let (&flags, body) = bytes.split_first().ok_or(WireError::EmptyFrame)?;
-        match flags {
-            0x00 => Ok(rmp_serde::from_slice(body)?),
-            FLAG_ZSTD => {
-                let raw = zstd::bulk::decompress(body, 16 * 1024 * 1024)?;
-                Ok(rmp_serde::from_slice(&raw)?)
-            }
-            other => Err(WireError::UnsupportedFlags(other)),
-        }
-    }
+    /// A frame from a newer peer that this build does not know. The daemon answers a request
+    /// with `unsupported_frame`; a client skips a push.
+    #[serde(other)]
+    Unknown,
 }
 
 #[cfg(test)]

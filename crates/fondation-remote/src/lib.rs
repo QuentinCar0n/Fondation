@@ -889,6 +889,8 @@ impl FondationRuntime {
 
     async fn execute_effect(self: Arc<Self>, effect: OutboxEffect) {
         match effect {
+            // Written by a newer build (a downgrade): skipped, never retried.
+            OutboxEffect::Unknown => tracing::debug!("outbox_effect_unknown_skipped"),
             OutboxEffect::StartProviderTurn {
                 thread_id,
                 run_id,

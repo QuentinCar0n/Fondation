@@ -358,7 +358,9 @@ struct CommitDialogT3: View {
         busy = true
         Task {
             var e = await store.gitCommitSelected(projectId: pid, files: included, message: message, newBranch: newBranch)
-            if e == nil && push { await store.gitPush(projectId: pid) }
+            if e == nil && push, let pushError = await store.gitPush(projectId: pid) {
+                e = "Committed, but not pushed: \(pushError)"
+            }
             if e == nil && createPR {
                 let firstLine = message.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
                 let title = firstLine.isEmpty ? (newBranch ?? branch) : firstLine

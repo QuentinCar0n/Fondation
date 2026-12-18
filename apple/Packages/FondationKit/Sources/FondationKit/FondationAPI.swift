@@ -1348,8 +1348,10 @@ public final class FondationStoreViewModel {
         await loadThread(threadId, includeDiff: true, select: false)
     }
 
-    public func respondApproval(threadId: String? = nil, requestId: String, mode: String, feedback: String? = nil) async {
-        guard let tid = threadId ?? selectedThreadId else { return }
+    /// True when the daemon took the decision. A refusal is also shown in the action banner.
+    @discardableResult
+    public func respondApproval(threadId: String? = nil, requestId: String, mode: String, feedback: String? = nil) async -> Bool {
+        guard let tid = threadId ?? selectedThreadId else { return false }
         let decision: Any
         switch mode {
         case "session": decision = "approve_session"
@@ -1373,6 +1375,7 @@ public final class FondationStoreViewModel {
                                 status: status, body: body, envelope: nil, requestId: requestId)
         }
         await loadThread(tid, includeDiff: false, select: false)
+        return (200..<300).contains(status)
     }
 
     public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async {
@@ -1553,16 +1556,23 @@ public final class FondationStoreViewModel {
         if let tid = selectedThreadId { await refreshDiff(threadId: tid) }
     }
 
-    public func gitPush(projectId: String) async {
+    /// Pushes the project's branch. Nil when it was pushed, else why not: a caller that goes on
+    /// (Commit & push, then create PR) must not report a push that failed as done.
+    @discardableResult
+    public func gitPush(projectId: String) async -> String? {
         let (status, data) = await postGit("api/projects/\(projectId)/git/push", projectId: projectId, body: [:])
         if status == 428,
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let digest = obj["digest"] as? String,
            let hooks = obj["hooks"] as? [String] {
             pendingHookApproval = (projectId, digest, hooks)
-        } else {
-            await refreshGit(projectId: projectId)
+            return "The push waits for your approval of the repository hooks."
         }
+        await refreshGit(projectId: projectId)
+        if (200..<300).contains(status) { return nil }
+        // Shown in the action banner too, for the callers that do not wait for the answer.
+        reportActionFailure("Push failed", status: status, body: data, envelope: nil)
+        return Self.actionFailureMessage(status: status, body: data)
     }
 
     public func approvePushHooksAndRetry() async {

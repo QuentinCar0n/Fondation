@@ -579,6 +579,7 @@ struct MobilePRDiscussionScreen: View {
         do {
             try await store.mobileReviewThreadAction(projectId: projectId, thread: thread.id, action: "reply", body: reply)
             reply = ""; notice = "Reply posted."; error = nil; onChange()
+            await loadMore() // the posted reply shows in the discussion (UI audit iOS #6)
         } catch { self.error = "The provider could not complete this action." }
     }
 

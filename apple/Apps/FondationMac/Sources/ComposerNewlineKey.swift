@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension View {
@@ -7,8 +8,21 @@ extension View {
     func composerShiftReturnNewline(text: Binding<String>) -> some View {
         onKeyPress(.return, phases: .down) { press in
             guard press.modifiers.contains(.shift), !press.modifiers.contains(.command) else { return .ignored }
-            text.wrappedValue += "\n"
+            ComposerCaret.insertNewline(into: text)
             return .handled
+        }
+    }
+}
+
+@MainActor
+enum ComposerCaret {
+    /// Line break at the caret of the focused field editor, replacing the selection, as typing
+    /// does. Appended at the end only when no editor has focus (UI audit Mac #1).
+    static func insertNewline(into text: Binding<String>) {
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+            editor.insertNewlineIgnoringFieldEditor(nil)
+        } else {
+            text.wrappedValue += "\n"
         }
     }
 }

@@ -335,7 +335,15 @@ struct PullRequestDetailPage: View {
         .onChange(of: composerMode) { _, m in if m == "review", reviewHead == nil { reviewHead = detail?.headOid } }
         .task { await ReviewGuidePrefsSync.push(store) }
         .forgeConfirm($pending)
-        .onExitCommand(perform: onBack)
+        // Escape while typing ends the edit and keeps the draft; the next one goes back (UI audit
+        // Mac #9), as on the issue page.
+        .onExitCommand {
+            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isEditable {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            } else {
+                onBack()
+            }
+        }
     }
 
     // MARK: En-tête
@@ -2044,19 +2052,25 @@ struct PullRequestDetailPage: View {
     }
 
     private func loadDiff() async {
+        // A quick switch of commit scope starts a second load: only the answer for the scope still
+        // chosen is shown (UI audit Mac #9).
+        let sha = scopeCommit?.detail
         diffLoading = true
-        defer { diffLoading = false }
+        defer { if scopeCommit?.detail == sha { diffLoading = false } }
         do {
-            if let sha = scopeCommit?.detail {
-                diff = try await prFetchCommitDiff(base: store.baseURL, projectId: item.projectId, sha: sha)
+            if let sha {
+                let files = try await prFetchCommitDiff(base: store.baseURL, projectId: item.projectId, sha: sha)
+                guard scopeCommit?.detail == sha else { return }
+                diff = files
                 diffNextPage = nil
             } else {
                 let page = try await store.fetchPullRequestDiffPage(projectId: item.projectId, number: number, page: nil)
+                guard scopeCommit?.detail == nil else { return }
                 diff = page.files; diffNextPage = page.nextPage
             }
             diffError = nil; diffPageError = nil
         } catch {
-            diffError = error.localizedDescription
+            if scopeCommit?.detail == sha { diffError = error.localizedDescription }
         }
     }
 
@@ -2076,45 +2090,6 @@ struct PullRequestDetailPage: View {
     }
 }
 
-/// Étiquettes sur plusieurs lignes.
-struct ForgeLabelFlow: View {
-    let labels: [ForgeLabel]
-    var body: some View {
-        ForgeFlowLayout(spacing: 5) {
-            ForEach(labels) { ForgeLabelChip(label: $0) }
-        }
-    }
-}
-
-struct ForgeFlowLayout: Layout {
-    var spacing: CGFloat = 6
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxW = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, width: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x > 0 && x + sz.width > maxW { x = 0; y += rowH + spacing; rowH = 0 }
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
-            width = max(width, x - spacing)
-        }
-        return CGSize(width: width, height: y + rowH)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + sz.width > bounds.maxX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
-        }
-    }
-}
-
-/// Diff d'un fichier (repliable), empilé ou côte à côte, avec le menu de ligne T3
-/// (Add to review, Add to agent, Fix in a thread, Copy line).
 struct PrDiffFileView: View {
     @Environment(\.colorScheme) private var scheme
     let file: DiffFile

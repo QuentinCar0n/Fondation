@@ -234,7 +234,11 @@ final class MobileScreensBrowserModel: NSObject, WKNavigationDelegate, WKUIDeleg
     var title = ""
     var canGoBack = false
     var zoom: CGFloat = 1
-    var dialog: Dialog?
+    /// A page dialog waiting for an answer. Replaced or dismissed without one (a second dialog, a
+    /// swipe down), the old one is answered "cancel": WebKit requires every handler to be called.
+    var dialog: Dialog? {
+        didSet { if let old = oldValue, old.id != dialog?.id { old.complete(false, "", "") } }
+    }
     var options: [String]?
     enum Status: Equatable { case connecting, streaming, error(String) }
 
@@ -244,7 +248,23 @@ final class MobileScreensBrowserModel: NSObject, WKNavigationDelegate, WKUIDeleg
         let kind: Kind
         let message: String
         let defaultText: String
-        let complete: (Bool, String, String) -> Void
+        private let handler: Handler
+
+        init(kind: Kind, message: String, defaultText: String, complete: @escaping (Bool, String, String) -> Void) {
+            self.kind = kind
+            self.message = message
+            self.defaultText = defaultText
+            handler = Handler(complete)
+        }
+
+        /// Answers the page once; later calls do nothing.
+        func complete(_ ok: Bool, _ text: String, _ password: String) { handler.call(ok, text, password) }
+
+        private final class Handler {
+            private var fn: ((Bool, String, String) -> Void)?
+            init(_ fn: @escaping (Bool, String, String) -> Void) { self.fn = fn }
+            func call(_ ok: Bool, _ a: String, _ b: String) { fn?(ok, a, b); fn = nil }
+        }
     }
 
     override init() {

@@ -1029,7 +1029,8 @@ struct AboutSettingsPage: View {
     @Bindable var store: FondationStoreViewModel
     var onOpenWelcome: () -> Void
     @State private var copied = false
-    @State private var showPairing = false
+    /// `FONDATION_SETTINGS_SHEET=pairing` opens the QR sheet at launch (E2E bench, scenario A2).
+    @State private var showPairing = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "pairing"
     @State private var showLicenses = false
     @State private var sheetText: (String, String)?
     @State private var showPrivacy = false

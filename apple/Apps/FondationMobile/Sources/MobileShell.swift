@@ -327,6 +327,11 @@ struct MobileShellView: View {
         .environment(\.timelineCanReadHostFiles, MobileThreadB2Scopes.shared.canReadFiles)
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
+        // The picker starts from the open thread's own mode: the next send never escalates a
+        // Supervised thread to Full access (UI audit iOS #2).
+        .task(id: store.selectedThread?.id) {
+            if let mode = store.selectedThread?.runtimeMode { permission = mode }
+        }
         .modifier(MobileAppAccessSuggestionHost()) // [parity-w3] T3 suggestAppAccessForRemote
         .task(id: store.baseURL) { await MSManagedPolicy.shared.load(store) } // [parity-w3] pilotes autorisés du sélecteur
         .task(id: store.currentPage?.thread.projectId) { await MobileThreadB2.loadSkills(store, projectId: store.currentPage?.thread.projectId) }
@@ -401,6 +406,23 @@ struct MobileShellView: View {
             MobileScreensContextSheet(store: store, target: t, draftAssets: pendingAttachments,
                                       onOpenThread: { tid in store.selectedThreadId = tid })
                 .presentationDetents([.medium, .large])
+        }
+        // On the screen, not on the send button: the button is swapped for Stop while the thread
+        // works, which hid these alerts (UI audit iOS #4).
+        .alert("Approval feedback", isPresented: $approvalFeedbackAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Send approval feedback without attachments or added context.")
+        }
+        .alert("Message not sent", isPresented: Binding(get: { sendRefusal != nil }, set: { if !$0 { sendRefusal = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sendRefusal ?? "")
+        }
+        .alert(sideChatAlert?.title ?? "", isPresented: Binding(get: { sideChatAlert != nil }, set: { if !$0 { sideChatAlert = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(sideChatAlert?.message ?? "") // [threads-B] T3 useStartSideChat
         }
         .alert(contextAlert?.title ?? "", isPresented: Binding(get: { contextAlert != nil }, set: { if !$0 { contextAlert = nil } })) {
             Button("OK", role: .cancel) {}
@@ -1059,21 +1081,6 @@ struct MobileShellView: View {
         // send button itself. A hidden duplicate button stayed visible to VoiceOver as a clipped,
         // zero-contrast "Send Message" element (XCUITest audit, E2E G3).
         .keyboardShortcut(.return, modifiers: .command)
-        .alert("Approval feedback", isPresented: $approvalFeedbackAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Send approval feedback without attachments or added context.")
-        }
-        .alert("Message not sent", isPresented: Binding(get: { sendRefusal != nil }, set: { if !$0 { sendRefusal = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(sendRefusal ?? "")
-        }
-        .alert(sideChatAlert?.title ?? "", isPresented: Binding(get: { sideChatAlert != nil }, set: { if !$0 { sideChatAlert = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(sideChatAlert?.message ?? "") // [threads-B] T3 useStartSideChat
-        }
         .accessibilityLabel(sendBlockedReason ?? (store.selectedThreadId == nil ? "Submit message" : "Send message"))
         .accessibilityIdentifier("fd.composer.send") // E2E contract
     }
@@ -1285,6 +1292,14 @@ struct MobileShellView: View {
 
     private func submit() { submit(nil) }
 
+    /// The reply quote and context chips are part of the sent text: cleared only once a send path
+    /// takes it, never before an early return that keeps the draft (UI audit iOS #3).
+    private func clearQuoteAndChips() {
+        replyQuote = nil
+        replyComment = ""
+        contextRefs = []
+    }
+
     /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
     private func submit(_ followUp: MobileFollowUp?) {
         // [threads-B1] T3 NewTaskDraftScreen : contrôles du brouillon avant tout envoi.
@@ -1307,12 +1322,9 @@ struct MobileShellView: View {
                                       messageId: src?.id ?? "", text: q, start: start, prefix: ctx.before, suffix: ctx.after, comment: replyComment)
             text = c.serialized + "\n\n" + text
         }
-        replyQuote = nil
-        replyComment = ""
         if !contextRefs.isEmpty { // [ios-screens] liens de contexte (ScreensComposerContext.swift)
             let links = contextRefs.map(MobileScreensContextPaste.serialize).joined(separator: "\n")
             text = text.isEmpty ? links : links + "\n\n" + text
-            contextRefs = []
         }
         let files = pendingAttachments
         guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
@@ -1329,6 +1341,7 @@ struct MobileShellView: View {
                 sideChatAlert = .init(title: "Ask a side question", message: "Type the question after /side, then send it.")
                 return
             }
+            clearQuoteAndChips()
             promptText = ""
             pendingAttachments = []
             composerFocused = false
@@ -1347,6 +1360,7 @@ struct MobileShellView: View {
         // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour (T3).
         if files.isEmpty, let tid = store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .usageLimits || parsed.command == .feedback {
+            clearQuoteAndChips()
             promptText = ""
             composerFocused = false
             if parsed.command == .usageLimits {
@@ -1374,6 +1388,7 @@ struct MobileShellView: View {
                     return
                 }
                 queuedEdit = nil
+                clearQuoteAndChips()
                 promptText = ""
                 composerExpanded = false
                 composerFocused = false
@@ -1384,6 +1399,7 @@ struct MobileShellView: View {
         // (declines the request with this text). Feedback cannot carry attachments.
         if let tid = store.selectedThreadId, let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
             if !files.isEmpty { approvalFeedbackAlert = true; return }
+            clearQuoteAndChips()
             promptText = ""
             composerExpanded = false
             composerFocused = false
@@ -1393,6 +1409,7 @@ struct MobileShellView: View {
             }
             return
         }
+        clearQuoteAndChips()
         promptText = ""
         pendingAttachments = []
         composerExpanded = false

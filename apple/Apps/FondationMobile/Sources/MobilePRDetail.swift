@@ -69,7 +69,7 @@ struct MobilePRDetailScreen: View {
                 if tab == "guide", let g = reviewGuide, g.enabled {
                     MobilePRGuideContent(store: store, guide: g, detail: detail,
                                          onOpenFiles: { sheet = .files },
-                                         onFinishReview: state == "OPEN" ? { sheet = .review("comment") } : nil)
+                                         onFinishReview: state.lowercased() == "open" ? { sheet = .review("comment") } : nil)
                 } else if tab == "overview" {
                     if let d = detail { overview(d) } else if let error { errorView(error) } else { loading }
                 } else {

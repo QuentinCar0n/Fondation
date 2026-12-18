@@ -180,6 +180,15 @@ struct AddProjectSheet: View {
                 .focused($inputFocused)
                 .onSubmit { Task { await advance() } }
                 .onChange(of: query) { _, _ in highlighted = nil }
+                // The footer's ↑↓ and Backspace hints (UI audit Mac #10): arrows move through the
+                // sources, Backspace in an empty field goes back one step.
+                .onKeyPress(.upArrow) { moveHighlight(-1) }
+                .onKeyPress(.downArrow) { moveHighlight(1) }
+                .onKeyPress(.delete) {
+                    guard (choosingDestination ? destination : query).isEmpty, source != nil else { return .ignored }
+                    back()
+                    return .handled
+                }
             if busy {
                 ProgressView().controlSize(.small)
             } else if let chip = actionChip {
@@ -391,6 +400,13 @@ struct AddProjectSheet: View {
         if s == .github { Task { await loadRepos() } }
         if s == .localFolder { query = "~/" }
         inputFocused = true
+    }
+
+    private func moveHighlight(_ step: Int) -> KeyPress.Result {
+        guard source == nil, !filteredSources.isEmpty else { return .ignored }
+        let n = filteredSources.count
+        highlighted = ((highlighted ?? (step > 0 ? -1 : n)) + step + n) % n
+        return .handled
     }
 
     private func back() {

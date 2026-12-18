@@ -1004,11 +1004,11 @@ struct LabsSettingsPage: View {
             }
             if boringSidebar { BoringSidebarMultilineRow().disabled(!scopeProject.isEmpty) }
             SRow("Guest links", "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
-                SSwitch(isOn: $guestLinks, label: "Guest links")
+                SSwitch(isOn: Binding(get: { guestLinks }, set: { setGuestLinks($0) }), label: "Guest links")
             }
             // Le démon fait foi (guest_share.rs) : couper le réglage met fin à tous les liens invités.
+            // Reading the daemon's value never writes it back; a refused change puts the switch back.
             .task { if let st = try? await store.guestShareSettings(), st.enabled != guestLinks { guestLinks = st.enabled } }
-            .onChange(of: guestLinks) { _, on in Task { try? await store.setGuestShareEnabled(on) } }
             SRow("Linked environments", "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Environments. While off, nothing new starts over a link; running tasks finish.") {
                 SSwitch(isOn: $linkedEnvironments, label: "Linked environments")
             }
@@ -1041,6 +1041,24 @@ struct LabsSettingsPage: View {
                 SPicker(value: $agentFeedback, options: [("off", "Off"), ("ask", "When I ask"), ("always", "Automatic")], width: 160, label: "Agent feedback")
             }
             .unwiredSetting("Agents have no feedback tool yet.")
+        }
+    }
+}
+
+extension LabsSettingsPage {
+    /// Guest links is a security switch: the daemon must take the change, else the switch shows
+    /// the daemon's value again and says why.
+    func setGuestLinks(_ on: Bool) {
+        guestLinks = on
+        Task {
+            do {
+                let st = try await store.setGuestShareEnabled(on)
+                guestLinks = st.enabled
+            } catch {
+                guestLinks = !on
+                ToastCenter.shared.show(.error, on ? "Guest links not turned on" : "Guest links not turned off",
+                                        description: error.localizedDescription)
+            }
         }
     }
 }

@@ -1,14 +1,16 @@
 name: Release
 
 # Tag vX.Y.Z (stable) or vX.Y.Z-beta.N (prerelease) to publish a GitHub Release.
-# Secrets (all optional: without them the release still builds, unsigned, and says so):
-#   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD    Developer ID Application certificate (.p12)
-#   APPLE_TEAM_ID                                 Apple Developer team
-#   APPLE_ID, APPLE_APP_PASSWORD                  notarization with an app-specific password, or
+# Secrets (the Prepare job stops the release when a required one is missing, so no unsigned
+# artifact is ever published):
+#   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD    required: Developer ID Application certificate (.p12)
+#   APPLE_TEAM_ID                                 required: Apple Developer team
+#   UPDATE_SIGNING_KEY                            required: Ed25519 update key (scripts/release/gen-update-key.sh)
 #   APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID,
-#   APPLE_API_ISSUER_ID                           notarization with an App Store Connect API key
-#   UPDATE_SIGNING_KEY                            Ed25519 update key (scripts/release/gen-update-key.sh)
-# See docs/release/RELEASING.md.
+#   APPLE_API_ISSUER_ID                           notarization with an App Store Connect API key, and
+#                                                 the iOS TestFlight lane (skipped without them), or
+#   APPLE_ID, APPLE_APP_PASSWORD                  notarization with an app-specific password
+# Local rehearsal without secrets: scripts/release/local-release.sh. See docs/release/RELEASING.md.
 
 on:
   push:
@@ -39,7 +41,39 @@ jobs:
       prerelease: ${{ steps.v.outputs.prerelease }}
       build: ${{ steps.v.outputs.build }}
       commit: ${{ steps.v.outputs.commit }}
+      testflight: ${{ steps.secrets.outputs.testflight }}
     steps:
+      # First, before any build: a release without these secrets would publish an ad hoc signed,
+      # unnotarized app and no signed update manifest.
+      - name: Signing secrets
+        id: secrets
+        env:
+          HAS_CERT_P12: ${{ secrets.APPLE_CERT_P12_BASE64 != '' }}
+          HAS_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD != '' }}
+          HAS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAS_UPDATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
+          HAS_API_KEY: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER_ID != '' }}
+          HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+        run: |
+          missing=()
+          [ "$HAS_CERT_P12" = true ] || missing+=("APPLE_CERT_P12_BASE64 (Developer ID Application certificate, base64 .p12)")
+          [ "$HAS_CERT_PASSWORD" = true ] || missing+=("APPLE_CERT_PASSWORD (export password of that .p12)")
+          [ "$HAS_TEAM_ID" = true ] || missing+=("APPLE_TEAM_ID")
+          [ "$HAS_UPDATE_KEY" = true ] || missing+=("UPDATE_SIGNING_KEY (scripts/release/gen-update-key.sh)")
+          if [ "$HAS_API_KEY" != true ] && [ "$HAS_APPLE_ID" != true ]; then
+            missing+=("notarization: APPLE_API_KEY_P8_BASE64 + APPLE_API_KEY_ID + APPLE_API_ISSUER_ID, or APPLE_ID + APPLE_APP_PASSWORD")
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Signing secrets missing::This release would ship unsigned artifacts. Add the missing repository secrets (docs/release/RELEASING.md, One-time setup), then run the workflow again."
+            printf 'Missing secret: %s\n' "${missing[@]}"
+            exit 1
+          fi
+          if [ "$HAS_API_KEY" = true ]; then
+            echo "testflight=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "testflight=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=No TestFlight upload::The App Store Connect API key secrets are not set: the iOS lane is skipped."
+          fi
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
@@ -145,9 +179,6 @@ jobs:
           APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
         run: scripts/release/ci-import-certificate.sh
-      - name: "UNSIGNED BUILD: no Developer ID certificate in secrets"
-        if: env.HAS_CERT != 'true'
-        run: echo "::warning title=Unsigned macOS app::APPLE_CERT_P12_BASE64 / APPLE_CERT_PASSWORD are not set. The app is signed ad hoc and not notarized; Gatekeeper will block it on other Macs."
       - name: Sign app
         run: scripts/release/sign-mac-app.sh out/Fondation.app
       - name: Notarization credentials
@@ -161,9 +192,6 @@ jobs:
             echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
           fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-      - name: "NOT NOTARIZED: no notarization credentials"
-        if: steps.notary.outputs.enabled != 'true'
-        run: echo "::warning title=Not notarized::Set APPLE_ID + APPLE_APP_PASSWORD + APPLE_TEAM_ID, or the App Store Connect API key secrets, together with the certificate."
       - name: Notarize and staple app
         if: steps.notary.outputs.enabled == 'true'
         env:
@@ -197,6 +225,53 @@ jobs:
           name: mac-app
           path: out/Fondation-*.dmg
           if-no-files-found: error
+
+  ios-app:
+    name: FondationMobile (archive, export, TestFlight)
+    needs: prepare
+    if: needs.prepare.outputs.testflight == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Select Xcode
+        if: vars.XCODE_VERSION != ''
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+      - name: App Store Connect API key
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          # altool looks for AuthKey_<id>.p8 in ~/.appstoreconnect/private_keys.
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY=~/.appstoreconnect/private_keys/AuthKey_"$APPLE_API_KEY_ID".p8
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$KEY"
+          chmod 600 "$KEY"
+          echo "APPLE_API_KEY_PATH=$KEY" >> "$GITHUB_ENV"
+      # Automatic signing with the API key: Xcode fetches the distribution certificate and the
+      # App Store profiles (app and widget extension) from the team.
+      - name: Archive and export (packaging/ios/ExportOptions-AppStore.plist)
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: scripts/release/archive-ios.sh --out "$RUNNER_TEMP/ios" --derived-data "$RUNNER_TEMP/dd-ios"
+      - name: Upload to TestFlight
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          IPA="$(ls "$RUNNER_TEMP"/ios/*.ipa)"
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID"
+      - name: Remove the API key
+        if: always()
+        run: rm -rf ~/.appstoreconnect/private_keys
 
   publish:
     name: Publish GitHub Release
@@ -254,9 +329,6 @@ jobs:
             --archive "dist/Fondation-$VERSION.dmg" \
             --url "https://github.com/$REPO/releases/download/$TAG/Fondation-$VERSION.dmg" \
             --notes-url "$NOTES" --out dist/appcast.xml
-      - name: "NO AUTO-UPDATE METADATA: UPDATE_SIGNING_KEY is not set"
-        if: env.HAS_UPDATE_KEY != 'true'
-        run: echo "::warning title=No signed update manifest::UPDATE_SIGNING_KEY is not set. The release has no fondationd-manifest.json nor appcast.xml; installed copies will not see it as an update."
       - name: Checksums
         run: |
           cd dist

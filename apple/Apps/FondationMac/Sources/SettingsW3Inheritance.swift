@@ -130,7 +130,9 @@ struct SInheritance: View {
 
     /// Portée « All projects » : la valeur de l'environnement ne vaut pas pour ces projets.
     private var overriddenByMenu: some View {
-        Menu {
+        // Named, typed String: the inline `"..." + map.joined` in two modifiers took 2.7 s to type-check.
+        let summary: String = "Overridden by " + overriders.map(\.name).joined(separator: ", ")
+        return Menu {
             Section("Overridden by") {
                 ForEach(overriders) { p in Text(p.name) }
             }
@@ -149,8 +151,8 @@ struct SInheritance: View {
             .padding(.horizontal, 5).frame(height: 18)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Overridden by " + overriders.map(\.name).joined(separator: ", "))
-        .accessibilityLabel("Overridden by " + overriders.map(\.name).joined(separator: ", "))
+        .help(summary)
+        .accessibilityLabel(summary)
     }
 }
 

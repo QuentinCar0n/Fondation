@@ -2269,6 +2269,17 @@ public struct LiveTerminalView: View {
     }
 
     private func close(_ id: String) {
+        #if os(macOS)
+        // Settings > General > Terminal close confirmation (on by default).
+        if SharedPrefs.confirmsTerminalClose() {
+            let alert = NSAlert()
+            alert.messageText = "Close this terminal?"
+            alert.informativeText = "Any process still running in it is stopped."
+            alert.addButton(withTitle: "Close Terminal")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        #endif
         terminals.removeAll { $0 == id }
         if active == id { active = terminals.last; focused = active }
         Task { await store.closeTerminal(terminalId: id) }

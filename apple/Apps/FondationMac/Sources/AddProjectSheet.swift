@@ -63,6 +63,48 @@ enum AddProjectDefaults {
         return home
     }
 
+    /// Settings > Threads > New projects > Add project starts in: the folder the browser opens in
+    /// and the parent of new clones. Nil when empty.
+    static var baseFolder: String? {
+        let s = (UserDefaults.standard.string(forKey: Pref.addProjectBaseDir) ?? "").trimmingCharacters(in: .whitespaces)
+        return s.isEmpty ? nil : s
+    }
+
+    /// First path of the local folder browser: the base folder, else "~/".
+    static var browserStart: String { baseFolder.map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? "~/" }
+
+    /// Settings > Clone into host folders (on by default): a clone goes to base/host/owner under
+    /// the base folder, like ghq. Nil without a base folder or when off.
+    static func hostParent(cloning url: String) -> String? {
+        guard let base = baseFolder, UserDefaults.standard.object(forKey: Pref.cloneIntoHostFolders) as? Bool ?? true,
+              let path = hostPath(url) else { return nil }
+        let parent = (path as NSString).deletingLastPathComponent
+        return ((base as NSString).expandingTildeInPath as NSString).appendingPathComponent(parent)
+    }
+
+    /// "github.com/owner/name" from `https://host/owner/name(.git)`, `git@host:owner/name(.git)` or `owner/name` (GitHub).
+    static func hostPath(_ url: String) -> String? {
+        var t = url.trimmingCharacters(in: .whitespaces)
+        if t.hasSuffix("/") { t.removeLast() }
+        if t.hasSuffix(".git") { t.removeLast(4) }
+        var hostAndPath: String
+        if let r = t.range(of: "://") {
+            hostAndPath = String(t[r.upperBound...])
+            if let at = hostAndPath.firstIndex(of: "@"), at < (hostAndPath.firstIndex(of: "/") ?? hostAndPath.endIndex) {
+                hostAndPath = String(hostAndPath[hostAndPath.index(after: at)...])
+            }
+        } else if let at = t.firstIndex(of: "@"), let colon = t.firstIndex(of: ":"), at < colon {
+            hostAndPath = String(t[t.index(after: at)..<colon]) + "/" + String(t[t.index(after: colon)...])
+        } else if !t.contains(":"), t.split(separator: "/").count == 2 {
+            hostAndPath = "github.com/" + t
+        } else {
+            return nil
+        }
+        let parts = hostAndPath.split(separator: "/").map(String.init)
+        guard parts.count >= 3, !parts.contains(where: { $0 == ".." || $0 == "." }) else { return nil }
+        return parts.joined(separator: "/")
+    }
+
     @MainActor static func pickFolder(startingAt path: String?, prompt: String = "Choose") -> String? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -266,7 +308,7 @@ struct AddProjectSheet: View {
 
     /// Dossier local T3 : champ chemin avec autocomplétion, groupe "Directories" (dont ".." hors du dossier personnel).
     @ViewBuilder private var localFolderBody: some View {
-        let listing = PaletteDirectories.list(query.isEmpty ? "~/" : query)
+        let listing = PaletteDirectories.list(query.isEmpty ? AddProjectDefaults.browserStart : query)
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let base = (listing.base as NSString).standardizingPath
         let showUp = base != home && base != "/"
@@ -398,7 +440,7 @@ struct AddProjectSheet: View {
         query = ""
         choosingDestination = false
         if s == .github { Task { await loadRepos() } }
-        if s == .localFolder { query = "~/" }
+        if s == .localFolder { query = AddProjectDefaults.browserStart }
         inputFocused = true
     }
 
@@ -454,7 +496,16 @@ struct AddProjectSheet: View {
             await submit()
             return
         }
-        browse(parent)
+        // Settings > Threads > New projects: clones go under the base folder (by host and owner
+        // with Clone into host folders), else the last parent folder used here.
+        let cloned = source == .github ? selectedRepo : (source == .gitURL ? query : nil)
+        if let cloned, let hostParent = AddProjectDefaults.hostParent(cloning: cloned) {
+            browse(hostParent)
+        } else if let base = AddProjectDefaults.baseFolder {
+            browse((base as NSString).expandingTildeInPath)
+        } else {
+            browse(parent)
+        }
         choosingDestination = true
         inputFocused = true
     }

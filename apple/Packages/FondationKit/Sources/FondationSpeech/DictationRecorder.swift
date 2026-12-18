@@ -88,6 +88,7 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])
         try s.setActive(true, options: .notifyOthersOnDeactivation)
+        MicrophonePreference.apply(to: s) // Settings > Voice > Microphones: first connected one in the user's order
         #endif
     }
 

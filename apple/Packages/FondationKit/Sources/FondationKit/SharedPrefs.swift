@@ -16,6 +16,9 @@ public enum SharedPrefs {
     /// Bool: wrap long lines in code blocks, diffs and file previews by default.
     public static let wordWrap = "pref.appearance.wordWrap"
     public static let wordWrapDefault = false
+    /// Bool: Settings > General > Terminal close confirmation (Mac).
+    public static let confirmTerminalClose = "pref.confirmTerminalClose"
+    public static let confirmTerminalCloseDefault = true
 
     public static func diffHidesWhitespace(_ d: UserDefaults = .standard) -> Bool {
         d.object(forKey: diffHideWhitespace) as? Bool ?? diffHideWhitespaceDefault
@@ -27,6 +30,10 @@ public enum SharedPrefs {
 
     public static func wrapsLines(_ d: UserDefaults = .standard) -> Bool {
         d.object(forKey: wordWrap) as? Bool ?? wordWrapDefault
+    }
+
+    public static func confirmsTerminalClose(_ d: UserDefaults = .standard) -> Bool {
+        d.object(forKey: confirmTerminalClose) as? Bool ?? confirmTerminalCloseDefault
     }
 
     public static func diffIsSplit(_ d: UserDefaults = .standard) -> Bool {

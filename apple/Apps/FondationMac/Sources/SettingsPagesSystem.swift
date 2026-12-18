@@ -61,10 +61,12 @@ struct SourceControlSettingsPage: View {
                 SSwitch(isOn: $autoPull, label: "Default automatic pull")
             }
             .titleExtra { SResetTip(!autoPull, label: "Reset default automatic pull to default", tooltip: "Reset automatic pull to on") { autoPull = true } }
+            .unwiredSetting("Each project's own Automatically pull switch applies; no default is read yet.")
             SRow("Remove agent credits when merging", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.") {
                 SSwitch(isOn: $removeCredits, label: "Remove agent credits when merging")
             }
             .titleExtra { SResetTip(removeCredits, label: "Reset agent credit removal to default", tooltip: "Keep agent credits") { removeCredits = false } }
+            .unwiredSetting("Merges do not edit commit messages yet.")
             SRow("Default merge method", "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.") {
                 SPicker(value: $mergeMethod, options: [("last", "Last selected"), ("squash", "Squash and merge"), ("merge", "Create a merge commit"), ("rebase", "Rebase and merge")], width: 160, label: "Default pull request merge method")
             }
@@ -78,6 +80,7 @@ struct SourceControlSettingsPage: View {
                 HStack(spacing: 8) {
                     SMuted(gitVersion.hasPrefix("git version") ? "Available" : "Missing")
                     SSwitch(isOn: $gitEnabled, label: "Git availability")
+                        .unwiredSetting("Git features do not read this switch yet.")
                 }
             }
             SRow("Jujutsu", "Support for Jujutsu is coming soon.") { SMuted("Coming Soon") }
@@ -100,8 +103,10 @@ struct SourceControlSettingsPage: View {
                 SPicker(value: Binding(get: { commitWriting == "custom" ? "custom" : "repo_conventions" }, set: { commitWriting = $0 }),
                         options: [("repo_conventions", "Repository conventions"), ("custom", "Custom instructions")], width: 200, label: "Commit and pull request writing")
             }
+            .unwiredSetting("Commit and pull request text generation does not read these choices yet.")
             if commitWriting == "custom" {
                 SBlock { STextArea(placeholder: "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.", text: $commitInstructions, label: "Custom commit and pull request instructions") }
+                    .unwiredSetting("Commit and pull request text generation does not read these choices yet.")
             }
             SRow("Review guides (beta)", "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.") {
                 SSwitch(isOn: $reviewGuides, label: "Review guides")
@@ -110,6 +115,7 @@ struct SourceControlSettingsPage: View {
                 SRow("Follow pull request templates", "Use the repository's pull request template when it has one.") {
                     SSwitch(isOn: $followTemplates, label: "Follow pull request templates")
                 }
+                .unwiredSetting("Pull request text generation does not read this switch yet.")
                 SStackRow(title: "Source control writer model", detail: "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.", accessory: {
                     SSwitch(isOn: $writerModelOn, label: "Use a separate source control writer model")
                 }) {
@@ -238,9 +244,11 @@ struct WorktreesSettingsPage: View {
                         }
                     }
             }
+            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SRow("Start from remote", "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.") {
                 SSwitch(isOn: $fromRemote, label: "Start new worktrees from remote by default")
             }
+            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SAdvanced {
                 SRow("Submodules", "How new worktrees populate git submodules. Projects and their t3.json can override it.") {
                     SPicker(value: $submodules, options: [("recursive", "Recursive"), ("top-level", "Top level only"), ("none", "Skip")], width: 160, label: "Submodules")
@@ -279,19 +287,23 @@ struct WorktreesSettingsPage: View {
                 .titleExtra { SResetIcon(prefix != "fondation/", label: "Reset branch prefix to default") { prefix = "fondation/" } }
             }
         }
+        .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
         SSection("Cleanup") {
             if !scopeProject.isEmpty {
                 SRow("Automatic worktree cleanup", cleanupMode == "off" ? "Keep this project's worktrees until you delete them manually." : cleanupMode == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.") {
                     SPicker(value: cleanupModeBinding, options: [("inherit", "Inherit"), ("custom", "Custom"), ("off", "Off")], width: 120, label: "Automatic worktree cleanup")
                 }
+                .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             }
             if scopeProject.isEmpty || cleanupMode == "custom" {
             SRow("Delete worktrees with deleted threads", "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.") {
                 SSwitch(isOn: $deleteWithThreads, label: "Delete worktrees with deleted threads")
             }
+            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SRow("Delete merged worktrees", "Remove worktrees whose pull request is merged and whose commits are included in the default branch.") {
                 SSwitch(isOn: $deleteMerged, label: "Delete merged worktrees")
             }
+            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SRow("Delete inactive worktrees", "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.") {
                 HStack(spacing: 8) {
                     if days.wrappedValue > 0 {
@@ -313,13 +325,16 @@ struct WorktreesSettingsPage: View {
                         SSwitch(isOn: Binding(get: { settledDays >= 0 }, set: { settledDays = $0 ? 7 : -1 }), label: "Delete settled worktrees")
                     }
                 }
+                .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
                 SRow("Delete unchanged worktrees", "Remove worktrees with no commits beyond the default branch.") {
                     SSwitch(isOn: $deleteUnchanged, label: "Delete unchanged worktrees")
                 }
+                .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
                 SRow("Keep worktrees with local changes", "Keeps edits and untracked files. Deletes ignored files, including .env.") {
                     SPicker(value: Binding(get: { keepDirty ? keepWhen : "uncommitted-changes" }, set: { keepWhen = $0; keepDirty = true }),
                             options: [("any-local-files", "Any local files"), ("uncommitted-changes", "Uncommitted changes"), ("tracked-changes", "Edited tracked files")], width: 192, label: "Keep worktrees with local changes")
                 }
+                .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             }
             }
         }
@@ -436,12 +451,15 @@ struct EnvironmentsSettingsPage: View {
 
     private var listView: some View {
         VStack(spacing: 0) {
-            if !linkedEnvironments {
-                SRow("Linked environments is off", "Turn it on in Labs so agents can work across machines.") {
-                    SButton("Turn on") { linkedEnvironments = true }
+            Group {
+                if !linkedEnvironments {
+                    SRow("Linked environments is off", "Turn it on in Labs so agents can work across machines.") {
+                        SButton("Turn on") { linkedEnvironments = true }
+                    }
+                    Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
                 }
-                Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
             }
+            .unwiredSetting("Links between machines do not read the Labs switch yet.")
             ForEach(machines, id: \.id) { m in machineRow(m) }
             SRow("\(machines.count) machine\(machines.count == 1 ? "" : "s")")
         }
@@ -815,6 +833,7 @@ struct MaintenanceSettingsPage: View {
             SRow("Provider update checks", "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.") {
                 SSwitch(isOn: $updateChecks, label: "Check provider versions")
             }
+            .unwiredSetting("Provider update checks do not read this switch yet.")
             SRow("Resume interrupted turns after restart", "When Fondation restarts during a turn (update, crash, machine restart), continue the agent's session where it stopped. Off: the turn shows Retry instead.") {
                 SSwitch(isOn: Binding(get: { restartResume.on }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite([RestartResume.settingKey], scopeProject)
@@ -993,6 +1012,7 @@ struct LabsSettingsPage: View {
             SRow("Linked environments", "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Environments. While off, nothing new starts over a link; running tasks finish.") {
                 SSwitch(isOn: $linkedEnvironments, label: "Linked environments")
             }
+            .unwiredSetting("Links between machines do not read this switch yet.")
             SRow("Workflows", "Run multi-step workflows from files in the workflows folder of this server's home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.") {
                 SSwitch(isOn: $workflows, label: "Workflows")
             }
@@ -1003,12 +1023,14 @@ struct LabsSettingsPage: View {
             SRow("MCP gateway", "Agents reach HTTP MCP servers through Fondation, which signs them in and keeps the sign-in out of the agent's config. Manage servers in Providers > MCP servers.") {
                 SSwitch(isOn: $mcpGateway, label: "MCP gateway")
             }
+            .unwiredSetting("MCP servers do not go through a Fondation gateway yet.")
             SRow("Simlock device hosts (alpha)", "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. Fondation never installs Simlock.") {
                 SSwitch(isOn: $simlock, label: "Simlock device hosts")
             }
             SRow("Fast worktree checkout", "On a Mac, clone new worktrees from a checkout cached in the home folder instead of writing every file. Uses Git's normal checkout when it can't. Turning it off deletes the cache.") {
                 SSwitch(isOn: $fastCheckout, label: "Fast worktree checkout")
             }
+            .unwiredSetting("Worktree creation has no cached checkout yet.")
             .onChange(of: fastCheckout) { _, on in
                 if !on {
                     let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra/worktree-cache")
@@ -1018,6 +1040,7 @@ struct LabsSettingsPage: View {
             SRow("Agent feedback", "Let agents report problems they hit with Fondation's tools.") {
                 SPicker(value: $agentFeedback, options: [("off", "Off"), ("ask", "When I ask"), ("always", "Automatic")], width: 160, label: "Agent feedback")
             }
+            .unwiredSetting("Agents have no feedback tool yet.")
         }
     }
 }

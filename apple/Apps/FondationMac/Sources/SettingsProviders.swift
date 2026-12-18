@@ -239,6 +239,7 @@ struct ProvidersSettingsPage: View {
                 SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle threads")
             }
             .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
+            .unwiredSetting("The daemon does not compact idle threads on a schedule yet.")
         }
         }
         .advancedOnly()

@@ -11,17 +11,14 @@ enum Pref {
     // Settings > Notifications (NoticeCenter, design/notifications/inventory.md)
     static let notifyDockBadge = "pref.notify.dockBadge"          // Bool, unread count on the Dock icon
     static func notifyCategory(_ s: NoticeSetting) -> String { "pref.notify.\(s.rawValue)" } // Bool
-    static let navSearch = "pref.nav.search"                      // Bool
     static let navPRs = "pref.nav.prs"                            // Bool
-    static let navSchedules = "pref.nav.schedules"                // Bool
     static let navIssues = "pref.nav.issues"                      // Bool
-    static let navUsage = "pref.nav.usage"                        // Bool
     static let projectOrder = "pref.projectOrder"                 // "updated_at" | "created_at" | "name"
     static let workingSection = "pref.workingSection"             // Bool
     static let confirmUnpin = "pref.confirmUnpin"
     static let confirmArchive = "pref.confirmArchive"
     static let confirmDelete = "pref.confirmDelete"
-    static let confirmTerminalClose = "pref.confirmTerminalClose"
+    static let confirmTerminalClose = SharedPrefs.confirmTerminalClose
     static let language = "pref.language"                         // "system" | "en" | "fr"
     static let timeFormat = "pref.timeFormat"                     // "locale" | "12h" | "24h"
 
@@ -39,8 +36,6 @@ enum Pref {
     static let monoFontFamily = "pref.appearance.monoFontFamily"  // String ("" = SF Mono)
     static let codeFontSize = "pref.appearance.codeFontSize"      // Int px
     static let wordWrap = SharedPrefs.wordWrap                    // Bool
-    static let codeLigatures = "pref.appearance.codeLigatures"    // Bool
-    static let reduceMotion = "pref.appearance.reduceMotion"      // Bool
     static let panelAnimationMs = "pref.appearance.panelAnimationMs" // Int 0...500
     static let envIdentification = "pref.appearance.envIdentification" // "artwork" | "nightly" | "dev" | "version" | "none"
     static let composerContext = "pref.appearance.composerContext" // Bool
@@ -56,7 +51,6 @@ enum Pref {
     static let modelPickerStyle = "pref.chat.modelPicker"         // "full" | "minimal"
     static let modelChipLabel = "pref.chat.modelChipLabel"        // "full" | "compact" | "icon"
     static let sendShortcut = "pref.chat.sendShortcut"            // "enter" | "cmdEnter"
-    static let composerSpellcheck = "pref.chat.spellcheck"        // Bool
     static let followUpBehavior = "pref.chat.followUpBehavior"    // "steer" | "queue"
     static let openSubagentsIn = "pref.chat.openSubagentsIn"      // "panel" | "main"
     static let toolCallsInChat = "pref.chat.toolCalls"            // "showAll" | "hideSuccessful" | "zen"
@@ -122,7 +116,6 @@ enum Pref {
     static let openLinksIn = "pref.browser.openLinksIn"           // "system" | "app"
     static let autoShowPreview = "pref.browser.autoShowPreview"
     static let searchEngine = "pref.browser.searchEngine"         // "duckduckgo" | "google" | "bing" | "kagi"
-    static let browserBlockPopups = "pref.browser.blockPopups"
     static let recordingFps = "pref.browser.recordingFps"         // "30" | "60"
     static let recordKeys = "pref.browser.recordKeys"
     static let recordMouse = "pref.browser.recordMouse"
@@ -158,7 +151,6 @@ enum Pref {
     // Worktrees
     static let worktreeLocation = "pref.wt.location"
     static let worktreeFromRemote = "pref.wt.startFromRemote"
-    static let worktreeCopyEnv = "pref.wt.copyEnvFiles"
     static let worktreeBranchNaming = "pref.wt.branchNaming"      // "static" | "generated"
     static let worktreeBranchPrefix = "pref.wt.branchPrefix"
     static let worktreeDeleteWithThreads = "pref.wt.deleteWithThreads"

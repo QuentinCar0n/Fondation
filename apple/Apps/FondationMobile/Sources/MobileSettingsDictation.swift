@@ -14,7 +14,6 @@ struct MobileDictationSettings: View {
     @AppStorage(DictationPrefs.cloudProvider) private var provider = CloudSpeechProvider.openai.rawValue
     @AppStorage(DictationPrefs.cloudModel) private var cloudModel = ""
     @AppStorage(DictationPrefs.macEngine) private var macEngine = "whisper"
-    @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
     @AppStorage("fondation.mobile.voiceGrantedEnv") private var grantedEnv = ""
     @State private var status: EnvironmentVoiceStatus?
     @State private var assets: [DictationLanguage: AppleSpeech.AssetState] = [:]
@@ -76,7 +75,6 @@ struct MobileDictationSettings: View {
 
     private func select(_ k: DictationEngineKind) {
         engine = k.rawValue
-        transcribeOn = k == .mac ? "environment" : "device"
     }
 
     private var macDescription: String {

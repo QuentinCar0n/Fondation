@@ -12,8 +12,11 @@ struct PanelSurfaceLauncher: View {
     @State private var highlight: RightSurface?
     @FocusState private var focused: Bool
 
+    /// Settings > Devices > Use devices: off removes Device from this list.
+    @AppStorage(Pref.deviceHub) private var deviceHub = true
+
     /// Surfaces listed: the four simple ones, then the advanced ones in advanced mode (PLAN 2.4).
-    private var listed: [RightSurface] { RightSurface.ordered(advanced: uiMode == .advanced) }
+    private var listed: [RightSurface] { RightSurface.ordered(advanced: uiMode == .advanced).filter { $0 != .device || deviceHub } }
     private var available: [RightSurface] { listed.filter { availability.reason($0) == nil } }
 
     var body: some View {

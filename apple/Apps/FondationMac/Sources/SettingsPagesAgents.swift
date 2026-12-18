@@ -644,7 +644,7 @@ struct DevicesSettingsPage: View {
     @Bindable var store: FondationStoreViewModel
     @Binding var scopeProject: String
     @AppStorage(Pref.deviceHub) private var hub = true
-    @AppStorage(Pref.agentDeviceAccess) private var agentAccess = false
+    @AppStorage(Pref.agentDeviceAccess) private var agentAccess = true
     @AppStorage(Pref.deviceSources) private var sourcesJSON = ""
     @State private var hubInfo = false
     @State private var agentInfo = false
@@ -664,13 +664,11 @@ struct DevicesSettingsPage: View {
             SRow("Use devices", "Open simulators and emulators in the Device panel. Hub: \(hubTool)") {
                 SSwitch(isOn: $hub, label: "Device hub")
                     .help("The Device panel uses xcrun simctl on this Mac. Install Xcode and its iOS runtimes to list simulators.")
-                    .unwiredSetting("The Device panel is always on; nothing reads this switch.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Device hub", state: hubTool, version: hubVersion) }
             SRow("Agents can use devices", "New agent sessions can open and drive these devices. agent-device: \(agentTool)") {
                 SSwitch(isOn: $agentAccess, label: "Agent device access")
                     .help("Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.")
-                    .unwiredSetting("Agent device tools do not read this switch yet.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Agent device", state: agentTool, version: agentVersion) }
         }
@@ -712,6 +710,7 @@ struct DevicesSettingsPage: View {
         }
         // Hôtes Simlock et Expo de l'environnement (SettingsDeviceHosts.swift).
         DeviceHostsSection(store: store)
+            .modifier(DeviceAgentAccessSync(store: store)) // "Agents can use devices" follows the daemon's devices.agent_access
         // Bureau à distance du Mac depuis l'iPhone et l'iPad (SettingsRemoteDesktop.swift).
         RemoteDesktopSettingsSection(store: store)
     }

@@ -166,7 +166,9 @@ async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
 }
 
 /// Sends a turn once the previous one ended: the fake agent logs before it finishes, and a
-/// thread with a turn still running refuses a new `SendTurn`.
+/// thread with a turn still working refuses a new `SendTurn`. The states are those the
+/// orchestrator answers `ThreadBusy` to: after the provider ends, the turn still waits for its
+/// checkpoint (`AwaitingCheckpoint`), which a fast machine observes here.
 async fn send(rt: &Arc<FondationRuntime>, run: &str, text: &str) {
     for _ in 0..300 {
         let state = rt.store.load_orchestrator_state().unwrap();
@@ -176,6 +178,8 @@ async fn send(rt: &Arc<FondationRuntime>, run: &str, text: &str) {
                 fondation_protocol::RunState::Starting { .. }
                     | fondation_protocol::RunState::Running { .. }
                     | fondation_protocol::RunState::AwaitingInput { .. }
+                    | fondation_protocol::RunState::Compacting { .. }
+                    | fondation_protocol::RunState::AwaitingCheckpoint { .. }
             )
         });
         if !busy {

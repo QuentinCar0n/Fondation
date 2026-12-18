@@ -59,9 +59,9 @@ struct MobileBotTodayTab: View {
         .environment(\.defaultMinListRowHeight, 44)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.86), value: proactive.needsYou(bot.id))
         .animation(MobileMotion.snappy, value: pending)
-        .sensoryFeedback(.impact(weight: .light), trigger: tick)
-        .sensoryFeedback(.success, trigger: success)
-        .sensoryFeedback(.warning, trigger: warning)
+        .haptic(.tap, trigger: tick)
+        .haptic(.success, trigger: success)
+        .haptic(.warning, trigger: warning)
         .overlay(alignment: .bottom) { undoBar }
         .refreshable { await proactive.refresh(bot.id, store: store) }
         .task(id: bot.id) {
@@ -205,25 +205,26 @@ struct MobileBotTodayTab: View {
         let style: MobileTodayButton.Style = lead ? .primary : .secondary
         switch item {
         case .approval(let c):
+            // [CORE-1] The card's verbs: Allow (once, as on the bot's card), Not
+            // now, and the More choices in the context menu.
             MobileTodayRow(symbol: "hand.raised", title: c.title.isEmpty ? "Approve an action" : c.title,
                            detail: c.detail.isEmpty ? "\(bot.name) waits for your OK." : c.detail) {
-                MobileTodayButton(title: "Approve", style: style, landed: landed.contains(item.id)) {
-                    land(item) { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "once"); return nil }
+                MobileTodayButton(title: ApprovalVerb.allow.title(), style: style, landed: landed.contains(item.id)) {
+                    answer(item, c, .allow)
                 }
+                .accessibilityHint(ApprovalVerb.allow.hint(for: .bot))
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Deny", role: .destructive) {
-                    land(item, haptic: false) { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "deny"); return nil }
-                }
+                Button(ApprovalVerb.notNow.title(), role: .destructive) { answer(item, c, .notNow) }
             }
             .contextMenu {
-                Button { land(item) { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "once"); return nil } } label: {
-                    Label("Approve", systemImage: "checkmark")
+                ForEach([ApprovalVerb.allow, .allowOnce, .allowSession], id: \.self) { verb in
+                    Button { answer(item, c, verb) } label: { Label(verb.title(), systemImage: verb.systemImage) }
                 }
                 Button { openChat() } label: { Label("Open in chat", systemImage: "bubble.left") }
-                Button(role: .destructive) {
-                    land(item, haptic: false) { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "deny"); return nil }
-                } label: { Label("Deny", systemImage: "xmark") }
+                Button(role: .destructive) { answer(item, c, .notNow) } label: {
+                    Label(ApprovalVerb.notNow.title(), systemImage: ApprovalVerb.notNow.systemImage)
+                }
             }
         case .memory(let s):
             MobileTodayRow(symbol: "bookmark", title: "Remember this?",
@@ -276,6 +277,12 @@ struct MobileBotTodayTab: View {
 
     static func ms(_ d: Date) -> Int64 { Int64(d.timeIntervalSince1970 * 1000) }
 
+    /// Answers an approval row with one of the card's verbs ([CORE-1]).
+    private func answer(_ item: BotNeedsYouItem, _ c: BotPendingCard, _ verb: ApprovalVerb) {
+        let mode = verb.scope(for: .bot).mode
+        land(item, haptic: !verb.declines) { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: mode); return nil }
+    }
+
     private func markDone(_ item: BotNeedsYouItem, _ l: BotLoop) {
         guard !landed.contains(item.id) else { return }
         tick += 1
@@ -304,7 +311,7 @@ struct MobileBotTodayTab: View {
                 return error == nil
             }
             landed.remove(id)
-            if ok { if haptic { success += 1 } } else { failed(error) }
+            if ok { if haptic { success += 1 } else { Haptics.play(.decline) } } else { failed(error) }
         }
     }
 

@@ -1,10 +1,12 @@
 #if os(iOS)
 import SwiftUI
+import FondationWidgetCore
 
 // [bots] Design v4 on iPhone: an approval card of a bot's home thread, drawn in the thread (no bottom
-// sheet). Open: BotApprovalCard with the bot's words, "Not now" (deny) and "Go" (approve_session).
-// Answered: one gray line ("Approved for this session · Open TextEdit"), and under the card that
-// took the second Go for the same app, "TextEdit approved twice. Always allow".
+// sheet). Open: ApprovalCard ([CORE-1]) with the bot's words, "Not now" (deny), "Allow"
+// (approve_session) and the More menu. Answered: one gray line ("Allowed for this session · Open
+// TextEdit"), and under the card that took the second Allow for the same app, "TextEdit approved
+// twice. Always allow".
 
 struct MobileBotApprovalItem: View {
     @Environment(\.colorScheme) private var scheme
@@ -25,16 +27,17 @@ struct MobileBotApprovalItem: View {
     var body: some View {
         let live = MobileThreadCards.isLive(item, store)
         if item.kind.decision == nil, let reqId = item.kind.requestId, live {
-            BotApprovalCard(
+            ApprovalCard(
+                subject: .bot,
+                bot: bot,
                 message: message,
                 newAppLine: bot.flatMap { BotApprovalCardText.newAppLine(item, bot: $0) },
+                appName: newApp.map(BotAppName.displayName),
                 previewPath: item.kind.previewPath,
                 previewTarget: item.kind.previewTarget,
                 disabled: responding || !canOperate,
-                footnote: canOperate ? nil : "This connection cannot respond to approvals.",
-                onNotNow: { respond(reqId, go: false) },
-                onGo: { respond(reqId, go: true) }
-            )
+                footnote: canOperate ? nil : ApprovalWords.cannotRespond
+            ) { respond(reqId, $0) }
             // An answer that did not land gives the buttons back after a while.
             .task(id: responding) {
                 guard responding else { return }
@@ -51,35 +54,19 @@ struct MobileBotApprovalItem: View {
         }
     }
 
+    /// The card's app when the bot may not use it yet ("Always allow <App>" in the menu).
+    private var newApp: String? {
+        guard let bot, let app = BotApprovalCardText.targetApp(item), !BotApprovalCardText.isAllowed(app, bot: bot) else { return nil }
+        return app
+    }
+
     private var message: String {
         guard let page = store?.currentPage, page.thread.id == item.threadId else { return BotApprovalCardText.fallback(item) }
         return BotApprovalCardText.message(for: item, in: page.items)
     }
 
     private var trace: some View {
-        HStack(spacing: 4) {
-            Text(BotApprovalText.decisionLabel(item.kind.decision))
-                .foregroundStyle(MT3.secondaryFg(scheme))
-            Text("· \(BotApprovalCardText.fallback(item))")
-                .foregroundStyle(MT3.secondaryFg(scheme).opacity(0.75))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 13))
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .e2eMarker("fd.approval.decision", value: decisionValue)
-    }
-
-    /// E2E contract (scripts/e2e-user/CONTRACT.md): the daemon's decision string.
-    private var decisionValue: String {
-        switch item.kind.decision {
-        case .approveOnce: "approve_once"
-        case .approveSession: "approve_session"
-        case .deny: "decline"
-        case nil: ""
-        }
+        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item), fontSize: 13)
     }
 
     @ViewBuilder
@@ -98,11 +85,15 @@ struct MobileBotApprovalItem: View {
         }
     }
 
-    private func respond(_ reqId: String, go: Bool) {
+    private func respond(_ reqId: String, _ answer: ApprovalAnswer) {
         guard !responding else { return }
         responding = true
-        callbacks.onApprove(reqId, go ? "session" : "deny", nil)
-        guard go, let bot, let app = BotApprovalCardText.targetApp(item) else { return }
+        callbacks.onApprove(reqId, answer.scope.mode, answer.feedback)
+        guard answer.scope == .session, let bot, let app = BotApprovalCardText.targetApp(item) else { return }
+        if answer.verb == .alwaysAllowApp {
+            allow(app, bot: bot)
+            return
+        }
         counter.recordGo(botId: bot.id, bundleId: app, requestId: reqId, alreadyAllowed: BotApprovalCardText.isAllowed(app, bot: bot))
         counted += 1
     }

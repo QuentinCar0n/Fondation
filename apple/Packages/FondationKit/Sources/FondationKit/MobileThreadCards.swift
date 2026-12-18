@@ -3,6 +3,7 @@
 // (thread-work-log + thread-command-output). Le Mac garde ses cartes T3 web (SharedViews.swift).
 #if os(iOS)
 import SwiftUI
+import FondationWidgetCore
 import UIKit
 
 // MARK: - Jetons de couleur T3 mobile (generated-uniwind-default-theme-variables.json)
@@ -110,8 +111,10 @@ public extension EnvironmentValues {
     }
 }
 
+/// [CORE-1] A thread's approval request: ApprovalCard while it waits ("Allow" answers once, More
+/// holds "Allow for this session" and "Decline with a note"), then one gray line once answered,
+/// the full request a tap away.
 struct MobileApprovalCard: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
     @Environment(\.timelineBotThread) private var botThread
@@ -120,81 +123,46 @@ struct MobileApprovalCard: View {
     @State private var responding = false
 
     var body: some View {
-        if let botThread { MobileBotApprovalItem(item: item, callbacks: callbacks, botId: botThread) } else { card }
+        if let botThread { MobileBotApprovalItem(item: item, callbacks: callbacks, botId: botThread) } else if item.kind.decision != nil { trace } else { card }
+    }
+
+    private var title: String { item.kind.title ?? item.kind.name ?? "Approval" }
+    private var detail: String? { item.kind.command ?? item.kind.body }
+
+    private var trace: some View {
+        ApprovalTraceLine(decision: item.kind.decision, action: detail.map { MobileApprovalCard.firstLine($0) } ?? title,
+                          detail: [title, detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), fontSize: 13)
+    }
+
+    static func firstLine(_ s: String) -> String {
+        s.split(whereSeparator: \.isNewline).first.map(String.init) ?? s
     }
 
     private var card: some View {
-        let resolved = item.kind.decision != nil
-        return VStack(alignment: .leading, spacing: 10) {
-            // Answered (here or on another device): the decision replaces the request header, and
-            // neither the "no longer available" notice nor the buttons apply any more.
-            Text(resolved ? BotApprovalText.decisionLabel(item.kind.decision) : "Approval needed")
-                .font(.system(size: 11, weight: .bold))
-                .textCase(.uppercase)
-                .tracking(1.1)
-                .foregroundStyle(MT3.secondaryFg(scheme))
-            Text(item.kind.title ?? item.kind.name ?? "Approval")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(MT3.fg(scheme))
-            if let detail = item.kind.command ?? item.kind.body, !detail.isEmpty {
-                // ApprovalTextScroll : boîte plafonnée (max-h-40) qui défile seule ; [threads-B2] coupe au milieu.
-                let cut = ApprovalTextCut.cut(detail)
-                ApprovalTextScrollBox(text: cut.head, color: MT3.secondaryFg(scheme))
-                if cut.hidden > 0 {
-                    Text(ApprovalTextCut.notice(hidden: cut.hidden))
-                        .font(.system(size: 12))
-                        .foregroundStyle(MT3.warningFg(scheme))
-                    ApprovalTextScrollBox(text: cut.tail, fromEnd: true, color: MT3.secondaryFg(scheme))
-                }
-            }
-            if let reason = item.kind.reason, !reason.isEmpty {
-                Text(reason)
-                    .font(.system(size: 12))
-                    .foregroundStyle(MT3.warningFg(scheme))
-            }
-            let live = MobileThreadCards.isLive(item, store)
+        let live = MobileThreadCards.isLive(item, store)
+        let isBot = BotApprovalText.isBotCard(previewPath: item.kind.previewPath)
+        return ApprovalCard(
+            subject: isBot ? .bot : .command,
+            source: item.kind.subagentName,
+            message: title,
+            command: detail,
+            details: [item.kind.reason].compactMap { $0 },
             // Bot card: the screen with the target of the action ringed, while the card waits.
-            if live, item.kind.decision == nil, let path = item.kind.previewPath {
-                BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 260)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if !live && !resolved { MobileRequestGoneNotice() }
-            if !resolved, let reqId = item.kind.requestId {
-                VStack(spacing: 8) {
-                    MT3Button(label: "Allow once", tone: .primary, disabled: responding || !live || !canOperate) { respond(reqId, "once") }
-                        .accessibilityIdentifier("fd.approval.approve") // E2E contract
-                    MT3Button(label: "Allow session", tone: .secondary, disabled: responding || !live || !canOperate) { respond(reqId, "session") }
-                    MT3Button(label: "Decline", tone: .danger, disabled: responding || !live || !canOperate) { respond(reqId, "deny") }
-                        .accessibilityIdentifier("fd.approval.decline") // E2E contract
-                }
-            }
-            if !canOperate && !resolved { // [threads-B2] T3 !canOperateThread
-                Text("This connection cannot respond to approvals.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(MT3.secondaryFg(scheme))
-            }
+            previewPath: live ? item.kind.previewPath : nil,
+            previewTarget: item.kind.previewTarget,
+            notice: live ? nil : "The provider process for this request is no longer available. Interrupt or restart the run to continue.",
+            disabled: responding || !live || !canOperate || item.kind.requestId == nil,
+            footnote: canOperate ? nil : ApprovalWords.cannotRespond // [threads-B2] T3 !canOperateThread
+        ) { answer in
+            guard let reqId = item.kind.requestId, !responding else { return }
+            responding = true
+            callbacks.onApprove(reqId, answer.scope.mode, answer.feedback)
         }
         .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
-        .mt3Card()
-        // E2E contract (scripts/e2e-user/CONTRACT.md): pending card, or the resolved decision once answered.
+        // E2E contract (scripts/e2e-user/CONTRACT.md): the pending card and its request id.
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(item.kind.decision == nil ? "fd.approval.card" : "fd.approval.decision")
-        .accessibilityValue(item.kind.decision == nil ? (item.kind.requestId ?? "") : Self.decisionValue(item.kind.decision))
-    }
-
-    /// E2E contract: the daemon's decision string.
-    static func decisionValue(_ d: ApprovalDecisionValue?) -> String {
-        switch d {
-        case .approveOnce: "approve_once"
-        case .approveSession: "approve_session"
-        case .deny: "decline"
-        case nil: ""
-        }
-    }
-
-    private func respond(_ reqId: String, _ mode: String) {
-        responding = true
-        callbacks.onApprove(reqId, mode, nil)
+        .accessibilityIdentifier("fd.approval.card")
+        .accessibilityValue(item.kind.requestId ?? "")
     }
 }
 
@@ -346,7 +314,7 @@ struct MobileUserInputCard: View {
     private func optionRow(_ opt: String) -> some View {
         let on = multi ? picked.contains(opt) : selected == opt
         return Button {
-            UISelectionFeedbackGenerator().selectionChanged()
+            Haptics.select()
             if multi {
                 if on { picked.remove(opt) } else { picked.insert(opt) }
             } else {
@@ -502,7 +470,7 @@ struct MT3CopyButton: View {
         let copied = copiedAt.map { Date().timeIntervalSince($0) < 1.2 } ?? false
         Button {
             UIPasteboard.general.string = text
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            Haptics.success()
             copiedAt = Date()
             Task {
                 try? await Task.sleep(for: .milliseconds(1200))
@@ -540,7 +508,7 @@ struct MobileCommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                UISelectionFeedbackGenerator().selectionChanged()
+                Haptics.select()
                 expanded.toggle()
                 if expanded, let cid = item.kind.commandId { callbacks.onFetchCommandOutput(cid) }
             } label: {
@@ -573,7 +541,7 @@ struct MobileCommandRow: View {
             // T3 : l'appui long copie directement la ligne (pas de menu). Moins coûteux qu'un contextMenu par ligne.
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 UIPasteboard.general.string = command
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Haptics.tap()
             })
             if expanded { outputView.padding(.leading, 26) }
         }
@@ -645,7 +613,7 @@ extension FondationStoreViewModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
         do {
-            let (data, resp) = try await session.data(for: req)
+            let (data, resp) = try await daemonData(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(code) else {
                 let body = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

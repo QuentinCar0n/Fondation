@@ -2407,6 +2407,8 @@ struct FondationMacRootView: View {
             timelineFollowsEnd = true
             proxy.scrollTo("bottom", anchor: .bottom)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationJumpToThreadEnd)) { n in // [THR-1] status line tap
+            if (n.object as? String) == shownPage?.thread.id { timelineFollowsEnd = true; proxy.scrollTo("bottom", anchor: .bottom) } }
         // Near the top: the next rows of the render window join the stack.
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 1200 } action: { _, near in
             guard near, let id = shownPage?.thread.id else { return }
@@ -2798,7 +2800,7 @@ struct FondationMacRootView: View {
             .padding(.horizontal, 16)
             .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
 
-            TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
+            TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(appFonts.prompt(14))
                 .lineSpacing(5.75)

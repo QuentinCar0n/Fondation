@@ -1,0 +1,187 @@
+import SwiftUI
+
+// The status line between the thread and the composer ([THR-1], [IOS-4]): 32 pt, glass, centered.
+// "Working · 2m 14s · Running tests", "Needs your OK · git push", "Question for you",
+// "Failed · Provider error" with Retry, "View only on this connection". A tap jumps to the end of
+// the thread, where the current step or the card is. Stop stays in the composer.
+
+public struct ThreadStatusStrip: View {
+    let store: FondationStoreViewModel
+    let threadId: String
+    let readOnly: Bool
+    /// Space under the line when it shows (none when it does not).
+    let bottomInset: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(store: FondationStoreViewModel, threadId: String, readOnly: Bool = false, bottomInset: CGFloat = 0) {
+        self.store = store
+        self.threadId = threadId
+        self.readOnly = readOnly
+        self.bottomInset = bottomInset
+    }
+
+    private var thread: ThreadSummary? {
+        store.shell?.activeThreads.first { $0.id == threadId }
+    }
+
+    private var items: [TurnItem] {
+        guard let page = store.currentPage, page.thread.id == threadId else { return [] }
+        return page.items
+    }
+
+    public var body: some View {
+        let line = ThreadStatusLine.of(thread: thread, items: items, readOnly: readOnly)
+        Group {
+            if let line {
+                content(line)
+                    .padding(.bottom, bottomInset)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: line?.kind)
+        // Said once per change of state, never on each tick of the timer ([CORE-5]).
+        .onChange(of: line.map { "\($0.kind.rawValue)|\($0.title)|\($0.detail ?? "")" }) { _, _ in
+            guard let line else { return }
+            AccessibilityNotification.Announcement(line.announcement).post()
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ line: ThreadStatusLine) -> some View {
+        HStack(spacing: 8) {
+            Button { jump() } label: {
+                HStack(spacing: 6) {
+                    mark(line)
+                    text(line)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(line.kind == .readOnly)
+            .accessibilityHint(line.kind == .readOnly ? "" : "Shows the end of the thread")
+            if line.kind == .failed, let retry = retryAction() {
+                Button("Retry", action: retry)
+                    .buttonStyle(.plain)
+                    .font(.system(size: Self.fontSize, weight: .semibold))
+                    .foregroundStyle(.tint)
+                    .accessibilityIdentifier("fd.thread.statusLine.retry")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .fondationGlass(Capsule())
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.thread.statusLine")
+    }
+
+    @ViewBuilder
+    private func mark(_ line: ThreadStatusLine) -> some View {
+        switch line.kind {
+        case .working:
+            WorkingGlyph(style: AgentThinkingIndicator.style(providerInstanceId: thread?.providerInstanceId ?? ""))
+        case .needsApproval, .needsAnswer:
+            Circle().fill(FStatus.needsYouColor).frame(width: 7, height: 7)
+        case .failed:
+            Image(systemName: line.symbol).font(.system(size: Self.fontSize - 1, weight: .semibold)).foregroundStyle(.red)
+        case .readOnly:
+            Image(systemName: line.symbol).font(.system(size: Self.fontSize - 1)).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func text(_ line: ThreadStatusLine) -> some View {
+        let titleColor: Color = line.kind.needsYou ? FStatus.needsYouColor : (line.kind == .failed ? .red : .primary)
+        if line.kind == .working, let start = line.startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let elapsed = AgentWorkingRow.format(max(0, Int(ctx.date.timeIntervalSince(start))))
+                row(title: line.title, titleColor: titleColor, parts: [elapsed, line.detail].compactMap { $0 })
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line.announcement)
+        } else {
+            row(title: line.title, titleColor: titleColor, parts: [line.detail].compactMap { $0 })
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func row(title: String, titleColor: Color, parts: [String]) -> some View {
+        HStack(spacing: 0) {
+            Text(title).fontWeight(.semibold).foregroundStyle(titleColor)
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
+                Text(" · " + p).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .font(.system(size: Self.fontSize))
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+
+    private func jump() {
+        NotificationCenter.default.post(name: .fondationJumpToThreadEnd, object: threadId)
+    }
+
+    /// Retry of the failed turn, with the timeline row's rules: nothing newer since the failure.
+    private func retryAction() -> (() -> Void)? {
+        let items = self.items
+        guard let failure = items.last(where: { $0.kind.type == "error" }),
+              !TimelineFailureItemRow.handledSince(failure, in: items),
+              let prompt = items.last(where: { $0.kind.type == "user_message" && $0.kind.isSteer != true && $0.ordinal < failure.ordinal }),
+              let text = prompt.kind.text, !text.isEmpty else { return nil }
+        let store = self.store, tid = threadId
+        return {
+            Task { await store.retryFailedTurn(threadId: tid, fallbackText: text, attachments: prompt.kind.attachments ?? []) }
+        }
+    }
+
+    #if os(macOS)
+    static let fontSize: CGFloat = 12
+    #else
+    static let fontSize: CGFloat = 13
+    #endif
+}
+
+/// Small mark of the "Working indicator" setting (Appearance), sized for the status line.
+struct WorkingGlyph: View {
+    let style: WorkingIndicatorStyle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Image(systemName: FStatus.working.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 12)) { ctx in
+                    frame(ctx.date.timeIntervalSinceReferenceDate)
+                }
+            }
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func frame(_ t: Double) -> some View {
+        switch style {
+        case .claude, .auto:
+            let frames = AgentWorkingRow.sparkFrames
+            Text(frames[Int(t * 8) % frames.count])
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AgentWorkingRow.claudeOrange)
+        case .codex:
+            Circle().fill(.primary).frame(width: 6, height: 6).opacity(0.35 + 0.65 * (0.5 + 0.5 * sin(t * 3)))
+        case .conductor:
+            HStack(spacing: 2) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(.tint).frame(width: 3, height: 3)
+                        .opacity(0.3 + 0.7 * max(0, sin(t * 4 - Double(i) * 0.9)))
+                }
+            }
+        case .minimal:
+            Circle().trim(from: 0, to: 0.7)
+                .stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .frame(width: 10, height: 10)
+                .rotationEffect(.degrees(t * 360))
+        }
+    }
+}

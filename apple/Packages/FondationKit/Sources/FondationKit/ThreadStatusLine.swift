@@ -1,0 +1,155 @@
+import Foundation
+
+// Live status line above the composer (design review 2026-12-18, [THR-1], [IOS-4]): what the
+// thread is doing now, in one line, shared by the Mac and iOS. Pure: the view is ThreadStatusStrip.
+
+public extension Notification.Name {
+    /// Scrolls the open thread to its end (object: the thread id). Posted by the status line.
+    static let fondationJumpToThreadEnd = Notification.Name("fondation.thread.jumpToEnd")
+}
+
+public struct ThreadStatusLine: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case working, needsApproval, needsAnswer, failed, readOnly
+
+        /// Waiting for the user: one amber tone ([CORE-2] "Needs you").
+        public var needsYou: Bool { self == .needsApproval || self == .needsAnswer }
+    }
+
+    public let kind: Kind
+    /// "Working", "Needs your OK", "Question for you", "Failed", "View only on this connection".
+    public let title: String
+    /// Current step, approval target or failure cause. Nil when there is nothing to add.
+    public let detail: String?
+    /// Start of the run, for the Working timer.
+    public let startedAt: Date?
+
+    public init(kind: Kind, title: String, detail: String? = nil, startedAt: Date? = nil) {
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+        self.startedAt = startedAt
+    }
+
+    /// Shared status ([CORE-2]); nil for the read-only line, which is not a status.
+    public var status: FStatus? {
+        switch kind {
+        case .working: .working
+        case .needsApproval, .needsAnswer: .needsYou
+        case .failed: .failed
+        case .readOnly: nil
+        }
+    }
+
+    /// SF Symbol of the state (shape, not only color, for color blindness: [CORE-5]).
+    public var symbol: String { status?.symbol ?? "lock" }
+
+    /// VoiceOver announcement on a change of state: no timer, so it is said once ([CORE-5]).
+    public var announcement: String {
+        [title, detail].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The line for a thread, from its summary and the items of its open page (empty when the page
+    /// is another thread's). Nil when nothing runs and nothing waits.
+    public static func of(thread: ThreadSummary?, items: [TurnItem], readOnly: Bool = false,
+                          now: Date = .now) -> ThreadStatusLine? {
+        guard let t = thread else { return nil }
+        if readOnly { return ThreadStatusLine(kind: .readOnly, title: "View only on this connection") }
+        let rs = t.runState
+        let started = rs.startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        if let approval = openApproval(items) {
+            return ThreadStatusLine(kind: .needsApproval, title: "Needs your OK", detail: approvalTarget(approval))
+        }
+        if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" {
+            return ThreadStatusLine(kind: .needsApproval, title: "Needs your OK")
+        }
+        if openQuestion(items) != nil || t.pendingRequestKind == "user_input" || rs.isAwaitingInput {
+            return ThreadStatusLine(kind: .needsAnswer, title: "Question for you")
+        }
+        if rs.isWorking {
+            let step = rs.kind == "compacting" ? "Compacting the conversation" : currentStep(items, runId: rs.runId)
+            return ThreadStatusLine(kind: .working, title: rs.kind == "starting" ? "Setting up" : "Working",
+                                    detail: step, startedAt: started ?? now)
+        }
+        if ["failed", "error", "errored"].contains(rs.kind) {
+            let human = HumanErrors.describe(code: rs.code, message: rs.message)
+            return ThreadStatusLine(kind: .failed, title: "Failed", detail: human.title)
+        }
+        return nil
+    }
+
+    /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
+    public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
+        guard let t = thread else { return nil }
+        if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" { return "Answer above, or type to redirect" }
+        if t.pendingRequestKind == "user_input" || t.runState.isAwaitingInput { return "Type your answer" }
+        return nil
+    }
+
+    // MARK: - Items
+
+    /// The open approval request of the page (no decision yet), latest first.
+    public static func openApproval(_ items: [TurnItem]) -> TurnItem? {
+        items.last { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
+    }
+
+    static func openQuestion(_ items: [TurnItem]) -> TurnItem? {
+        items.last {
+            $0.kind.type == "user_input_request" && $0.kind.requestId != nil
+                && $0.kind.answer == nil && $0.kind.answers == nil && $0.kind.answered != true
+        }
+    }
+
+    /// What the approval is for: the command when there is one, else the request's title.
+    public static func approvalTarget(_ item: TurnItem) -> String? {
+        let raw = (item.kind.command?.isEmpty == false ? item.kind.command : item.kind.title) ?? ""
+        return short(raw)
+    }
+
+    /// The step the agent is on: the latest work item of the run, in plain words.
+    public static func currentStep(_ items: [TurnItem], runId: String?) -> String? {
+        let run = items.reversed().prefix { runId == nil || $0.runId == runId || $0.runId.isEmpty }
+        // An in-progress todo is the clearest "what now": prefer it when the run has one.
+        if let todo = run.first(where: { $0.kind.type == "todo_list" }),
+           let active = todo.kind.items?.first(where: { $0.status == "in_progress" }) {
+            return short(active.title)
+        }
+        for item in run {
+            if let s = step(item) { return s }
+        }
+        return nil
+    }
+
+    static func step(_ item: TurnItem) -> String? {
+        let k = item.kind
+        switch k.type {
+        case "command_execution":
+            guard let c = k.command, !c.isEmpty else { return "Running a command" }
+            return "Running " + (short(c, max: 40) ?? c)
+        case "file_change":
+            guard let p = k.path, !p.isEmpty else { return "Editing files" }
+            return "Editing " + (p as NSString).lastPathComponent
+        case "file_search": return "Searching files"
+        case "web_search": return "Searching the web"
+        case "dynamic_tool":
+            let name = k.name ?? ""
+            if let label = ToolActivity.label(name: name, summary: k.summary, status: k.status) { return label }
+            return name.isEmpty ? "Using a tool" : "Using " + ToolActivity.bareName(name)
+        case "subagent":
+            let who = k.subagentName ?? k.role ?? ""
+            return who.isEmpty ? "Running a subagent" : "Running " + who
+        case "reasoning": return "Thinking"
+        case "assistant_message": return k.streaming == true ? "Writing the reply" : nil
+        case "compaction": return "Compacting the conversation"
+        default: return nil
+        }
+    }
+
+    /// First line, trimmed and cut to `max` characters.
+    static func short(_ s: String, max: Int = 60) -> String? {
+        let line = s.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        return t.count > max ? String(t.prefix(max - 1)) + "…" : t
+    }
+}

@@ -19,7 +19,13 @@ final class MSTurnActivity {
 
     private var current: Activity<FondationTurnAttributes>?
     private var threadID: String?
-    private var lastPhase: String?
+    /// Last content sent to the activity (phase, step, bound approval).
+    var lastSent: FondationTurnAttributes.ContentState?
+    var lastStepUpdate = Date.distantPast
+    /// [IOS-4] Open approval of a thread that is not the open one, read from its page.
+    var fetchedApproval: (threadId: String, requestId: String, target: String?)?
+    var approvalFetch: Task<Void, Never>?
+    weak var store: FondationStoreViewModel?
     private var task: Task<Void, Never>?
     /// [push] Follows the activity's push token and registers it with the account.
     private var tokenTask: Task<Void, Never>?
@@ -30,6 +36,7 @@ final class MSTurnActivity {
     static var available: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
     func start(_ store: FondationStoreViewModel) {
+        self.store = store
         task?.cancel()
         // Activities left by an earlier launch (app killed mid-turn) are not tracked here, so
         // they would never update again and go stale on the Lock Screen and in the Dynamic
@@ -64,12 +71,12 @@ final class MSTurnActivity {
             .max { ($0.runState.startedAtMs ?? 0) < ($1.runState.startedAtMs ?? 0) }
         if let t = running {
             let started = t.runState.startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .now
-            let state = FondationTurnAttributes.ContentState(phase: t.runState.kind, startedAt: started)
+            let state = content(for: t, startedAt: started, store: store)
             if let a = current, threadID == t.id {
-                guard lastPhase != t.runState.kind else { return }
-                lastPhase = t.runState.kind
+                guard let alert = shouldUpdate(to: state, title: t.title) else { return }
+                lastSent = state
                 let id = a.id, content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(30 * 60))
-                Task.detached { await Self.find(id)?.update(content) }
+                Task.detached { await Self.find(id)?.update(content, alertConfiguration: alert.config) }
                 return
             }
             // Activity.request fails outside the foreground ("Target is not foreground"): the next
@@ -88,7 +95,7 @@ final class MSTurnActivity {
                     current = try Activity.request(attributes: attrs, content: content)
                 }
                 threadID = t.id
-                lastPhase = t.runState.kind
+                lastSent = state
             } catch {
                 AccountRelayTunnel.appendDiagnostic("[live-activity] request failed: \(FondationErrorText.describe(error))")
             }
@@ -122,7 +129,8 @@ final class MSTurnActivity {
         }
         current = nil
         threadID = nil
-        lastPhase = nil
+        lastSent = nil
+        fetchedApproval = nil
         let final = FondationTurnAttributes.ContentState(phase: FondationTurnText.isFinal(phase) ? phase : "completed", startedAt: startedAt)
         let id = a.id, content = ActivityContent(state: final, staleDate: nil)
         Task.detached { await Self.find(id)?.end(content, dismissalPolicy: .after(.now.addingTimeInterval(5 * 60))) }

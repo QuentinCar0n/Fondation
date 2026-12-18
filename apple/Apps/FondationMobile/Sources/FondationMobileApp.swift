@@ -37,6 +37,7 @@ struct FondationMobileApp: App {
         MobilePref.migrate() // settings saved under a former key ("Show usage consumed")
         MobileLanguage.applyStored() // Settings > General > Language, read by iOS at launch
         MobileBotActivity.wireStopBridge() // [bots] Live Activity Stop, ready before any intent runs
+        MSTurnActivity.wireBridge() // [IOS-4] turn Live Activity Stop, Allow, Not now
         #if targetEnvironment(simulator)
         // Simulator tests against the Mac's own daemon: the simulator shares the Mac's loopback and
         // file system, so it can use the Mac's API token (FONDATION_DAEMON_TOKEN_FILE, as a launch

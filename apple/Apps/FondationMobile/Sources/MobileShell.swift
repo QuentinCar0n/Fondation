@@ -1893,6 +1893,7 @@ struct MobileShellView: View {
         }
         .ignoresSafeArea(.container, edges: .vertical)) }
         .task(id: threadId) { await runScrollRestore(threadId: threadId) }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationJumpToThreadEnd)) { if ($0.object as? String) == threadId { scrollToEndToken += 1 } } // [THR-1]
         .overlay(alignment: .bottom) {
             if showScrollToEnd {
                 // [chat-ui] Au-dessus du composer flottant.
@@ -2103,7 +2104,7 @@ struct MobileShellView: View {
             NoticeBannerHost(placement: .composer, insets: EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)).frame(width: colWidth) // [notices] other threads, one at a time + "+N"
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { MobileUsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
-            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileStopPill(store: store, thread: t).padding(.bottom, 8) }
+            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth) } // [THR-1] Stop pill or status line
             MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] T3 ThreadDetailScreen child-input
             MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] T3 ChildThreadApprovals
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)
@@ -2182,9 +2183,10 @@ struct MobileShellView: View {
         if b1Submitting { return "Starting the task…" }
         if let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
             // Claude reçoit le texte comme motif du refus ; les autres agents refusent puis lisent le message.
-            return t.providerInstanceId.hasPrefix("claude")
-                ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
+            // [THR-1] Typed text still declines and redirects; the words say what to do first.
+            return ThreadStatusLine.composerPlaceholder(t) ?? "Answer above, or type to redirect"
         }
+        if let p = ThreadStatusLine.composerPlaceholder(store.selectedThread) { return p } // [THR-1] question
         if let botChrome { return "Message \(botChrome.name)" }
         // Simple mode, like the Mac: no "$ skills" hint (advanced keeps the full T3 placeholder).
         return uiMode == .advanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands"

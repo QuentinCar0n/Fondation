@@ -15,64 +15,6 @@ struct TranslucentSidebarView: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-enum RightSurface: String, CaseIterable, Identifiable {
-    case browser = "Browser"
-    case terminal = "Terminal"
-    case files = "Files"
-    case diff = "Diff"
-    case pullRequest = "Pull request"
-    case linkedItems = "Linked items"
-    case device = "Device"
-    case sideChat = "Side chat"
-    case subagents = "Subagents"
-    var id: String { rawValue }
-    var title: String { rawValue }
-
-    /// Identifiant court (lettre de raccourci T3 : B, T, F, D, P, L, M, S).
-    var key: String {
-        switch self {
-        case .browser: return "browser"
-        case .terminal: return "terminal"
-        case .files: return "files"
-        case .diff: return "diff"
-        case .pullRequest: return "pr"
-        case .linkedItems: return "linked"
-        case .device: return "mdevice"
-        case .sideChat: return "sidechat"
-        case .subagents: return "agents"
-        }
-    }
-
-    /// Icône lucide du menu "+" et des onglets T3.
-    var t3Icon: T3IconName {
-        switch self {
-        case .diff: return .fileDiff
-        case .files: return .files
-        case .terminal: return .squareTerminal
-        case .pullRequest: return .pullRequests
-        case .linkedItems: return .link2
-        case .browser: return .earth
-        case .device: return .smartphone
-        case .sideChat: return .messages
-        case .subagents: return .bot
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .diff: return "doc.text"
-        case .files: return "doc.on.doc"
-        case .terminal: return "terminal"
-        case .pullRequest: return "arrow.triangle.pull"
-        case .linkedItems: return "link"
-        case .browser: return "globe"
-        case .device: return "iphone"
-        case .sideChat: return "bubble.left.and.bubble.right"
-        case .subagents: return "person.2"
-        }
-    }
-}
-
 @main
 struct FondationMacApp: App {
     // SwiftUI builds these values lazily, during the first view update: nothing here may run a
@@ -3120,7 +3062,7 @@ struct FondationMacRootView: View {
                 // Mode simple : pas de raccourci vers les surfaces avancées.
                 ForEach(RightSurface.allCases.filter { UIMode.isAdvanced || !$0.isAdvanced }) { s in
                     Button("") { open(s) }
-                        .keyboardShortcut(KeyEquivalent(Character(s.key.prefix(1).uppercased())), modifiers: [.command, .option])
+                        .keyboardShortcut(KeyEquivalent(Character(s.shortcutLetter)), modifiers: [.command, .option])
                         .opacity(0).frame(width: 0, height: 0)
                 }
 
@@ -3985,10 +3927,9 @@ struct FondationMacRootView: View {
             guard store.selectedThreadId == nil else { return false }
             useWorktree.toggle()
             ToastCenter.shared.show(.info, useWorktree ? "New worktree" : "Current checkout")
-        case "composer.effort":
-            let levels = ["low", "medium", "high", "xhigh", "max"]
-            effort = levels[((levels.firstIndex(of: effort) ?? 1) + 1) % levels.count]
-            ToastCenter.shared.show(.info, "Effort: \(effort.capitalized)")
+        case "composer.effort", "modelPicker.toggle":
+            // One meaning for ⇧⌘E and ⇧⌘M: open the model and effort picker (ModelPickerButton).
+            NotificationCenter.default.post(name: .fondationModelPickerToggle, object: nil)
         case "composer.mode":
             planMode.toggle()
             ToastCenter.shared.show(.info, planMode ? "Plan mode" : "Build mode")

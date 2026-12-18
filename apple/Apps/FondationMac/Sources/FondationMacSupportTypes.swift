@@ -25,6 +25,8 @@ enum MainPage: String {
 
 extension Notification.Name {
     static let fondationCommand = Notification.Name("fondation.command")
+    /// Opens or closes the composer's model and effort picker (catalog `composer.effort`, `modelPicker.toggle`).
+    static let fondationModelPickerToggle = Notification.Name("fondation.modelPicker.toggle")
 }
 
 struct PaletteRowStyle: ButtonStyle {

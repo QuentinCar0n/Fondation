@@ -374,7 +374,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
 public extension TurnItemKindDTO {
     /// Target `[x, y, width, height]` on the bot card capture, in fractions of the image
     /// (`previewRingRect`); nil when absent or not four numbers.
-    var previewTarget: [Double]? {
+    public var previewTarget: [Double]? {
         guard case .array(let values)? = previewTargetValue, values.count == 4 else { return nil }
         let numbers = values.compactMap { v -> Double? in if case .number(let n) = v { n } else { nil } }
         return numbers.count == 4 ? numbers : nil

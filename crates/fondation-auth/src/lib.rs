@@ -161,9 +161,13 @@ pub struct TicketStore {
 
 impl TicketStore {
     pub fn mint(&self, session_id: String, scopes: Vec<AuthScope>, ttl_secs: u64) -> String {
+        self.mint_expiring_at(session_id, scopes, now_secs() + ttl_secs)
+    }
+
+    /// Like [`TicketStore::mint`], with the expiry as UNIX seconds (tests mint expired tickets).
+    pub fn mint_expiring_at(&self, session_id: String, scopes: Vec<AuthScope>, exp: u64) -> String {
         let ticket = format!("tkt_{}", uuid::Uuid::new_v4().simple());
         let now = now_secs();
-        let exp = now + ttl_secs;
         let mut map = self.tickets.lock();
         // Tickets never redeemed stayed in memory for the life of the daemon.
         map.retain(|_, t| t.expires_at_secs >= now);
@@ -368,6 +372,13 @@ mod tests {
         let t = ts.mint("s1".into(), vec![AuthScope::OrchestrationRead], 60);
         assert_eq!(ts.redeem(&t).unwrap().session_id, "s1");
         assert!(ts.redeem(&t).is_err());
+    }
+
+    #[test]
+    fn expired_ticket_is_refused() {
+        let ts = TicketStore::default();
+        let t = ts.mint_expiring_at("s1".into(), vec![AuthScope::OrchestrationRead], 1);
+        assert!(matches!(ts.redeem(&t), Err(AuthError::InvalidTicket)));
     }
 
     #[test]

@@ -3,22 +3,25 @@
 //! T3 hides or disables actions a paired connection may not take: "This connection cannot respond to
 //! approvals." (orchestration:operate), "This connection cannot submit answers.", "This connection
 //! cannot change source control." (source-control:write), "This connection cannot read host files."
-//! (filesystem:read). A scoped pairing (`/api/pair/scoped`) mints a ticket with those scopes, but no transport redeems
-//! it yet (the QUIC listener that was meant to is gone); the local HTTP listener has no per-client token, so its grant is set for the whole
-//! listener by `FONDATION_CONNECTION_SCOPES` (groups of the "Create link" checklist, as
-//! `settings_extras::scopes_for`, or exact scope names such as `orchestration:read`). Unset means all.
+//! (filesystem:read). A scoped pairing (`/api/pair/scoped`) mints a ticket with those scopes; the
+//! device redeems it for a client token (`local_guard::client_pairing`), and every request that
+//! carries that token is granted the client's scopes. Other requests (loopback without a bearer,
+//! the API token, the tunnel) get the listener's grant, `FONDATION_CONNECTION_SCOPES` (groups of
+//! the "Create link" checklist, as `settings_extras::scopes_for`, or exact scope names such as
+//! `orchestration:read`). Unset means all.
 //!
-//! - `GET /api/connection/scopes`: `{ "scopes": ["orchestration:read", ...] }`.
+//! - `GET /api/connection/scopes`: `{ "scopes": ["orchestration:read", ...] }`, the caller's grant.
 //! - `refusal(command)`: 403 for a dispatched command the grant does not cover, on
-//!   `/api/dispatch` and on the WebSocket `Dispatch` frame alike. The `Welcome` frame announces
-//!   the same grant.
+//!   `/api/dispatch` and on the WebSocket `Dispatch` frame alike. Every command changes state, so
+//!   every one needs `orchestration:operate`. The `Welcome` frame announces the same grant.
+//! - `gate_frame(payload)`: the WebSocket terminal frames need the terminal scopes.
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use fondation_protocol::{AuthScope, OrchestrationCommand};
+use fondation_protocol::{AuthScope, FramePayload, OrchestrationCommand};
 use serde_json::{Value, json};
 
 use crate::FondationRuntime;
@@ -35,8 +38,11 @@ fn parse(raw: &str) -> Vec<AuthScope> {
     out
 }
 
-/// Scopes of the HTTP listener.
+/// Scopes of the request in progress: the paired client's, else the HTTP listener's.
 pub fn granted() -> Vec<AuthScope> {
+    if let Some(client) = crate::local_guard::current_client() {
+        return client.scopes.clone();
+    }
     granted_from(std::env::var("FONDATION_CONNECTION_SCOPES").ok().as_deref())
 }
 
@@ -52,25 +58,90 @@ pub fn has(scope: AuthScope) -> bool {
     granted().contains(&scope)
 }
 
-/// The scope a dispatched command needs, when it is not plain reading.
+/// What a dispatched command needs. Every command changes state.
 fn needed(command: &OrchestrationCommand) -> Option<(AuthScope, &'static str)> {
-    match command {
-        OrchestrationCommand::RespondApproval { .. } => Some((
+    use OrchestrationCommand as C;
+    Some(match command {
+        C::RespondApproval { .. } => (
             AuthScope::OrchestrationOperate,
             "This connection cannot respond to approvals.",
-        )),
-        OrchestrationCommand::RespondUserInput { .. }
-        | OrchestrationCommand::DismissUserInput { .. } => Some((
+        ),
+        C::RespondUserInput { .. } | C::DismissUserInput { .. } => (
             AuthScope::OrchestrationOperate,
             "This connection cannot submit answers.",
-        )),
-        _ => None,
-    }
+        ),
+        C::SendTurn { .. } | C::QueueTurn { .. } | C::SteerRun { .. } => (
+            AuthScope::OrchestrationOperate,
+            "This connection cannot send messages.",
+        ),
+        _ => (
+            AuthScope::OrchestrationOperate,
+            "This connection can only read threads.",
+        ),
+    })
+}
+
+/// Commands only the daemon itself sends (provider and checkpoint events). A paired client never
+/// may, whatever its scopes.
+fn daemon_only(command: &OrchestrationCommand) -> bool {
+    use OrchestrationCommand as C;
+    matches!(
+        command,
+        C::CompactionCompleted { .. }
+            | C::CompactionFailed { .. }
+            | C::CheckpointRestored { .. }
+            | C::WorktreeRelocated { .. }
+            | C::WorktreeBound { .. }
+            | C::ProviderSessionBound { .. }
+            | C::ProviderTurnStarted { .. }
+            | C::ProviderSteerDelivered { .. }
+            | C::SteerUndelivered { .. }
+            | C::ProviderItemUpserted { .. }
+            | C::ProviderRequestOpened { .. }
+            | C::ProviderTurnCompleted { .. }
+            | C::ProviderUsageLimited { .. }
+            | C::ProviderTurnFailed { .. }
+            | C::CheckpointCaptured { .. }
+    )
 }
 
 pub fn refusal(command: &OrchestrationCommand) -> Option<(StatusCode, String)> {
+    if daemon_only(command) && crate::local_guard::current_client().is_some() {
+        return Some((
+            StatusCode::FORBIDDEN,
+            "This connection cannot send this command.".into(),
+        ));
+    }
     let (scope, message) = needed(command)?;
     (!has(scope)).then(|| (StatusCode::FORBIDDEN, message.to_string()))
+}
+
+/// A WebSocket request frame the grant does not cover becomes the error frame to answer with
+/// (`wire_frames` echoes it); any other frame is returned as it is.
+pub fn gate_frame(payload: FramePayload) -> FramePayload {
+    let need = match &payload {
+        FramePayload::TerminalOpen { .. }
+        | FramePayload::TerminalInput { .. }
+        | FramePayload::TerminalResize { .. }
+        | FramePayload::TerminalClose { .. } => Some((
+            AuthScope::TerminalOperate,
+            "This connection cannot use terminals.",
+        )),
+        FramePayload::GetTerminalSnapshot { .. } | FramePayload::SubscribeCommandOutput { .. } => {
+            Some((
+                AuthScope::TerminalRead,
+                "This connection cannot read terminals.",
+            ))
+        }
+        _ => None,
+    };
+    match need {
+        Some((scope, message)) if !has(scope) => FramePayload::Error {
+            code: "forbidden".into(),
+            message: message.into(),
+        },
+        _ => payload,
+    }
 }
 
 async fn api_scopes() -> Json<Value> {
@@ -108,7 +179,10 @@ mod tests {
             thread_id: "t".into(),
             reason: "x".into(),
         };
-        assert!(needed(&cmd).is_none());
+        assert_eq!(
+            needed(&cmd).map(|n| n.0),
+            Some(AuthScope::OrchestrationOperate)
+        );
         let cmd = OrchestrationCommand::RespondUserInput {
             thread_id: "t".into(),
             request_id: "r".into(),

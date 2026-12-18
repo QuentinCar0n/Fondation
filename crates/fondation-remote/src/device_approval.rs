@@ -213,7 +213,7 @@ async fn api_get(Path(id): Path<String>) -> Result<Json<DeviceRequest>, (StatusC
 fn decision_refused() -> Option<(StatusCode, String)> {
     match current_request_auth() {
         Some(RequestAuth::Token) => None,
-        Some(RequestAuth::Tunnel) => {
+        Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {
             tracing::warn!(via = "tunnel", "device_request_decision_refused");
             Some((
                 StatusCode::FORBIDDEN,

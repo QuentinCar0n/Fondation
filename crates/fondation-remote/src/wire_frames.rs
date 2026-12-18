@@ -39,9 +39,9 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 protocol_version = v;
                 FramePayload::Welcome {
                     environment: rt.descriptor(),
-                    // The grant the HTTP routes and the `Dispatch` frame enforce. The local
-                    // listener has no per-client token: the grant is the listener's
-                    // (`FONDATION_CONNECTION_SCOPES`, see `connection_scopes`).
+                    // The grant the HTTP routes and the `Dispatch` frame enforce: the paired
+                    // client's scopes (kept from the upgrade request, `local_guard::keep_auth`),
+                    // else the listener's (`FONDATION_CONNECTION_SCOPES`, see `connection_scopes`).
                     granted_scopes: connection_scopes::granted(),
                 }
             }
@@ -106,6 +106,8 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 message: e.to_string(),
             },
         },
+        // A frame `connection_scopes::gate_frame` refused: its answer.
+        FramePayload::Error { code, message } => FramePayload::Error { code, message },
         FramePayload::Unknown => {
             tracing::debug!("wire_frame_unknown");
             FramePayload::Error {

@@ -2901,6 +2901,8 @@ public enum BrowserPendingURL {
 
 final class BrowserController {
     weak var webView: WKWebView?
+    /// Page zoom put on each web view this controller gets (Settings > Browser > Default browser zoom).
+    var zoom: CGFloat = BrowserDefaults.zoom()
 }
 
 /// [browser] Web view with Safari's full user agent. WKWebView's default agent has no
@@ -2939,12 +2941,13 @@ struct ManagedWebView: NSViewRepresentable {
     var onError: ((String?) -> Void)? = nil
     func makeNSView(context: Context) -> WKWebView {
         let wv = BrowserWebViews.make()
-        wv.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
+        wv.appearance = NSAppearance(named: BrowserDefaults.dark(app: context.environment.colorScheme == .dark) ? .darkAqua : .aqua)
         wv.navigationDelegate = context.coordinator
         context.coordinator.url = url
         context.coordinator.token = reloadToken
         context.coordinator.onError = onError
         controller?.webView = wv
+        if let z = controller?.zoom, z != 1 { wv.pageZoom = z }
         Self.load(url, in: wv)
         return wv
     }
@@ -2975,7 +2978,7 @@ struct ManagedWebView: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {
         // The page's prefers-color-scheme follows the app theme, not the system appearance
         // (a Light app on a Dark system showed dark pages).
-        let dark = context.environment.colorScheme == .dark
+        let dark = BrowserDefaults.dark(app: context.environment.colorScheme == .dark)
         if nsView.appearance?.name != (dark ? .darkAqua : .aqua) {
             nsView.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         }
@@ -3178,7 +3181,7 @@ public struct BrowserPreviewView: View {
     @State private var recordingSaved: URL?
     /// Coin bas-gauche : redimensionner la vue (T3 "Resize browser viewport from bottom-left corner").
     @State private var resizeStart: CGSize?
-    @State private var zoom: CGFloat = 1
+    @State private var zoom: CGFloat = BrowserDefaults.zoom()
     @State private var recents: [BrowserRecent] = BrowserRecent.load()
     @State private var localServers: [LocalServer] = []
     @State private var loadError: String?
@@ -3197,7 +3200,8 @@ public struct BrowserPreviewView: View {
 
     public init(initialURL: URL? = nil, showDeviceToolbar: Bool = false, onTitle: ((String) -> Void)? = nil) {
         self.onTitle = onTitle
-        _showDeviceToolbar = State(initialValue: showDeviceToolbar)
+        _showDeviceToolbar = State(initialValue: showDeviceToolbar || BrowserDefaults.viewport() != nil)
+        if let size = BrowserDefaults.viewport() { _preset = State(initialValue: Self.customPreset); _customSize = State(initialValue: size) }
         if let u = initialURL {
             _history = State(initialValue: [u])
             _index = State(initialValue: 0)
@@ -3309,7 +3313,7 @@ public struct BrowserPreviewView: View {
     }
 
     private func applyZoom() {
-        controller.webView?.pageZoom = zoom
+        controller.zoom = zoom; controller.webView?.pageZoom = zoom
     }
 
     // MARK: Barre d'adresse et menu
@@ -3642,7 +3646,8 @@ public struct BrowserPreviewView: View {
         }
         guard let dir = Self.captureDirectory else { showToast("Unable to start recording"); return }
         do {
-            try recorder.start(webView: controller.webView, to: dir.appendingPathComponent(BrowserRecorder.filename()))
+            try recorder.start(webView: controller.webView, to: dir.appendingPathComponent(BrowserRecorder.filename()),
+                               fps: BrowserDefaults.recordingFps())
             recording = true
         } catch {
             showToast("Unable to start recording")

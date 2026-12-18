@@ -220,3 +220,37 @@ struct AppFontsTests {
         #expect(GlassOpacity.style(150) == .backed(0.9))
     }
 }
+
+@Suite struct BrowserDefaultsTests {
+    static func defaults(_ name: String, _ values: [String: Any]) -> UserDefaults {
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        for (k, v) in values { d.set(v, forKey: k) }
+        return d
+    }
+
+    @Test func unsetKeysKeepTheBuiltInTab() {
+        let d = Self.defaults("BrowserDefaultsTests.empty", [:])
+        #expect(BrowserDefaults.viewport(d) == nil)
+        #expect(BrowserDefaults.zoom(d) == 1)
+        #expect(BrowserDefaults.dark(app: true, d))
+        #expect(!BrowserDefaults.dark(app: false, d))
+        #expect(BrowserDefaults.recordingFps(d) == 30)
+    }
+
+    @Test func savedValuesApply() {
+        let d = Self.defaults("BrowserDefaultsTests.set", [
+            BrowserDefaults.viewportKey: "iphone-se", BrowserDefaults.viewportWKey: 375, BrowserDefaults.viewportHKey: 667,
+            BrowserDefaults.zoomKey: "1.25", BrowserDefaults.appearanceKey: "light", BrowserDefaults.recordingFpsKey: "60",
+        ])
+        #expect(BrowserDefaults.viewport(d) == CGSize(width: 375, height: 667))
+        #expect(BrowserDefaults.zoom(d) == 1.25)
+        #expect(!BrowserDefaults.dark(app: true, d))
+        #expect(BrowserDefaults.recordingFps(d) == 60)
+    }
+
+    @Test func zoomStaysInTheBrowserRange() {
+        #expect(BrowserDefaults.zoom(Self.defaults("BrowserDefaultsTests.z1", [BrowserDefaults.zoomKey: "5"])) == 3)
+        #expect(BrowserDefaults.zoom(Self.defaults("BrowserDefaultsTests.z2", [BrowserDefaults.zoomKey: ".25"])) == 0.3)
+    }
+}

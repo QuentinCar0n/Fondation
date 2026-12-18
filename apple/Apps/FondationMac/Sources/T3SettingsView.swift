@@ -206,7 +206,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .worktrees: ["Worktree location", "Start from remote", "Branch naming", "Branch prefix", "Delete merged worktrees", "Delete inactive worktrees"]
         case .environments: ["Computers", "Add computer", "Map", "List", "Add environment", "Machines"]
         case .connect: ["Fondation Connect", "Enable Fondation Connect", "Sign in", "Relay online", "Require approval for new Fondation Connect devices", "Fondation Connect devices", "Approve", "Revoke", "Machines waiting to join", "Add machine", "Registered servers", "Deregister", "Passkey", "GitHub", "Apple"]
-        case .sharing: ["MCP URL", "Preview tunnel", "Authorized clients", "Create link", "Pairing", "QR"]
+        case .sharing: ["MCP URL", "Preview tunnel", "Approve new devices", "Authorized clients", "Create link", "Pairing", "QR"]
         case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
         case .about: ["Version", "Mobile app", "Paired devices", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]

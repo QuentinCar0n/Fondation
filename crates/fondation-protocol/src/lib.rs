@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+mod device_approval;
 mod wire;
+pub use device_approval::DeviceApproval;
 #[cfg(test)]
 use wire::FLAG_ZSTD;
 pub use wire::{MIN_PROTOCOL_VERSION, WireError, negotiate_protocol};
@@ -393,8 +395,12 @@ pub struct ServerSettings {
     pub stream_reasoning: bool,
     #[serde(default = "default_true")]
     pub auto_capture_checkpoints: bool,
+    /// Legacy switch, read by older apps only. The daemon follows `device_approval`.
     #[serde(default)]
     pub require_device_approval: bool,
+    /// When a new device that redeems a pairing link must be approved on the Mac.
+    #[serde(default)]
+    pub device_approval: DeviceApproval,
     #[serde(default = "default_worktree_days")]
     pub worktree_cleanup_after_days: u32,
     #[serde(default = "default_editor")]
@@ -438,6 +444,7 @@ impl Default for ServerSettings {
             stream_reasoning: true,
             auto_capture_checkpoints: true,
             require_device_approval: false,
+            device_approval: DeviceApproval::Always,
             worktree_cleanup_after_days: 14,
             preferred_editor: "cursor".into(),
             max_runtime_mode_ceiling: None,

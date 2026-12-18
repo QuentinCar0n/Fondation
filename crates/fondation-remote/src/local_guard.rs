@@ -553,6 +553,43 @@ fn ip_is_loopback(ip: IpAddr) -> bool {
     ip.to_canonical().is_loopback()
 }
 
+/// True when a request comes straight from this machine or the local network: loopback, a
+/// private or link-local address, no proxy header, not through the Fondation Connect tunnel.
+/// Tailscale addresses (100.64.0.0/10) and every public address count as outside. Settings >
+/// "Approve new devices: Outside the local network only" reads it.
+pub fn from_local_network(extensions: &axum::http::Extensions, headers: &HeaderMap) -> bool {
+    if extensions.get::<TunnelPeer>().is_some() {
+        return false;
+    }
+    let proxied = ["forwarded", "x-forwarded-for", "tailscale-user-login"]
+        .iter()
+        .any(|h| headers.contains_key(*h));
+    let Some(peer) = extensions.get::<ConnectInfo<SocketAddr>>().map(|ci| ci.0) else {
+        return false;
+    };
+    // `tailscale serve` connects from loopback with the tailnet name as Host: only a loopback
+    // name, a `.local` name or a local IP literal counts.
+    let host_local = header_str(headers, header::HOST)
+        .and_then(host_name)
+        .is_none_or(|n| {
+            is_loopback_name(&n)
+                || n.ends_with(".local")
+                || n.parse::<IpAddr>().is_ok_and(ip_is_local_network)
+        });
+    !proxied && host_local && ip_is_local_network(peer.ip())
+}
+
+fn ip_is_local_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            // fc00::/7 unique local, fe80::/10 link-local.
+            v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 /// `Origin` is same-origin with the daemon when its authority equals the request's `Host`.
 fn same_origin(origin: &str, host: Option<&str>) -> bool {
     let Some(host) = host else { return false };

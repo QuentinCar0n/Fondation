@@ -209,7 +209,10 @@ struct MobileComposerSendControl: View {
     let sendButton: AnyView
 
     var body: some View {
-        if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
+        if !MobileThreadB2Scopes.shared.canOperateThread {
+            // Read-only pairing link (no orchestration:operate): nothing to send or stop.
+            EmptyView()
+        } else if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
             // T3 iOS : "Stop agent" brouillon vide, sinon Queue / Steer now (appui long : le choix).
             MobileComposerActionButton(
                 working: true, canSend: canSend,

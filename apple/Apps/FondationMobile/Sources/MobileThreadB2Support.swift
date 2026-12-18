@@ -38,7 +38,8 @@ enum MobileThreadB2 {
 @Observable
 final class MobileThreadB2Scopes {
     static let shared = MobileThreadB2Scopes()
-    private(set) var granted: Set<String>?
+    /// A paired device knows its grant before any request (kept with its token).
+    private(set) var granted: Set<String>? = PairedClientTokens.shared.scopes(for: MobileActiveEnvironment.launchURL())
     private var loadedFor: URL?
 
     func has(_ scope: String) -> Bool { granted?.contains(scope) ?? true }
@@ -47,12 +48,17 @@ final class MobileThreadB2Scopes {
     var canReadFiles: Bool { has("filesystem:read") }
 
     func load(_ base: URL, force: Bool = false) async {
+        // Paired again (other scopes) or another environment: the token's grant at once.
+        let paired = PairedClientTokens.shared.scopes(for: base)
+        if let paired, paired != granted { granted = paired }
         if loadedFor == base && !force { return }
         loadedFor = base
         struct R: Decodable { let scopes: [String] }
-        let url = base.appendingPathComponent("api/connection/scopes")
-        guard let (d, r) = try? await URLSession.shared.data(from: url), (r as? HTTPURLResponse)?.statusCode == 200,
-              let v = try? JSONDecoder().decode(R.self, from: d) else { granted = nil; return }
+        // With this device's client token: the daemon answers for this device, not for loopback.
+        var req = URLRequest(url: base.appendingPathComponent("api/connection/scopes"))
+        LocalDaemonAuth.shared.authorize(&req)
+        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+              let v = try? JSONDecoder().decode(R.self, from: d) else { granted = paired; return }
         granted = Set(v.scopes)
     }
 }

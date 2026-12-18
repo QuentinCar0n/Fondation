@@ -27,8 +27,8 @@ The Xcode projects are generated from `project.yml`; do not commit `*.xcodeproj`
 - Feature branches start from `feat/bots` and merge back into it at least once a day.
 - `main` only receives merges of `feat/bots` (weekly, through a pull request). Never squash a
   snapshot of uncommitted work into `main`.
-- Every commit builds on its own. Enable the check once per clone:
-  `git config core.hooksPath scripts/githooks`.
+- Every commit builds on its own. Enable the check once per clone with
+  `scripts/install-hooks.sh` (it sets `git config core.hooksPath scripts/githooks`).
 - Source files stay under 1500 lines (`scripts/check-file-size.sh`, run by CI).
 - After a merge, `scripts/cleanup-sessions.sh --apply` removes merged worktrees and branches.
 - iOS screenshots: `scripts/capture.sh <out.png> -- <launch args>`. Design captures are not

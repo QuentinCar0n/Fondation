@@ -6,8 +6,8 @@ import SwiftUI
 // header shows the bot's face, its name and one live status word (or what it does right now, with
 // a shimmer while it works); a gear at the right and the face open its settings sheet
 // (BotSettingsSheet.swift). An open approval card sits in the thread, left aligned
-// (`MacBotApprovalItem`), and the composer stays usable under it: Return answers Go, Escape answers
-// Not now while the composer is empty.
+// (`MacBotApprovalItem`), and the composer stays usable under it: Command-Return answers Go, Escape
+// answers Not now while the composer is empty and the card has been on screen for a moment.
 
 /// What the bot's page shows over its thread: nothing (`.conversation`), or its settings sheet.
 /// `.today`, `.screen` and `.journal` open the sheet on that page (launch setting
@@ -166,6 +166,21 @@ final class MacBotApproval {
     static let shared = MacBotApproval()
     /// Cards answered from here whose decision has not come back yet.
     var responding: Set<String> = []
+    /// When each open card first appeared on screen. The keys answer only a card that is shown and
+    /// has been for `keyGrace`, so a key pressed as the card slides in (Return to send, Escape for
+    /// a popover) never answers it.
+    @ObservationIgnored private var shownAt: [String: Date] = [:]
+    static let keyGrace: TimeInterval = 0.8
+
+    func noteShown(_ reqId: String) {
+        if shownAt[reqId] == nil { shownAt[reqId] = Date() }
+    }
+
+    /// True when the card has been on screen for at least `keyGrace`.
+    func keysMayAnswer(_ reqId: String, now: Date = Date()) -> Bool {
+        guard let t = shownAt[reqId] else { return false }
+        return now.timeIntervalSince(t) >= Self.keyGrace
+    }
 
     /// "Go" answers approve_session (the rest of the task) and counts toward "Always allow";
     /// "Not now" answers deny. A click or key posted by Fondation Computer Helper never answers.
@@ -216,7 +231,8 @@ struct MacBotApprovalItem: View {
             .frame(maxWidth: 420, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
-            .help("Go: Return. Not now: Esc.")
+            .help("Go: ⌘Return. Not now: Esc.")
+            .onAppear { approval.noteShown(reqId) }
             .e2eMarker("fd.approval.card", value: reqId)
         } else {
             VStack(alignment: .leading, spacing: 2) {
@@ -301,9 +317,11 @@ struct MacBotApprovalItem: View {
     }
 }
 
-/// Return answers Go and Escape answers Not now on the oldest open card of the bot's thread, while
-/// the main window is key, no sheet is open and no text is being typed (an empty composer counts as
-/// not typing). Keys posted by Fondation Computer Helper are left alone.
+/// Command-Return answers Go and Escape answers Not now on the oldest open card of the bot's thread,
+/// while the main window is key, no sheet is open, no text is being typed (an empty composer counts
+/// as not typing) and the card has been on screen for `MacBotApproval.keyGrace`. A plain Return never
+/// approves: it is the key that sends a message, and a card can replace the composer under it.
+/// Keys posted by Fondation Computer Helper are left alone.
 struct MacBotApprovalKeys: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
@@ -332,20 +350,21 @@ struct MacBotApprovalKeys: View {
     /// True when the key answered a card.
     private func handle(_ event: NSEvent) -> Bool {
         let go: Bool
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         switch event.keyCode {
-        case 36, 76: go = true // Return, keypad Enter
-        case 53: go = false // Escape
+        case 36 where mods == .command, 76 where mods == .command: go = true // Command-Return, Command-keypad Enter
+        case 53 where mods.isEmpty: go = false // Escape
         default: return false
         }
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-        guard mods.isEmpty, !HelperEventGuard.isHelper(event) else { return false }
+        guard !HelperEventGuard.isHelper(event) else { return false }
         guard let window = event.window, window.isKeyWindow, window.isMainWindow, window.attachedSheet == nil else { return false }
         if let text = window.firstResponder as? NSTextView {
             guard !text.hasMarkedText(), text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         }
         guard let bot = store.bots.first(where: { $0.id == botId }),
               let card = BotApprovalQueue.openCards(bot, page: store.currentPage).first,
-              let reqId = card.kind.requestId, !MacBotApproval.shared.responding.contains(reqId) else { return false }
+              let reqId = card.kind.requestId, !MacBotApproval.shared.responding.contains(reqId),
+              MacBotApproval.shared.keysMayAnswer(reqId) else { return false }
         MacBotApproval.shared.respond(store: store, bot: bot, card: card, go: go)
         return true
     }

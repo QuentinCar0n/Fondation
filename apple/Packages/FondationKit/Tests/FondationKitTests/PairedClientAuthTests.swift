@@ -93,6 +93,29 @@ struct PairedClientAuthTests {
         #expect(body == ["secret": "tkt_0123"])
     }
 
+    @Test func redeemWaitsWhileTheMacApproves() async throws {
+        let parsed = try #require(PairingLink.parse(link))
+        let pending = Data(#"{"status":"pending","request_id":"pair_1","verification_code":"123456","expires_ms":1}"#.utf8)
+        let ok = Data(#"{"token":"fct_abc","client_id":"cli_1","label":"phone","scopes":["orchestration:read"]}"#.utf8)
+        #expect(PairingExchange.outcome(status: 202, data: pending) == .failure(.pending(requestId: "pair_1", code: "123456")))
+        let url = endpoint
+        let sent = Box<[[String: String]]>([])
+        let codes = Box<[String]>([])
+        let result = await PairingExchange.redeem(parsed, interval: .milliseconds(1),
+                                                  onPending: { codes.value.append($0) }) { req in
+            let body = try JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: String] ?? [:]
+            sent.value.append(body)
+            let approved = sent.value.count == 3
+            return (approved ? ok : pending,
+                    HTTPURLResponse(url: url, statusCode: approved ? 200 : 202, httpVersion: nil, headerFields: nil)!)
+        }
+        #expect(try result.get().token == "fct_abc")
+        #expect(codes.value == ["123456"])
+        #expect(sent.value == [["secret": "tkt_0123"],
+                               ["secret": "tkt_0123", "request_id": "pair_1"],
+                               ["secret": "tkt_0123", "request_id": "pair_1"]])
+    }
+
     @Test func storeFollowsTheTokensScopesAndForgetsARemovedDevice() {
         let store = tokens()
         let vm = FondationStoreViewModel(baseURL: endpoint, localAuth: LocalDaemonAuth(clientTokens: store))
@@ -137,4 +160,10 @@ private enum AllScopes {
         "filesystem:read", "filesystem:write", "review:write", "access:read", "access:write",
         "relay:read", "relay:write", "relay:configure",
     ]
+}
+
+/// Mutable state shared with a `@Sendable` test closure.
+private final class Box<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
 }

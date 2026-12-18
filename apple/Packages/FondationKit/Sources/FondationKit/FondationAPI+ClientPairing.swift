@@ -49,12 +49,19 @@ extension FondationStoreViewModel {
     /// before; a refused ticket leaves the connection as it was and says why.
     @discardableResult
     public func pair(with link: PairingLink) async -> Bool {
-        switch await PairingExchange.exchange(link) {
+        let result = await PairingExchange.redeem(link, onPending: { code in
+            await MainActor.run { self.pairingApprovalCode = code }
+        })
+        pairingApprovalCode = nil
+        switch result {
         case .success(let entry):
             localAuth.clientTokens.save(entry, for: link.endpoint)
             fetchedScopes = (link.endpoint.absoluteString, Set(entry.scopes))
         case .failure(.unsupported):
             break
+        case .failure(.pending):
+            pairingNotice = "The Mac did not answer the approval request. Try again."
+            return false
         case .failure(.refused(let message)), .failure(.failed(let message)):
             pairingNotice = message
             return false
@@ -62,6 +69,7 @@ extension FondationStoreViewModel {
         pairingNotice = nil
         // Same endpoint paired again (other scopes): the session must carry the new token.
         applyLocalAuth()
+        Self.diagnostic?("[store] paired, connecting to the link's daemon")
         reconnect(to: link.endpoint)
         return true
     }

@@ -35,8 +35,18 @@ export class MacDriver {
   async launch() {
     const { exe, bundleId } = appExecutable(this.appPath);
     if (bundleId !== "com.ultra.fondation.mac.e2e") throw new Error(`refusing to drive ${bundleId}: the bench only drives com.ultra.fondation.mac.e2e`);
+    // First-run guide (SetupGuideFlags): a scenario is a returning user unless its env says
+    // E2E_FIRST_RUN=1 (A1). The guide resumes on every launch once shown, so without this the
+    // first run of A1 left it covering the window for every later scenario and later run.
+    // The argument domain wins over the saved defaults and writes nothing.
+    const firstRun = this.env.E2E_FIRST_RUN === "1";
+    if (firstRun) {
+      for (const k of ["onboarding.completed", "onboarding.inProgress", "onboarding.skippedSteps"]) {
+        try { execFileSync("defaults", ["delete", bundleId, k], { stdio: "ignore" }); } catch { /* not set */ }
+      }
+    }
     const fd = fs.openSync(this.logPath, "a");
-    this.app = spawn(exe, [], {
+    this.app = spawn(exe, firstRun ? [] : ["-onboarding.completed", "YES"], {
       env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
       stdio: ["ignore", fd, fd], detached: true,
     });

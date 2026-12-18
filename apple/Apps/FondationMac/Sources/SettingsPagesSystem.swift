@@ -669,7 +669,7 @@ struct EnvironmentsSettingsPage: View {
                 SButton("Cancel") { adding = false }
                 SButton("Link", prominent: true) {
                     if let p = parse(pairURI) {
-                        Task { await store.upsertPeer(environmentId: p.env, name: p.name, endpoint: p.endpoint, hostPubkeyB64: p.pk) }
+                        Task { await store.upsertPeer(environmentId: p.env, name: p.name, endpoint: p.endpoint, hostPubkeyB64: p.pk, pairingSecret: p.secret) }
                         adding = false
                     } else { NSSound.beep() }
                 }
@@ -678,12 +678,12 @@ struct EnvironmentsSettingsPage: View {
         .padding(20)
     }
 
-    private func parse(_ uri: String) -> (env: String, endpoint: String, pk: String, name: String)? {
+    private func parse(_ uri: String) -> (env: String, endpoint: String, pk: String, name: String, secret: String?)? {
         guard let comps = URLComponents(string: uri.trimmingCharacters(in: .whitespaces)), comps.scheme == "fondation" else { return nil }
         let q = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         guard let env = q["env"], let ep = q["endpoint"] else { return nil }
         let host = URL(string: ep)?.host ?? env
-        return (env, ep, q["pk"] ?? "", q["name"] ?? host)
+        return (env, ep, q["pk"] ?? "", q["name"] ?? host, comps.fragment)
     }
 }
 

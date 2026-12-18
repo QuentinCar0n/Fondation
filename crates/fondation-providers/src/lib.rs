@@ -338,7 +338,8 @@ fn valid_agent(opts: Option<&TurnModelOptions>) -> Option<&str> {
 
 /// Claude CLI flags for the turn options: `--effort <level>`, and one `--settings` JSON with the
 /// Thinking switch (`alwaysThinkingEnabled`) and Fast mode (`fastMode`), like T3's
-/// `claudeLiveSelectionFlagSettings`.
+/// `claudeLiveSelectionFlagSettings`, and the deny rules of the daemon's credential files
+/// (`claude_permissions::protected_deny_rules`, SEC1).
 pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(e) = valid_effort(opts) {
@@ -351,6 +352,10 @@ pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
     }
     if let Some(f) = opts.and_then(|o| o.fast_mode) {
         settings.insert("fastMode".into(), json!(f));
+    }
+    let deny = claude_permissions::protected_deny_rules();
+    if !deny.is_empty() {
+        settings.insert("permissions".into(), json!({ "deny": deny }));
     }
     if !settings.is_empty() {
         args.push("--settings".to_string());

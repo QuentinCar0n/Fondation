@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Daemon side of the chat perf bench (design/perf/chat-perf-2026-12-15.md).
 //
-// Usage: node scripts/perf/bench_daemon.mjs --port 7610 --seed /path/seed.json
+// Usage: node scripts/perf/bench_daemon.mjs --port 7610 --seed /path/seed.json --data-dir <dir>
+//
+// `--data-dir`: the daemon's data directory; its `api-token` goes with every request (SEC1).
 //
 // Talks only to the throwaway daemon on --port. Measures:
 //   - GET api/threads/<long> (first page, older pages): latency p50/p95, payload bytes, gzip;
@@ -22,6 +24,7 @@ const port = Number(args.port);
 if ([7433, 3999, 4021, 50338].includes(port)) throw new Error(`refusing port ${port}`);
 const seed = JSON.parse(readFileSync(args.seed, "utf8"));
 const base = `http://127.0.0.1:${port}`;
+const auth = { authorization: `Bearer ${readFileSync(`${args["data-dir"]}/api-token`, "utf8").trim()}` };
 
 const pct = (xs, p) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -31,7 +34,7 @@ const fmt = (x) => Math.round(x * 100) / 100;
 
 async function timedGet(path, headers = {}) {
   const t = performance.now();
-  const r = await fetch(base + path, { headers });
+  const r = await fetch(base + path, { headers: { ...auth, ...headers } });
   const buf = Buffer.from(await r.arrayBuffer());
   return { ms: performance.now() - t, bytes: buf.length, encoding: r.headers.get("content-encoding"), body: buf };
 }
@@ -60,7 +63,7 @@ async function page(label, path, runs = 30) {
 async function dispatch(command) {
   const r = await fetch(base + "/api/dispatch", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...auth },
     body: JSON.stringify({ idempotency_key: crypto.randomUUID(), command }),
   });
   if (!r.ok) throw new Error(`dispatch: ${r.status} ${await r.text()}`);
@@ -69,7 +72,7 @@ async function dispatch(command) {
 async function stream() {
   const threadId = seed.short_thread_id;
   const deltas = args.deltas === "1";
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws-json${deltas ? "?stream_deltas=1" : ""}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws-json${deltas ? "?stream_deltas=1" : ""}`, { headers: auth });
   const texts = new Map();
   let gapsSeen = 0;
   await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });

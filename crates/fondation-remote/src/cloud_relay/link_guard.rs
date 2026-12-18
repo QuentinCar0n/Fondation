@@ -7,7 +7,7 @@ use crate::local_guard::{RequestAuth, current_request_auth};
 /// Linking decides which account reaches this Mac: only the Mac app, with the API token. A
 /// local process without it (or a phone through the tunnel) could otherwise point the daemon at
 /// an account it controls.
-pub(super) fn check_link_caller() -> Result<(), (StatusCode, String)> {
+pub(crate) fn check_link_caller() -> Result<(), (StatusCode, String)> {
     match current_request_auth() {
         Some(RequestAuth::Token) | None => {}
         Some(RequestAuth::Tunnel | RequestAuth::Client(_)) => {

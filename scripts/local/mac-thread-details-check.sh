@@ -9,7 +9,8 @@
 #   - own bundle id (PlistBuddy on Contents/Info.plist, then `codesign --force --sign - --deep`);
 #   - throwaway daemon (`fondationd --data-dir <tmp> up --port <free>` with FONDATION_ENABLE_REPLAY=1);
 #   - isolated home, so the copy never writes ~/Library/Application Support/Fondation or the real
-#     preferences: open -n --env CFFIXED_USER_HOME=<tmp> --env FONDATION_DAEMON_URL=http://127.0.0.1:<port> <copy>.app
+#     preferences: open -n --env CFFIXED_USER_HOME=<tmp> --env FONDATION_DAEMON_URL=http://127.0.0.1:<port>
+#     --env FONDATION_DAEMON_DATA_DIR=<daemon tmp data dir> <copy>.app (its api-token: SEC1)
 # Select a thread in the copy first. Needs Accessibility access for the terminal that runs it.
 #
 #   scripts/local/mac-thread-details-check.sh <pid> [screenshot-dir]

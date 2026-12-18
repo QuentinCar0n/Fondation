@@ -175,11 +175,9 @@ fn peer(rt: &FondationRuntime, env_id: &str) -> Option<fondation_protocol::PeerL
         .find(|p| p.environment_id == env_id)
 }
 
-fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .ok()
+/// A client for the linked machine `env_id`, with the token this daemon holds for it.
+fn client(rt: &FondationRuntime, env_id: &str) -> Option<reqwest::Client> {
+    crate::peer_tokens::client(rt, env_id, std::time::Duration::from_secs(8))
 }
 
 /// Short health probe of a linked machine (1.5 s), for the departed card.
@@ -267,7 +265,7 @@ async fn api_options(
     let peers = rt.store.list_peer_links().unwrap_or_default();
     let mut options = vec![];
     for p in peers {
-        let projects = match client() {
+        let projects = match client(&rt, &p.environment_id) {
             Some(c) => match c
                 .get(format!("{}/api/handoff/projects", base(&p.endpoint)))
                 .send()
@@ -469,7 +467,8 @@ async fn send_to_peer(
         "limited": limited,
         "clone_remote_url": clone_remote_url,
     });
-    let c = client().ok_or_else(|| "Could not move the thread.".to_string())?;
+    let c =
+        client(rt, &p.environment_id).ok_or_else(|| "Could not move the thread.".to_string())?;
     let resp = c
         .post(format!("{}/api/handoff/receive", base(&p.endpoint)))
         .json(&body)

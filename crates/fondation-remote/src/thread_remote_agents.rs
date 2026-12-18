@@ -83,11 +83,9 @@ pub fn status_of(rs: &Value) -> String {
     .into()
 }
 
-fn client(ms: u64) -> Option<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_millis(ms))
-        .build()
-        .ok()
+/// A client for the linked machine `env_id`, with the token this daemon holds for it.
+fn client(rt: &FondationRuntime, env_id: &str, ms: u64) -> Option<reqwest::Client> {
+    crate::peer_tokens::client(rt, env_id, std::time::Duration::from_millis(ms))
 }
 
 fn upsert_item(rt: &FondationRuntime, item: TurnItem) -> Result<(), String> {
@@ -151,7 +149,7 @@ async fn api_delegate(
         .get(&page.thread.project_id)
         .map(|p| p.name.clone())
         .unwrap_or_default();
-    let c = client(8000).ok_or((
+    let c = client(&rt, &peer.environment_id, 8000).ok_or((
         StatusCode::INTERNAL_SERVER_ERROR,
         "Could not start the agent.".to_string(),
     ))?;
@@ -233,7 +231,9 @@ async fn api_list(
         else {
             continue;
         };
-        let Some(c) = client(1500) else { continue };
+        let Some(c) = client(&rt, &peer.environment_id, 1500) else {
+            continue;
+        };
         let Ok(r) = c
             .get(format!("{}/api/shell", peer.endpoint.trim_end_matches('/')))
             .send()

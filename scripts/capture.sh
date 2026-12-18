@@ -60,7 +60,9 @@ for _ in $(seq 1 50); do curl -sf -m 1 "http://127.0.0.1:$PORT/api/shell" >/dev/
 
 xcrun simctl ui "$udid" appearance "$appearance"
 xcrun simctl terminate "$udid" "$BUNDLE" 2>/dev/null || true
-xcrun simctl launch "$udid" "$BUNDLE" -FONDATION_DAEMON_URL "http://127.0.0.1:$PORT" "$@" >/dev/null
+# The app sends the throwaway daemon's API token: writes and sockets need it (SEC1).
+xcrun simctl launch "$udid" "$BUNDLE" -FONDATION_DAEMON_URL "http://127.0.0.1:$PORT" \
+  -FONDATION_DAEMON_TOKEN_FILE "$data/api-token" "$@" >/dev/null
 sleep "${SETTLE:-6}"
 mkdir -p "$(dirname "$out")"
 xcrun simctl io "$udid" screenshot --display="$DISPLAY_INDEX" "$out" >/dev/null 2>&1

@@ -3,6 +3,8 @@
 //! client registration, the manual client registration, PKCE S256, token storage that no route
 //! returns, refresh, and revocation on sign out.
 
+mod app_auth;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -254,8 +256,14 @@ async fn sign_in_state(c: &reqwest::Client, d: &str, server: &str) -> Value {
 async fn mcp_oauth_sign_in_refresh_and_sign_out_against_local_server() {
     let (mock_base, mock) = spawn_mock().await;
     let (d, dir) = spawn_daemon().await;
+    let mut auth = reqwest::header::HeaderMap::new();
+    auth.insert(
+        reqwest::header::AUTHORIZATION,
+        app_auth::bearer(dir.path()).parse().unwrap(),
+    );
     let c = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .default_headers(auth)
         .build()
         .unwrap();
 

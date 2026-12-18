@@ -198,8 +198,12 @@ async fn absent(expected_var: Option<&str>) {
     )
     .await;
     assert_eq!(c, 404);
-    let (c, _) = raw(addr, "POST", &path, &[("Host", "127.0.0.1")], &secs).await;
+    let local = [("Host", "127.0.0.1"), ("Authorization", auth.as_str())];
+    let (c, _) = raw(addr, "POST", &path, &local, &secs).await;
     assert_eq!(c, 404);
+    // SEC1: without the token a local write stops at the guard.
+    let (c, _) = raw(addr, "POST", &path, &[("Host", "127.0.0.1")], &secs).await;
+    assert_eq!(c, 401);
     assert!(
         rt.bots
             .get()

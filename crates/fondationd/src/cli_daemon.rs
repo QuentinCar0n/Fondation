@@ -4,7 +4,8 @@
 //! directory a live daemon owns: their writes never reached the daemon's cache or its clients,
 //! and the search index writer lock could refuse the store outright. When the daemon that owns
 //! the directory answers (its `daemon.json` sidecar names its port), these commands go through
-//! its HTTP API instead; without a live daemon they keep opening the store directly.
+//! its HTTP API instead, with the daemon's API token (`<data_dir>/api-token`, SEC1); without a
+//! live daemon they keep opening the store directly.
 
 use std::path::Path;
 use std::time::Duration;
@@ -21,9 +22,17 @@ pub fn sidecar_port(data_dir: &Path) -> Option<u16> {
     v.get("port")?.as_u64().and_then(|p| u16::try_from(p).ok())
 }
 
-fn client() -> Option<reqwest::Client> {
+/// A client that sends the API token of `data_dir`: local writes need it (SEC1).
+fn client(data_dir: &Path) -> Option<reqwest::Client> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(token) = fondation_remote::local_guard::ensure_token(data_dir)
+        && let Ok(v) = format!("Bearer {token}").parse()
+    {
+        headers.insert(reqwest::header::AUTHORIZATION, v);
+    }
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
+        .default_headers(headers)
         .build()
         .ok()
 }
@@ -31,7 +40,7 @@ fn client() -> Option<reqwest::Client> {
 /// The live daemon that owns `data_dir`: its base URL when it answers on loopback.
 pub async fn live_daemon(data_dir: &Path) -> Option<Daemon> {
     let port = sidecar_port(data_dir)?;
-    let http = client()?;
+    let http = client(data_dir)?;
     let base = format!("http://127.0.0.1:{port}");
     let ok = http
         .get(format!("{base}/api/health"))

@@ -520,9 +520,9 @@ async fn room_route_wins_over_bot_id() {
         v,
         json!({"enabled": false, "threadId": null, "members": []})
     );
-    // Without the token: a read, allowed.
+    // SEC1: bot reads are admin reads, the token is needed on loopback too.
     let (s, _) = r.send("GET", "/api/bots/room", None, false, false).await;
-    assert_eq!(s, 200);
+    assert_eq!(s, 401);
 }
 
 #[tokio::test]

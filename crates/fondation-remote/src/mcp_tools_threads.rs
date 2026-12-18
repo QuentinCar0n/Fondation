@@ -408,7 +408,7 @@ fn workflow_action(args: &Value) -> Result<&'static str, String> {
 async fn workflow_stop(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let action = workflow_action(args)?;
     if let Some(run_id) = str_arg(args, &["run_id", "runId", "workflow_run_id"]) {
-        return stop_labs_run(rt.http_port, run_id, action).await;
+        return stop_labs_run(rt, run_id, action).await;
     }
     let tid = thread_arg(args)
         .ok_or_else(|| "missing run_id (Labs workflow run) or thread_id".to_string())?;
@@ -416,13 +416,13 @@ async fn workflow_stop(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
 }
 
 /// Labs runs live in the router state of `workflows_labs.rs`: the stop goes through its route on
-/// this daemon's loopback port (local requests need no token, see `local_guard.rs`).
-async fn stop_labs_run(port: u16, run_id: &str, action: &str) -> Result<Value, String> {
+/// this daemon's loopback port, with the API token (`local_guard.rs`).
+async fn stop_labs_run(rt: &FondationRuntime, run_id: &str, action: &str) -> Result<Value, String> {
     if run_id.contains('/') || run_id.contains("..") {
         return Err(format!("invalid run_id: {run_id}"));
     }
     let run = labs_request(
-        port,
+        rt,
         reqwest::Method::POST,
         &format!("runs/{run_id}/{action}"),
         Some(json!({})),
@@ -439,11 +439,12 @@ async fn stop_labs_run(port: u16, run_id: &str, action: &str) -> Result<Value, S
 
 /// One request to the Labs workflow routes (`/api/labs/workflows/{path}`) on the loopback port.
 async fn labs_request(
-    port: u16,
+    rt: &FondationRuntime,
     method: reqwest::Method,
     path: &str,
     body: Option<Value>,
 ) -> Result<Value, String> {
+    let port = rt.http_port;
     if port == 0 {
         return Err("workflows_unavailable: this daemon has no HTTP port".into());
     }
@@ -456,6 +457,10 @@ async fn labs_request(
         method,
         format!("http://127.0.0.1:{port}/api/labs/workflows/{path}"),
     );
+    // Local writes and admin reads need the API token (SEC1).
+    if let Ok(token) = crate::local_guard::ensure_token(rt.store.data_dir()) {
+        req = req.bearer_auth(token);
+    }
     if let Some(body) = body {
         req = req.json(&body);
     }
@@ -471,13 +476,12 @@ async fn labs_request(
 /// `t3_workflow`: `action` list (default) gives the definition files and the runs; run (or
 /// start, execute) starts the definition `file`.
 async fn workflow(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
-    let port = rt.http_port;
     match str_arg(args, &["action", "op"]).unwrap_or("list") {
         "list" => {
-            let defs = labs_request(port, reqwest::Method::GET, "definitions", None)
+            let defs = labs_request(rt, reqwest::Method::GET, "definitions", None)
                 .await
                 .map_err(|e| format!("workflow_list_failed: {e}"))?;
-            let runs = labs_request(port, reqwest::Method::GET, "runs", None)
+            let runs = labs_request(rt, reqwest::Method::GET, "runs", None)
                 .await
                 .map_err(|e| format!("workflow_list_failed: {e}"))?;
             Ok(json!({
@@ -492,7 +496,7 @@ async fn workflow(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
             if let Some(subject) = args.get("subject").filter(|v| v.is_object()) {
                 body["subject"] = subject.clone();
             }
-            let run = labs_request(port, reqwest::Method::POST, "runs", Some(body))
+            let run = labs_request(rt, reqwest::Method::POST, "runs", Some(body))
                 .await
                 .map_err(|e| format!("workflow_start_failed: {e}"))?;
             Ok(json!({

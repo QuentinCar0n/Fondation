@@ -10,6 +10,10 @@
 //!   (T3 "{via} links to {target} at full access, so it gets the pairing code").
 //! - `POST /api/peers/{env_id}/unlink`: asks that environment to forget its link to `target`
 //!   (T3 map details "Forget").
+//!
+//! Calls to the linked machine send the token this daemon holds for it (`peer_tokens.rs`). A
+//! link-back carries a credential for the machine to link to: a new client token of this daemon,
+//! or the token this daemon holds for `target`.
 
 use std::sync::Arc;
 
@@ -90,11 +94,14 @@ fn find_peer(rt: &FondationRuntime, env_id: &str) -> Result<PeerLink, (StatusCod
         .ok_or_else(|| failure(StatusCode::NOT_FOUND, "not_linked", env_id))
 }
 
-fn client() -> Result<reqwest::Client, (StatusCode, Json<Value>)> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .map_err(|e| failure(StatusCode::BAD_GATEWAY, "unreachable", &e.to_string()))
+/// A client for `peer`, sending the token this daemon holds for it (SEC1).
+fn client(
+    rt: &FondationRuntime,
+    peer: &PeerLink,
+) -> Result<reqwest::Client, (StatusCode, Json<Value>)> {
+    let timeout = std::time::Duration::from_secs(8);
+    crate::peer_tokens::client(rt, &peer.environment_id, timeout)
+        .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))
 }
 
 async fn api_peer_links(
@@ -104,7 +111,7 @@ async fn api_peer_links(
     let peer = find_peer(&rt, &env_id)?;
     let url = peer_api_url(&peer.endpoint)
         .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
-    let resp = client()?
+    let resp = client(&rt, &peer)?
         .get(&url)
         .send()
         .await
@@ -170,12 +177,26 @@ async fn api_link_back(
     .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "bad_request", "endpoint or access"))?;
     let url = peer_api_url(&peer.endpoint)
         .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
-    let resp = client()?
-        .post(&url)
-        .json(&record)
-        .send()
-        .await
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
+    // The credential the other machine uses for the machine it links to: a new client token of
+    // this daemon, or the token this daemon holds for `target`.
+    let (token, minted) = if record.environment_id == rt.identity.environment_id {
+        let (t, id) = crate::peer_tokens::mint_for_peer(&rt, &peer.name)
+            .ok_or_else(|| failure(StatusCode::INTERNAL_SERVER_ERROR, "token", &peer.name))?;
+        (Some(t), Some(id))
+    } else {
+        let token = crate::peer_tokens::get(rt.store.data_dir(), &record.environment_id);
+        (token, None)
+    };
+    let mut payload = serde_json::to_value(&record).unwrap_or_default();
+    if let Some(t) = token {
+        payload["token"] = json!(t);
+    }
+    let sent = client(&rt, &peer)?.post(&url).json(&payload).send().await;
+    let ok = matches!(&sent, Ok(r) if r.status().is_success());
+    if let (false, Some(id)) = (ok, minted.as_deref()) {
+        crate::peer_tokens::revoke_minted(&rt, id);
+    }
+    let resp = sent.map_err(|_| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
     let status = resp.status();
     if status == reqwest::StatusCode::FORBIDDEN {
         // A managed policy on that machine keeps linked environments off.
@@ -213,7 +234,7 @@ async fn api_unlink(
     let peer = find_peer(&rt, &env_id)?;
     let url = peer_link_url(&peer.endpoint, &body.target)
         .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "bad_request", "target"))?;
-    let resp = client()?
+    let resp = client(&rt, &peer)?
         .delete(&url)
         .send()
         .await

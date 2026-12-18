@@ -10,8 +10,8 @@
 //! - `resolve_card` hands a bot card answer to the waiting tool call, never to the adapter.
 //! - `bots_gate` guards the `/api/bots` routes: writes need `orchestration:operate`, and the
 //!   ones that widen what a bot may do need the API token even on loopback (the apps send it).
-//!   This is the default; only `FONDATION_BOTS_LOCAL_TOKEN=0` turns it off (C-2). A request
-//!   through the Fondation Connect tunnel is accepted without it.
+//!   Always on (SEC1: the guard needs the token for every local write too). A request through
+//!   the Fondation Connect tunnel is accepted without it.
 
 use fondation_bots::coded::Coded;
 use fondation_bots::error_codes as codes;
@@ -56,10 +56,6 @@ pub const BOT_PROJECT_PREFIX: &str = "prj_bot_";
 /// through `dispatch_bot_runtime`, which `intercept` lets through; a client key with this prefix
 /// is intercepted like any other.
 const BOT_TURN_KEY_PREFIX: &str = "bot_turn_";
-/// The bot routes and commands that widen what a bot may do (`needs_local_token`,
-/// `command_needs_local_token`) refuse a local request without the API token, unless this is
-/// set to `0` (escape hatch for a client from before the token, C-2).
-pub const LOCAL_TOKEN_ENV: &str = "FONDATION_BOTS_LOCAL_TOKEN";
 /// Refusal of such a request (401, like the guard's own token refusal).
 pub const LOCAL_TOKEN_REFUSED: &str =
     "This bot action needs the Fondation API token (Authorization: Bearer), even on this Mac.";
@@ -90,11 +86,6 @@ pub fn calling_bot() -> Option<String> {
 /// Runs `f` as an MCP call of `bot_id`'s turn.
 pub async fn as_calling_bot<F: std::future::Future>(bot_id: String, f: F) -> F::Output {
     CALLING_BOT.scope(bot_id, f).await
-}
-
-/// `LOCAL_TOKEN_ENV`: the token is required unless it is `0`.
-fn local_token_from_env(value: Option<&str>) -> bool {
-    value.is_none_or(|v| v.trim() != "0")
 }
 
 /// `link_origin` of a thread launched by `bot_id`'s turn.
@@ -204,7 +195,7 @@ pub struct RuntimeBotHost {
     /// `InboxOrigin::Webhook`): `session_for_turn` gives it `fondation-computer` alone (Ruling
     /// I10, C-3).
     webhook_turns: Mutex<HashSet<String>>,
-    /// `LOCAL_TOKEN_ENV` read at start (tests turn it off per runtime).
+    /// Always on; tests that dispatch in process, outside any request, turn it off.
     local_token: AtomicBool,
     /// Runs each bot's turns started on threads they did not create (`note_bot_run`).
     spawned_runs: Mutex<HashMap<String, Vec<NotedRun>>>,
@@ -212,12 +203,11 @@ pub struct RuntimeBotHost {
 
 impl RuntimeBotHost {
     pub fn new(rt: &Arc<FondationRuntime>) -> Self {
-        let local_token = local_token_from_env(std::env::var(LOCAL_TOKEN_ENV).ok().as_deref());
         Self {
             rt: Arc::downgrade(rt),
             notes: Mutex::default(),
             webhook_turns: Mutex::default(),
-            local_token: AtomicBool::new(local_token),
+            local_token: AtomicBool::new(true),
             spawned_runs: Mutex::default(),
         }
     }
@@ -727,8 +717,14 @@ impl RuntimeBotHost {
 async fn bot_mcp(
     State(rt): State<Arc<FondationRuntime>>,
     Coded(axum::extract::Path(thread_id)): Coded<axum::extract::Path<String>>,
+    headers: axum::http::HeaderMap,
     Coded(body): Coded<axum::Json<fondation_mcp::JsonRpcReq>>,
 ) -> Response {
+    // The home thread's agent token (SEC1), or the API token.
+    let app = local_guard::current_request_auth().is_some_and(|a| a.counts_as_token());
+    if !app && !crate::agent_tokens::authorized(&headers, &thread_id) {
+        return crate::agent_tokens::unauthorized();
+    }
     let bot = rt
         .bots
         .get()
@@ -745,9 +741,14 @@ async fn bot_mcp(
             rt: Arc::clone(&rt),
         }),
     };
-    as_calling_bot(bot.id, fondation_mcp::handle_mcp(State(state), body))
-        .await
-        .into_response()
+    let call = as_calling_bot(bot.id, fondation_mcp::handle_mcp(State(state), body));
+    if app {
+        call.await.into_response()
+    } else {
+        crate::agent_tokens::as_calling_thread(thread_id, call)
+            .await
+            .into_response()
+    }
 }
 
 /// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.
@@ -871,8 +872,8 @@ pub fn kv_key_guarded(key: &str) -> bool {
 }
 
 /// Whether a guarded HTTP write outside `/api/bots` (prices, bots settings through `/api/kv`,
-/// T3 import and undo) lacks the API token while it is required: required unless
-/// `FONDATION_BOTS_LOCAL_TOKEN=0`, the Fondation Connect tunnel and the token accepted. Before
+/// T3 import and undo) lacks the API token, the Fondation Connect tunnel and the token
+/// accepted. Before
 /// the bot host is installed the token counts as required (fails closed, B-m1). The command
 /// path ([`local_token_refusal`]) keeps the host's flag only: commands the daemon dispatches in
 /// process before the install (boot recovery) carry no request auth.
@@ -955,8 +956,7 @@ pub fn kv_token_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str
 
 /// Refusal of a write that changes model prices (I2: `PUT /api/usage/prices` and
 /// `/api/kv/usage.model_prices`) from a local request without the API token, under the rule of
-/// [`needs_local_token`]: required unless `FONDATION_BOTS_LOCAL_TOKEN=0`, the Fondation Connect
-/// tunnel accepted. Prices set what a native bot's turn costs against its daily cap.
+/// [`needs_local_token`], the Fondation Connect tunnel accepted. Prices set what a native bot's turn costs against its daily cap.
 pub fn price_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
     let refused = guarded_write_token_refused(rt);
     if refused {
@@ -1296,7 +1296,7 @@ pub fn needs_local_token(method: &Method, path: &str) -> bool {
     }
 }
 
-/// Refusal for a bot action that needs the API token while it is required (`LOCAL_TOKEN_ENV`):
+/// Refusal for a bot action that needs the API token:
 /// a local request without it, and a command with no request auth at all (it did not come
 /// through the guard, C-2). The daemon's own bot work goes through `dispatch_bot_runtime`.
 fn local_token_refusal(host: Option<&RuntimeBotHost>) -> Option<String> {
@@ -1825,9 +1825,8 @@ mod tests {
             .to_string()
     }
 
-    /// Runtime with the recording provider, bots installed over `OkHelper` and one bot whose
-    /// home thread is made by `RuntimeBotHost`. `stopped` keeps the supervisor from taking
-    /// inbox entries.
+    /// Runtime with the recording provider, bots over `OkHelper`, one bot whose home thread is made
+    /// by `RuntimeBotHost`. `stopped` keeps the supervisor from taking inbox entries.
     async fn rig(stopped: bool) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
@@ -1846,7 +1845,8 @@ mod tests {
         // These tests dispatch in process, outside any request: the token tests turn it on.
         rt.bot_host.get().unwrap().set_local_token_required(false);
         let bots = rt.bots.get().expect("installed");
-        let work = dir.path().join("work");
+        let work = dir.path().join("work"); // Created on disk, as BotPaths::ensure does (REL1).
+        std::fs::create_dir_all(&work).unwrap();
         let home = bots
             .host
             .create_home_thread(&bot("pending"), &work)
@@ -2593,13 +2593,6 @@ mod tests {
                 "tunnel {tunnel} token {token}"
             );
         }
-        // The opt-out (`FONDATION_BOTS_LOCAL_TOKEN=0`) lets a bare local read through.
-        host.set_local_token_required(false);
-        let resp = app(Some(host.clone()))
-            .oneshot(req("GET", &view, "", false, false))
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
     }
 
     /// `DELETE /api/bots/{id}` deletes the bot's Telegram token too, so it is a guarded write:
@@ -2775,7 +2768,7 @@ mod tests {
             get(&key, false, true).await.unwrap().status(),
             StatusCode::OK
         );
-        // The bots settings stay readable without it.
+        // SEC1: every `/api/kv` read needs the token on loopback now, bots settings included.
         r.rt.store
             .put_kv(
                 fondation_bots::store::KV_NEVER_CAPTURE,
@@ -2788,7 +2781,7 @@ mod tests {
                 .await
                 .unwrap()
                 .status(),
-            StatusCode::OK
+            StatusCode::UNAUTHORIZED
         );
     }
 
@@ -2843,23 +2836,22 @@ mod tests {
             let encoded = key.replace('.', "%2E");
             for uri in [format!("/api/kv/{key}"), format!("/api/kv/{encoded}")] {
                 for auth in [false, true] {
-                    let s = send("PUT", &uri, serde_json::json!([]), auth, false)
-                        .await
-                        .unwrap();
-                    assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
-                    assert_eq!(text(s).await, DEVICE_CONNECTORS_KV_WRITE_REFUSED);
-                    let s = send("DELETE", &uri, serde_json::json!({}), auth, false)
-                        .await
-                        .unwrap();
-                    assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
-                    assert_eq!(text(s).await, DEVICE_CONNECTORS_KV_WRITE_REFUSED);
+                    for method in ["PUT", "DELETE"] {
+                        let s = send(method, &uri, serde_json::json!([]), auth, false)
+                            .await
+                            .unwrap();
+                        let want = or_guard(auth, StatusCode::FORBIDDEN);
+                        assert_eq!(s.status(), want, "{method} {uri} auth={auth}");
+                        if auth {
+                            assert_eq!(text(s).await, DEVICE_CONNECTORS_KV_WRITE_REFUSED);
+                        }
+                    }
                 }
                 let s = send("GET", &uri, serde_json::json!({}), false, false)
                     .await
                     .unwrap();
                 assert_eq!(s.status(), StatusCode::UNAUTHORIZED, "{uri}");
                 let body = text(s).await;
-                assert_eq!(body, DEVICE_CONNECTORS_KV_READ_REFUSED);
                 assert!(!body.contains("TELEGRAM_BOT") && !body.contains("mcp-bearer"));
                 for (auth, tunnel) in [(true, false), (false, true)] {
                     let s = send("GET", &uri, serde_json::json!({}), auth, tunnel)
@@ -2885,13 +2877,13 @@ mod tests {
         .unwrap();
         assert_eq!(s.status(), StatusCode::FORBIDDEN);
         assert_eq!(r.rt.store.get_kv("device_connectors.grants").unwrap(), None);
-        // Other keys keep their rules: a plain setting is written, read and deleted bare.
+        // Other keys keep their rules: a plain setting is written, read and deleted (token: SEC1).
         for (method, body, want) in [
             ("PUT", serde_json::json!("dark"), StatusCode::OK),
             ("GET", serde_json::json!({}), StatusCode::OK),
             ("DELETE", serde_json::json!({}), StatusCode::OK),
         ] {
-            let s = send(method, "/api/kv/settings.theme", body, false, false)
+            let s = send(method, "/api/kv/settings.theme", body, true, false)
                 .await
                 .unwrap();
             assert_eq!(s.status(), want, "{method}");
@@ -2990,9 +2982,8 @@ mod tests {
         };
         let patch = || serde_json::json!({ "mode": "full_access" });
         let patch_uri = || format!("/api/bots/{BOT}");
-        // Not required yet (apps from before the token): loopback goes through.
         let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
-        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         r.rt.bot_host.get().unwrap().set_local_token_required(true);
 
         let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
@@ -3016,7 +3007,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(s.status(), StatusCode::OK, "reads stay open");
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
 
         // A card answer and a message into the home thread through `/api/dispatch`.
         let pending = open_bot_card(&r, "run_i11", "botreq_i11").await;
@@ -3096,12 +3087,13 @@ mod tests {
                 format!("/api/kv/{day}"),
                 format!("/api/kv/bots%2Ecost.{BOT}.2026-12-16"),
             ] {
+                let want = or_guard(auth, StatusCode::FORBIDDEN);
                 let s = send("PUT", &uri, zero.clone(), auth).await.unwrap();
-                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+                assert_eq!(s.status(), want, "{uri} auth={auth}");
                 let s = send("DELETE", &uri, serde_json::json!({}), auth)
                     .await
                     .unwrap();
-                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{uri} auth={auth}");
+                assert_eq!(s.status(), want, "{uri} auth={auth}");
             }
         }
         assert_eq!(r.rt.store.get_kv(&day).unwrap(), Some(spent));
@@ -3150,16 +3142,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.status(), StatusCode::OK);
-        // `FONDATION_BOTS_LOCAL_TOKEN=0` (the opt-out) lets a loopback price change through.
-        r.rt.bot_host.get().unwrap().set_local_token_required(false);
-        let s = send("PUT", "/api/usage/prices", cheap, false)
-            .await
-            .unwrap();
-        assert_eq!(s.status(), StatusCode::OK);
     }
 
     /// Ruling on I2: the bots settings stay writable through `/api/kv`, but only with the API
-    /// token (tunnel accepted, "0" as the opt-out): without it, a local process cannot clear the
+    /// token (tunnel accepted): without it, a local process cannot clear the
     /// never-capture list.
     #[tokio::test]
     async fn bots_settings_through_kv_need_the_token() {
@@ -3196,11 +3182,10 @@ mod tests {
             .unwrap();
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(r.rt.store.get_kv(key).unwrap(), Some(list.clone()));
-        // Reads stay open.
         let s = send("GET", key, serde_json::json!({}), false, false)
             .await
             .unwrap();
-        assert_eq!(s.status(), StatusCode::OK);
+        assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         // With the token, and through the Fondation Connect tunnel, the list changes.
         let more = serde_json::json!(["com.1password.1password", "com.example.secret"]);
         let s = send("PUT", key, more.clone(), true, false).await.unwrap();
@@ -3229,12 +3214,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.status(), StatusCode::FORBIDDEN);
-        // `FONDATION_BOTS_LOCAL_TOKEN=0` (the opt-out) lets a loopback write through.
-        r.rt.bot_host.get().unwrap().set_local_token_required(false);
-        let s = send("PUT", key, serde_json::json!([]), false, false)
-            .await
-            .unwrap();
-        assert_eq!(s.status(), StatusCode::OK);
     }
 
     /// B-I1: no request plants a T3 import backup (`import.t3.*` refused through `/api/kv`, token
@@ -3275,7 +3254,8 @@ mod tests {
                 let s = send("PUT", &format!("/api/kv/{key}"), trap.clone(), auth)
                     .await
                     .unwrap();
-                assert_eq!(s.status(), StatusCode::FORBIDDEN, "{key} auth={auth}");
+                let want = or_guard(auth, StatusCode::FORBIDDEN);
+                assert_eq!(s.status(), want, "{key} auth={auth}");
             }
         }
         assert_eq!(
@@ -3372,6 +3352,17 @@ mod tests {
         );
     }
 
+    /// SEC1: a local request without the token stops at the guard (401) before the route.
+    fn or_guard(auth: bool, route: StatusCode) -> StatusCode {
+        [StatusCode::UNAUTHORIZED, route][usize::from(auth)]
+    }
+
+    /// The home thread's agent token, as its session sends it.
+    fn agent_auth(thread: &str) -> axum::http::HeaderMap {
+        let bearer = crate::agent_tokens::bearer_for(thread).parse().unwrap();
+        axum::http::HeaderMap::from_iter([(axum::http::header::AUTHORIZATION, bearer)])
+    }
+
     /// One `tools/call` on the bot's own MCP path (`/mcp/bot/{home}`); returns the tool's JSON.
     async fn bot_tool(r: &Rig, tool: &str, args: serde_json::Value) -> serde_json::Value {
         let req: fondation_mcp::JsonRpcReq = serde_json::from_value(serde_json::json!({
@@ -3384,6 +3375,7 @@ mod tests {
         let resp = bot_mcp(
             State(Arc::clone(&r.rt)),
             Coded(axum::extract::Path(r.home.clone())),
+            agent_auth(&r.home),
             Coded(axum::Json(req)),
         )
         .await;
@@ -3547,15 +3539,6 @@ mod tests {
         assert_eq!(bot_of_origin("bot_spawn:bot_b"), Some("bot_b"));
         assert_eq!(bot_of_origin("schedule:sch_1"), None);
         assert_eq!(bot_of_origin("bot:bot_b"), None);
-    }
-
-    #[test]
-    fn the_token_is_required_unless_turned_off() {
-        assert!(local_token_from_env(None));
-        assert!(local_token_from_env(Some("1")));
-        assert!(local_token_from_env(Some("yes")));
-        assert!(!local_token_from_env(Some("0")));
-        assert!(!local_token_from_env(Some(" 0 ")));
     }
 
     #[test]
@@ -3813,23 +3796,30 @@ mod tests {
     #[tokio::test]
     async fn bot_routes_sit_behind_the_local_guard() {
         let r = rig(true).await;
-        let get = |peer: &str| {
-            let mut req = Request::builder()
-                .uri("/api/bots")
-                .header("Host", "127.0.0.1")
-                .body(Body::empty())
-                .unwrap();
+        let get = |peer: &str, auth: bool| {
+            let mut req = if auth {
+                local_guard::app_request(r.rt.store.data_dir())
+            } else {
+                Request::builder()
+            }
+            .uri("/api/bots")
+            .header("Host", "127.0.0.1")
+            .body(Body::empty())
+            .unwrap();
             req.extensions_mut()
                 .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
             req
         };
         let local = crate::build_router(Arc::clone(&r.rt))
-            .oneshot(get("127.0.0.1:50000"))
+            .oneshot(get("127.0.0.1:50000", true))
             .await
             .unwrap();
         assert_eq!(local.status(), StatusCode::OK);
+        // SEC1: the bot list is an admin read, token needed on loopback too.
+        let bare = crate::build_router(Arc::clone(&r.rt)).oneshot(get("127.0.0.1:50000", false));
+        assert_eq!(bare.await.unwrap().status(), StatusCode::UNAUTHORIZED);
         let remote = crate::build_router(Arc::clone(&r.rt))
-            .oneshot(get("100.64.0.9:50000"))
+            .oneshot(get("100.64.0.9:50000", false))
             .await
             .unwrap();
         assert!(
@@ -3882,7 +3872,7 @@ mod tests {
         let own = bearer_of(&r.home);
         let other = bearer_of(&other_home);
         assert_ne!(own, other);
-        let browser = format!("Bearer {}", crate::agent_browser::token());
+        let browser = crate::agent_tokens::bearer_for(&r.home);
         let post = |auth: String| {
             let mut req = Request::post(format!("/mcp/computer/{}", r.home))
                 .header("Host", "127.0.0.1")

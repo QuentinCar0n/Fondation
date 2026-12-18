@@ -1592,7 +1592,7 @@ impl FrameRouter {
 }
 
 mod hex;
-mod link_guard;
+pub(crate) mod link_guard;
 use hex::{parse_ch, unhex};
 
 #[cfg(test)]

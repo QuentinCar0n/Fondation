@@ -1,6 +1,7 @@
 pub(crate) mod activity;
 pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;
+pub(crate) mod agent_tokens;
 pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
 pub mod boot_recovery;
@@ -58,6 +59,7 @@ pub mod observability;
 pub mod panic_guard;
 pub(crate) mod peer_link_map;
 pub(crate) mod peer_threads;
+pub(crate) mod peer_tokens;
 pub(crate) mod pr_code;
 pub(crate) mod pr_poll;
 pub mod presence;
@@ -142,16 +144,15 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use fondation_auth::{AssetStore, HostIdentity, PairingPayload, TicketStore};
 use fondation_git::{GitError, GitService};
-use fondation_mcp::{McpState, mcp_router};
 use fondation_orchestrator::decide;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
     DiagnosticsReport, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry, FramePayload,
     GitBranchRef, GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
-    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PeerLink, PreviewTabInfo,
-    ProviderInstanceConfig, ProviderInstanceStatus, PullRequestDetail, PullRequestSummary,
-    ReviewComment, ScheduledTask, SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot,
-    ThreadSummary, TimelinePage, TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
+    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig,
+    ProviderInstanceStatus, PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask,
+    SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage,
+    TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_pty::PtyManager;
@@ -163,7 +164,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{error, info, warn};
 
-use crate::{local_guard::keep_auth, mcp_bridge::RuntimeMcpBridge};
+use crate::local_guard::keep_auth;
 
 const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
 
@@ -1744,11 +1745,10 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
     let media_routes = media::media_router(Arc::clone(&rt));
-    let mcp = mcp_router(McpState {
-        bridge: Arc::new(RuntimeMcpBridge {
-            rt: Arc::clone(&rt),
-        }),
-    });
+    // `/mcp`: the API token, or an agent's per-thread token (agent_tokens.rs).
+    let mcp = Router::new()
+        .route("/mcp", post(agent_tokens::mcp_route))
+        .with_state(Arc::clone(&rt));
 
     Router::new()
         // Health, Pairing, Diagnostics
@@ -1921,8 +1921,11 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         )
         .route("/api/schedules/{id}", delete(api_delete_schedule))
         .route("/api/schedules/{id}/run", post(api_run_schedule))
-        .route("/api/peers", get(api_list_peers).post(api_upsert_peer))
-        .route("/api/peers/{env_id}", delete(api_delete_peer))
+        .route(
+            "/api/peers",
+            get(peer_tokens::api_list_peers).post(peer_tokens::api_upsert_peer),
+        )
+        .route("/api/peers/{env_id}", delete(peer_tokens::api_delete_peer))
         .route("/api/assets", post(api_upload_asset))
         .route("/api/assets/{hash}", get(api_get_asset))
         .route("/api/devices", get(api_list_devices))
@@ -3609,35 +3612,6 @@ async fn api_run_schedule(
     Ok(Json(json!({ "triggered": true, "thread_id": tid })))
 }
 
-async fn api_list_peers(
-    State(rt): State<Arc<FondationRuntime>>,
-) -> Result<Json<Vec<PeerLink>>, (StatusCode, String)> {
-    rt.store
-        .list_peer_links()
-        .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
-async fn api_upsert_peer(
-    State(rt): State<Arc<FondationRuntime>>,
-    Json(peer): Json<PeerLink>,
-) -> Result<Json<PeerLink>, (StatusCode, String)> {
-    rt.store
-        .upsert_peer_link(&peer, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(peer))
-}
-
-async fn api_delete_peer(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(env_id): AxumPath<String>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    rt.store
-        .delete_peer_link(&env_id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deleted": env_id })))
-}
-
 #[derive(Deserialize)]
 struct UploadAssetQuery {
     filename: Option<String>,
@@ -3876,11 +3850,12 @@ async fn handle_ws(
         }
     });
 
-    // Live PTY DirtyRow push
+    // Live PTY DirtyRow push and command output: only to a socket granted terminal:read.
+    let terminal_read = connection_scopes::has(AuthScope::TerminalRead);
     let mut pty_rx = rt.pty.subscribe();
     let out_pty = out_tx.clone();
     let pty_task = tokio::spawn(async move {
-        while let Some(next) = recv_or_lag(&mut pty_rx).await {
+        while terminal_read && let Some(next) = recv_or_lag(&mut pty_rx).await {
             // A skipped diff only leaves rows stale until the next one: keep streaming.
             let Ok(upd) = next else { continue };
             let _ = out_pty.send(WireFrame {
@@ -3902,7 +3877,7 @@ async fn handle_ws(
     let mut cmd_rx = rt.output_hub.subscribe();
     let out_cmd = out_tx.clone();
     let cmd_task = tokio::spawn(async move {
-        while let Some(next) = recv_or_lag(&mut cmd_rx).await {
+        while terminal_read && let Some(next) = recv_or_lag(&mut cmd_rx).await {
             let Ok((command_id, seq, data)) = next else {
                 continue;
             };
@@ -4261,6 +4236,7 @@ pub fn environment_capabilities() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp_bridge::RuntimeMcpBridge;
     use fondation_mcp::McpRuntimeBridge;
     use fondation_providers::ReplayAdapter;
 
@@ -4300,7 +4276,7 @@ mod tests {
         rt.pty
             .open("term_status_route".into(), ".", 40, 10)
             .unwrap();
-        let req = axum::http::Request::builder()
+        let req = crate::local_guard::app_request(rt.store.data_dir())
             .uri("/api/terminals/status")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -4329,7 +4305,7 @@ mod tests {
         let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
         let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
         let post = |uri: &str, body: Value| {
-            axum::http::Request::builder()
+            crate::local_guard::app_request(rt.store.data_dir())
                 .method("POST")
                 .uri(uri)
                 .header("content-type", "application/json")
@@ -4378,7 +4354,7 @@ mod tests {
             r#"{"method":"squash"}"#,
             r#"{"method":"squash","expected_head_sha":"not-a-sha"}"#,
         ] {
-            let req = axum::http::Request::builder()
+            let req = crate::local_guard::app_request(rt.store.data_dir())
                 .method("POST")
                 .uri("/api/projects/prj_x/prs/7/merge")
                 .header("content-type", "application/json")

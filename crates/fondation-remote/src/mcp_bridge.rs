@@ -21,6 +21,8 @@ pub struct RuntimeMcpBridge {
 impl McpRuntimeBridge for RuntimeMcpBridge {
     async fn call_tool(&self, tool: &str, args: Value) -> Result<Value, String> {
         let rt = &self.rt;
+        // An agent's call: the caller is the thread of its token, never what it wrote (SEC1).
+        let args = crate::agent_tokens::bind_caller(tool, args);
         // A call from a bot turn (`/mcp/bot/{home thread}`): what it launches, runs or schedules
         // carries the bot, so its stop, removal and turn end reach them (bots_glue.rs, C-1).
         let bot = crate::bots_glue::calling_bot();

@@ -548,6 +548,10 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
     }
     // T3 model manifest: our cached copy wins over the bundled one and T3's when newer.
     fondation_providers::model_catalog::set_cache_path(data_dir.join("model-manifest.json"));
+    // Claude sessions get deny rules for the daemon's credential files (SEC1).
+    fondation_providers::claude_permissions::protect_files(
+        fondation_remote::local_guard::credential_files(data_dir),
+    );
     let reg = Arc::new(ProviderRegistry::default());
     if replay_enabled() {
         reg.register(Arc::new(ReplayAdapter::new("replay")));
@@ -596,6 +600,7 @@ fn worker_threads() -> usize {
 async fn async_main() {
     let t0 = Instant::now();
     let cli = Cli::parse();
+    let explicit_data_dir = cli.data_dir.clone();
     let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
     // Before anything opens a file of the data directory (traces, store, index). CLI subcommands
     // run next to a live daemon and take no lock.
@@ -639,7 +644,14 @@ async fn async_main() {
                 },
                 ConnectAction::Unlink { local } => connect_cmd::Action::Unlink { local },
             };
-            std::process::exit(connect_cmd::run(connect_cmd::Args { port, action }).await);
+            std::process::exit(
+                connect_cmd::run(connect_cmd::Args {
+                    port,
+                    data_dir: explicit_data_dir,
+                    action,
+                })
+                .await,
+            );
         }
         Commands::Update {
             check,

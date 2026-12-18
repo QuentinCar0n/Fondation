@@ -1,4 +1,6 @@
 use std::sync::Arc;
+mod app_auth;
+
 use std::time::Duration;
 
 use fondation_auth::{AssetStore, HostIdentity};
@@ -39,7 +41,10 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
     let ws_json_url = format!("ws://{host_port}/ws-json");
 
     // 1. Binary WS (`rmp+zstd`) roundtrip: Hello + CreateProject + CreateThread + SendTurn (/plan /todo /html)
-    let (mut ws_bin, _) = tokio_tungstenite::connect_async(&ws_bin_url).await.unwrap();
+    let (mut ws_bin, _) =
+        tokio_tungstenite::connect_async(app_auth::ws(&ws_bin_url, rt.store.data_dir()))
+            .await
+            .unwrap();
     let send_bin = |payload: FramePayload, req_id: u64| {
         WireFrame {
             protocol_version: PROTOCOL_VERSION,
@@ -78,9 +83,10 @@ async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
     assert!(welcomed);
 
     // 2. JSON WS (`/ws-json`) receives initial Shell push immediately
-    let (mut ws_json, _) = tokio_tungstenite::connect_async(&ws_json_url)
-        .await
-        .unwrap();
+    let (mut ws_json, _) =
+        tokio_tungstenite::connect_async(app_auth::ws(&ws_json_url, rt.store.data_dir()))
+            .await
+            .unwrap();
     let first_json = ws_json.next().await.unwrap().unwrap();
     match first_json {
         Message::Text(txt) => {

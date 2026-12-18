@@ -1,9 +1,11 @@
 //! `fondationd connect link|status|unlink` (T3 parity: `t3 connect link|status|unlink`).
 //!
 //! The commands talk to the running daemon on its loopback API (`/api/cloud/*`, which the
-//! relay never exposes). `link` prints a code to type in Fondation on an approved Mac or
+//! relay never exposes), with its API token (SEC1): the one in the data directory whose
+//! `daemon.json` names the port. `link` prints a code to type in Fondation on an approved Mac or
 //! iPhone (Settings > Fondation Connect > Link a machine), then waits for the approval.
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -28,38 +30,94 @@ pub enum Action {
 
 pub struct Args {
     pub port: Option<u16>,
+    /// `--data-dir` of the CLI, when given.
+    pub data_dir: Option<PathBuf>,
     pub action: Action,
 }
 
-fn client() -> reqwest::Client {
+/// A client that sends `token` (the API token of the daemon it talks to).
+fn client(token: Option<&str>) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(v) = token.and_then(|t| format!("Bearer {t}").parse().ok()) {
+        headers.insert(reqwest::header::AUTHORIZATION, v);
+    }
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
+        .default_headers(headers)
         .build()
         .expect("http client")
 }
 
-/// The daemon to talk to: `--port`, else `FONDATION_PORT`, else the CLI daemon (7433), else
-/// the daemon embedded in Fondation.app (50338).
-async fn find_daemon(http: &reqwest::Client, port: Option<u16>) -> Result<String, String> {
+/// Data directories a local daemon may use: `--data-dir`, fondationd's default, the app's.
+fn candidate_dirs(explicit: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = explicit.map(Path::to_path_buf).into_iter().collect();
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".fondation/userdata"));
+        dirs.push(home.join("Library/Application Support/Fondation"));
+    }
+    dirs
+}
+
+fn read_token(dir: &Path) -> Option<String> {
+    let t = std::fs::read_to_string(dir.join(fondation_remote::local_guard::TOKEN_FILE)).ok()?;
+    let t = t.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// API token of the daemon on `port`: the data directory whose `daemon.json` names that port,
+/// else `--data-dir`.
+fn token_for_port(port: u16, dirs: &[PathBuf], explicit: Option<&Path>) -> Option<String> {
+    dirs.iter()
+        .find(|d| crate::cli_daemon::sidecar_port(d) == Some(port))
+        .and_then(|d| read_token(d))
+        .or_else(|| explicit.and_then(read_token))
+}
+
+/// The daemon to talk to and a client with its token: `--port`, else `FONDATION_PORT`, else
+/// the ports named by the data directories' `daemon.json`, then 7433 (CLI daemon) and 50338.
+async fn find_daemon(
+    port: Option<u16>,
+    data_dir: Option<&Path>,
+) -> Result<(String, reqwest::Client), String> {
+    let dirs = candidate_dirs(data_dir);
     let candidates: Vec<u16> = match port.or_else(|| {
         std::env::var("FONDATION_PORT")
             .ok()
             .and_then(|p| p.parse().ok())
     }) {
         Some(p) => vec![p],
-        None => vec![7433, 50338],
+        None => {
+            let mut ports: Vec<u16> = dirs
+                .iter()
+                .filter_map(|d| crate::cli_daemon::sidecar_port(d))
+                .collect();
+            for p in [7433, 50338] {
+                if !ports.contains(&p) {
+                    ports.push(p);
+                }
+            }
+            ports
+        }
     };
+    let mut refused = None;
     for p in &candidates {
         let base = format!("http://127.0.0.1:{p}");
-        if http
+        let http = client(token_for_port(*p, &dirs, data_dir).as_deref());
+        match http
             .get(format!("{base}/api/cloud/status"))
             .timeout(Duration::from_secs(3))
             .send()
             .await
-            .is_ok_and(|r| r.status().is_success())
         {
-            return Ok(base);
+            Ok(r) if r.status().is_success() => return Ok((base, http)),
+            Ok(r) if r.status() == reqwest::StatusCode::UNAUTHORIZED => refused = Some(*p),
+            _ => {}
         }
+    }
+    if let Some(p) = refused {
+        return Err(format!(
+            "The Fondation daemon on 127.0.0.1:{p} needs its API token. Pass --data-dir with that daemon's data directory."
+        ));
     }
     let ports: Vec<String> = candidates.iter().map(|p| p.to_string()).collect();
     Err(format!(
@@ -233,9 +291,8 @@ fn print_status(v: &Value) {
 }
 
 pub async fn run(args: Args) -> i32 {
-    let http = client();
-    let base = match find_daemon(&http, args.port).await {
-        Ok(b) => b,
+    let (base, http) = match find_daemon(args.port, args.data_dir.as_deref()).await {
+        Ok(found) => found,
         Err(e) => {
             eprintln!("{e}");
             return 2;

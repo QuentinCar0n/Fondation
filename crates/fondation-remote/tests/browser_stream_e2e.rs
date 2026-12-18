@@ -2,6 +2,8 @@
 //! the intervention card, a multi-field secret card, the `/api/preview-stream` viewer (frames and
 //! input), and the agent/viewer control handoff. Skipped when the host has no Chromium.
 
+mod app_auth;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,6 +19,20 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
 const THREAD: &str = "t_browser";
+
+/// Data directory of each test server, by `host:port`, so helpers send its API token (SEC1).
+static DIRS: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn dir_of(host: &str) -> std::path::PathBuf {
+    let dirs = DIRS.lock().unwrap();
+    dirs.iter().find(|(h, _)| h == host).unwrap().1.clone()
+}
+
+/// An HTTP client with the API token of the server at `host`.
+fn client(host: &str) -> reqwest::Client {
+    app_auth::http(&dir_of(host))
+}
 
 async fn spawn_server() -> (String, tempfile::TempDir, Arc<FondationRuntime>) {
     let dir = tempfile::tempdir().unwrap();
@@ -57,7 +73,11 @@ async fn spawn_server() -> (String, tempfile::TempDir, Arc<FondationRuntime>) {
         },
     })
     .unwrap();
-    (format!("127.0.0.1:{port}"), dir, rt)
+    let host = format!("127.0.0.1:{port}");
+    DIRS.lock()
+        .unwrap()
+        .push((host.clone(), rt.store.data_dir().to_path_buf()));
+    (host, dir, rt)
 }
 
 /// Static server for the browser crate's fixtures on an OS-assigned loopback port (above 20000).
@@ -93,7 +113,7 @@ async fn serve_fixtures() -> u16 {
 }
 
 async fn mcp(host: &str, tool: &str, args: Value) -> Result<Value, String> {
-    let r: Value = reqwest::Client::new()
+    let r: Value = client(host)
         .post(format!("http://{host}/mcp"))
         .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } }))
         .send()
@@ -235,7 +255,7 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
     assert_eq!(sc["kind"]["url"], "http://127.0.0.1/login");
     assert_eq!(sc["kind"]["status"], "pending");
     let rid = sc["kind"]["request_id"].as_str().unwrap().to_string();
-    let client = reqwest::Client::new();
+    let client = client(&host);
     let url = format!("http://{host}/api/threads/{THREAD}/requests/{rid}/secret");
     // One value for a two-field card: fields_mismatch.
     let bad = client
@@ -322,7 +342,9 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
     let ws_url = format!(
         "ws://{host}/api/preview-stream/ws?threadId={THREAD}&tabId={tab}&maxWidth=780&maxHeight=1688&viewer=ios:test"
     );
-    let (mut ws, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(app_auth::ws(&ws_url, &dir_of(&host)))
+        .await
+        .unwrap();
     let mut got_frame = false;
     let mut got_viewport = false;
     let mut controller = String::new();
@@ -490,7 +512,7 @@ async fn secret_decline_and_timeout_notes() {
     });
     let sc = wait_item(&host, |i| i["kind"]["type"] == "secret_request").await;
     let rid = sc["kind"]["request_id"].as_str().unwrap();
-    reqwest::Client::new()
+    client(&host)
         .post(format!(
             "http://{host}/api/threads/{THREAD}/requests/{rid}/secret"
         ))

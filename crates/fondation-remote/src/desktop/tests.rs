@@ -295,6 +295,17 @@ impl Harness {
         spawn_helper(&self.socket(), consent, true)
     }
 
+    /// SEC1: the WebSocket upgrade of a local process without the token gets 401.
+    async fn local_viewer_is_refused(&self, query: &str) {
+        let url = format!("ws://{}/api/desktop/stream?{query}", self.addr);
+        match tokio_tungstenite::connect_async(url).await {
+            Err(tokio_tungstenite::tungstenite::Error::Http(r)) => {
+                assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+            }
+            other => panic!("expected 401, got {:?}", other.map(|_| ())),
+        }
+    }
+
     async fn viewer(&self, query: &str) -> Ws {
         let url = format!("ws://{}/api/desktop/stream?{query}", self.addr);
         let (ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
@@ -1043,38 +1054,31 @@ fn session_of(st: &Value) -> String {
     st["requests"][0]["session"].as_str().unwrap().to_string()
 }
 
-/// A local process without the API token cannot skip the Mac's consent: its stream waits even
-/// with `ask_each_time` off, and it cannot answer its own request.
+/// A local process without the API token cannot skip the Mac's consent: since SEC1 its stream
+/// is refused at the door (401), and it cannot answer a request or change the settings.
 #[tokio::test]
-async fn a_local_viewer_without_the_token_waits_and_cannot_approve_itself() {
+async fn a_local_viewer_without_the_token_is_refused() {
     let h = harness(Opts {
         path: Path::LocalNoToken,
         ..Opts::default()
     })
     .await;
-    let mut helper = h.helper(Consent::Manual);
-    let (mut ws, _) = join_waiting(&h, "device=Script").await;
-    helper.expect("consent").await;
-    let session = session_of(&h.desk.status());
-    let (code, _) = h
-        .http(
+    h.local_viewer_is_refused("device=Script").await;
+    for (method, path, body) in [
+        (
             "POST",
             "/api/desktop/requests/answer",
-            Some(json!({ "session": session, "decision": "allow_once" })),
-        )
-        .await;
-    assert_eq!(code, StatusCode::UNAUTHORIZED);
-    let (code, _) = h
-        .http(
+            json!({ "session": "s", "decision": "allow_once" }),
+        ),
+        (
             "PUT",
             "/api/desktop/settings",
-            Some(json!({ "ask_each_time": false, "enabled": true })),
-        )
-        .await;
-    assert_eq!(code, StatusCode::UNAUTHORIZED);
-    // Still waiting: the Mac answers.
-    assert!(h.desk.answer(&session, Decision::Deny, None, Source::Mac));
-    expect_state(&mut ws, "denied").await;
+            json!({ "ask_each_time": false, "enabled": true }),
+        ),
+    ] {
+        let (code, _) = h.http(method, path, Some(body)).await;
+        assert_eq!(code, StatusCode::UNAUTHORIZED, "{path}");
+    }
 }
 
 #[tokio::test]

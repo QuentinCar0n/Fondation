@@ -140,12 +140,12 @@ async fn local_viewer_without_token_still_asks() {
         ..Opts::default()
     })
     .await;
-    let mut helper = h.helper(Consent::Manual);
     let k = key(1);
     enroll(h.desk.presence(), DEV.0, &k);
     let token = proof(h.desk.presence(), DEV.0, &k);
-    let (_ws, _) = join_waiting(&h, &format!("device=Script&presence={token}")).await;
-    helper.expect("consent").await;
+    // SEC1: refused at the door, a presence proof does not stand in for the API token.
+    h.local_viewer_is_refused(&format!("device=Script&presence={token}"))
+        .await;
 }
 
 #[tokio::test]
@@ -267,7 +267,14 @@ async fn presence_routes_refuse_non_tunnel_callers() {
             (Caller::Local, false),
             (Caller::Tunnel(None), false),
         ] {
+            let bare_local = matches!(caller, Caller::Local) && !token;
             let (code, v) = r.call(caller, token, "POST", uri, body.clone()).await;
+            if bare_local {
+                // SEC1: the guard refuses a local write without the token first.
+                assert_eq!(code, StatusCode::UNAUTHORIZED, "{uri} {v}");
+                assert_eq!(v["code"], "local_token_required", "{uri}");
+                continue;
+            }
             assert_eq!(code, StatusCode::FORBIDDEN, "{uri} {v}");
             assert_eq!(v, json!({ "error": "not_tunnel" }), "{uri}");
         }
@@ -351,12 +358,10 @@ async fn presence_delete_needs_the_api_token() {
     let (code, v) = r
         .call(Caller::Local, false, "DELETE", &uri, json!({}))
         .await;
+    // SEC1: the guard answers first, with its own code.
     assert_eq!(
-        (code, v),
-        (
-            StatusCode::UNAUTHORIZED,
-            json!({ "error": "token_required" })
-        )
+        (code, &v["code"]),
+        (StatusCode::UNAUTHORIZED, &json!("local_token_required"))
     );
     assert!(r.presence.has_key(DEV.0));
     let (code, v) = r.call(Caller::Local, true, "DELETE", &uri, json!({})).await;

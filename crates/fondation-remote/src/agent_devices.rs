@@ -557,7 +557,7 @@ pub fn session_for_setting(on: bool, http_port: u16, thread_id: &str) -> Session
             url: endpoint(http_port, thread_id),
             headers: vec![(
                 "Authorization".into(),
-                format!("Bearer {}", crate::agent_browser::token()),
+                crate::agent_tokens::bearer_for(thread_id),
             )],
             stdio: None,
         }],
@@ -1276,25 +1276,14 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
     })
 }
 
-fn authorized(headers: &HeaderMap) -> bool {
-    let token = crate::agent_browser::token().as_bytes();
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| {
-            t.len() == token.len() && t.bytes().zip(token).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
-        })
-}
-
 async fn mcp_handle(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, "missing or wrong bearer token").into_response();
+    if !crate::agent_tokens::authorized(&headers, &thread_id) {
+        return crate::agent_tokens::unauthorized();
     }
     if let Value::Array(items) = body {
         let mut out = Vec::new();

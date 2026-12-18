@@ -406,6 +406,7 @@ struct ComposerShell<Content: View>: View {
                 ReadAloudBar(voice: voice)
             }
             ComposerBannerStack(cx: cx, store: store)
+            if let tid = store.selectedThreadId, !newThread, ReadOnlyComposerBar.state(store) == nil { ThreadStatusStrip(store: store, threadId: tid) } // [THR-1]
             ComposerCitationChips(cx: cx)
             if let ro = ReadOnlyComposerBar.state(store) {
                 ReadOnlyComposerBar(label: ro.label, via: ro.via, working: ro.working)

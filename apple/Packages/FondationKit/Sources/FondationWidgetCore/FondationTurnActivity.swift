@@ -7,28 +7,23 @@ import Foundation
 
 /// Text of one turn state, the same on the Lock Screen and in the Dynamic Island.
 public enum FondationTurnText {
-    public static func headline(_ phase: String) -> String {
-        switch phase {
-        case "starting": "Setting up"
-        case "awaiting_input", "awaiting_approval": "Needs your answer"
-        case "completed", "idle", "settled": "Finished"
-        case "failed", "error", "errored": "Failed"
-        default: "Working"
-        }
-    }
+    /// FStatus word of the phase: Working, Needs you, Done, Failed or Stopped.
+    public static func headline(_ phase: String) -> String { FStatus(turnPhase: phase).label }
 
     public static func isFinal(_ phase: String) -> Bool {
         ["completed", "idle", "settled", "failed", "error", "errored"].contains(phase)
     }
 
-    public static func symbol(_ phase: String) -> String {
-        switch phase {
-        case "awaiting_input", "awaiting_approval": "questionmark.bubble"
-        case "completed", "idle", "settled": "checkmark.circle"
-        case "failed", "error", "errored": "exclamationmark.triangle"
-        default: "circle.dotted"
-        }
-    }
+    public static func symbol(_ phase: String) -> String { FStatus(turnPhase: phase).symbol }
+}
+
+/// Buttons of the turn Live Activity (Stop, Allow, Not now). Wired by the app in its `init`,
+/// before any intent runs; nil in the widget extension. Each throws when the Mac was not reached.
+public enum FondationTurnBridge {
+    /// Stops the turn of a thread.
+    @MainActor public static var stop: ((_ threadId: String) async throws -> Void)?
+    /// Answers one approval request: allow (once) or not now (decline).
+    @MainActor public static var respond: ((_ threadId: String, _ requestId: String, _ allow: Bool) async throws -> Void)?
 }
 
 #if os(iOS) && canImport(ActivityKit)
@@ -40,11 +35,22 @@ public struct FondationTurnAttributes: ActivityAttributes {
         public var phase: String
         public var startedAt: Date
         public var updatedAt: Date
+        /// Current step ("Running swift test"), nil when unknown. Optional: pushes from the
+        /// machine (mobile_push.rs) carry only the three fields above.
+        public var step: String?
+        /// Open approval this activity can answer (Allow / Not now), bound to that request only.
+        public var requestId: String?
+        /// What the approval is for ("git push origin main").
+        public var target: String?
 
-        public init(phase: String, startedAt: Date, updatedAt: Date = .now) {
+        public init(phase: String, startedAt: Date, updatedAt: Date = .now, step: String? = nil,
+                    requestId: String? = nil, target: String? = nil) {
             self.phase = phase
             self.startedAt = startedAt
             self.updatedAt = updatedAt
+            self.step = step
+            self.requestId = requestId
+            self.target = target
         }
     }
 

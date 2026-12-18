@@ -170,9 +170,7 @@ struct MobileThreadFilesScreen: View {
         if MobileConnectionPhase.of(store) != .connected {
             // [w4] T3 WorkspaceFilePreviewError « disconnected » : avis de connexion de l'environnement
             // (nom de repli « Environment »), l'aperçu revient dès que l'environnement répond.
-            MobileScreensConnectionNotice(environment: store.shell?.environment.name ?? W4FilePreview.fallbackEnvironment,
-                                          phase: MobileConnectionPhase.of(store),
-                                          error: store.lastError, resource: .preview) { store.retryConnectionNow() }
+            MobileScreensConnectionNotice(store: store, resource: .preview) { store.retryConnectionNow() }
         } else {
             MobileFileViewer(api: api, path: path, projectRoot: store.activeProject?.rootPath ?? "",
                              navigatorVisible: navigatorVisible,

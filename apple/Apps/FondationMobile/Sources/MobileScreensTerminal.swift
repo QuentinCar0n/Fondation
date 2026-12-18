@@ -135,8 +135,7 @@ struct MobileScreensTerminalScreen: View {
     private var content: some View {
         if MobileConnectionPhase.of(store) != .connected {
             // T3 ThreadTerminalRouteScreen : EnvironmentConnectionNotice si l'environnement n'est pas prêt.
-            MobileScreensConnectionNotice(environment: store.environmentLabel, phase: MobileConnectionPhase.of(store),
-                                          error: store.lastError, resource: .terminal) { store.retryConnectionNow() }
+            MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {
             MobileScreensEmptyState(title: "Thread unavailable", detail: "This terminal route needs an active thread and workspace.")
         } else if workspaceRoot == nil {

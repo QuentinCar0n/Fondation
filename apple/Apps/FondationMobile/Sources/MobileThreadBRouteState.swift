@@ -5,7 +5,7 @@ import SwiftUI
 // [threads-B] T3 ThreadRouteScreen.tsx fallbacks for a pushed thread that cannot open yet:
 // - ThreadUnavailableScreen: "Environment not added" / "Add it to open this thread." (Add environment),
 //   "Client not supported" / "Use compatible versions of the app and server to connect." (Connections),
-//   "<environment> is switched off" / "Turn it on to open this thread." (Turn on, Connections),
+//   "<Mac> is paused in Fondation" / "Resume it to open this thread." (Resume, Computers; T3 "switched off"),
 //   "Thread not found" / "It may be deleted or not on <environment>." (Reconnect, Connections);
 // The T3 ThreadConnectionWaitScreen ("Connecting to <>", "The thread opens once it connects.") is
 // gone on purpose: a thread never waits for its environment. It opens at once on its cached
@@ -102,9 +102,10 @@ struct MobileThreadBUnavailableScreen: View {
                     button("Connections", primary: true) { MobileScreens.push(.environments) }
                 }
             case .switchedOff(let env, let url):
-                message(title: "\(env) is switched off", detail: "Turn it on to open this thread.") {
-                    button("Turn on", primary: true) { if let u = URL(string: url) { store.reconnect(to: u) } }
-                    button("Connections", primary: false) { MobileScreens.push(.environments) }
+                // Design review IOS-1: "switched off" reads as "Paused in Fondation", Turn on as Resume.
+                message(title: "\(Self.machineName(env, url: url)) is paused in Fondation", detail: "Resume it to open this thread.") {
+                    button("Resume", primary: true) { if let u = URL(string: url) { store.reconnect(to: u) } }
+                    button("Computers", primary: false) { MobileScreens.push(.environments) }
                 }
             case .notFound(let env):
                 message(title: "Thread not found", detail: "It may be deleted or not on \(env).") {
@@ -133,10 +134,17 @@ struct MobileThreadBUnavailableScreen: View {
         }
     }
 
+    /// A saved environment's name, never a loopback address (Fondation Connect port: the account machine).
+    static func machineName(_ label: String, url: String) -> String {
+        let port = URL(string: url)?.port
+        return ConnectionMachineName.display(label, relayName: port.flatMap { AccountStore.shared.relayHost(port: $0)?.name })
+    }
+
     private var subtitle: String? {
         switch reason {
         case .unknownEnvironment: nil
-        case .unsupported(let e), .notFound(let e), .switchedOff(let e, _): e
+        case .unsupported(let e), .notFound(let e): e
+        case .switchedOff(let e, let url): Self.machineName(e, url: url)
         }
     }
 

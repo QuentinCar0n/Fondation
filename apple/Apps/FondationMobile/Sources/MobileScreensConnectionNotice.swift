@@ -2,10 +2,9 @@ import FondationKit
 import SwiftUI
 
 // [ios-screens] T3 `features/connection/EnvironmentConnectionNotice.tsx` : écran plein quand
-// l'environnement du fil n'est pas prêt (terminal, revue, aperçu de fichier).
-// Titres : "Connecting to <env>...", "Reconnecting to <env>...", "<env> is unavailable".
-// Détail : "The app will keep retrying automatically. <erreur>" ou "The <resource> will load as soon as
-// the environment is ready." Bouton "Retry now" (sauf hors ligne).
+// l'environnement du fil n'est pas prêt (terminal, revue, aperçu de fichier). La page reste ; son
+// centre montre le même état que le reste de l'app (MobileConnectionPresence.swift) : rien sous 3 s,
+// la capsule « Reconnecting to <Mac> » ensuite, la carte « <Mac> is offline » après 20 s.
 
 enum MobileConnectionPhase: Equatable {
     case connected, connecting, reconnecting, unavailable
@@ -27,49 +26,18 @@ enum MobileConnectionPhase: Equatable {
 struct MobileScreensConnectionNotice: View {
     enum Resource: String { case preview, review, terminal }
 
-    let environment: String
-    let phase: MobileConnectionPhase
-    let error: String?
+    let store: FondationStoreViewModel
     let resource: Resource
     let onRetry: () -> Void
 
-    private var title: String {
-        switch phase {
-        case .connecting: return "Connecting to \(environment)..."
-        case .reconnecting: return "Reconnecting to \(environment)..."
-        case .unavailable: return "\(environment) is unavailable"
-        case .connected: return ""
-        }
-    }
-
-    private var detail: String {
-        if let error, !error.isEmpty {
-            return phase == .reconnecting ? "The app will keep retrying automatically. \(error)" : error
-        }
-        switch phase {
-        case .connecting, .reconnecting: return "The \(resource.rawValue) will load as soon as the environment is ready."
-        default: return "Reconnect the environment to load the \(resource.rawValue)."
-        }
-    }
-
     var body: some View {
-        VStack(spacing: 12) {
-            if phase == .connecting || phase == .reconnecting {
-                ProgressView().tint(T3M.muted)
-            } else {
-                Image(systemName: "bolt.horizontal.circle").font(.scaled(24)).foregroundStyle(T3M.muted)
-            }
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
-                .multilineTextAlignment(.center)
-            Text(detail).font(.scaled(14)).foregroundStyle(T3M.muted)
-                .multilineTextAlignment(.center)
-            Button("Retry now", action: onRetry)
-                .buttonStyle(.bordered)
-                .padding(.top, 4)
-        }
-        .frame(maxWidth: 320)
-        .padding(.horizontal, 32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The page stays; its middle shows the app's one connection status (MobileConnectionPresence.swift).
+        MobileConnectionPresenceView(store: store, context: .screen,
+                                     waitingLine: "The \(resource.rawValue) loads as soon as \(store.presenceMachineName) is back.",
+                                     onRetry: onRetry)
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -92,73 +60,59 @@ extension FondationStoreViewModel {
     }
 }
 
-/// Délai de grâce des signaux de reconnexion : une coupure courte (retour au premier plan, relais
-/// qui se rouvre) reste invisible. Le contenu n'apparaît qu'après `delay` secondes hors connexion et
-/// disparaît dès que la connexion revient (la vue est retirée, son état repart de zéro).
-struct MobileAfterDisconnectDelay<Content: View>: View {
-    var delay: Double = 3
-    var transition: AnyTransition = .opacity
-    @ViewBuilder let content: () -> Content
-    @State private var shown = false
-
-    var body: some View {
-        // A real container: modifiers on an empty Group apply to no view, so `.task` never ran
-        // and the delayed content never appeared.
-        ZStack { if shown { content().transition(transition) } }
-            .task {
-                try? await Task.sleep(for: .seconds(delay))
-                if !Task.isCancelled { withAnimation(MobileMotion.spring) { shown = true } }
-            }
-    }
-}
-
 /// [ios-screens] T3 `WorkspaceConnectionTitle.tsx`, version discrète : le titre de l'app reste
-/// toujours affiché ; hors connexion depuis plus de 3 s, une petite pastille d'état apparaît à côté
-/// (point ambre + "Reconnecting", ou point rouge + "Offline"). Elle ouvre l'écran Environments.
+/// toujours affiché ; à partir du niveau « reconnecting » du modèle de connexion
+/// (MobileConnectionPresence), une petite pastille d'état apparaît à côté (point ambre +
+/// "Reconnecting", ou point rouge + "Offline"). Elle ouvre l'écran Computers.
 struct MobileWorkspaceConnectionTitle<Brand: View>: View {
     @Bindable var store: FondationStoreViewModel
     let onPress: () -> Void
     @ViewBuilder let brand: () -> Brand
+    private var presence = MobileConnectionPresence.shared
+
+    init(store: FondationStoreViewModel, onPress: @escaping () -> Void, @ViewBuilder brand: @escaping () -> Brand) {
+        self.store = store
+        self.onPress = onPress
+        self.brand = brand
+    }
 
     var body: some View {
-        let phase = MobileConnectionPhase.of(store)
         HStack(spacing: 8) {
             brand()
-            if phase != .connected {
-                MobileAfterDisconnectDelay {
-                    Button(action: onPress) { MobileConnectionPill(phase: phase) }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(label(phase))
-                        .accessibilityHint("Opens environment settings")
-                }
+            if presence.level != .calm {
+                Button(action: onPress) { MobileConnectionPill(level: presence.level) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(presence.title(machine: store.presenceMachineName) ?? "")
+                    .accessibilityHint("Opens Computers")
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
+        .animation(MobileMotion.spring, value: presence.level)
+        .task { presence.attach(store) }
         // A leading toolbar item is proposed the width of what it showed before: without this the
         // title and its pill get truncated ("Re...").
         .fixedSize(horizontal: true, vertical: false)
     }
-
-    private func label(_ phase: MobileConnectionPhase) -> String {
-        switch phase {
-        case .connected: return ""
-        case .connecting: return "Connecting to \(store.environmentLabel)"
-        case .reconnecting: return "Reconnecting to \(store.environmentLabel)"
-        case .unavailable: return store.lastError ?? "Not connected"
-        }
-    }
 }
 
-/// Pastille d'état compacte (12 pt) : point coloré + un mot.
+/// Pastille d'état compacte (12 pt) : point coloré + un mot ("Reconnecting" ou "Offline").
 struct MobileConnectionPill: View {
-    let phase: MobileConnectionPhase
+    let level: ConnectionPresence.Level
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(level: ConnectionPresence.Level) { self.level = level }
+
+    /// Previews and renders that still speak in store phases.
+    init(phase: MobileConnectionPhase) {
+        self.level = phase == .unavailable ? .offline : (phase == .connected ? .calm : .reconnecting)
+    }
+
     var body: some View {
-        let offline = phase == .unavailable
+        let offline = level == .offline
         HStack(spacing: 4) {
             // Same status mark as the capsule above the composer (StatusCapsule).
             StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
-            Text(offline ? "Offline" : "Reconnecting")
+            Text(ConnectionPresence.shortWord(level) ?? "")
                 .font(.scaled(12, weight: .medium))
                 .foregroundStyle(T3M.muted)
                 .lineLimit(1)

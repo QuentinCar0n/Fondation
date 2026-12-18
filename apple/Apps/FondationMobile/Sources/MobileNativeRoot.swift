@@ -83,6 +83,7 @@ struct MobileNativeRoot: View {
         .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
         .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
         .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
+        .task { MobileConnectionPresence.shared.attach(store) } // one connection model (MobileConnectionPresence.swift)
         .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
             if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
         }

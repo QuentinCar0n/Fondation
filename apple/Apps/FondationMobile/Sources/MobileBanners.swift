@@ -2,24 +2,6 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-/// Bannière système au-dessus du composer : environnement en reconnexion. Petite capsule centrée
-/// (StatusCapsule, FondationKit), "Retry" en ligne, retardée : elle n'apparaît qu'après 3 s de coupure
-/// et disparaît dès que la connexion revient (le parent la retire). Libellés T3 : "<machine> is
-/// reconnecting", "Retry now".
-struct MobileReconnectBanner: View {
-    let machine: String
-    let detail: String
-    let onRetry: () -> Void
-
-    var body: some View {
-        MobileAfterDisconnectDelay(transition: .statusCapsule) {
-            StatusCapsule(tone: .progress, title: "\(machine) is reconnecting…", actionTitle: "Retry", action: onRetry)
-                .accessibilityLabel("\(machine) is reconnecting")
-                .accessibilityHint(detail)
-        }
-    }
-}
-
 /// Bannière d'erreur T3 : message, "Copy request for admin", "Dismiss error".
 struct MobileErrorBanner: View {
     @Environment(\.colorScheme) private var scheme

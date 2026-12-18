@@ -569,7 +569,6 @@ struct BrowserSettingsPage: View {
                 }
                 .titleExtra { SResetIcon(browserAppearance != "system", label: "Reset default browser appearance to default") { browserAppearance = "system" } }
             }
-            .unwiredSetting("New browser tabs use a fixed viewport, zoom and appearance.")
         }
         Color.clear.frame(height: 0)
             .confirmationDialog("Remove \(removingProfile ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
@@ -591,14 +590,16 @@ struct BrowserSettingsPage: View {
             SRow("Browser recording frame rate", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
                 SPicker(value: $fps, options: [("30", "30 fps"), ("60", "60 fps")], width: 160, label: "Browser recording frame rate")
             }
-            SRow("Show key presses in recordings", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
-                SSwitch(isOn: $recordKeys, label: "Show key presses in recordings")
+            Group {
+                SRow("Show key presses in recordings", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
+                    SSwitch(isOn: $recordKeys, label: "Show key presses in recordings")
+                }
+                SRow("Show mouse presses in recordings", "Highlight mouse presses and held buttons in new recordings.") {
+                    SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
+                }
             }
-            SRow("Show mouse presses in recordings", "Highlight mouse presses and held buttons in new recordings.") {
-                SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
-            }
+            .unwiredSetting("Browser recordings capture page frames only; they draw no key or mouse overlay yet.")
         }
-        .unwiredSetting("Browser recordings do not read these options yet.")
     }
 
     static let zoomLevels = [".25", ".33", ".5", ".67", ".75", ".8", ".9", "1", "1.1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4", "5"]

@@ -1,0 +1,69 @@
+name: E2E nightly
+
+# The user bench (scripts/e2e-user, spec docs/superpowers/specs/2026-12-17-e2e-user-protocol-design.md)
+# drives the real Mac app and the iOS simulator "iPhone": it needs a dedicated, logged-in Mac.
+# Hosted runners cannot run it, so this workflow only targets a self-hosted runner with the
+# labels below. The schedule runs only when the repository variable FONDATION_E2E_RUNNER is
+# "true" (set it once the runner is registered); workflow_dispatch always queues the job.
+#
+# Runner setup (once): macOS with Xcode, XcodeGen, Rust, Node 20+, the "iPhone" simulator, the
+# Claude CLI signed in (the nightly lane scores the UI grid with it), and the labels
+# self-hosted, macOS, fondation-e2e. Never give this label to a runner shared with other work:
+# the bench stops any app it finds under the .e2e bundle ids.
+
+on:
+  schedule:
+    - cron: "30 9 * * *" # 01:30 in California (UTC-8)
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to test (default: the branch the run starts from)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: E2E user bench (nightly lane)
+    if: github.event_name == 'workflow_dispatch' || vars.FONDATION_E2E_RUNNER == 'true'
+    runs-on: [self-hosted, macOS, fondation-e2e]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          # Keep target/ warm and the earlier nightly reports (design/e2e/*-nightly), which the
+          # regression gate and the flaky tally of run.mjs compare against.
+          clean: false
+      - name: Tools
+        run: |
+          xcodebuild -version
+          node --version
+          cargo --version
+          command -v xcodegen
+          command -v claude
+      - name: Report directory
+        # Ends in -nightly: run.mjs reads the earlier dirs with that suffix for its flaky tally.
+        run: echo "E2E_OUT=design/e2e/$(date +%F)-nightly" >> "$GITHUB_ENV"
+      - name: node scripts/e2e-user/run.mjs --lane nightly
+        run: node scripts/e2e-user/run.mjs --lane nightly --out "$E2E_OUT"
+      - name: Report
+        if: always()
+        run: |
+          if [ -f "$E2E_OUT/report.md" ]; then
+            cat "$E2E_OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=No E2E report::run.mjs ended before it wrote $E2E_OUT/report.md"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-nightly-${{ github.run_number }}
+          path: ${{ env.E2E_OUT }}
+          retention-days: 30
+          if-no-files-found: warn

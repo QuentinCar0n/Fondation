@@ -4,6 +4,7 @@
 // decision. » (accessibilityRole alert). Hauteur max min(320, moitié de l'écran), défilement.
 #if os(iOS)
 import SwiftUI
+import FondationWidgetCore
 
 struct MobileThreadAChildApproval: Decodable, Identifiable, Equatable {
     let threadId: String
@@ -71,26 +72,16 @@ private struct MobileThreadAChildApprovalRow: View {
             Text("Approval from \(entry.title)")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(MT3.fg(scheme))
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Approval needed")
-                    .font(.system(size: 11, weight: .bold)).textCase(.uppercase).tracking(1.1)
-                    .foregroundStyle(MT3.secondaryFg(scheme))
-                Text(entry.item.kind.title ?? "Approval")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(MT3.fg(scheme))
-                if let detail = entry.item.kind.command, !detail.isEmpty {
-                    Text(detail).font(.system(size: 14)).foregroundStyle(MT3.secondaryFg(scheme))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let rid = entry.item.kind.requestId {
-                    VStack(spacing: 8) {
-                        MT3Button(label: "Allow once", tone: .primary, disabled: responding) { respond(rid, "accept") }
-                        MT3Button(label: "Allow session", tone: .secondary, disabled: responding) { respond(rid, "acceptForSession") }
-                        MT3Button(label: "Decline", tone: .danger, disabled: responding) { respond(rid, "decline") }
-                    }
-                }
+            // [CORE-1] The shared card; this endpoint takes no note.
+            ApprovalCard(
+                subject: .command,
+                message: entry.item.kind.title ?? "Approval",
+                command: entry.item.kind.command,
+                disabled: responding || entry.item.kind.requestId == nil,
+                allowsNote: false
+            ) { answer in
+                if let rid = entry.item.kind.requestId { respond(rid, answer.scope.childDecision) }
             }
-            .mt3Card()
             if let error {
                 Text(error)
                     .font(.system(size: 14))

@@ -22,7 +22,9 @@ import Testing
     @Test func botCardAndDecision() {
         #expect(BotApprovalText.isBotCard(previewPath: "/api/bots/bot_a/cards/r/preview"))
         #expect(!BotApprovalText.isBotCard(previewPath: nil))
-        #expect(BotApprovalText.decisionLabel(.approveOnce) == "Approved")
+        #expect(BotApprovalText.decisionLabel(.approveOnce) == "Allowed")
+        #expect(BotApprovalText.decisionLabel(.approveSession) == "Allowed for this session")
+        #expect(BotApprovalText.decisionLabel(nil) == "Expired")
         #expect(BotApprovalText.decisionLabel(.deny(feedback: nil)) == "Declined")
     }
 }

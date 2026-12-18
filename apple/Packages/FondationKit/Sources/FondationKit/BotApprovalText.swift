@@ -1,4 +1,5 @@
 import Foundation
+import FondationWidgetCore
 
 /// Plain words for a bot's approval card: "Open com.apple.TextEdit" reads "Open TextEdit".
 public enum BotApprovalText {
@@ -22,13 +23,8 @@ public enum BotApprovalText {
         previewPath?.hasPrefix("/api/bots/") == true
     }
 
-    /// Resolved card trace: "Approved", "Approved for this session" or "Declined".
+    /// Resolved card trace: "Allowed", "Allowed for this session", "Declined" or "Expired" ([CORE-1] words).
     public static func decisionLabel(_ decision: ApprovalDecisionValue?) -> String {
-        switch decision {
-        case .approveOnce: return "Approved"
-        case .approveSession: return "Approved for this session"
-        case .deny: return "Declined"
-        case nil: return "Expired"
-        }
+        ApprovalWords.outcome(decision?.scope)
     }
 }

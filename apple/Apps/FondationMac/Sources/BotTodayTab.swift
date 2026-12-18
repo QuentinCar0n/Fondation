@@ -11,6 +11,7 @@ struct BotTodayTab: View {
     let openConversation: () -> Void
     let openSettings: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.botInspectorCompact) private var compact
     @State private var proactive = BotProactiveStore.shared
     @State private var loaded = false
     @State private var enabling = false
@@ -40,7 +41,7 @@ struct BotTodayTab: View {
                     Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
                 }
             }
-            .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 32)
+            .padding(.horizontal, compact ? 20 : 24).padding(.top, 20).padding(.bottom, 32)
             .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: proactive.needsYou(bot.id))
@@ -170,7 +171,8 @@ struct BotTodayTab: View {
         }()
         return VStack(alignment: .leading, spacing: 8) {
             TodayHeader(title: "Coming up", count: nil)
-            HStack(spacing: 8) {
+            // Four tiles in a row; 2 x 2 in the page's narrow inspector.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: compact ? 2 : 4), spacing: 8) {
                 StatTile(label: "Next check", value: feed.proactive.enabled ? (u.nextCheckAt.map(BotProactiveText.clock) ?? "—") : "Off",
                          symbol: "clock")
                 StatTile(label: briefing.0, value: briefing.1, symbol: "sun.horizon")
@@ -255,12 +257,13 @@ private struct NeedsYouCard: View {
             switch item {
             case .approval(let c):
                 TodayButton("Open") { openConversation() }
-                // A refused answer keeps the card (UI audit Mac #3): the request still waits.
-                TodayButton("Deny") {
-                    run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "deny") ? nil : "Could not deny the request." }
-                }
-                TodayButton("Approve", primary: true) {
-                    run { await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: "once") ? nil : "Could not approve the request." }
+                // [CORE-1] The card's verbs: Not now, Allow (once, as on the bot's
+                // card) and More. A refused answer keeps the card (UI audit Mac #3): the request still waits.
+                ApprovalActions(subject: .bot, disabled: false, size: .compact) { answer in
+                    run {
+                        await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: answer.scope.mode, feedback: answer.feedback)
+                            ? nil : (answer.scope.approves ? "Could not allow the request." : "Could not decline the request.")
+                    }
                 }
             case .memory(let s):
                 TodayButton("Dismiss") {

@@ -1,4 +1,5 @@
 import SwiftUI
+import FondationWidgetCore
 
 /// Décision d'une `approval_request` (serde : "approve_once", "approve_session", {"deny":{"feedback":…}}).
 public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
@@ -33,9 +34,6 @@ public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
     }
 }
 
-/// Rangée T3 `TimelinePendingApprovalRow` (ReadOnlyThreadTimeline `kf`) : icône + "Command" et la
-/// commande en monospace, puis, retrait 30 px, "Waiting for approval" et les actions
-/// Decline / Approve + "More approval options" (Cancel, Always allow this session).
 private struct TimelineBotPanelRequestIdsKey: EnvironmentKey {
     static let defaultValue: Set<String>? = nil
 }
@@ -63,7 +61,8 @@ public extension EnvironmentValues {
     @Entry var timelineBotApprovalItem: TimelineBotApprovalItem? = nil
 }
 
-/// Une fois tranchée, la demande reste dans la timeline comme trace T3 "Approval requested · <commande>".
+/// [CORE-1] An approval request in the thread: ApprovalCard while it waits, then one gray line
+/// ("Allowed · git push") with the full request a click away.
 public struct TimelineApprovalRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
@@ -106,218 +105,56 @@ public struct TimelineApprovalRow: View {
 
     private var botAction: String { BotApprovalText.humanize(detail) }
 
-    private var botPendingRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Circle().fill(FondationPalette.amber).frame(width: 6, height: 6)
-                Text("\(item.kind.subagentName.flatMap { $0.isEmpty ? nil : $0 } ?? "Bot") wants to")
-                    .font(.system(size: 12))
-                    .foregroundStyle(T3.fgMuted(scheme))
-            }
-            Text(botAction)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(T3.fg(scheme))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            if let path = item.kind.previewPath {
-                BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 200)
-                    .frame(maxWidth: 380, alignment: .leading)
-            }
-            if let reqId = item.kind.requestId {
-                TimelineApprovalActions(disabled: responding) { mode, fb in
-                    responding = true
-                    callbacks.onApprove(reqId, mode, fb)
-                }
-            }
+    /// [CORE-1] The shared card, at most 480 pt wide in the thread.
+    private func openCard(bot: Bool) -> some View {
+        let k = kindLabel
+        let command = item.kind.command ?? item.kind.path
+        let message = bot ? botAction : (item.kind.title.flatMap { $0.isEmpty ? nil : $0 } ?? k.label)
+        return ApprovalCard(
+            subject: bot ? .bot : .command,
+            source: item.kind.subagentName,
+            message: message,
+            command: bot || command == message ? nil : command,
+            details: [item.kind.reason, item.kind.hookDigest.map { "hook \($0.prefix(8))" }].compactMap { $0 },
+            previewPath: item.kind.previewPath,
+            previewTarget: item.kind.previewTarget,
+            disabled: responding || item.kind.requestId == nil
+        ) { answer in
+            guard let reqId = item.kind.requestId, !responding else { return }
+            responding = true
+            callbacks.onApprove(reqId, answer.scope.mode, answer.feedback)
         }
+        .frame(maxWidth: 480, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 26)
         .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Approval needed")
+        .accessibilityLabel(bot ? ApprovalWords.header : k.label)
         .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
+        // An answer that did not land gives the buttons back after a while.
+        .task(id: responding) {
+            guard responding else { return }
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { responding = false }
+        }
     }
+
+    private var botPendingRow: some View { openCard(bot: true) }
 
     private var botResolvedRow: some View {
-        HStack(spacing: 6) {
-            Text(BotApprovalText.decisionLabel(item.kind.decision))
-                .foregroundStyle(T3.fgMuted(scheme))
-            Text("· \(botAction)")
-                .foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 12))
-        .padding(.leading, 26)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .e2eMarker("fd.approval.decision", value: decisionValue)
-    }
-
-    /// E2E bench (scripts/e2e-user/CONTRACT.md): the daemon's decision string.
-    private var decisionValue: String {
-        switch item.kind.decision {
-        case .approveOnce: "approve_once"
-        case .approveSession: "approve_session"
-        case .deny: "decline"
-        case nil: ""
-        }
+        ApprovalTraceLine(decision: item.kind.decision, action: botAction)
+            .padding(.leading, 26)
     }
 
     private var detail: String { item.kind.command ?? item.kind.title ?? kindLabel.label }
 
-    private var pendingRow: some View {
-        let k = kindLabel
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: k.icon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fgMuted(scheme))
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(k.detailLabel)
-                        .font(.system(size: 12))
-                        .foregroundStyle(T3.fgMuted(scheme))
-                    ScrollView {
-                        Text(detail)
-                            .font(.system(size: 12, design: .monospaced))
-                            .lineSpacing(3)
-                            .foregroundStyle(T3.fg(scheme))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 160)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                if let sub = item.kind.subagentName, !sub.isEmpty {
-                    Text(sub).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-                }
-                if item.kind.command != nil, let t = item.kind.title, !t.isEmpty {
-                    Text(t).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).textSelection(.enabled)
-                }
-                if let d = item.kind.hookDigest {
-                    Text("hook \(d.prefix(8))").font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.fgMuted(scheme))
-                }
-                // Bot card: the screen with the target of the action ringed.
-                if let path = item.kind.previewPath {
-                    BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 220)
-                        .frame(maxWidth: 420, alignment: .leading)
-                        .padding(.vertical, 4)
-                }
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock").font(.system(size: 10))
-                        Text("Waiting for approval").font(.system(size: 12))
-                    }
-                    .foregroundStyle(FondationPalette.amber)
-                    if let reqId = item.kind.requestId {
-                        TimelineApprovalActions(disabled: responding) { mode, fb in
-                            responding = true
-                            callbacks.onApprove(reqId, mode, fb)
-                        }
-                    }
-                }
-            }
-            .padding(.leading, 26)
-            .padding(.bottom, 4)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(k.label)
-        .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
-    }
+    private var pendingRow: some View { openCard(bot: false) }
 
     private var resolvedRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "message")
-                .font(.system(size: 11))
-                .foregroundStyle(T3.fgMuted(scheme))
-                .frame(width: 16)
-            Text("Approval requested")
-                .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
-            Text("· \(detail)")
-                .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .e2eMarker("fd.approval.decision", value: decisionValue)
-    }
-}
-
-/// Actions T3 (`hf`) : Decline (contour), Approve (plein) ; Cancel et "Always allow this session"
-/// dans le menu "More approval options".
-public struct TimelineApprovalActions: View {
-    @Environment(\.colorScheme) private var scheme
-    let disabled: Bool
-    let respond: (String, String?) -> Void
-
-    public init(disabled: Bool, respond: @escaping (String, String?) -> Void) {
-        self.disabled = disabled
-        #if os(macOS)
-        // A click or key posted by Fondation Computer Helper never answers a card: a bot cannot
-        // approve its own action (final review C2).
-        self.respond = { mode, feedback in
-            guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-            respond(mode, feedback)
-        }
-        #else
-        self.respond = respond
-        #endif
-    }
-
-    public var body: some View {
-        HStack(spacing: 8) {
-            Button { respond("deny", nil) } label: {
-                Text("Decline").font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10).frame(height: 26)
-                    .foregroundStyle(T3.fg(scheme))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(T3.border(scheme)))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("fd.approval.decline")
-            Button { respond("once", nil) } label: {
-                Text("Approve").font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10).frame(height: 26)
-                    .foregroundStyle(T3.canvas(scheme))
-                    .background(T3.fg(scheme))
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("fd.approval.approve")
-            Menu {
-                Button("Cancel") { respond("deny", "Cancelled by the user") }
-                Button("Always allow this session") { respond("session", nil) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-            }
-            #if os(macOS)
-            // `.borderlessButton` ignorait le cadre du libellé : le bouton tombait à ~18 × 14 pt,
-            // plus petit que Decline / Approve. Bouton simple : 26 × 26, aligné sur ses voisins.
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            #endif
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(T3.border(scheme)))
-            .help("More approval options")
-            .accessibilityLabel("More approval options")
-        }
-        .disabled(disabled)
-        #if os(macOS)
-        .onAppear { HelperEventGuard.install() }
-        #endif
+        let full = [item.kind.title, item.kind.command].compactMap { $0 }.filter { !$0.isEmpty }
+        return ApprovalTraceLine(decision: item.kind.decision,
+                                 action: detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail,
+                                 detail: full.joined(separator: "\n"))
+            .padding(.leading, 26)
     }
 }
 

@@ -481,7 +481,13 @@ struct MobileChatsListScreen: View {
         .listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 
+    // One modifier chain per concern: as a single chain, `chrome` took the type checker past its
+    // limit on the CI runners ("unable to type-check this expression in reasonable time").
     private func chrome<V: View>(_ content: V) -> some View {
+        chromeScope(chromeAlerts(chromeTasks(chromeSearch(content))))
+    }
+
+    private func chromeSearch<V: View>(_ content: V) -> some View {
         content
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -494,6 +500,10 @@ struct MobileChatsListScreen: View {
             // T3 cancelSearch : la requête est retenue au moment où la recherche se ferme (Close vide le champ).
             .onChange(of: query) { old, new in queryChanged(old: old, new: new) }
             .onChange(of: searching) { _, on in if !on { searchHistory.remember(query) } }
+    }
+
+    private func chromeTasks<V: View>(_ content: V) -> some View {
+        content
             .task(id: query) { await messageSearch.run(query, base: store.baseURL) }
             .refreshable { await refreshAll() }
             .task(id: store.shell?.activeThreads.count) {
@@ -501,10 +511,22 @@ struct MobileChatsListScreen: View {
                 await issueLinks.refresh(baseURL: store.baseURL) // [threads-A]
             }
             .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)") { await pending.keepFlushing(store: store) } // [threads-A] boîte d'envoi (D10: also on stream recovery, then while a task waits)
-            .alert(discarding?.kind == .draft ? "Discard draft?" : "Delete pending task?",
-                   isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })) {
+    }
+
+    private var discardingShown: Binding<Bool> {
+        Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })
+    }
+
+    private var turnFailureShown: Binding<Bool> {
+        Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })
+    }
+
+    private func chromeAlerts<V: View>(_ content: V) -> some View {
+        let draft: Bool = discarding?.kind == .draft
+        return content
+            .alert(draft ? "Discard draft?" : "Delete pending task?", isPresented: discardingShown) {
                 Button("Cancel", role: .cancel) { discarding = nil }
-                Button(discarding?.kind == .draft ? "Discard" : "Delete", role: .destructive) {
+                Button(draft ? "Discard" : "Delete", role: .destructive) {
                     if let t = discarding { pending.remove(t.key) }
                     discarding = nil
                 }
@@ -516,9 +538,13 @@ struct MobileChatsListScreen: View {
             }
             .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
-            .alert("Could not turn thread into project", isPresented: Binding(get: { turnFailure != nil }, set: { if !$0 { turnFailure = nil } })) {
+            .alert("Could not turn thread into project", isPresented: turnFailureShown) {
                 Button("OK", role: .cancel) {}
             } message: { Text(turnFailure ?? "") }
+    }
+
+    private func chromeScope<V: View>(_ content: V) -> some View {
+        content
             .onAppear {
                 #if DEBUG
                 if UserDefaults.standard.string(forKey: "FONDATION_OPEN_ARRANGE") == "1" { arranging = true }

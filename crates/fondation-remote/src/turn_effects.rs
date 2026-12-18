@@ -7,7 +7,7 @@
 //!   busy database lost the final answer or the turn end and the thread stayed "working".
 //! - **Orphaned runs (B5).** A turn whose adapter returned without a terminal event, or whose
 //!   effect panicked, is failed with [`PROVIDER_EXITED_CODE`] instead of staying "working".
-//! - **Keep-awake (B5).** The `caffeinate` assertion of a turn is a guard: it ends with the turn,
+//! - **Keep-awake (B5).** The idle-sleep assertion of a turn is a guard: it ends with the turn,
 //!   panics included.
 //! - **Worktree gates (B6).** A thread's first turn waits for its `EnsureWorktree` effect and
 //!   fails when the worktree cannot be created, instead of running in the main checkout.
@@ -438,36 +438,104 @@ fn report_thread(cmd: &OrchestrationCommand) -> Option<&str> {
     }
 }
 
-/// `caffeinate -i` for the length of a turn, stopped when dropped (turn end, early return or
-/// panic: the assertion used to leak when the effect panicked). `-w <daemon pid>` also ends it
-/// if the daemon dies. The one keep-awake guard of the daemon: provider turns, bot turns
-/// (`bots_glue::supervisor_config`) and automation runs (`automations_glue`) all use it.
-pub struct KeepAwake(Option<std::process::Child>);
+/// Idle-sleep assertion (what `caffeinate -i` holds) for the length of a turn, released when
+/// dropped (turn end, early return or panic). macOS also releases it if the daemon dies. The one
+/// keep-awake guard of the daemon: provider turns, bot turns (`bots_glue::supervisor_config`)
+/// and automation runs (`automations_glue`) all use it.
+///
+/// Held in-process through IOKit, not by a `caffeinate` child: that child, spawned while another
+/// thread ran `Command::output` (`git` in `thread_branch::fill_initial_branch`), inherited both
+/// ends of the output pipe and kept it open for the whole turn, so the read blocked the
+/// dispatch until the turn ended (found by `fondationd bench`, 2026-12-17).
+pub struct KeepAwake(#[allow(dead_code)] Option<power::Assertion>);
 
 impl KeepAwake {
     pub fn start(enabled: bool) -> Self {
-        if !enabled || !cfg!(target_os = "macos") {
-            return Self(None);
-        }
-        Self(
-            std::process::Command::new("/usr/bin/caffeinate")
-                .arg("-i")
-                .arg("-w")
-                .arg(std::process::id().to_string())
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok(),
-        )
+        Self(if enabled {
+            power::Assertion::prevent_idle_sleep()
+        } else {
+            None
+        })
     }
 }
 
-impl Drop for KeepAwake {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+#[cfg(target_os = "macos")]
+mod power {
+    use std::ffi::{CString, c_char, c_void};
+
+    type CFStringRef = *const c_void;
+    const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+    const ASSERTION_ON: u32 = 255; // kIOPMAssertionLevelOn
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            s: *const c_char,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOPMAssertionCreateWithName(
+            kind: CFStringRef,
+            level: u32,
+            name: CFStringRef,
+            id: *mut u32,
+        ) -> i32;
+        fn IOPMAssertionRelease(id: u32) -> i32;
+    }
+
+    fn cf_string(s: &str) -> Option<CFStringRef> {
+        let c = CString::new(s).ok()?;
+        // SAFETY: `c` is a NUL-terminated UTF-8 string; a null result is checked.
+        let r = unsafe { CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), UTF8) };
+        (!r.is_null()).then_some(r)
+    }
+
+    pub struct Assertion(u32);
+
+    impl Assertion {
+        /// `kIOPMAssertionTypePreventUserIdleSystemSleep`, the assertion of `caffeinate -i`.
+        pub fn prevent_idle_sleep() -> Option<Self> {
+            let kind = cf_string("PreventUserIdleSystemSleep")?;
+            let Some(name) = cf_string("Fondation agent turn") else {
+                // SAFETY: `kind` was created above and is released once.
+                unsafe { CFRelease(kind) };
+                return None;
+            };
+            let mut id = 0u32;
+            // SAFETY: both strings are live CFStrings; `id` is a valid out-parameter.
+            let rc = unsafe { IOPMAssertionCreateWithName(kind, ASSERTION_ON, name, &mut id) };
+            // SAFETY: the call copies what it keeps; each string is released once.
+            unsafe {
+                CFRelease(kind);
+                CFRelease(name);
+            }
+            if rc != 0 {
+                tracing::warn!(io_return = rc, "keep_awake_assertion_failed");
+                return None;
+            }
+            Some(Self(id))
+        }
+    }
+
+    impl Drop for Assertion {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is an assertion this process created and releases once.
+            unsafe { IOPMAssertionRelease(self.0) };
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod power {
+    pub struct Assertion;
+    impl Assertion {
+        pub fn prevent_idle_sleep() -> Option<Self> {
+            None
         }
     }
 }
@@ -564,6 +632,22 @@ pub fn branch_suffix(thread_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The assertion is held while the guard lives, without a child process whose inherited
+    /// pipes could block another thread's `Command::output`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keep_awake_holds_an_assertion_without_a_child() {
+        let guard = KeepAwake::start(true);
+        assert!(guard.0.is_some());
+        let out = std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        drop(guard);
+        assert!(KeepAwake::start(false).0.is_none());
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]

@@ -5,16 +5,14 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use fondation_auth::{AssetStore, HostIdentity};
-use fondation_protocol::{
-    CommandEnvelope, FramePayload, InteractionMode, OrchestrationCommand, PROTOCOL_VERSION,
-    RuntimeMode, WireFrame,
-};
+use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
 use fondation_providers::{
     ClaudeCliAdapter, CodexAppServerAdapter, ProviderRegistry, ReplayAdapter, default_acp_registry,
 };
 use fondation_remote::{FondationRuntime, current_rss_kb, detect_tailscale_ip_passive, serve_http};
 use fondation_store::FondationStore;
 
+mod bench;
 mod cli_daemon;
 mod connect_cmd;
 mod data_dir_lock;
@@ -108,6 +106,12 @@ enum Commands {
     Bench {
         #[arg(long, default_value_t = 10)]
         threads: usize,
+        /// Quiet seconds after the workload, for the idle CPU and memory measures
+        #[arg(long, default_value_t = 0)]
+        idle_secs: u64,
+        /// Budgets file (perf-budgets.toml): exit 1 when a measure is over its budget
+        #[arg(long)]
+        budgets: Option<PathBuf>,
     },
     /// Update this fondationd from the signed manifest of the latest GitHub Release
     Update {
@@ -969,95 +973,12 @@ async fn async_main() {
                 serde_json::to_string_pretty(&rt.diagnostics()).unwrap()
             );
         }
-        Commands::Bench { threads } => {
-            let tmp = tempfile::tempdir().expect("tempdir");
-            let b0 = Instant::now();
-            let rt = init_runtime(tmp.path(), 0);
-            let boot_ms = b0.elapsed().as_secs_f64() * 1000.0;
-            let idle_mb = current_rss_kb() as f64 / 1024.0;
-
-            rt.dispatch(CommandEnvelope {
-                idempotency_key: "bench_proj".into(),
-                command: OrchestrationCommand::CreateProject {
-                    project_id: "p_bench".into(),
-                    name: "Fondation Bench".into(),
-                    root_path: tmp.path().display().to_string(),
-                },
-            })
-            .expect("create project");
-
-            let run_start = Instant::now();
-            for i in 0..threads {
-                let tid = format!("t_{i}");
-                rt.dispatch(CommandEnvelope {
-                    idempotency_key: format!("ct_{i}"),
-                    command: OrchestrationCommand::CreateThread {
-                        thread_id: tid.clone(),
-                        project_id: "p_bench".into(),
-                        title: format!("Bench thread {i}"),
-                        provider_instance_id: "replay".into(),
-                        model_id: Some("replay-v1".into()),
-                        runtime_mode: RuntimeMode::Auto,
-                        interaction_mode: InteractionMode::Default,
-                        use_worktree: false,
-                        base_branch: None,
-                        parent_thread_id: None,
-                        link_origin: None,
-                        is_side_chat: false,
-                    },
-                })
-                .expect("create thread");
-                rt.dispatch(CommandEnvelope {
-                    idempotency_key: format!("st_{i}"),
-                    command: OrchestrationCommand::SendTurn {
-                        sender: None,
-                        model_options: None,
-                        thread_id: tid,
-                        run_id: format!("r_{i}"),
-                        text: format!("Run benchmark workload #{i} and report metrics"),
-                        attachments: vec![],
-                        model_id: None,
-                        provider_instance_id: None,
-                        runtime_mode: None,
-                        interaction_mode: None,
-                    },
-                })
-                .expect("send turn");
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-            let scale_ms = run_start.elapsed().as_secs_f64() * 1000.0;
-            let active_mb = current_rss_kb() as f64 / 1024.0;
-
-            let shell = rt.store.get_shell_snapshot(rt.descriptor()).expect("shell");
-            let json_bytes = serde_json::to_vec(&shell).unwrap().len();
-            let wire_bytes = WireFrame {
-                protocol_version: PROTOCOL_VERSION,
-                request_id: Some(1),
-                payload: FramePayload::Shell { snapshot: shell },
-            }
-            .encode()
-            .unwrap()
-            .len();
-
-            println!("=== Fondation Benchmark ===");
-            println!(
-                "  Cold start (daemon)   : {:.2} ms  (budget < 50 ms)",
-                boot_ms
-            );
-            println!(
-                "  RSS idle (0 thread)   : {:.2} MiB (budget < 15 MiB)",
-                idle_mb
-            );
-            println!(
-                "  {} active threads run : {:.2} ms | RSS: {:.2} MiB (budget < 60 MiB)",
-                threads, scale_ms, active_mb
-            );
-            println!(
-                "  Shell snapshot wire   : {} B (rmp+zstd) vs {} B (JSON) -> {:.1}% smaller",
-                wire_bytes,
-                json_bytes,
-                (1.0 - wire_bytes as f64 / json_bytes as f64) * 100.0
-            );
+        Commands::Bench {
+            threads,
+            idle_secs,
+            budgets,
+        } => {
+            std::process::exit(bench::run(threads, idle_secs, budgets.as_deref()).await);
         }
     }
 }

@@ -579,6 +579,12 @@ impl FondationStore {
         Ok(st)
     }
 
+    /// Full rebuild from SQLite that leaves the cache alone, as after a restart. For
+    /// `fondationd bench`: the hot path is [`Self::load_orchestrator_state`].
+    pub fn rebuild_orchestrator_state(&self) -> Result<OrchestratorState, StoreError> {
+        self.load_orchestrator_state_uncached()
+    }
+
     /// Full rebuild from SQLite: every project, thread and turn item is deserialized.
     fn load_orchestrator_state_uncached(&self) -> Result<OrchestratorState, StoreError> {
         let conn = self.conn.lock();

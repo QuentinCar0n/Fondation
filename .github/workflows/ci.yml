@@ -64,6 +64,25 @@ jobs:
       - name: fondationd --version
         run: cargo run --quiet --locked -p fondationd -- --version
 
+  perf-budgets:
+    name: Performance budgets (perf-budgets.toml)
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build fondationd (release)
+        run: cargo build --release --locked -p fondationd
+      # Fixed workload on a throwaway data directory: 1000 threads with one turn each, then
+      # 30 s of quiet. Exits 1 when a measure is over its budget.
+      - name: fondationd bench --budgets
+        env:
+          RUST_LOG: "off"
+        run: target/release/fondationd bench --threads 1000 --idle-secs 30 --budgets perf-budgets.toml
+      - name: Extension crates linked by fondationd (informative in phase 0)
+        run: scripts/check-core-deps.sh
+
   deps:
     name: Unused dependencies (cargo machete)
     runs-on: ubuntu-24.04

@@ -11,6 +11,7 @@ struct MobileWelcomeScreen: View {
     @Bindable var store: FondationStoreViewModel
     let onDone: () -> Void
     @State private var addEnvironment = false
+    @State private var pairIntro = false // MobilePairingIntro.swift: explains pairing, opens the scanner
     @State private var signIn = false
     @UIModeSetting private var uiMode // [ui-mode] simple: three steps, the same as on the Mac
 
@@ -40,7 +41,7 @@ struct MobileWelcomeScreen: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 36)
-                Button { addEnvironment = true } label: {
+                Button { if uiMode == .simple { pairIntro = true } else { addEnvironment = true } } label: {
                     Text(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
                         .font(.scaled(15)).underline(color: Color(red: 0x62 / 255, green: 0x61 / 255, blue: 0x68 / 255))
                         .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
@@ -60,6 +61,7 @@ struct MobileWelcomeScreen: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
+        .sheet(isPresented: $pairIntro) { MobilePairingIntro(store: store) }
         .sheet(isPresented: $signIn) { NavigationStack { MobileAccountScreen(store: store) } }
         .onChange(of: store.isConnected) { _, connected in
             if connected && !MobileWelcomeGate.forced { onDone() }

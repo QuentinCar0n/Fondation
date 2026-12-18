@@ -38,6 +38,7 @@ struct MobileSettingsDetail: View {
         case "Maintenance": MobileMaintenanceSettings(store: store).msPageChrome("Maintenance", store: store)
         case "Labs": MobileLabsSettings(store: store)
         case "About": MobileAboutSettings(store: store)
+        case "Help": MobileHelpPage(store: store) // MobileHelpSettings.swift
         case "Archive": MobileArchivedThreadsScreen(store: store).navigationTitle("Archived chats")
         case "Customize": MobileSettingsAgentsSection(store: store)
         case "Skills": MobileSkillsPage(store: store)
@@ -960,6 +961,7 @@ struct MobileAboutSettings: View {
             MSSection("Interface", footer: UIMode.toggleDetail) {
                 MSSwitch(icon: "slider.horizontal.3", label: UIMode.toggleTitle, isOn: $uiMode)
             }
+            MobileHelpSection(store: store) // MobileHelpSettings.swift
             MSSection("App") {
                 // Plan, 3.3 : Licenses, Privacy policy, Version en mode simple ; stockage, diagnostics et
                 // Labs en mode avancé (Data & storage les reprend aussi).

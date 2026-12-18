@@ -716,6 +716,13 @@ public final class FondationStoreViewModel {
                     if settled { $0.settled = true }
                 }
                 await noteArchiveEvent(evType, ev)
+            case "thread_truncated":
+                // A checkpoint revert made elsewhere (another device, an agent): the cut items go
+                // now, and the reload cannot bring them back as "newer" stream items.
+                if let tid = ev["thread_id"] as? String, let from = (ev["from_ordinal"] as? NSNumber)?.uint64Value {
+                    applyTruncation(threadId: tid, from: from)
+                    if tid == selectedThreadId || tid == sideChatThreadId { requestRefresh { $0.thread = true; $0.diff = true } }
+                }
             case "turn_item_upserted":
                 // A finished command shows all of its output at once, not at the next flush.
                 if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
@@ -1333,17 +1340,9 @@ public final class FondationStoreViewModel {
             // A refused or lost revert must not look done: the files were not restored.
             reportActionFailure("Couldn't restore the checkpoint", status: status, body: data, envelope: nil)
         } else if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let from = (obj["truncated_from"] as? NSNumber)?.uint64Value,
-                  let page = currentPage, page.thread.id == threadId {
+                  let from = (obj["truncated_from"] as? NSNumber)?.uint64Value {
             // Drop the reverted turns at once, before the reload from the daemon.
-            let kept = page.items.filter { $0.ordinal < from }
-            currentPage = TimelinePage(
-                thread: page.thread,
-                items: kept,
-                hasEarlier: page.hasEarlier,
-                gapBeforeOrdinal: page.gapBeforeOrdinal,
-                totalItems: page.totalItems - min(page.totalItems, UInt64(page.items.count - kept.count))
-            )
+            applyTruncation(threadId: threadId, from: from)
         }
         await loadThread(threadId, includeDiff: true, select: false)
     }

@@ -258,7 +258,9 @@ pub fn signing_key_from_b64(secret_b64: &str) -> Result<SigningKey, String> {
 }
 
 pub fn generate_signing_key() -> SigningKey {
-    SigningKey::generate(&mut rand::rngs::OsRng)
+    let mut seed = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut seed);
+    SigningKey::from_bytes(&seed)
 }
 
 pub fn secret_to_b64(key: &SigningKey) -> String {

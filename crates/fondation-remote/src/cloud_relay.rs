@@ -1283,8 +1283,8 @@ impl FrameRouter {
         let prologue = format!("fondation-relay/1\n{}\n{dev}", host_id_of(&self.rt));
         let hs = snow::Builder::new(NOISE_PARAMS.parse().expect("noise params"))
             .local_private_key(&self.st.noise_private)
-            .prologue(prologue.as_bytes())
-            .build_responder();
+            .and_then(|b| b.prologue(prologue.as_bytes()))
+            .and_then(|b| b.build_responder());
         let Ok(hs) = hs else { return };
         let channel = Arc::new(Channel {
             id: ch,

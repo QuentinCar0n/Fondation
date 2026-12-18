@@ -112,8 +112,11 @@ async fn approved_device_streams_through_noise_and_unknown_key_is_refused() {
     let prologue = format!("fondation-relay/1\n{}\n{}", host_id_of(&rt), dev.id());
     let mut init = snow::Builder::new(NOISE_PARAMS.parse().unwrap())
         .local_private_key(&dev.noise_priv)
+        .unwrap()
         .remote_public_key(&st.noise_public)
+        .unwrap()
         .prologue(prologue.as_bytes())
+        .unwrap()
         .build_initiator()
         .unwrap();
     let mut m1 = vec![0u8; 256];
@@ -171,8 +174,11 @@ async fn approved_device_streams_through_noise_and_unknown_key_is_refused() {
     let prologue = format!("fondation-relay/1\n{}\n{}", host_id_of(&rt), dev.id());
     let mut bad = snow::Builder::new(NOISE_PARAMS.parse().unwrap())
         .local_private_key(&rogue.noise_priv)
+        .unwrap()
         .remote_public_key(&st.noise_public)
+        .unwrap()
         .prologue(prologue.as_bytes())
+        .unwrap()
         .build_initiator()
         .unwrap();
     let mut m1 = vec![0u8; 256];
@@ -211,8 +217,11 @@ async fn verified_account_device_needs_no_machine_approval() {
             let prologue = format!("fondation-relay/1\n{}\n{}", host_id_of(&rt), dev_id);
             let mut init = snow::Builder::new(NOISE_PARAMS.parse().unwrap())
                 .local_private_key(&priv_key)
+                .unwrap()
                 .remote_public_key(&st.noise_public)
+                .unwrap()
                 .prologue(prologue.as_bytes())
+                .unwrap()
                 .build_initiator()
                 .unwrap();
             let mut m1 = vec![0u8; 256];
@@ -283,14 +292,19 @@ fn noise_vector_for_swift() {
     let rs_pub = hex_to_vec("5dfedd3b6bd47f6fa28ee15d969d5bb0ea53774d488bdaf9df1c6e0124b3ef22");
     let mut ini = snow::Builder::new(params.clone())
         .local_private_key(&[1u8; 32])
+        .unwrap()
         .remote_public_key(&rs_pub)
+        .unwrap()
         .prologue(prologue)
+        .unwrap()
         .fixed_ephemeral_key_for_testing_only(&[2u8; 32])
         .build_initiator()
         .unwrap();
     let mut res = snow::Builder::new(params)
         .local_private_key(&[3u8; 32])
+        .unwrap()
         .prologue(prologue)
+        .unwrap()
         .fixed_ephemeral_key_for_testing_only(&[4u8; 32])
         .build_responder()
         .unwrap();

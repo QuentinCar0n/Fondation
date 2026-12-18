@@ -208,7 +208,8 @@ impl MemoryIndex {
         let top = searcher
             .search(
                 &q,
-                &TopDocs::with_limit(if project.is_some() { want * 5 } else { want }),
+                &TopDocs::with_limit(if project.is_some() { want * 5 } else { want })
+                    .order_by_score(),
             )
             .map_err(|e| e.to_string())?;
         let mut snippets =

@@ -39,11 +39,11 @@ chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 blake3 = "1"
-ed25519-dalek = { version = "2", features = ["rand_core"] }
+ed25519-dalek = "3"
 rand = "0.8"
 base64 = "0.22"
-rusqlite = { version = "0.32", features = ["bundled", "modern_sqlite"] }
-tantivy = "0.22"
+rusqlite = { version = "0.44", features = ["bundled", "modern_sqlite"] }
+tantivy = "0.27"
 axum = { version = "0.8", features = ["ws", "macros"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace", "compression-gzip"] }
@@ -51,7 +51,7 @@ futures-util = "0.3"
 tokio-tungstenite = "0.26"
 portable-pty = "0.9"
 vte = "0.15"
-gix = { version = "0.70", default-features = false, features = ["status", "worktree-mutation", "blob-diff", "revision"] }
+gix = { version = "0.91", default-features = false, features = ["sha1", "status", "worktree-mutation", "blob-diff", "revision"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 clap = { version = "4", features = ["derive"] }
 async-trait = "0.1"

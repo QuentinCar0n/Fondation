@@ -16,7 +16,7 @@ fn key(seed: u8) -> SigningKey {
 }
 
 fn pub_b64(k: &SigningKey) -> String {
-    URL_SAFE_NO_PAD.encode(k.verifying_key().to_encoded_point(false).as_bytes())
+    URL_SAFE_NO_PAD.encode(k.verifying_key().to_sec1_point(false).as_bytes())
 }
 
 fn sign_b64(k: &SigningKey, message: &str) -> String {

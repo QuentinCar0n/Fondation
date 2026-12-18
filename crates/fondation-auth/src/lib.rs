@@ -9,6 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use fondation_protocol::{AssetRef, AuthScope};
 use parking_lot::Mutex;
+use rand::RngCore;
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -73,7 +74,10 @@ impl HostIdentity {
                 signing_key: SigningKey::from_bytes(&arr),
             });
         }
-        let signing_key = SigningKey::generate(&mut OsRng);
+        // 32 bytes of the OS generator, as ed25519-dalek's own `generate` does.
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        let signing_key = SigningKey::from_bytes(&seed);
         let environment_id = format!("env_{}", uuid::Uuid::now_v7().simple());
         let stored = StoredIdentity {
             environment_id: environment_id.clone(),

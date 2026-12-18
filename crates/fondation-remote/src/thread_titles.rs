@@ -505,7 +505,8 @@ pub async fn auto_title(
         .load_orchestrator_state()
         .ok()?
         .threads
-        .remove(&thread_id)?;
+        .get(&thread_id)
+        .cloned()?;
     let seed_title = thread.title.clone();
     if is_user_renamed(&rt, &thread_id) {
         return None;
@@ -531,7 +532,8 @@ pub async fn auto_title(
         .load_orchestrator_state()
         .ok()?
         .threads
-        .remove(&thread_id)?;
+        .get(&thread_id)
+        .cloned()?;
     if current.title != seed_title || is_user_renamed(&rt, &thread_id) || current.title == title {
         return None;
     }

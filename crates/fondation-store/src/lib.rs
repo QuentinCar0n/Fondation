@@ -2,12 +2,14 @@ mod bot_team;
 pub mod bots;
 pub mod migrations;
 pub mod queue_ops;
+mod state_cache;
 mod state_index;
 pub mod thread_archive;
 pub mod usage;
 pub mod usage_ledger;
 
 pub use bot_team::BotChainLink;
+use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
 
@@ -216,10 +218,10 @@ pub struct FondationStore {
     db_path: PathBuf,
     conn: Mutex<Connection>,
     search: Arc<Mutex<SearchEngine>>,
-    /// Last `load_orchestrator_state()` result, kept exact by `commit_decision` for the hot
-    /// events (items, thread/project upserts) and dropped (`None`) for anything else.
-    /// Lock order: `state_cache` before `conn`.
-    state_cache: Mutex<Option<OrchestratorState>>,
+    /// Last `load_orchestrator_state()` result, shared with readers (PERF2), kept exact by
+    /// `commit_decision` for the hot events (items, thread/project upserts) and dropped
+    /// (`None`) for anything else. Lock order: `state_cache` before `conn`.
+    state_cache: Mutex<Option<Arc<OrchestratorState>>>,
 }
 
 struct SearchEngine {
@@ -588,13 +590,15 @@ impl FondationStore {
         .map_err(Into::into)
     }
 
-    pub fn load_orchestrator_state(&self) -> Result<OrchestratorState, StoreError> {
+    /// The orchestrator state, shared (PERF2: a pointer copy, not a copy of every thread). A
+    /// caller that edits its copy takes one with `Arc::unwrap_or_clone`.
+    pub fn load_orchestrator_state(&self) -> Result<Arc<OrchestratorState>, StoreError> {
         let mut cache = self.state_cache.lock();
         if let Some(st) = cache.as_ref() {
-            return Ok(st.clone());
+            return Ok(Arc::clone(st));
         }
-        let st = self.load_orchestrator_state_uncached()?;
-        *cache = Some(st.clone());
+        let st = Arc::new(self.load_orchestrator_state_uncached()?);
+        *cache = Some(Arc::clone(&st));
         Ok(st)
     }
 
@@ -1110,7 +1114,7 @@ impl FondationStore {
         if delta.invalidate {
             *cache = None;
         } else if let Some(st) = cache.as_mut()
-            && delta.apply(st, &conn).is_err()
+            && delta.apply(Arc::make_mut(st), &conn).is_err()
         {
             *cache = None;
         }
@@ -2286,88 +2290,6 @@ fn migrate_events_item_id(conn: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// What one `commit_decision` changed in the orchestrator state, applied to the cache
-/// after the transaction commits.
-#[derive(Default)]
-struct StateDelta {
-    projects_upserted: Vec<Project>,
-    projects_deleted: Vec<String>,
-    threads_upserted: Vec<ThreadSummary>,
-    plans: Vec<TurnItem>,
-    item_threads: HashSet<String>,
-    /// Last checkpoint per thread and request cards (C5: applied in place).
-    checkpoints: Vec<(String, String)>,
-    requests: Vec<TurnItem>,
-    /// Queue rows added and removed (B17: kept in the cache instead of a full rebuild).
-    queued: Vec<(String, QueuedTurn, bool)>,
-    popped: Vec<(String, String)>,
-    /// Threads whose run state names a run `thread_runs` did not know (B7).
-    runs: Vec<ThreadSummary>,
-    invalidate: bool,
-}
-
-impl StateDelta {
-    fn apply(self, st: &mut OrchestratorState, conn: &Connection) -> Result<(), StoreError> {
-        for p in self.projects_upserted {
-            st.projects.insert(p.id.clone(), p);
-        }
-        for id in self.projects_deleted {
-            st.projects.remove(&id);
-        }
-        for t in self.threads_upserted {
-            st.threads.insert(t.id.clone(), t);
-        }
-        for t in &self.runs {
-            fondation_orchestrator::note_thread_run(&mut st.thread_runs, t);
-        }
-        for item in self.plans {
-            st.plan_items.insert(item.id.clone(), item);
-        }
-        for (tid, cp) in self.checkpoints {
-            st.last_checkpoint_id.insert(tid, cp);
-        }
-        for item in self.requests {
-            if let Some((request_id, open)) = request_state(&item.kind) {
-                let request_id = request_id.to_string();
-                if open {
-                    st.open_requests.insert(request_id, item);
-                } else {
-                    st.open_requests.remove(&request_id);
-                }
-            }
-        }
-        for (tid, q, front) in self.queued {
-            let list = st.queued_turns.entry(tid).or_default();
-            if front {
-                list.insert(0, q);
-            } else {
-                list.push(q);
-            }
-        }
-        for (tid, run_id) in self.popped {
-            if let Some(list) = st.queued_turns.get_mut(&tid) {
-                list.retain(|q| q.run_id != run_id);
-                if list.is_empty() {
-                    st.queued_turns.remove(&tid);
-                }
-            }
-        }
-        // Exact `MAX(ordinal) + 1` (an upsert of an existing id keeps its first ordinal).
-        for tid in self.item_threads {
-            let max: Option<i64> = conn.query_row(
-                "SELECT MAX(ordinal) FROM proj_turn_items WHERE thread_id = ?1",
-                params![tid],
-                |r| r.get(0),
-            )?;
-            match max {
-                Some(m) => st.next_ordinal.insert(tid, (m as u64) + 1),
-                None => st.next_ordinal.remove(&tid),
-            };
-        }
-        Ok(())
-    }
-}
-
 impl Drop for FondationStore {
     fn drop(&mut self) {
         let _ = self.search.lock().flush();
@@ -2625,7 +2547,7 @@ mod tests {
 
     /// Thread `t1` : 1 ThreadCreated, 2 user "alpha", 3 assistant, 4 checkpoint cp_a,
     /// 5 user "bravo", 6 assistant "zulu", 7 checkpoint cp_b.
-    fn seeded_store(dir: &Path) -> FondationStore {
+    pub(crate) fn seeded_store(dir: &Path) -> FondationStore {
         let store = FondationStore::open(dir).unwrap();
         for (k, cmd) in [
             (
@@ -3011,7 +2933,11 @@ mod tests {
         }
     }
 
-    fn upsert(store: &FondationStore, key: &str, it: TurnItem) -> Vec<(u64, DomainEvent)> {
+    pub(crate) fn upsert(
+        store: &FondationStore,
+        key: &str,
+        it: TurnItem,
+    ) -> Vec<(u64, DomainEvent)> {
         let d = Decision {
             events: vec![DomainEvent::TurnItemUpserted(it)],
             effects: vec![],

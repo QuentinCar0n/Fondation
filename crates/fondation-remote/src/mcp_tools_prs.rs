@@ -1261,10 +1261,11 @@ pub(crate) mod watch {
         if entries.is_empty() {
             return false;
         }
-        let threads = match rt.store.load_orchestrator_state() {
-            Ok(st) => st.threads,
+        let state = match rt.store.load_orchestrator_state() {
+            Ok(st) => st,
             Err(_) => return true,
         };
+        let threads = &state.threads;
         for (key, mut e) in entries {
             // Gone thread, or "Stop watching" in the apps: the watch ends.
             if !threads.contains_key(&e.thread_id) || !flag_on(rt, &e.thread_id, &e.url) {

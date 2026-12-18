@@ -769,7 +769,6 @@ struct MobileShellView: View {
                     HStack(spacing: 2) {
                         MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) },
                                               showProjectAndEnvironment: false)
-                        permissionsMenu
                     }
                     .padding(.horizontal, 12)
                 }
@@ -830,12 +829,6 @@ struct MobileShellView: View {
             // T3 NewTaskDraftScreen : Project / Current checkout ou New worktree / Branch (MobileThreadDraftContext.swift).
             MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) })
                 .frame(width: colWidth, alignment: .leading)
-            HStack {
-                Spacer()
-                permissionsMenu
-            }
-            .frame(width: max(0, colWidth - 16))
-            .padding(.top, 8)
             systemBanners.frame(width: colWidth).padding(.top, 8)
             Spacer()
             Spacer().frame(height: 120)
@@ -860,26 +853,6 @@ struct MobileShellView: View {
         case "full_access": return "Full access"
         default: return "Auto"
         }
-    }
-
-    private var permissionsMenu: some View {
-        Menu {
-            Picker("Permissions", selection: $permission) {
-                Text("Supervised").tag("supervised")
-                Text("Auto-accept edits").tag("auto_accept_edits")
-                Text("Full access").tag("full_access")
-            }
-        } label: {
-            HStack(spacing: 6) {
-                T3Icon(name: .shieldOff, size: 14, color: T3.fgMuted(scheme))
-                Text(permissionLabel).font(.system(size: 14))
-            }
-            .foregroundStyle(T3.fgMuted(scheme))
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-        }
-        .accessibilityLabel("Permissions: \(permissionLabel)")
-        .e2eMarker("fd.composer.mode", value: MobileE2E.modeValue(permission)) // E2E contract
     }
 
     // MARK: - Composer T3
@@ -1204,6 +1177,8 @@ struct MobileShellView: View {
             HStack(spacing: isPad ? 8 : 0) {
                 // plateau "Add to message" (MobileAttachmentTray.swift)
                 MobileComposerAttachControl(actions: trayActions, open: $showAttachTray, isPad: isPad)
+                // THR-3: permission mode always visible, left of the model (MobilePermissionChip.swift).
+                if !isPad { MobilePermissionChip(permission: $permission, showsTitle: false) }
                 // iPhone : logo du fournisseur et pastille du compte à portée du pouce, juste après le +.
                 if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
                 Spacer(minLength: 4)
@@ -1211,7 +1186,10 @@ struct MobileShellView: View {
                     AnyView(MobileScreensThreadPreviewControls(store: store, threadId: tid, inline: true))
                 }
                 if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
-                if isPad { modelChip }
+                if isPad {
+                    MobilePermissionChip(permission: $permission, showsTitle: true)
+                    modelChip
+                }
                 MobileComposerVoiceControl(
                     store: store, dictation: dictation, isPad: isPad,
                     rawAudioMic: W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording,

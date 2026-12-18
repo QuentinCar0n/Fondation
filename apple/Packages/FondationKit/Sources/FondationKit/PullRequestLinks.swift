@@ -67,3 +67,18 @@ public enum ProactivePanels {
         return (paths.count, lines)
     }
 }
+
+/// "Open subagents and side chats in" (Mac Settings > Chat, key `pref.chat.openSubagentsIn`): where a
+/// click on a subagent or side chat of the open thread shows it. ⌘-click always opens the main view.
+public enum ChildThreadPlacement: Equatable, Sendable {
+    case mainView, subagentsPanel, sideChatPanel
+
+    public static let key = "pref.chat.openSubagentsIn"
+
+    /// `isChild`: the thread is a subagent or side chat of the open thread (others always open in the
+    /// main view). `isSideChat`: it is a side chat.
+    public static func placement(stored: String?, isChild: Bool, isSideChat: Bool, commandHeld: Bool) -> Self {
+        guard isChild, !commandHeld, (stored ?? "panel") == "panel" else { return .mainView }
+        return isSideChat ? .sideChatPanel : .subagentsPanel
+    }
+}

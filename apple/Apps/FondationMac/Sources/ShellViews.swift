@@ -392,7 +392,7 @@ struct ThreadBannerStack: View {
 
     /// "at 3:45 PM" aujourd'hui, sinon "Dec 13 at 3:45 PM".
     static func resetTime(_ d: Date) -> String {
-        let time = d.formatted(date: .omitted, time: .shortened)
+        let time = TimestampFormat.current.time(d)
         if Calendar.current.isDateInToday(d) { return "at \(time)" }
         return "\(d.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }

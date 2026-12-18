@@ -8,6 +8,13 @@ import SwiftUI
 //   "Stop subagent", "Stop entire workflow", fil en lecture seule.
 // Le groupe workflow de Fondation est `groupName` du fil enfant (posé par le moteur de workflows).
 
+/// Subagent the panel should open, set by a click on a subagent card in the thread.
+@MainActor @Observable
+final class SubagentPanelRoute {
+    static let shared = SubagentPanelRoute()
+    var pendingId: String?
+}
+
 struct SubagentsPanelView: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -64,6 +71,13 @@ struct SubagentsPanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(T3.canvas(scheme))
+        // A subagent card clicked in the thread opens here (Settings > Chat > Open subagents in).
+        .onChange(of: SubagentPanelRoute.shared.pendingId, initial: true) { _, id in
+            guard let id else { return }
+            SubagentPanelRoute.shared.pendingId = nil
+            page = nil
+            openId = id
+        }
     }
 
     // MARK: Liste

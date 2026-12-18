@@ -106,3 +106,99 @@ struct PullRequestLinksTests {
         #expect(c.files == 1 && c.lines == 13)
     }
 }
+
+/// "Open subagents and side chats in" (ChildThreadPlacement).
+struct ChildThreadPlacementTests {
+    @Test func panelIsTheDefaultForChildren() {
+        #expect(ChildThreadPlacement.placement(stored: nil, isChild: true, isSideChat: false, commandHeld: false) == .subagentsPanel)
+        #expect(ChildThreadPlacement.placement(stored: "panel", isChild: true, isSideChat: true, commandHeld: false) == .sideChatPanel)
+    }
+
+    @Test func mainViewForOtherThreadsCommandClickOrTheMainChoice() {
+        #expect(ChildThreadPlacement.placement(stored: "panel", isChild: false, isSideChat: false, commandHeld: false) == .mainView)
+        #expect(ChildThreadPlacement.placement(stored: "panel", isChild: true, isSideChat: false, commandHeld: true) == .mainView)
+        #expect(ChildThreadPlacement.placement(stored: "main", isChild: true, isSideChat: true, commandHeld: false) == .mainView)
+    }
+}
+
+/// "Time format" (TimestampFormat.swift).
+struct TimestampFormatTests {
+    static let us = Locale(identifier: "en_US")
+    static let utc = TimeZone(identifier: "UTC")!
+    /// 2026-12-14 14:05:09 UTC, a Monday.
+    static let date = Date(timeIntervalSince1970: 1_797_257_109)
+
+    @Test func forcedClocksIgnoreTheLocale() {
+        #expect(TimestampFormat.twelveHour.time(Self.date, locale: Self.us, timeZone: Self.utc) == "2:05\u{202F}PM")
+        #expect(TimestampFormat.twentyFourHour.time(Self.date, locale: Self.us, timeZone: Self.utc) == "14:05")
+        #expect(TimestampFormat.twentyFourHour.weekdayTime(Self.date, locale: Self.us, timeZone: Self.utc) == "Mon 14:05")
+        #expect(TimestampFormat.twelveHour.time(Self.date, locale: Locale(identifier: "fr_FR"), timeZone: Self.utc).contains("2:05"))
+    }
+
+    @Test func localeFollowsTheLocaleClock() {
+        #expect(TimestampFormat.locale.time(Self.date, locale: Self.us, timeZone: Self.utc) == "2:05\u{202F}PM")
+        #expect(TimestampFormat.locale.time(Self.date, locale: Locale(identifier: "fr_FR"), timeZone: Self.utc) == "14:05")
+        #expect(TimestampFormat(stored: nil) == .locale)
+        #expect(TimestampFormat(stored: "24h") == .twentyFourHour)
+    }
+}
+
+/// Screen reader announcements and window title (ScreenReaderStatus.swift).
+struct ScreenReaderStatusTests {
+    typealias I = TimelineDisplayPrefsTests
+
+    @Test func statusAndTitle() {
+        #expect(ScreenReaderStatus.status(runKind: "running", pendingApprovals: 1, pendingRequestKind: nil) == "Needs approval")
+        #expect(ScreenReaderStatus.status(runKind: "awaiting_input", pendingApprovals: 0, pendingRequestKind: nil) == "Needs input")
+        #expect(ScreenReaderStatus.status(runKind: "completed", pendingApprovals: 0, pendingRequestKind: nil) == nil)
+        #expect(ScreenReaderStatus.windowTitle(status: "Needs approval", threadTitle: "Fix login") == "Needs approval - Fix login")
+        #expect(ScreenReaderStatus.windowTitle(status: nil, threadTitle: "Fix login") == "Fix login")
+    }
+
+    @Test func statusModeSaysOnlyTransitions() {
+        let s = ScreenReaderStatus.announcements(oldStatus: nil, newStatus: "Working", oldItems: [], newItems: [], mode: .status)
+        #expect(s == ["Agent started"])
+        let end = ScreenReaderStatus.announcements(oldStatus: "Working", newStatus: nil, oldItems: [], newItems: I.items, mode: .status)
+        #expect(end == ["Agent finished"])
+        #expect(ScreenReaderStatus.announcements(oldStatus: nil, newStatus: "Working", oldItems: [], newItems: [], mode: .off).isEmpty)
+    }
+
+    @Test func messagesAndStepsFollowTheMode() {
+        let old = Array(I.items.prefix(1))
+        let messages = ScreenReaderStatus.announcements(oldStatus: "Working", newStatus: "Working", oldItems: old, newItems: I.items, mode: .statusAndMessages)
+        #expect(messages == ["Looking", "Done"])
+        let all = ScreenReaderStatus.announcements(oldStatus: "Working", newStatus: "Working", oldItems: old, newItems: I.items, mode: .everything)
+        #expect(all == ["Ran ls", "Ran make", "Looking", "Edited a.swift", "Done"])
+    }
+}
+
+/// Mac text size and fonts (AppFonts.swift).
+struct AppFontsTests {
+    static func defaults(_ values: [String: Any]) -> UserDefaults {
+        let d = UserDefaults(suiteName: "AppFontsTests.\(UUID().uuidString)")!
+        for (k, v) in values { d.set(v, forKey: k) }
+        return d
+    }
+
+    @Test func unsetKeysKeepEachViewsDefault() {
+        let f = AppFonts.load(Self.defaults([:]))
+        #expect(f.textScale == 1)
+        #expect(f.codeSize(11.5) == 11.5)
+        #expect(f.terminal.family.isEmpty && f.terminal.size == 12)
+    }
+
+    @Test func textAndCodeSizesScale() {
+        let f = AppFonts.load(Self.defaults([AppFonts.textSizeKey: 20, AppFonts.codeSizeKey: 15, AppFonts.monoFamilyKey: "Menlo"]))
+        #expect(f.textScale == 1.25)
+        #expect(f.codeSize(13) == 15)
+        #expect(f.terminal.family == "Menlo" && f.terminal.size == 14)
+    }
+
+    @Test func separateFontsGiveTheTerminalItsOwnFont() {
+        let f = AppFonts.load(Self.defaults([AppFonts.separateKey: true, AppFonts.monoFamilyKey: "Menlo",
+                                             AppFonts.terminalSizeKey: 16]))
+        #expect(f.terminal.family == "Menlo" && f.terminal.size == 16)
+        let g = AppFonts.load(Self.defaults([AppFonts.separateKey: true, AppFonts.terminalFamilyKey: "Courier"]))
+        #expect(g.terminal.family == "Courier" && g.terminal.size == 12)
+    }
+}

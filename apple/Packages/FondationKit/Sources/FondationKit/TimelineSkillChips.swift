@@ -47,6 +47,7 @@ struct SkillMentionMessageText: View {
     let lineLimit: Int?
     let color: Color
     let onViewInstructions: (String) -> Void
+    @Environment(\.appFonts) private var appFonts
 
     private var ranges: [(Range<String.Index>, String)] {
         SkillMentionText.ranges(in: text, skills: Set(skills.map(\.name)))
@@ -56,7 +57,7 @@ struct SkillMentionMessageText: View {
         let r = ranges
         if r.isEmpty {
             Text(text)
-                .font(.system(size: 14))
+                .font(appFonts.text(14))
                 .foregroundStyle(color)
                 .lineLimit(lineLimit)
                 .textSelection(.enabled)
@@ -67,7 +68,7 @@ struct SkillMentionMessageText: View {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, token in
                             switch token {
                             case .word(let w):
-                                Text(w).font(.system(size: 14)).foregroundStyle(color)
+                                Text(w).font(appFonts.text(14)).foregroundStyle(color)
                             case .skill(let name):
                                 SkillMentionChip(skill: skills.first { $0.name == name }, name: name,
                                                  onViewInstructions: onViewInstructions)

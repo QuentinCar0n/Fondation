@@ -183,7 +183,7 @@ struct ActivityMetaLine: View {
             if showAuthor { dot; Text(author) }
             dot
             Text(activityRelative(updatedAt))
-                .help(activityDate(updatedAt).formatted(date: .abbreviated, time: .shortened))
+                .help(TimestampFormat.current.dayTime(activityDate(updatedAt)))
             if shown >= 0, !labels.isEmpty {
                 ActivityLabelStrip(labels: labels, maxShown: shown).padding(.leading, 4)
             }

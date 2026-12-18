@@ -80,6 +80,7 @@ struct FondationMacApp: App {
         // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
         WindowGroup("Fondation", id: BotsRouter.mainWindowId) {
             FondationMacRootView(store: store, supervisor: supervisor, voice: voice)
+                .modifier(AppFontsRoot()) // Settings > Appearance: text size and fonts (AppFontsRoot.swift)
                 .frame(minWidth: 1120, minHeight: 700)
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
                 .task {
@@ -193,6 +194,7 @@ struct FondationMacApp: App {
 
 struct FondationMacRootView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appFonts) private var appFonts
     @Environment(\.openWindow) private var openWindow
     @Bindable var store: FondationStoreViewModel
     let supervisor: DaemonSupervisor
@@ -624,6 +626,7 @@ struct FondationMacRootView: View {
         }
         // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
         .modifier(ProactivePanelOpener(store: store) { open($0) })
+        .modifier(ScreenReaderSupport(store: store)) // Settings > Chat > Screen reader
         .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
@@ -2407,6 +2410,7 @@ struct FondationMacRootView: View {
         let store = store
         return v
             .environment(\.colorScheme, scheme)
+            .environment(\.appFonts, appFonts)
             .tint(T3.accent(scheme))
             .environment(\.timelineContext, TimelineContext(page: page))
             .environment(\.timelineBotApprovalItem, page == nil ? nil : botApprovalItem)
@@ -2454,6 +2458,7 @@ struct FondationMacRootView: View {
         key.combine(TimelineDebug.workingRunId(page))
         key.combine(store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
         key.combine(toolCallsInChat)
+        key.combine(appFonts)
         model.contextKey = key.finalize()
 
         if page.hasEarlier, let gap = page.gapBeforeOrdinal {
@@ -2712,6 +2717,18 @@ struct FondationMacRootView: View {
         .equatable()
     }
 
+    /// Settings > Chat > "Open subagents and side chats in" (`Pref.openSubagentsIn`): a subagent or side
+    /// chat of the open thread shows in the right panel; ⌘-click and other threads open in the main view.
+    private func openChildThread(_ id: String) {
+        let child = childThreads.first { $0.id == id }
+        switch ChildThreadPlacement.placement(stored: UserDefaults.standard.string(forKey: Pref.openSubagentsIn), isChild: child != nil,
+                                              isSideChat: child?.isSideChat == true, commandHeld: NSEvent.modifierFlags.contains(.command)) {
+        case .mainView: Task { await store.loadThread(id) }
+        case .sideChatPanel: Task { await store.loadSideChat(id) }; open(.sideChat)
+        case .subagentsPanel: SubagentPanelRoute.shared.pendingId = id; open(.subagents)
+        }
+    }
+
     private func turnCallbacks(threadId: String) -> TurnItemCallbacks {
         TurnItemCallbacks(
                 onApprove: { reqId, mode, fb in Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) } },
@@ -2719,7 +2736,7 @@ struct FondationMacRootView: View {
                 onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
                 onApprovePlan: { itemId, approved, fb in Task { await store.approvePlan(itemId: itemId, approved: approved, feedback: fb) } },
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
-                onOpenChildThread: { cid in Task { await store.loadThread(cid) } },
+                onOpenChildThread: { cid in openChildThread(cid) },
                 onOpenDiffFile: { _ in open(.diff) },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
                 onSpeakText: { txt in voice.speak(txt) },
@@ -2770,7 +2787,7 @@ struct FondationMacRootView: View {
 
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(appFonts.prompt(14))
                 .lineSpacing(5.75)
                 .foregroundStyle(T3.fg(scheme))
                 .lineLimit(1...8)

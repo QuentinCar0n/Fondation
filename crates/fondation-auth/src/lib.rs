@@ -182,6 +182,16 @@ impl TicketStore {
         ticket
     }
 
+    /// The ticket's session without redeeming it (a pairing link waiting for approval on the Mac).
+    pub fn peek(&self, ticket: &str) -> Result<WsTicketSession, AuthError> {
+        let map = self.tickets.lock();
+        let entry = map.get(ticket).ok_or(AuthError::InvalidTicket)?;
+        if entry.expires_at_secs < now_secs() {
+            return Err(AuthError::InvalidTicket);
+        }
+        Ok(entry.clone())
+    }
+
     pub fn redeem(&self, ticket: &str) -> Result<WsTicketSession, AuthError> {
         let mut map = self.tickets.lock();
         let entry = map.remove(ticket).ok_or(AuthError::InvalidTicket)?;

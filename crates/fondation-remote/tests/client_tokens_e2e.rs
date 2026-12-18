@@ -421,3 +421,58 @@ async fn websocket_keeps_the_client_grant_and_closes_on_revoke() {
     .expect("closed in time");
     assert_eq!(closed, Some(1008));
 }
+
+async fn exchange_waiting(addr: SocketAddr, secret: &str, request_id: &str) -> (u16, Value) {
+    call(
+        addr,
+        "POST",
+        "/api/pair/exchange",
+        &[],
+        Some(json!({ "secret": secret, "request_id": request_id })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn exchange_waits_for_approval_when_required() {
+    let (addr, rt, dir) = spawn().await;
+    let mut settings = rt.store.get_settings().unwrap();
+    settings.require_device_approval = true;
+    rt.store.save_settings(&settings, 0).unwrap();
+    let api_token = std::fs::read_to_string(dir.path().join("api-token")).unwrap();
+    let auth = bearer(api_token.trim());
+    let mac = [("Authorization", auth.as_str())];
+
+    // Pending: the ticket is kept, a device request carries the code the device shows.
+    let secret = link(addr, "all", "phone").await;
+    let (c, v) = exchange(addr, &secret, &[]).await;
+    assert_eq!(c, 202, "{v}");
+    let id = v["request_id"].as_str().unwrap().to_string();
+    assert_eq!(v["verification_code"].as_str().unwrap().len(), 6, "{v}");
+    let (c, v) = exchange_waiting(addr, &secret, &id).await;
+    assert_eq!(c, 202, "{v}");
+    // The request only releases the ticket it was filed for.
+    let other = link(addr, "all", "other").await;
+    let (c, _) = exchange_waiting(addr, &other, &id).await;
+    assert_eq!(c, 202, "a new request, not this one");
+
+    let path = format!("/api/pair/requests/{id}/approve");
+    let (c, v) = call(addr, "POST", &path, &mac, None).await;
+    assert_eq!(c, 200, "{v}");
+    let (c, v) = exchange_waiting(addr, &secret, &id).await;
+    assert_eq!(c, 200, "{v}");
+    assert!(v["token"].as_str().unwrap().starts_with("fct_"));
+    // Redeemed once.
+    let (c, _) = exchange_waiting(addr, &secret, &id).await;
+    assert_eq!(c, 401);
+
+    // Denied on the Mac: 403 and no token.
+    let secret = link(addr, "all", "denied").await;
+    let (_, v) = exchange(addr, &secret, &[]).await;
+    let id = v["request_id"].as_str().unwrap().to_string();
+    let path = format!("/api/pair/requests/{id}/deny");
+    let (c, _) = call(addr, "POST", &path, &mac, None).await;
+    assert_eq!(c, 200);
+    let (c, v) = exchange_waiting(addr, &secret, &id).await;
+    assert_eq!(c, 403, "{v}");
+}

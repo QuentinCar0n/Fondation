@@ -89,7 +89,9 @@ struct DictationSessionTakesTests {
 
     /// Signal synthétique au-dessus du seuil : `heard` vrai à chaque prise, une source neuve par prise,
     /// démarrée une fois et arrêtée.
-    @Test func sineIsHeardOnThreeConsecutiveTakes() async throws {
+    // GitHub's macOS runners have no on-device speech model: the take ends with no-speech there.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil, "needs on-device speech recognition"))
+    func sineIsHeardOnThreeConsecutiveTakes() async throws {
         let sources = Sources { .sine(seconds: 1.5) }
         let session = DictationSession(hardware: hardware(sources, speech: true))
         for i in 1...3 {

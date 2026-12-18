@@ -44,6 +44,8 @@ jobs:
         run: scripts/check-file-size.sh
       - name: Debug-only test hooks stay out of Release (scripts/check-debug-hooks.sh)
         run: scripts/check-debug-hooks.sh
+      - name: Daemon requests go through DaemonClient (scripts/check-daemon-http.sh)
+        run: scripts/check-daemon-http.sh
       - name: actionlint
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) 1.7.7

@@ -1,0 +1,25 @@
+id: D1
+title: Diff après un tour, même contenu Mac et iPhone, fichiers non suivis inclus
+persona: P2
+lane: [quick, nightly]
+steps:
+  - daemon: { create_thread: { title: "D1 diff", worktree: true } }
+  - wait: { daemon: "!!thread.worktree_path", timeout_ms: 10000 }
+  - write: { path: "calc.py", content: "def add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b\n" }
+  - write: { path: "CHANGES.md", content: "- fix sub\n" }
+  - daemon: { send: "/echo fixed sub" }
+  - daemon: { settle: true }
+  - daemon: { get: "/api/threads/${thread}/diff", as: diff }
+  - check: { daemon: "JSON.stringify(vars.diff.json).includes('calc.py') && JSON.stringify(vars.diff.json).includes('CHANGES.md')" }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { press: "fd.diff.open", optional: true }
+  - mac: { visible: "fd.diff.view", timeout_ms: 5000 }
+  - mac: { count: "fd.diff.file", equals: 2 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { tap: "Review changes" }
+  - ios: { visible: "fd.diff.view", timeout_ms: 5000 }
+  - ios: { count: "fd.diff.file", equals: 2 }
+  - both: { screenshot: "D1-diff" }
+teardown:
+  - mac: { esc: true }

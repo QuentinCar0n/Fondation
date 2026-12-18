@@ -1,0 +1,14 @@
+id: C5
+title: iPhone en arrière-plan, l'approbation arrive
+persona: P3
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "C5 background", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { background: true }
+  - daemon: { send: "/approve background" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 5000 }
+  - ios: { notification: "C5 background", timeout_ms: 10000 }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - ios: { tap: "fd.approval.approve" }
+  - wait: { daemon: "approval.decision == 'approve_once'", timeout_ms: 3000 }

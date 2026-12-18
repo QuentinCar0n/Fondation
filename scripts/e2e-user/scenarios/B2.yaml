@@ -1,0 +1,15 @@
+id: B2
+title: Envoi et streaming
+persona: P2
+lane: [quick, nightly]
+vars: { text: "Streaming line one. Streaming line two. Streaming line three." }
+steps:
+  - daemon: { create_thread: { title: "B2 streaming" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - mac: { type: "fd.composer.field", text: "${text}" }
+  - mac: { key: "return" }
+  - both: { visible: "Streaming line three.", sla_ms: 1500 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
+  - both: { count: "fd.message.user", equals: 1 }

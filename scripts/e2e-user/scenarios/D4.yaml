@@ -1,0 +1,11 @@
+id: D4
+title: Terminal partagé Mac et iPhone
+persona: P2
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "D4 terminal" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { key: "cmd+j" }
+  - mac: { type: "fd.terminal.view", text: "python3 -m unittest -q\n", optional: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - note: "Le terminal n'a pas encore d'identifiant fd.terminal.*: étape à compléter quand il en aura un."

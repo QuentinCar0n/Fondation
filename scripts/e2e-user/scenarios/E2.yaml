@@ -1,0 +1,7 @@
+id: E2
+title: SIGTERM puis SIGKILL du daemon pendant un tour (script existant)
+persona: P4
+lane: [nightly]
+devices: []
+steps:
+  - script: ["python3", "scripts/local/restart-resume-e2e.py", "${daemonBin}", "--port", "47911"]

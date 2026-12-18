@@ -1,0 +1,20 @@
+id: A5
+title: Ajouter un projet, premier fil, fix the failing test (Replay)
+persona: P1
+lane: [quick, nightly]
+steps:
+  - mac: { press: "fd.sidebar.newThread" }
+  - mac: { type: "fd.composer.field", text: "fix the failing test" }
+  - mac: { key: "return" }
+  - daemon: { find_thread: {} }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='fix the failing test') == 1", timeout_ms: 5000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - wait: { daemon: "['completed','failed'].includes(run.state)", timeout_ms: 20000 }
+  # While it runs, the new thread sits in the collapsed "Working" shelf of the Mac sidebar: the row
+  # is checked once the turn ends (UX finding in the spec, section 11).
+  - mac: { visible: "fd.sidebar.thread.${thread}", sla_ms: 2000 }
+  - let: { state: "run.state" }
+  - both: { value: "fd.thread.status", equals: "${state}", timeout_ms: 2000 }
+  - wait: { daemon: "thread.title && thread.title !== 'New thread'", timeout_ms: 10000 }
+  - both: { screenshot: "A5-first-thread" }

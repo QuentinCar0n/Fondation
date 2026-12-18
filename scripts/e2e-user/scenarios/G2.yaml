@@ -1,0 +1,12 @@
+id: G2
+title: Clair et sombre
+persona: P6
+lane: [nightly]
+devices: [ios]
+steps:
+  - simulator: { appearance: "light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.approval}"] }
+  - ios: { screenshot: "G2-light" }
+  - simulator: { appearance: "dark" }
+  - ios: { screenshot: "G2-dark" }
+  - audit: true

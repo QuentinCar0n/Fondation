@@ -35,7 +35,7 @@ enum MobileScreensRoute: Hashable {
     /// [bots] List of the bots (MobileBotsList.swift); `newBot` opens the New bot sheet over it.
     case bots(newBot: Bool = false)
     /// [bots] Page of a bot, on one of its four tabs (MobileBotPage.swift).
-    case bot(id: String, tab: MobileBotTab = .today)
+    case bot(id: String, tab: MobileBotTab = .conversation)
     /// [automations] List of the automations and an automation's page (MobileAutomations.swift).
     case automations
     case automation(id: String)
@@ -102,7 +102,7 @@ enum MobileScreens {
             // [bots] bot:<id> or bot:<id>/<today|conversation|screen|journal|settings>.
             if raw.hasPrefix("bot:") {
                 let p = String(raw.dropFirst(4)).split(separator: "/", maxSplits: 1).map(String.init)
-                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .today : .today)
+                return .bot(id: p.first ?? "", tab: p.count > 1 ? MobileBotTab(rawValue: p[1]) ?? .conversation : .conversation)
             }
             if raw.hasPrefix("automation:") { return .automation(id: String(raw.dropFirst(11))) }
             // [threads-A] mcp-app:<env>/<thread>/<item> ; a missing part stays empty.

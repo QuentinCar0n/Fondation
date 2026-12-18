@@ -4,15 +4,18 @@ import UIKit
 
 // [bots] A bot's page on iPhone (compact width), design v4: the chat with the bot under a slim
 // header (back, the mascot on its tint, the name, one live status word or the current action, a
-// gear). The gear or a tap on the face opens the bot's settings sheet (MobileBotSheet.swift). An
-// open approval card sits in the thread itself, with Go and Not now (MobileBotApprovalItem in
-// FondationKit); the composer stays visible. iPad keeps MobileBotPage's segmented layout.
+// gear), then a compact segmented control Chat · Today · Screen · Journal (design review BOT-1, the
+// same surfaces and order as the Mac inspector and the iPad page). The gear or a tap on the face
+// opens the bot's settings sheet (MobileBotSheet.swift). An open approval card sits in the thread
+// itself, with Go and Not now (MobileBotApprovalItem in FondationKit); the composer stays visible.
 
 struct MobileBotPhonePage: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
-    /// Sheet opened at launch (`FONDATION_BOT_TAB=settings|today|screen|journal`). Nil: the chat alone.
+    /// Tab opened first (`FONDATION_BOT_TAB`, a link): Today, Screen or Journal as the segment,
+    /// Settings as the sheet. Nil: the chat.
     let start: MobileBotTab?
+    @State private var segment: MobileBotTab = .conversation
     @State private var proactive = BotProactiveStore.shared
     @State private var notices = MobileBotNotices.shared
     @State private var selection = MobileBotsSelection.shared
@@ -30,8 +33,7 @@ struct MobileBotPhonePage: View {
             if let bot {
                 VStack(spacing: 0) {
                     header(bot)
-                    conversation(bot)
-                        .environment(\.timelineBotThread, bot.id)
+                    segmentContent(bot)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .id(bot.id)
@@ -51,9 +53,9 @@ struct MobileBotPhonePage: View {
             listChecked = false
             if bot == nil { await store.refreshBots() }
             listChecked = true
-            if !startedOnce, start != nil, bot != nil {
+            if !startedOnce, let start, bot != nil {
                 startedOnce = true
-                showSettings = true
+                if start == .settings { showSettings = true } else { segment = start }
             }
             await proactive.refresh(botId, store: store)
             proactive.startPolling(store: store)
@@ -93,6 +95,7 @@ struct MobileBotPhonePage: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Opens the bot's settings")
                 Spacer(minLength: 8)
+                MobileBotPauseButton(store: store, botId: bot.id) // BOT-2: Pause and Resume in the header
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.scaled(15, weight: .medium))
                         .foregroundStyle(T3M.fg).frame(width: 34, height: 34)
@@ -104,12 +107,45 @@ struct MobileBotPhonePage: View {
             if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
                 MobileBotIssuePill(issue: issue) { showSettings = true }
             }
+            segmentPicker(bot)
         }
         .padding(.horizontal, 14)
         .padding(.top, 2)
         .padding(.bottom, 10)
         .background(T3M.screen)
         .overlay(alignment: .bottom) { Rectangle().fill(T3M.borderSubtle).frame(height: 0.5) }
+    }
+
+    // MARK: Segments
+
+    /// Chat · Today · Screen · Journal; Today carries the "Needs you" count.
+    private func segmentPicker(_ bot: Bot) -> some View {
+        let n = MobileBotsData.waiting(bot, store: store)
+        return Picker("Section", selection: $segment.animation(MobileMotion.fade)) {
+            ForEach(MobileBotTab.segments) { t in
+                Text(t == .today && n > 0 ? "Today · \(n)" : t.segmentTitle).tag(t)
+            }
+        }
+        .pickerStyle(.segmented)
+        .controlSize(.small)
+        .haptic(.switchChoice, trigger: segment)
+        .accessibilityIdentifier("fd.bot.segments")
+    }
+
+    @ViewBuilder
+    private func segmentContent(_ bot: Bot) -> some View {
+        switch segment {
+        case .today:
+            MobileBotTodayTab(store: store, bot: bot, openChat: { segment = .conversation }, openSettings: { showSettings = true })
+                .transition(.opacity)
+        case .screen:
+            MobileBotScreenTab(store: store, bot: bot).transition(.opacity)
+        case .journal:
+            MobileBotJournalTab(store: store, bot: bot).transition(.opacity)
+        case .conversation, .settings:
+            conversation(bot)
+                .environment(\.timelineBotThread, bot.id)
+        }
     }
 
     // MARK: Chat

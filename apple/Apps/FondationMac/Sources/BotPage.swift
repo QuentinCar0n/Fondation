@@ -6,12 +6,12 @@ import SwiftUI
 // header shows the bot's face, its name and one live status word (or what it does right now, with
 // a shimmer while it works); a gear at the right and the face open its settings sheet
 // (BotSettingsSheet.swift). An open approval card sits in the thread, left aligned
-// (`MacBotApprovalItem`), and the composer stays usable under it: Command-Return answers Go, Escape
+// (`MacBotApprovalItem`), and the composer stays usable under it: Command-Return answers Allow, Escape
 // answers Not now while the composer is empty and the card has been on screen for a moment.
 
-/// What the bot's page shows over its thread: nothing (`.conversation`), or its settings sheet.
-/// `.today`, `.screen` and `.journal` open the sheet on that page (launch setting
-/// `FONDATION_BOT_TAB`, links from elsewhere).
+/// What the bot's page opens: nothing over its thread (`.conversation`), or its settings sheet.
+/// `.today`, `.screen` and `.journal` open that live surface in the inspector (BotInspector.swift)
+/// (launch setting `FONDATION_BOT_TAB`, links from elsewhere).
 enum BotTab: String, CaseIterable {
     case today, conversation, screen, journal, settings
 }
@@ -107,11 +107,21 @@ struct BotThreadHeader: View {
                     .task(id: botId) { await store.loadBots() }
             }
         }
-        .sheet(isPresented: Binding(get: { tab != .conversation }, set: { if !$0 { tab = .conversation } })) {
-            BotSettingsSheet(store: store, botId: botId, start: BotSheetDest(tab: tab),
+        .sheet(isPresented: Binding(get: { tab == .settings }, set: { if !$0 { tab = .conversation } }),
+               onDismiss: { BotPaneState.shared.settingsStart = nil }) {
+            BotSettingsSheet(store: store, botId: botId, start: BotPaneState.shared.settingsStart,
                              close: { tab = .conversation }, onDeleted: onDeleted)
         }
+        // A live surface asked for (launch tab, link) opens in the inspector, not in the sheet.
+        .onAppear { routeLiveTab(tab) }
+        .onChange(of: tab) { _, t in routeLiveTab(t) }
         .background(MacBotApprovalKeys(store: store, botId: botId))
+    }
+
+    private func routeLiveTab(_ t: BotTab) {
+        guard let pane = BotPane(tab: t) else { return }
+        BotPaneState.shared.pane = pane
+        tab = .conversation
     }
 }
 
@@ -182,17 +192,27 @@ final class MacBotApproval {
         return now.timeIntervalSince(t) >= Self.keyGrace
     }
 
-    /// "Go" answers approve_session (the rest of the task) and counts toward "Always allow";
-    /// "Not now" answers deny. A click or key posted by Fondation Computer Helper never answers.
+    /// Keys: Command-Return is "Allow" (approve_once), Escape is "Not now".
     func respond(store: FondationStoreViewModel, bot: Bot, card: TurnItem, go: Bool) {
+        respond(store: store, bot: bot, card: card, answer: ApprovalAnswer(verb: go ? .allow : .notNow, subject: .bot))
+    }
+
+    /// [CORE-1] An answer of the card. A session answer counts toward "Always allow"; "Always allow
+    /// <App>" answers for the session, then adds the app to the bot. A click or key posted by
+    /// Fondation Computer Helper never answers.
+    func respond(store: FondationStoreViewModel, bot: Bot, card: TurnItem, answer: ApprovalAnswer) {
         guard let reqId = card.kind.requestId, !responding.contains(reqId) else { return }
         responding.insert(reqId)
-        if go, let app = BotApprovalCardText.targetApp(card) {
+        let app = BotApprovalCardText.targetApp(card)
+        if answer.scope == .session, answer.verb != .alwaysAllowApp, let app {
             BotGoCounter().recordGo(botId: bot.id, bundleId: app, requestId: reqId,
                                     alreadyAllowed: BotApprovalCardText.isAllowed(app, bot: bot))
         }
         Task {
-            await store.respondApproval(threadId: bot.homeThreadId, requestId: reqId, mode: go ? "session" : "deny")
+            await store.respondApproval(threadId: bot.homeThreadId, requestId: reqId, mode: answer.scope.mode, feedback: answer.feedback)
+            if answer.verb == .alwaysAllowApp, let app, await store.allowBotApp(bot.id, bundleId: app) == nil {
+                BotGoCounter().reset(botId: bot.id, bundleId: app)
+            }
             // An answer that did not land gives the buttons back after a while.
             try? await Task.sleep(for: .seconds(15))
             responding.remove(reqId)
@@ -201,8 +221,9 @@ final class MacBotApproval {
 }
 
 /// A bot's approval card in its thread (design v4). Open: the shared card, left aligned, at most
-/// 420 pt wide. Answered: one gray line ("Approved for this session · Open TextEdit"), and under the
-/// card that took the second Go for the same app, "TextEdit approved twice. Always allow".
+/// 420 pt wide ([CORE-1] ApprovalCard). Answered: one gray line ("Allowed for this session · Open
+/// TextEdit"), and under the card that took the second Allow for the same app, "TextEdit approved
+/// twice. Always allow".
 struct MacBotApprovalItem: View {
     @Bindable var store: FondationStoreViewModel
     let item: TurnItem
@@ -219,19 +240,20 @@ struct MacBotApprovalItem: View {
 
     var body: some View {
         if item.kind.decision == nil, let reqId = item.kind.requestId, let bot, isOpen(bot) {
-            BotApprovalCard(
+            ApprovalCard(
+                subject: .bot,
+                bot: bot,
                 message: message,
                 newAppLine: BotApprovalCardText.newAppLine(item, bot: bot),
+                appName: newApp(bot).map(MacBotApps.name),
                 previewPath: item.kind.previewPath,
                 previewTarget: item.kind.previewTarget,
-                disabled: approval.responding.contains(reqId),
-                onNotNow: { answer(bot, go: false) },
-                onGo: { answer(bot, go: true) }
-            )
+                disabled: approval.responding.contains(reqId)
+            ) { answer(bot, $0) }
             .frame(maxWidth: 420, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
-            .help("Go: ⌘Return. Not now: Esc.")
+            .help("Allow: ⌘Return. Not now: Esc.")
             .onAppear { approval.noteShown(reqId) }
             .e2eMarker("fd.approval.card", value: reqId)
         } else {
@@ -253,35 +275,20 @@ struct MacBotApprovalItem: View {
         return BotApprovalCardText.message(for: item, in: page.items)
     }
 
-    private func answer(_ bot: Bot, go: Bool) {
+    /// The card's app when the bot may not use it yet ("Always allow <App>" in the menu).
+    private func newApp(_ bot: Bot) -> String? {
+        guard let app = BotApprovalCardText.targetApp(item), !BotApprovalCardText.isAllowed(app, bot: bot) else { return nil }
+        return app
+    }
+
+    private func answer(_ bot: Bot, _ answer: ApprovalAnswer) {
         guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-        approval.respond(store: store, bot: bot, card: item, go: go)
+        approval.respond(store: store, bot: bot, card: item, answer: answer)
+        counted += 1
     }
 
     private var trace: some View {
-        HStack(spacing: 6) {
-            Text(BotApprovalText.decisionLabel(item.kind.decision))
-                .foregroundStyle(T3.fgMuted(scheme))
-            Text("· \(BotApprovalCardText.fallback(item))")
-                .foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 12))
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .e2eMarker("fd.approval.decision", value: decisionValue)
-    }
-
-    /// E2E bench (scripts/e2e-user/CONTRACT.md): the daemon's decision string.
-    private var decisionValue: String {
-        switch item.kind.decision {
-        case .approveOnce: "approve_once"
-        case .approveSession: "approve_session"
-        case .deny: "decline"
-        case nil: ""
-        }
+        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item))
     }
 
     @ViewBuilder
@@ -317,7 +324,7 @@ struct MacBotApprovalItem: View {
     }
 }
 
-/// Command-Return answers Go and Escape answers Not now on the oldest open card of the bot's thread,
+/// Command-Return answers Allow and Escape answers Not now on the oldest open card of the bot's thread,
 /// while the main window is key, no sheet is open, no text is being typed (an empty composer counts
 /// as not typing) and the card has been on screen for `MacBotApproval.keyGrace`. A plain Return never
 /// approves: it is the key that sends a message, and a card can replace the composer under it.

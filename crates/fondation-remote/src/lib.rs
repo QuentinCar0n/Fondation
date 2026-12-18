@@ -86,6 +86,7 @@ pub(crate) mod settings_extras;
 pub(crate) mod shell;
 pub(crate) mod sim_stream;
 pub(crate) mod speech_models;
+mod store_reads;
 pub mod store_unavailable;
 pub(crate) mod stream_deltas;
 pub mod t3_import;
@@ -2259,10 +2260,10 @@ async fn api_pair(
 async fn api_shell(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<ShellSnapshot>, (StatusCode, String)> {
-    rt.store
-        .get_shell_snapshot(rt.descriptor())
+    store_reads::shell(&rt)
+        .await
         .map(Json)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -2372,10 +2373,10 @@ async fn api_thread_page(
     AxumPath(thread_id): AxumPath<String>,
     Query(q): Query<PageQuery>,
 ) -> Result<Json<TimelinePage>, (StatusCode, String)> {
-    rt.store
-        .get_thread_page(&thread_id, q.before_ordinal, q.limit.unwrap_or(80))
+    store_reads::thread_page(&rt, thread_id, q.before_ordinal, q.limit.unwrap_or(80))
+        .await
         .map(Json)
-        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))
+        .map_err(|e| (StatusCode::NOT_FOUND, e))
 }
 
 async fn api_thread_family(
@@ -3999,7 +4000,7 @@ async fn handle_ws(
                     if let Some(d) = &deltas_ev {
                         d.lock().reset();
                     }
-                    match rt_ev.store.get_shell_snapshot(rt_ev.descriptor()) {
+                    match store_reads::shell(&rt_ev).await {
                         Ok(snapshot) => FramePayload::Shell { snapshot },
                         // C2: never drop the missed events silently. Closing makes the client
                         // reconnect and load a fresh shell.
@@ -4065,7 +4066,7 @@ async fn handle_ws(
     });
 
     // Send initial Welcome + Shell immediately on connect in JSON mode for zero-roundtrip hydration
-    if json_mode && let Ok(snapshot) = rt.store.get_shell_snapshot(rt.descriptor()) {
+    if json_mode && let Ok(snapshot) = store_reads::shell(&rt).await {
         let _ = out_tx.send(WireFrame {
             protocol_version: PROTOCOL_VERSION,
             request_id: None,

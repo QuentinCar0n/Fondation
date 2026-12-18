@@ -112,6 +112,11 @@ enum Commands {
         /// Budgets file (perf-budgets.toml): exit 1 when a measure is over its budget
         #[arg(long)]
         budgets: Option<PathBuf>,
+        /// Long-history scenario: this many more threads with `--history-items` items each
+        #[arg(long, default_value_t = 0)]
+        history_threads: usize,
+        #[arg(long, default_value_t = 5_000)]
+        history_items: usize,
     },
     /// Update this fondationd from the signed manifest of the latest GitHub Release
     Update {
@@ -1003,8 +1008,12 @@ async fn async_main() {
             threads,
             idle_secs,
             budgets,
+            history_threads,
+            history_items,
         } => {
-            std::process::exit(bench::run(threads, idle_secs, budgets.as_deref()).await);
+            let history = (history_threads > 0).then_some((history_threads, history_items));
+            let code = bench::run(threads, idle_secs, budgets.as_deref(), history).await;
+            std::process::exit(code);
         }
     }
 }

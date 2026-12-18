@@ -82,11 +82,12 @@ jobs:
       - name: Build fondationd (release)
         run: cargo build --release --locked -p fondationd
       # Fixed workload on a throwaway data directory: 1000 threads with one turn each, then
-      # 30 s of quiet. Exits 1 when a measure is over its budget.
+      # 30 s of quiet, then long histories (200 threads x 5000 items, audit PERF1/PERF2).
+      # Exits 1 when a measure is over its budget.
       - name: fondationd bench --budgets
         env:
           RUST_LOG: "off"
-        run: target/release/fondationd bench --threads 1000 --idle-secs 30 --budgets perf-budgets.toml
+        run: target/release/fondationd bench --threads 1000 --idle-secs 30 --history-threads 200 --history-items 5000 --budgets perf-budgets.toml
       # Informative until phase 1: fondationd still links fondation-automations and
       # jumpspace-policy, so --strict would fail (audit ARC1, CI2).
       - name: Extension crates linked by fondationd (informative in phase 0)

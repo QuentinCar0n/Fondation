@@ -1409,6 +1409,7 @@ dependencies = [
  "clap",
  "dirs",
  "fondation-auth",
+ "fondation-orchestrator",
  "fondation-protocol",
  "fondation-providers",
  "fondation-remote",

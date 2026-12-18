@@ -717,7 +717,7 @@ impl FondationStore {
         offset_min: i32,
     ) -> Result<UsageReport, StoreError> {
         let (projects, titles, rows) = {
-            let conn = self.conn.lock();
+            let conn = self.readers.get()?;
             let mut projects: HashMap<String, String> = HashMap::new();
             {
                 let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;

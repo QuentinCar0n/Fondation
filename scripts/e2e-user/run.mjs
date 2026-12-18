@@ -234,6 +234,7 @@ async function uiAction(name, drv, a, vars, mark) {
     r = { ok: true, value: a.dump };
   }
   else if (a.rotate !== undefined) r = name === "ios" ? await drv.cmd({ op: "rotate", orientation: a.rotate }) : { ok: false, error: "rotate: iOS only" };
+  else if (a.allow_notifications) r = name === "ios" ? await drv.cmd({ op: "allowNotifications" }) : { ok: false, error: "allow_notifications: iOS only" };
   else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout }) : { ok: false, error: "notification: iOS only" };
   else throw new StepError(`unknown ${name} action ${JSON.stringify(a)}`);
   const ms = (seenAt ?? Date.now()) - mark;
@@ -493,7 +494,7 @@ async function invariants(vars) {
 
 // ── Scenario runner ─────────────────────────────────────────────────────────────────────────
 async function runScenario(s, attempt) {
-  const vars = { scenario: s.id, attempt, seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
+  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
   const state = { lastAction: Date.now() };
   const needs = s.devices ?? ["mac", "ios"];
   for (const dev of needs) {

@@ -335,7 +335,7 @@ fn rules() -> Vec<Rule> {
             S,
             "promptSuggestionsEnabled",
             Mac,
-            "pref.labs.suggestNextPrompt",
+            "pref.chat.suggestNextPrompt",
             Xf::Same,
         ),
         d(

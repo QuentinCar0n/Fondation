@@ -29,7 +29,7 @@ struct GeneralSettingsPage: View {
     @AppStorage(Pref.confirmUnpin) private var confirmUnpin = false
     @AppStorage(Pref.confirmArchive) private var confirmArchive = false
     @AppStorage(Pref.confirmDelete) private var confirmDelete = true
-    @AppStorage(Pref.confirmTerminalClose) private var confirmTerminalClose = true
+    @AppStorage(Pref.confirmTerminalClose) private var confirmTerminalClose = SharedPrefs.confirmTerminalCloseDefault
     @AppStorage(QuitShortcutPref.key) private var confirmQuit = QuitShortcutPref.defaultValue
     @AppStorage(Pref.language) private var language = "system"
     @AppStorage(Pref.timeFormat) private var timeFormat = "locale"
@@ -94,7 +94,7 @@ struct GeneralSettingsPage: View {
             SRow("Time format", "System default follows your browser or OS clock preference.") {
                 SPicker(value: $timeFormat, options: [("locale", "System default"), ("12h", "12-hour"), ("24h", "24-hour")], label: "Timestamp format")
             }
-            .advancedOnly()
+            .unwiredSetting("Timestamps are formatted where they are drawn; no shared formatter reads the choice yet.")
         }
     }
 }
@@ -258,20 +258,23 @@ struct AppearanceSettingsPage: View {
             .titleExtra { SResetIcon(uiFontSize != 16, label: "Reset text size to default") { uiFontSize = 16 } }
         }
         .padding(.top, 24)
-        .simpleOnly()
+        .unwiredSetting("Text sizes are fixed per view; there is no app-wide font scale yet.")
         SSection("Interface") {
             SRow("Contrast", "Adjust the contrast of colors and borders across the interface.") {
                 slider($contrast, 50...200, "Contrast")
             }
+            .unwiredSetting("Theme colors do not take a contrast factor yet.")
             SRow("Glass opacity", "Higher values make menus, dialogs, and the composer more solid.") {
                 slider($glassOpacity, 40...100, "Glass opacity")
             }
+            .unwiredSetting("Menus, dialogs and the composer use fixed materials.")
             SRow("Chat width", "Set how wide messages and the composer can grow on large screens.") {
                 SPicker(value: $chatWidth, options: [("compact", "Compact"), ("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "Chat width")
             }
             SRow("HTML preview width", "Let HTML previews in a chat grow wider than its messages, which stay centered.") {
                 SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
             }
+            .unwiredSetting("Chats have no inline HTML preview yet.")
             SRow("Thread details", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.") {
                 let shown = ThreadDetailsItem.allCases.filter { ThreadDetailsLayout.isVisible($0, csv: threadDetailsItems) }.count
                 Menu {
@@ -291,10 +294,12 @@ struct AppearanceSettingsPage: View {
             SRow("Effort display", "Show reasoning effort in the composer as its name, such as High, or as bars.") {
                 SPicker(value: $effortDisplay, options: [("label", "Word (default)"), ("bars", "Bars")], width: 160, label: "Effort display")
             }
+            .unwiredSetting("The model chip shows the effort as a word only; there is no bars style yet.")
             SRow("Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#) {
                 SSwitch(isOn: $renderMath, label: "Render math")
             }
             .titleExtra { SResetIcon(renderMath != true, label: "Reset math rendering to default") { renderMath = true } }
+            .unwiredSetting("Messages do not typeset LaTeX yet.")
             SAdvanced {
                 SRow("Panel animations", "Set how fast panels open and close.") {
                     HStack(spacing: 12) {
@@ -307,13 +312,16 @@ struct AppearanceSettingsPage: View {
                             .frame(width: 92)
                     }
                 }
+                .unwiredSetting("Panel animations use fixed durations.")
                 SRow("Environment identification", "Show Dev or Nightly artwork in the sidebar header.") {
                     SPicker(value: $envIdentification, options: [("artwork", "Artwork"), ("nightly-artwork", "Nightly artwork"), ("dev-artwork", "Dev artwork"), ("pill", "Version pill"), ("none", "None")], width: 110, label: "Environment identification")
                 }
+                .unwiredSetting("The sidebar header has no Dev or Nightly artwork yet.")
                 SRow("Composer context", "Keep branch and worktree controls below the composer after a thread starts.") {
                     SSwitch(isOn: $composerContext, label: "Keep composer context visible in active threads")
                 }
                 .titleExtra { resetIcon(composerContext != false, label: "Reset composer context to default") { composerContext = false } }
+                .unwiredSetting("The composer does not read this choice yet.")
                 SRow("Translucent sidebar", "Use macOS vibrancy behind the left sidebar.") {
                     SSwitch(isOn: store.serverBinding(\.translucentSidebar, fallback: true), label: "Translucent sidebar")
                 }
@@ -328,10 +336,12 @@ struct AppearanceSettingsPage: View {
                 }
             }
             .titleExtra { SResetIcon(!uiFontFamily.isEmpty || uiFontSize != 16, label: "Reset interface font to default") { uiFontFamily = ""; uiFontSize = 16 } }
+            .unwiredSetting("Views use the system font at fixed sizes; there is no app-wide font setting yet.")
             SBlock {
                 PromptFontPreview(font: uiFontFamily.isEmpty ? .system(size: CGFloat(uiFontSize)) : .custom(uiFontFamily, size: CGFloat(uiFontSize)),
                                   monoSize: CGFloat(codeFontSize))
             }
+            .unwiredSetting("Preview of the interface font above.")
             SRow(separateFonts ? "Code font" : "Monospace font", separateFonts ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.") {
                 HStack(spacing: 8) {
                     fontMenu($monoFontFamily, placeholder: "SF Mono", mono: true)
@@ -343,6 +353,7 @@ struct AppearanceSettingsPage: View {
                     monoFontFamily = ""; codeFontSize = 13
                 }
             }
+            .unwiredSetting("Code blocks, diffs and the terminal use SF Mono at fixed sizes.")
             SBlock {
                 Text("$ cargo test --workspace\n   Compiling fondation-remote v0.1.0\n    Finished test [unoptimized] in 4.21s")
                     .font(monoFontFamily.isEmpty ? .system(size: CGFloat(codeFontSize), design: .monospaced) : .custom(monoFontFamily, size: CGFloat(codeFontSize)))
@@ -353,6 +364,8 @@ struct AppearanceSettingsPage: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7))
                     .accessibilityLabel("Terminal input")
             }
+            .unwiredSetting("Preview of the monospace font above.")
+            Group {
             if separateFonts {
                 SRow("Prompt font", "The composer and your messages.") {
                     HStack(spacing: 8) {
@@ -367,6 +380,8 @@ struct AppearanceSettingsPage: View {
                     }
                 }
             }
+            }
+            .unwiredSetting("The composer and the terminal use fixed fonts.")
             SRow("Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.") {
                 SSwitch(isOn: $wordWrap, label: "Wrap code, diffs, and file previews by default")
             }
@@ -375,6 +390,7 @@ struct AppearanceSettingsPage: View {
                 SRow("Separate fonts", "Set the prompt, code, and terminal fonts separately instead of one monospace font.") {
                     SSwitch(isOn: $separateFonts, label: "Separate fonts")
                 }
+                .unwiredSetting("The composer and the terminal use fixed fonts.")
                 SRow("Font smoothing", "Use thinner grayscale text smoothing instead of the macOS default.") {
                     SSwitch(isOn: $fontSmoothing, label: "Font smoothing")
                 }
@@ -587,7 +603,7 @@ struct ChatSettingsPage: View {
         // [ui-mode] Simple: "Send with" only (the Send shortcut row, renamed). The rest is advanced.
         SSection(uiMode == .advanced ? "Composer" : "Keyboard") {
             SRow("Rich text composer", "Show formatted Markdown as you type.") { SSwitch(isOn: $richText, label: "Rich text composer") }
-                .advancedOnly()
+                .unwiredSetting("The composer is plain text; there is no Markdown editor yet.")
             SRow(uiMode == .advanced ? "Send shortcut" : "Send with", "Choose when Enter sends a prompt or inserts a new line") {
                 SPicker(value: $sendShortcut, options: [("enter", "Enter"), ("cmdEnter", "⌘ + Enter")], width: 160, label: uiMode == .advanced ? "Send shortcut" : "Send with")
             }
@@ -620,12 +636,14 @@ struct ChatSettingsPage: View {
                 SPicker(value: $openSubagents, options: [("panel", "Side panel"), ("main", "Main view")], width: 160, label: "Open subagents and side chats in")
             }
         }
+        .unwiredSetting("Subagents and side chats open where their link says; the choice is not read yet.")
         SSection("Activity") {
             SRow("Tool calls in chat", "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                 SPicker(value: $toolCalls, options: [("showAll", "Show all"), ("hideSuccessful", "Hide successful"), ("zen", "Zen")], width: 160, label: "Tool calls in chat")
             }
             .titleExtra { SResetIcon(toolCalls != "showAll", label: "Reset tool calls in chat to default") { toolCalls = "showAll" } }
         }
+        .unwiredSetting("The timeline shows every tool call; there is no filter yet.")
         SSection("Screen reader") {
             SRow("Screen reader announcements", "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
                 SPicker(value: $srAnnouncements, options: [("off", "Off"), ("status", "Status only"), ("statusAndMessages", "Status and messages"), ("everything", "Everything")], width: 192, label: "Screen reader announcements")
@@ -635,6 +653,7 @@ struct ChatSettingsPage: View {
             }
             .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }
         }
+        .unwiredSetting("No screen reader announcements or status window title exist yet.")
         }
         .advancedOnly()
     }
@@ -668,6 +687,7 @@ struct DiffsSettingsPage: View {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
                         dots: colors == "blue-orange" ? [T3.hex(0xF97316), T3.hex(0x3B82F6)] : [T3.hex(0xEF4444), T3.hex(0x22C55E)])
             }
+            .unwiredSetting("Diffs use the fixed T3.added and T3.removed colors, which error text shares.")
         }
         SSection("Pull requests") {
             SRow("Open pull requests and changes panels proactively", "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.") {
@@ -677,6 +697,7 @@ struct DiffsSettingsPage: View {
                 SSwitch(isOn: $openInApp, label: "Open pull requests in Fondation")
             }
         }
+        .unwiredSetting("Panels never open on their own, and pull request links follow Open links in.")
     }
 }
 
@@ -763,6 +784,7 @@ struct VoiceSettingsPage: View {
         SSection(uiMode == .advanced ? "Input" : "Dictation") {
             Group {
                 VoiceMicrophoneList { firstMic = $0 }
+                    .unwiredSetting("Dictation records from the system input; the order is not read yet.")
                 VoiceMicTestRow(deviceId: firstMic)
             }
             .advancedOnly()
@@ -783,6 +805,7 @@ struct VoiceSettingsPage: View {
             SRow("Silence filtering", silenceDetail) {
                 SSwitch(isOn: $silenceFiltering, label: "Silence filtering").disabled(silenceHandled)
             }
+            .unwiredSetting("Transcription does not read this switch yet.")
             SRow("Remove filler words", "Drop “um” and “uh” from transcripts.") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
         }
         SSection("Dictionary") {
@@ -809,6 +832,7 @@ struct VoiceSettingsPage: View {
                 VoiceCleanupExtraRows(store: store)
             }
         }
+        .unwiredSetting("Dictation does not run a cleanup pass yet.")
         }
         .advancedOnly()
         SSection("Read aloud") {

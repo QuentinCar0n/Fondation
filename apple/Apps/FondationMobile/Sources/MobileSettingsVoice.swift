@@ -42,13 +42,9 @@ enum MSSpeechModels: Equatable {
 struct MobileSettingsVoice: View {
     @Bindable var store: FondationStoreViewModel
     @AppStorage("fondation.mobile.dictation") private var dictation = true
-    @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
-    @AppStorage("fondation.mobile.voiceGrantedEnv") private var grantedEnv = ""
-    @AppStorage("fondation.mobile.forgottenMics") private var forgottenRaw = ""
     @AppStorage("pref.readAloud.provider") private var readAloudProvider = "system"
     @UIModeSetting private var uiMode
     @State private var permission = AVAudioApplication.shared.recordPermission
-    @State private var consent = false
     @State private var envState: MSSpeechModels = .loading
     @State private var inputs: [AVAudioSessionPortDescription] = []
 
@@ -96,10 +92,6 @@ struct MobileSettingsVoice: View {
             }
         }
         .msPageChrome("Voice")
-        .alert("Send microphone audio to \(host)?", isPresented: $consent) {
-            Button("Cancel", role: .cancel) {}
-            Button("Use environment") { grantedEnv = host; transcribeOn = "environment" }
-        } message: { Text("Finished recordings will be sent to \(host) for transcription. You can switch back to This device at any time.") }
         .task { envState = await MSSpeechModels.fetch(store) }
     }
 
@@ -119,22 +111,24 @@ struct MobileSettingsVoiceAdvanced: View {
     @Bindable var store: FondationStoreViewModel
     var embedded = false
     @AppStorage("fondation.mobile.cloudVoice") private var cloudChoice = ""
-    @AppStorage("fondation.mobile.micOrder") private var micOrderRaw = ""
-    @AppStorage("fondation.mobile.transcribeOn") private var transcribeOn = "device"
-    @AppStorage("fondation.mobile.forgottenMics") private var forgottenRaw = ""
+    // Read before each recording by MicrophonePreference.apply (FondationSpeech).
+    @AppStorage(MicrophonePreference.orderKey) private var micOrderRaw = ""
+    @AppStorage(MicrophonePreference.forgottenKey) private var forgottenRaw = ""
+    // "Transcribe with" of MobileDictationSettings: models and cloud only matter off this device.
+    @AppStorage(DictationPrefs.engine) private var engine = DictationEngineKind.apple.rawValue
     @State private var inputs: [AVAudioSessionPortDescription] = []
 
     var body: some View {
-        let forgotten = Set(forgottenRaw.split(separator: "\u{1}").map(String.init))
-        let order = micOrderRaw.split(separator: "\u{1}").map(String.init)
+        let forgotten = Set(MicrophonePreference.list(forgottenRaw))
+        let order = MicrophonePreference.list(micOrderRaw)
         // « Other » se trie comme les micros nommés (T3 : liste ordonnée, le premier connecté gagne).
         // Réglage de test `mic-extra` : un micro Bluetooth nommé, pour capturer « Forget <micro> » sur simulateur.
         let extra: [(String, String, Bool)] = MSTest.on("mic-extra") && !forgotten.contains("Test Headset") ? [("Test Headset", "Bluetooth", true)] : []
-        let named = (inputs.filter { !forgotten.contains($0.portName) }.map { ($0.portName, kind($0.portType), $0.portType != .builtInMic) } + extra + [("Other", "Wired or Bluetooth", false)])
+        let named = (inputs.filter { !forgotten.contains($0.portName) }.map { ($0.portName, kind($0.portType), $0.portType != .builtInMic) } + extra + [(MicrophonePreference.other, "Wired or Bluetooth", false)])
             .enumerated().sorted { (order.firstIndex(of: $0.element.0) ?? Int.max, $0.offset) < (order.firstIndex(of: $1.element.0) ?? Int.max, $1.offset) }.map(\.element)
         let rows = named
         let content = VStack(alignment: .leading, spacing: 21) {
-            if transcribeOn != "device" {
+            if (DictationEngineKind(rawValue: engine) ?? .apple) != .apple {
                 MSSection("Models") {
                     MSLocalModelChoice(store: store, selected: cloudChoice.isEmpty) { cloudChoice = "" }
                 }
@@ -143,13 +137,13 @@ struct MobileSettingsVoiceAdvanced: View {
                 }
             }
             MSSection("Microphones", footer: "Voice input uses the first connected one.",
-                      info: "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Swipe left on a named microphone to forget it.") {
+                      info: "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Tap the minus button of a named microphone to forget it: it falls under Other again.") {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                     VStack(spacing: 0) {
                         if i > 0 { MSSeparator(icon: true) }
                         MSRowLayout(icon: r.0 == "Other" ? "headphones" : "mic", label: r.0, detail: r.1) {
                             if r.2 {
-                                Button { forgottenRaw = (forgotten.union([r.0])).sorted().joined(separator: "\u{1}") } label: {
+                                Button { forgottenRaw = MicrophonePreference.raw(forgotten.union([r.0]).sorted()) } label: {
                                     Image(systemName: "minus.circle").foregroundStyle(T3M.danger)
                                 }
                                 .buttonStyle(.plain).accessibilityLabel("Forget \(r.0)")
@@ -182,7 +176,7 @@ struct MobileSettingsVoiceAdvanced: View {
         let j = i + d
         guard list.indices.contains(i), list.indices.contains(j) else { return }
         list.swapAt(i, j)
-        micOrderRaw = list.joined(separator: "\u{1}")
+        micOrderRaw = MicrophonePreference.raw(list)
     }
 
     private func kind(_ t: AVAudioSession.Port) -> String {

@@ -128,6 +128,7 @@ struct ThreadsSettingsPage: View {
                 SSwitch(isOn: $snoozeUntilLimits, label: "Snooze until limits reset")
             }
         }
+        .unwiredSetting("The daemon does not resume or snooze threads on usage limits from these switches yet.")
         SSection("Auto-settle") {
             SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in
@@ -198,6 +199,7 @@ struct ThreadsSettingsPage: View {
                 HStack(spacing: 6) {
                     titleModelMenu
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
+                        .unwiredSetting("The title generation setting sent to the daemon has no effort.")
                 }
             }
             SAdvanced {
@@ -209,6 +211,7 @@ struct ThreadsSettingsPage: View {
                 SRow("Response streaming", responseStreaming == "turn" ? "Text appears once the agent finishes its turn." : "Each paragraph or code block appears as soon as it is complete.") {
                     SPicker(value: $responseStreaming, options: [("turn", "Wait for the full response"), ("paragraph", "Show finished paragraphs")], width: 224, label: "Response streaming")
                 }
+                .unwiredSetting("The timeline streams every response the same way.")
             }
         }
         }
@@ -520,6 +523,7 @@ struct BrowserSettingsPage: View {
             SRow("Auto-show floating preview", "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
                 SSwitch(isOn: $autoShowPreview, label: "Auto-show floating preview")
             }
+            .unwiredSetting("The floating preview does not read this switch yet.")
             SRow("Search engine", "What the address bar searches when you type something that isn't a URL.") {
                 SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi"), ("custom", "Custom")], width: 160, label: "Search engine")
             }
@@ -566,6 +570,7 @@ struct BrowserSettingsPage: View {
                 }
                 .titleExtra { SResetIcon(browserAppearance != "system", label: "Reset default browser appearance to default") { browserAppearance = "system" } }
             }
+            .unwiredSetting("New browser tabs use a fixed viewport, zoom and appearance.")
         }
         Color.clear.frame(height: 0)
             .confirmationDialog("Remove \(removingProfile ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
@@ -594,6 +599,7 @@ struct BrowserSettingsPage: View {
                 SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
             }
         }
+        .unwiredSetting("Browser recordings do not read these options yet.")
     }
 
     static let zoomLevels = [".25", ".33", ".5", ".67", ".75", ".8", ".9", "1", "1.1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4", "5"]
@@ -658,16 +664,19 @@ struct DevicesSettingsPage: View {
             SRow("Use devices", "Open simulators and emulators in the Device panel. Hub: \(hubTool)") {
                 SSwitch(isOn: $hub, label: "Device hub")
                     .help("The Device panel uses xcrun simctl on this Mac. Install Xcode and its iOS runtimes to list simulators.")
+                    .unwiredSetting("The Device panel is always on; nothing reads this switch.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Device hub", state: hubTool, version: hubVersion) }
             SRow("Agents can use devices", "New agent sessions can open and drive these devices. agent-device: \(agentTool)") {
                 SSwitch(isOn: $agentAccess, label: "Agent device access")
                     .help("Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.")
+                    .unwiredSetting("Agent device tools do not read this switch yet.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Agent device", state: agentTool, version: agentVersion) }
         }
         SSection("Device sources", accessory: {
             SButton("Add source", systemImage: "plus", trailingIcon: "chevron-down") { newSource = ""; addingSource = true }
+                .unwiredSetting("The Device panel lists local simulators only; remote sources are not read yet.")
                 .popover(isPresented: $addingSource) {
                     HStack {
                         STextField(placeholder: "ssh://host or https://simlock", text: $newSource, width: 240, mono: true) { addSource() }
@@ -694,6 +703,7 @@ struct DevicesSettingsPage: View {
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(T3.removed).accessibilityLabel("Remove \(s)")
                 }
+                .unwiredSetting("Remote device sources are not read by the Device panel yet.")
             }
         }
         .task {

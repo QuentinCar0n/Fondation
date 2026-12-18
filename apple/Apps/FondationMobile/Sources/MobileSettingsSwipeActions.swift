@@ -234,6 +234,7 @@ final class W4RawAudio {
         do {
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])
             try session.setActive(true)
+            MicrophonePreference.apply(to: session)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("raw-audio-\(UUID().uuidString).m4a")
             let r = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,

@@ -740,6 +740,8 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. } => continue,
+                // Never produced by this build's orchestrator: nothing to log or project.
+                DomainEvent::Unknown => continue,
             };
             // C4: a streaming snapshot (the whole reply so far, every 50 ms) is never written to
             // the log: it gets a sequence of its own (still strictly rising for subscribers)
@@ -980,7 +982,8 @@ impl FondationStore {
                 | DomainEvent::BotJournal { .. }
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
-                | DomainEvent::BotDeleted { .. } => {}
+                | DomainEvent::BotDeleted { .. }
+                | DomainEvent::Unknown => {}
             }
             committed.push((last_seq, ev.clone()));
         }
@@ -1076,6 +1079,8 @@ impl FondationStore {
                 | OutboxEffect::RestoreCheckpoint { thread_id, .. }
                 | OutboxEffect::RunCompaction { thread_id, .. }
                 | OutboxEffect::DrainTurnQueue { thread_id } => thread_id.as_str(),
+                // Never produced by this build's orchestrator: nothing to queue.
+                OutboxEffect::Unknown => continue,
             };
             tx.execute(
                 "INSERT INTO outbox_effects(thread_id, payload, status, created_at) VALUES(?1, ?2, 'pending', ?3)",

@@ -723,6 +723,12 @@ public struct TurnItemRow: View {
             FInlineNotice(content: .make(level: item.kind.level, title: item.kind.title,
                                          message: item.kind.message ?? item.kind.body))
 
+        case "unknown":
+            // An item the daemon itself cannot read (written by a newer Fondation): a neutral
+            // line instead of a hole in the timeline.
+            FInlineNotice(content: .make(level: nil, title: nil,
+                                         message: "This item needs a newer Fondation."))
+
         case "run_interrupt_request":
             // T3 n'affiche que le résultat ("Run interrupted").
             EmptyView()

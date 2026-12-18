@@ -614,13 +614,22 @@ mod tests {
         }
         let t = &rt.store.load_orchestrator_state().unwrap().threads["bot_x"];
         assert!(t.settled_at_ms.is_none() && t.archived_at_ms.is_none());
+        // The internal command cannot come off the wire: it decodes as `Unsupported`, which
+        // the daemon refuses.
         let v = json!({"type": "archive_bot_home_thread", "thread_id": "bot_x"});
-        assert!(serde_json::from_value::<OrchestrationCommand>(v).is_err());
+        assert_eq!(
+            serde_json::from_value::<OrchestrationCommand>(v).unwrap(),
+            OrchestrationCommand::Unsupported
+        );
         let v = json!({
             "idempotency_key": "k",
             "command": {"type": "archive_bot_home_thread", "thread_id": "bot_x"},
         });
-        assert!(serde_json::from_value::<CommandEnvelope>(v).is_err());
+        let envelope = serde_json::from_value::<CommandEnvelope>(v).unwrap();
+        let e = rt.dispatch(envelope).unwrap_err();
+        assert!(e.contains("unsupported_command"), "{e}");
+        let t = &rt.store.load_orchestrator_state().unwrap().threads["bot_x"];
+        assert!(t.archived_at_ms.is_none());
     }
 
     #[test]

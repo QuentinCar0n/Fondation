@@ -64,7 +64,7 @@ extension FondationStoreViewModel {
         }
         await refreshShell()
         let threadId = (envelope["command"] as? [String: Any])?["thread_id"] as? String
-        if let threadId, threadId == selectedThreadId { await loadThread(threadId, includeDiff: false) }
+        if let threadId, threadId == selectedThreadId { await loadThread(threadId, includeDiff: false, select: false) }
     }
 
     public func dismissActionFailure() {

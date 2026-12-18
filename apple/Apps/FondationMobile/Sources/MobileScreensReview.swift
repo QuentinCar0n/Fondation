@@ -124,6 +124,9 @@ struct MobileScreensReviewScreen: View {
             }
         }
         .background(T3M.screen.ignoresSafeArea())
+        // E2E contract (scripts/e2e-user/CONTRACT.md): the diff screen.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.diff.view")
         .navigationBarTitleDisplayMode(.inline)
         // System back button (Liquid Glass, interactive swipe back).
         .toolbarBackground(T3M.screen, for: .navigationBar)
@@ -273,6 +276,9 @@ struct MobileScreensReviewScreen: View {
                 .padding(.horizontal, 14).frame(height: 40)
                 .background(T3M.card)
                 .overlay(alignment: .bottom) { Rectangle().fill(T3M.border).frame(height: 1) }
+                // E2E contract: one element per diff file, value = path.
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.diff.file", value: r.file)
             } else {
                 Text(h).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3M.sky)
                     .padding(.horizontal, 14).padding(.vertical, 4)

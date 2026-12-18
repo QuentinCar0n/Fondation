@@ -92,10 +92,30 @@ final class MobileThreadOutbox {
             await store.sendTurn(text: m.text, threadId: m.threadId, provider: m.provider, modelId: m.model,
                                  runtimeMode: m.runtimeMode ?? "auto", runId: m.runId, idempotencyKey: m.idempotencyKey)
             sendingId = nil
-            if store.lastSendTurnStatus == 0 { return } // still unreachable: keep it for the next try
-            if let refusal = store.sendTurnFailure { rejected[m.threadId] = (m.text, refusal) }
+            // Kept until a 2xx (same run id and key on the next try). A refusal for good returns to the
+            // thread's composer. `sendTurn` resets its result first, steer included (D5).
+            switch OutboxSendOutcome.of(status: store.lastSendTurnStatus) {
+            case .retryLater: return // unreachable or busy: keep it (and those after it, in order)
+            case .refused: rejected[m.threadId] = (m.text, store.sendTurnFailure ?? "An error occurred.")
+            case .sent: break
+            }
             messages.removeAll { $0.id == m.id }
             persist()
+        }
+    }
+
+    /// Seconds between two tries while messages wait (D10).
+    static let retryEvery: Double = 5
+
+    /// Flushes now, then again every `retryEvery` s while messages wait: a flush that ran only when
+    /// `isConnected` changed left messages on "Will send when connected" while connected. `afterPass`
+    /// runs after each try (the thread screen takes back its refused text there).
+    func keepFlushing(store: FondationStoreViewModel, afterPass: () -> Void) async {
+        while !Task.isCancelled {
+            await flush(store: store)
+            afterPass()
+            if messages.isEmpty { return }
+            try? await Task.sleep(for: .seconds(Self.retryEvery))
         }
     }
 }

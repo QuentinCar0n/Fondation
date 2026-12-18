@@ -171,12 +171,14 @@ struct MobileComposerActionButton: View {
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel("Stop agent")
+            .accessibilityIdentifier("fd.composer.stop") // E2E contract
         } else if working && uiMode == .simple {
             Button { onSend(nil) } label: {
                 circle(icon: followUp.icon, fill: T3M.primary, tint: .white)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
         } else if working {
             Menu {
                 Section("Choose how to send this message") {
@@ -198,6 +200,7 @@ struct MobileComposerActionButton: View {
             }
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
             .accessibilityHint("Choose how to send this message")
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
         } else {
             Button { onSend(nil) } label: {
                 // Accent quand l'envoi est possible ; sinon disque neutre et flèche atténuée (état désactivé net).
@@ -207,6 +210,7 @@ struct MobileComposerActionButton: View {
             .buttonStyle(MobileOpacityPress())
             .disabled(!canSend)
             .accessibilityLabel(blockedReason ?? "Send")
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
         }
     }
 

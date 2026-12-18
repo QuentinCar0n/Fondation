@@ -1094,6 +1094,11 @@ struct AboutSettingsPage: View {
             VStack(spacing: 12) {
                 if let pair = store.pairingInfo {
                     QRCodeView(payload: pair.uri).frame(width: 200, height: 200)
+                        // E2E bench (scripts/e2e-user/CONTRACT.md): the URI the QR code carries, as
+                        // static text (an image-like element exposes no AXValue).
+                        .accessibilityRepresentation { Text(pair.uri) }
+                        .accessibilityHint("Pairing QR code")
+                        .accessibilityIdentifier("fd.settings.pairing.uri")
                     Text("Scan with your phone camera.").font(.system(size: 13))
                 } else { ProgressView() }
                 SButton("Done") { showPairing = false }

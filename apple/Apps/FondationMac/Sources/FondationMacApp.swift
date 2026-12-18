@@ -98,7 +98,9 @@ struct FondationMacApp: App {
         CrashDiagnosticsCollector.shared.start() // MetricKit crashes, kept locally (Settings > Diagnostics > Crashes)
         _ = Self.relaunchPlace
         // Debug only, inert without FONDATION_AUTOMATIONS_SNAPSHOT; runs before SwiftUI builds the scene.
+        #if DEBUG
         AutomationsSnapshot.runIfRequested()
+        #endif
         _ = Self.captureActivity
         // T3 (Chromium) dessine le texte sans lissage renforcé : même rendu, traits plus fins.
         // Réglage "Font smoothing" (activé par défaut, comme T3). Sur un écran 1x (pas Retina),
@@ -209,6 +211,8 @@ struct FondationMacApp: App {
                     DiffInspectorView(store: store) { comment in
                         Task { await store.sendTurn(text: comment) }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("fd.diff.view")
                 case .files:
                     FilesExplorerView(store: store) { quote in
                         Task { await store.sendTurn(text: quote) }
@@ -892,6 +896,7 @@ struct FondationMacRootView: View {
                         .font(T3.body)
                         .focused($searchFocused)
                         .accessibilityLabel("Search threads")
+                        .accessibilityIdentifier("fd.sidebar.search")
                         .onSubmit {
                             sb.rememberSearch(searchQuery)
                             if let hit = sidebarSearchHits.first { open(hit) }
@@ -944,6 +949,8 @@ struct FondationMacRootView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Same id as the field it opens: press it, then type into it.
+                .accessibilityIdentifier("fd.sidebar.search")
             }
             // Project scope filter: advanced. In simple mode it shows only while a scope set in
             // advanced mode is active, so the list can always go back to all projects.
@@ -979,6 +986,7 @@ struct FondationMacRootView: View {
                 // T3 : Maj-clic = nouveau thread dans le projet courant.
                 if NSEvent.modifierFlags.contains(.shift), let pid = store.activeProject?.id { startDraft(projectId: pid) } else { startDraft() }
             }
+            .accessibilityIdentifier("fd.sidebar.newThread")
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
@@ -1680,6 +1688,7 @@ struct FondationMacRootView: View {
             Button { rowClick(thread) } label: { Color.clear }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(thread.title), \(projectName)")
+                .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 2)
@@ -1751,6 +1760,13 @@ struct FondationMacRootView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { if kind == .settled { open(thread) } else { rowClick(thread) } }
+        // Same pressable element as the card row (clear button behind): E2E bench id and run state.
+        .background {
+            Button { if kind == .settled { open(thread) } else { rowClick(thread) } } label: { Color.clear }
+                .buttonStyle(.plain)
+                .accessibilityLabel(thread.title)
+                .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
+        }
         .padding(.horizontal, 8)
         .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: false,
                                      projectName: store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project", base: store.baseURL))
@@ -1784,6 +1800,7 @@ struct FondationMacRootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        .accessibilityIdentifier("fd.sidebar.project.\(project.id)")
         // "+" : nouveau chat dans ce projet, juste avant le chevron.
         Button { startDraft(projectId: project.id) } label: {
             Image(systemName: "plus").font(.system(size: 11, weight: .medium))
@@ -2045,16 +2062,23 @@ struct FondationMacRootView: View {
                     } else {
                         // Barre de titre : un bouton reçoit le clic ; clic simple = menu (après le délai de double-clic),
                         // double-clic = renommage, clic droit = même menu (ShellRightClick).
-                        Button { ShellClickTimer.shared.click(single: { ShellMenu.popUpAtMouse(threadSMItems(t)) },
-                                                              double: { renameText = t.title; headerRenaming = true }) } label: {
-                            Text(t.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
-                                .fixedSize()
-                                .contentShape(Rectangle())
+                        // E2E bench: the title is the label of the menu button; a container carries fd.thread.title.
+                        HStack(spacing: 0) {
+                            Button { ShellClickTimer.shared.click(single: { ShellMenu.popUpAtMouse(threadSMItems(t)) },
+                                                                  double: { renameText = t.title; headerRenaming = true }) } label: {
+                                Text(t.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                                    .fixedSize()
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("More thread actions")
+                            .accessibilityIdentifier("fd.thread.menu")
+                            .onHover { inside in ShellRightClick.shared.provider = inside ? { threadSMItems(t) } : nil }
+                                .help("More thread actions")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("More thread actions")
-                        .onHover { inside in ShellRightClick.shared.provider = inside ? { threadSMItems(t) } : nil }
-                            .help("More thread actions")
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(t.title)
+                        .accessibilityIdentifier("fd.thread.title")
                     }
                     if !headerRenaming, let origin = ThreadLinkBadge.label(for: t.linkOrigin) { ThreadLinkBadge(origin: origin) }
                     if !headerRenaming, t.linkOrigin == "fork" { MacMergeBackButton(store: store, thread: t) { open($0) } } // T3 "Merge back to <parent>"
@@ -2157,6 +2181,10 @@ struct FondationMacRootView: View {
                             }
                         }
                     }
+                    // E2E bench (scripts/e2e-user/CONTRACT.md): the open thread and its run state.
+                    .accessibilityElement(children: .contain)
+                    .e2eMarker("fd.thread.view", value: store.selectedThreadId ?? "")
+                    .overlay(alignment: .topLeading) { E2EThreadStatusMarker(kind: store.selectedThread?.runState.kind ?? "") }
                 }
 
                 if showEnvCard && columnPage == nil && page != .bot && !showNoProjectsHero && !showRightPanel { // ne recouvre pas le panneau Diff
@@ -2460,7 +2488,8 @@ struct FondationMacRootView: View {
         model.columnLeft = left + 4
         model.columnWidth = max(0, width - 8)
         guard let page = shownPage else {
-            model.head = [MacTimelineFixedRow(id: "empty") { AnyView(timelineRowEnvironment(emptyState, page: nil)) }]
+            let failed = store.selectedThreadId.flatMap { store.threadLoadFailed($0) } != nil
+            model.head = [MacTimelineFixedRow(id: failed ? "load-failed" : "empty") { AnyView(timelineRowEnvironment(emptyState, page: nil)) }]
             return model
         }
         let threadId = page.thread.id
@@ -2690,7 +2719,17 @@ struct FondationMacRootView: View {
         }
     }
 
-    private var emptyState: some View {
+    @ViewBuilder private var emptyState: some View {
+        // D11: the open thread's page keeps failing: an error with Retry, not an empty timeline.
+        if let tid = store.selectedThreadId, let failure = store.threadLoadFailed(tid) {
+            ThreadLoadFailedView(message: failure.message) { Task { await store.retryThreadLoad() } }
+                .padding(.top, 160)
+        } else {
+            newThreadPrompt
+        }
+    }
+
+    private var newThreadPrompt: some View {
         VStack(spacing: 8) {
             Text("Start a new thread")
                 .font(.system(size: 18, weight: .semibold))
@@ -2758,7 +2797,7 @@ struct FondationMacRootView: View {
 
     private var modelLabel: String {
         if let m = store.selectedThread?.modelId, !m.isEmpty { return m }
-        if let p = store.providers.first(where: { $0.instanceId == (store.selectedThread?.providerInstanceId ?? selectedProvider) }) {
+        if let p = store.providers.first(where: { $0.instanceId == (store.selectedThread?.providerInstanceId ?? draftProvider(for: draftProject)) }) {
             return p.defaultModel ?? p.label
         }
         return "Opus 5.5 Medium"
@@ -2789,7 +2828,9 @@ struct FondationMacRootView: View {
                 .foregroundStyle(T3.fg(scheme))
                 .lineLimit(1...8)
                 .onSubmit {
-                    if triggers.isOpen { return }
+                    // The menu takes Return only when it has an entry to accept. With no match (an
+                    // unknown "/echo hi"), Return used to do nothing at all: the message is sent as typed.
+                    if triggers.isOpen && triggers.highlightedItem != nil { return }
                     if PendingQuestion.submit(store, text: &promptText) { return }
                     if sendShortcut == "cmdEnter" { promptText += "\n" } else { submitPrompt() }
                 }
@@ -2797,6 +2838,7 @@ struct FondationMacRootView: View {
                 .composerShiftReturnNewline(text: promptBinding)
                 .composerSuggestedPrompt(cx: cx, store: store, text: promptBinding)
                 .accessibilityLabel("Message \(store.selectedThread?.title ?? "New chat")")
+                .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
                 .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
                 .onChange(of: promptText) { _, t in
                     triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
@@ -2867,6 +2909,7 @@ struct FondationMacRootView: View {
                         .buttonStyle(.plain)
                         .keyboardShortcut(".", modifiers: .command)
                         .stopGenerationButtonStyle(stopping: banners.stopRequestedAt[tid] != nil)
+                        .accessibilityIdentifier("fd.composer.stop")
                     } else {
                         let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
                         let sendable = canSend || cx.isPaused(store)
@@ -2886,6 +2929,7 @@ struct FondationMacRootView: View {
                         .disabled(!sendable)
                         .help(cx.sendHelp(store: store))
                         .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing != nil, followUp: followUp))
+                        .accessibilityIdentifier("fd.composer.send")
                         ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: submitPrompt) }
                     }
                 }
@@ -3107,6 +3151,8 @@ struct FondationMacRootView: View {
                     PullRequestsSurfaceView(store: store, linkedOnly: true) { _ in }
                 case .diff:
                     DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("fd.diff.view")
                 case .files:
                     FilesExplorerView(store: store) { quote in promptText += quote }
                 case .terminal:
@@ -3440,6 +3486,7 @@ struct FondationMacRootView: View {
                         .padding(.trailing, 3)
                     } action: { open(.diff) }
                     .accessibilityLabel("Changes: open Diff")
+                    .accessibilityIdentifier("fd.diff.open")
                 }
             }
         case .repositories:
@@ -4235,12 +4282,18 @@ struct FondationMacRootView: View {
                                          thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
                                          fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
                                          agent: ComposerTurnOptions.agent(model: send.model, store: store))
+                    if store.sendTurnFailure != nil { restoreUnsent(msg, atts) } // D7
                     await queued.refresh(threadId: tid)
                 }
                 return
             }
-            Task { await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
-                                               behavior: .resolve(pref: followUp, alternate: alt), store: store) }
+            Task {
+                // D6: a follow-up the host did not take comes back to the composer (banner on the thread).
+                if await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
+                                               behavior: .resolve(pref: followUp, alternate: alt), store: store) == nil {
+                    restoreUnsent(msg, atts)
+                }
+            }
             return
         }
 
@@ -4272,7 +4325,7 @@ struct FondationMacRootView: View {
             // T3 "Choose models" : un thread par modèle, chacun dans son worktree.
             if target == nil, cx.multiModels.count > 1, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
                 await MultiModelSend.run(store: store, cx: cx, projectId: project.id, text: msg, attachments: atts,
-                                         fallbackProvider: selectedProvider, runtimeMode: selectedMode,
+                                         fallbackProvider: draftProvider(for: project), runtimeMode: selectedMode,
                                          interactionMode: planMode ? "plan" : "default")
                 return
             }
@@ -4290,12 +4343,20 @@ struct FondationMacRootView: View {
                     projectId: project.id,
                     title: title.isEmpty ? "New chat" : title,
                     provider: ComposerSendTarget.resolve(threadProvider: nil, pickedModel: modelId ?? selectedModel, pickedExplicitly: true,
-                                                         providers: store.providers, draftProvider: selectedProvider).provider,
+                                                         providers: store.providers, draftProvider: draftProvider(for: project)).provider,
                     runtimeMode: selectedMode,
                     interactionMode: planMode ? "plan" : "default",
                     useWorktree: useWorktree,
                     baseBranch: useWorktree && !WorktreeRepositoriesPrefs.base(project.id).isEmpty ? WorktreeRepositoriesPrefs.base(project.id) : nil
                 )
+                // D8: a refused create opened nothing: the message must not go to the unused id. It comes
+                // back to the composer and the failure shows.
+                if let failure = store.createThreadFailure {
+                    restoreUnsent(msg, atts)
+                    NoticeCenter.shared.post(AppNotice(id: "create-thread-failed:\(UUID().uuidString)", kind: .info,
+                                                       title: "Couldn't start the chat", body: failure))
+                    return
+                }
                 // T3 : dépôts choisis pour le worktree, repris par le bloc Repositories du thread.
                 if useWorktree, let target, draftRepositories.count > 1 {
                     let sel = RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(project.id)).selected
@@ -4323,7 +4384,23 @@ struct FondationMacRootView: View {
                 fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
                 agent: ComposerTurnOptions.agent(model: send.model, store: store)
             )
+            // D7: refused or not answered, the text and files come back (the thread's banner says why).
+            if target == nil || store.sendTurnFailure != nil { restoreUnsent(msg, atts) }
         }
+    }
+
+    /// A message the host did not take returns to the composer, unless something new was typed there.
+    private func restoreUnsent(_ msg: String, _ atts: [AssetRef]) {
+        if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = msg }
+        pendingAttachments = atts + pendingAttachments.filter { !atts.contains($0) }
+    }
+
+    /// Provider of a new thread in `project`: the project's default provider when the daemon offers
+    /// it (Project settings), else the composer's. Before, every new chat went to `claude-default`.
+    private func draftProvider(for project: Project?) -> String {
+        if let id = project?.defaultProviderInstanceId, !id.isEmpty,
+           store.providers.contains(where: { $0.instanceId == id && $0.available }) { return id }
+        return selectedProvider
     }
 
     private func createNewThread(useWorktree: Bool) {
@@ -4333,7 +4410,7 @@ struct FondationMacRootView: View {
                 _ = await store.createThread(
                     projectId: project.id,
                     title: "Nouveau thread",
-                    provider: selectedProvider,
+                    provider: draftProvider(for: project),
                     runtimeMode: selectedMode,
                     interactionMode: planMode ? "plan" : "default",
                     useWorktree: useWorktree
@@ -4494,82 +4571,5 @@ struct FondationMacRootView: View {
                 }
             }
         }
-    }
-}
-
-struct GroupDialogState {
-    let ids: [String]
-    let renaming: String?
-}
-
-enum MainPage: String {
-    case pullRequests, issues, usage, workflows, health
-    case bot
-    case automation
-    var title: String {
-        switch self {
-        case .pullRequests: return "Pull requests"
-        case .issues: return "Issues"
-        case .usage: return "Usage"
-        case .workflows: return "Workflows"
-        case .bot: return "Bot"
-        case .automation: return "Automations"
-        case .health: return "Health"
-        }
-    }
-}
-
-extension Notification.Name {
-    static let fondationCommand = Notification.Name("fondation.command")
-}
-
-struct PaletteRowStyle: ButtonStyle {
-    @State private var hover = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hover || configuration.isPressed ? 0.07 : 0)))
-            .onHover { hover = $0 }
-    }
-}
-
-/// Snooze et non-lu : état local par appareil (T3 les garde aussi côté client pour les presets).
-@MainActor
-@Observable
-final class ThreadSnoozeStore {
-    private(set) var until: [String: Double]
-    private(set) var unread: Set<String>
-    private let d = UserDefaults.standard
-
-    init() {
-        until = (d.dictionary(forKey: "fondation.snoozes") as? [String: Double]) ?? [:]
-        unread = Set(d.stringArray(forKey: "fondation.unread") ?? [])
-    }
-
-    static let presets: [(String, () -> Date)] = [
-        ("In 1 hour", { Date().addingTimeInterval(3600) }),
-        ("In 3 hours", { Date().addingTimeInterval(3 * 3600) }),
-        ("Today 18:00", { Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date() }),
-        ("Tomorrow 09:00", { Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date().addingTimeInterval(86400)) ?? Date() }),
-        ("Next week", { Date().addingTimeInterval(7 * 86400) }),
-    ]
-
-    var snoozedIds: [String] { until.filter { $0.value > Date().timeIntervalSince1970 }.map(\.key) }
-    func isSnoozed(_ id: String) -> Bool { (until[id] ?? 0) > Date().timeIntervalSince1970 }
-    func snooze(_ id: String, until date: Date) { until[id] = date.timeIntervalSince1970; save() }
-    func wake(_ id: String) { until[id] = nil; save() }
-    func isUnread(_ id: String) -> Bool { unread.contains(id) }
-    func markUnread(_ id: String) { unread.insert(id); save() }
-    func markRead(_ id: String) { if unread.remove(id) != nil { save() } }
-    private func save() {
-        d.set(until, forKey: "fondation.snoozes")
-        d.set(Array(unread), forKey: "fondation.unread")
-    }
-}
-
-extension TurnItem {
-    /// Texte cherchable par la barre "Find in thread" (⌘F).
-    var searchableText: String {
-        [kind.text, kind.command, kind.path, kind.title, kind.markdown, kind.message, kind.summary, kind.body, kind.query]
-            .compactMap { $0 }.joined(separator: " ")
     }
 }

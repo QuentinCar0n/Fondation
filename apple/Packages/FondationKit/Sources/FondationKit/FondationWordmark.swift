@@ -8,11 +8,15 @@ public struct FondationWordmark: View {
     private let size: CGFloat
     private let weight: Font.Weight
     private let ultra: Bool
+    private let decorative: Bool
 
-    public init(size: CGFloat, weight: Font.Weight = .semibold, ultra: Bool = true) {
+    /// `decorative`: hidden from accessibility at the source (a hidden modifier on the caller left
+    /// the inner labelled element in the tree; XCUITest audit, E2E G3).
+    public init(size: CGFloat, weight: Font.Weight = .semibold, ultra: Bool = true, decorative: Bool = false) {
         self.size = size
         self.weight = weight
         self.ultra = ultra
+        self.decorative = decorative
     }
 
     public var body: some View {
@@ -24,5 +28,6 @@ public struct FondationWordmark: View {
             .fixedSize()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(ultra ? "Fondation Ultra" : "Fondation")
+            .accessibilityHidden(decorative)
     }
 }

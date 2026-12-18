@@ -42,8 +42,7 @@ struct MobileBotApprovalItem: View {
                 if !Task.isCancelled { responding = false }
             }
             .padding(.vertical, 4)
-            .accessibilityIdentifier("fd.approval.card")
-            .accessibilityValue(reqId)
+            .e2eMarker("fd.approval.card", value: reqId)
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 trace
@@ -70,8 +69,7 @@ struct MobileBotApprovalItem: View {
         .font(.system(size: 13))
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("fd.approval.decision")
-        .accessibilityValue(decisionValue)
+        .e2eMarker("fd.approval.decision", value: decisionValue)
     }
 
     /// E2E contract (scripts/e2e-user/CONTRACT.md): the daemon's decision string.

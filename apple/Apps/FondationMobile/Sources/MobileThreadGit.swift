@@ -461,6 +461,7 @@ struct MobileThreadGitMenuItems: View {
                  : s.isRepo && !shape.repositoriesOnly ? "Turn diffs and worktree changes" : "Turn diffs")
         }
         .disabled(!(s.isRepo || shape.repositoriesOnly) || isDraft)
+        .accessibilityIdentifier("fd.diff.open") // E2E contract
     }
 
     @ViewBuilder private var moreItems: some View {

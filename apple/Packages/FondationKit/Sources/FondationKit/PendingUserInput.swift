@@ -222,7 +222,7 @@ public extension FondationStoreViewModel {
         guard (200..<300).contains(status) else {
             return String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Could not submit answers."
         }
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
         return nil
     }
 }

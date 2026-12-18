@@ -31,7 +31,9 @@ targets:
           enabled: 1
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile
+        # E2E bench: `E2E_BUNDLE_SUFFIX=.e2e` on the xcodebuild line gives com.ultra.fondation.mobile.e2e.
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX)
         SWIFT_VERSION: "6.0"
         # App icon: AppIcon.icon on 26+, Assets.xcassets/AppIcon.appiconset before; both from assets/brand/tools/generate.py.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -99,7 +101,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile.widgets
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX).widgets
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "10099"
@@ -107,3 +110,35 @@ targets:
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: Widgets/FondationWidgets.entitlements
         CODE_SIGNING_ALLOWED: NO
+  # E2E user bench (scripts/e2e-user/CONTRACT.md, section 2): XCUITest command server.
+  FondationMobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: FondationMobile
+    settings:
+      base:
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX).uitests
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: FondationMobile
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: M968YV4J8W
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  FondationMobile:
+    build:
+      targets:
+        FondationMobile: all
+        FondationMobileUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - FondationMobileUITests
+    archive:
+      config: Release

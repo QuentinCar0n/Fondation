@@ -490,7 +490,7 @@ struct MobileChatsListScreen: View {
                 await links.refresh(baseURL: store.baseURL)
                 await issueLinks.refresh(baseURL: store.baseURL) // [threads-A]
             }
-            .task(id: store.isConnected) { await pending.flush(store: store) } // [threads-A] boîte d'envoi
+            .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)") { await pending.keepFlushing(store: store) } // [threads-A] boîte d'envoi (D10: also on stream recovery, then while a task waits)
             .alert(discarding?.kind == .draft ? "Discard draft?" : "Delete pending task?",
                    isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } })) {
                 Button("Cancel", role: .cancel) { discarding = nil }
@@ -717,6 +717,7 @@ struct MobileChatsListScreen: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
                 }
                     .accessibilityLabel(sidebar ? "Search threads" : "Search")
+                    .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
                 NoticeInboxButton(size: 16)
                 // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
@@ -729,6 +730,7 @@ struct MobileChatsListScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
                     .accessibilityLabel("New chat")
+                    .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
             }
         }
         // Plus de bulle du compte ici : sur téléphone la liste est une page posée sur l'accueil,
@@ -1104,6 +1106,7 @@ struct MobileChatsListScreen: View {
             .alignmentGuide(.listRowSeparatorLeading) { _ in 20 }
             .accessibilityLabel(row.accessibilityLabel)
             .accessibilityHint(rowHint(row))
+            .e2eMarker("fd.sidebar.thread.\(row.thread.id)", value: row.thread.runState.kind) // E2E contract (scripts/e2e-user/CONTRACT.md)
             .accessibilityActions {
                 if let issue = MobileThreadIssueLinks.label(row.issues) {
                     Button(issue) { openIssues(row) }

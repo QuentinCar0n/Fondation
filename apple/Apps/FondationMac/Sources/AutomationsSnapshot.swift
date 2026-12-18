@@ -8,6 +8,7 @@ import SwiftUI
 /// Automation page from `AutomationsSample.store()` in light and dark, writes PNGs to `<dir>`
 /// and exits. It runs before the app starts the daemon, so it never talks to one.
 /// Compiled out of Release builds.
+#if DEBUG
 @MainActor
 enum AutomationsSnapshot {
     static func runIfRequested() {
@@ -93,3 +94,4 @@ private struct SnapshotWindow: View {
         }
     }
 }
+#endif

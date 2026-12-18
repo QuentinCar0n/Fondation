@@ -21,6 +21,7 @@ struct AccountConnectSettingsPage: View {
     @State private var agentBusy = false
     @State private var agentError: String?
     @State private var linking = false
+    @UIModeSetting private var uiMode
 
     private var keepReachableDetail: String {
         if let agentError { return agentError }
@@ -39,7 +40,8 @@ struct AccountConnectSettingsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
             accountSection
-            if account.isSignedIn && account.isApproved {
+            // [ui-mode] Simple: profile, sign-in methods and Sign out. Connect, relay, machines are advanced.
+            if account.isSignedIn && account.isApproved && uiMode == .advanced {
                 environmentSection
                 hostRequestsSection
                 machinesSection
@@ -103,7 +105,7 @@ struct AccountConnectSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
-        SSection("Fondation Connect", subtitle: account.isSignedIn || account.unavailable != nil ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
+        SSection(uiMode == .advanced ? "Fondation Connect" : "Account", subtitle: account.isSignedIn || account.unavailable != nil ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
             if let error = account.errorMessage, account.unavailable == nil {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }

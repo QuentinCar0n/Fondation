@@ -3,7 +3,7 @@ import SwiftUI
 
 // Release notes on iPhone and iPad: a half-height sheet shown once per notes edition, the first time
 // the app is connected to a Mac after an update. `-FONDATION_WHATS_NEW 1` shows it at every launch
-// (proofs).
+// (proofs); `-FONDATION_WHATS_NEW 0` never shows it (the E2E user bench).
 
 /// One edition of the release notes. Bump `id` when the items change, so the sheet shows again.
 enum MobileWhatsNew {
@@ -34,7 +34,8 @@ enum MobileWhatsNew {
     static var forced: Bool { UserDefaults.standard.string(forKey: "FONDATION_WHATS_NEW") == "1" }
 
     static var isPending: Bool {
-        forced || UserDefaults.standard.string(forKey: seenKey) != id
+        if UserDefaults.standard.string(forKey: "FONDATION_WHATS_NEW") == "0" { return false }
+        return forced || UserDefaults.standard.string(forKey: seenKey) != id
     }
 
     static func markSeen() { UserDefaults.standard.set(id, forKey: seenKey) }

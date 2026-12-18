@@ -36,6 +36,7 @@ struct GeneralSettingsPage: View {
 
     var body: some View {
         // Notifications moved to their own page (Settings > Notifications, SettingsNotifications.swift).
+        // [ui-mode] Simple: Language and one "Ask before deleting or archiving" switch. The rest is advanced.
         SSection("Sidebar") {
             SRow("Navigation entries", "Choose which links appear in the sidebar. Settings always stays visible, and Usage lives on the account bar ring. Saved on this device.") {
                 Menu {
@@ -59,13 +60,24 @@ struct GeneralSettingsPage: View {
             }
             .titleExtra { SResetIcon(workingSection != true, label: "Reset working section to default") { workingSection = true } }
         }
+        .advancedOnly()
         SSection("Confirmations") {
-            SRow("Unpin confirmation", "Ask before unpinning a thread from the pinned section.") { SSwitch(isOn: $confirmUnpin, label: "Confirm thread unpinning") }
-            SRow("Archive confirmation", "Require a second click on the inline archive action before a thread is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm thread archiving") }
-            SRow("Delete confirmation", "Ask before deleting a thread and its chat history.") { SSwitch(isOn: $confirmDelete, label: "Confirm thread deletion") }
-            SRow("Terminal close confirmation", "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
-            SRow("Quit shortcut", "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
-                .titleExtra { SResetIcon(confirmQuit != QuitShortcutPref.defaultValue, label: "Reset quit shortcut behavior to default") { confirmQuit = QuitShortcutPref.defaultValue } }
+            // D4: writes both preferences; on when either one is on.
+            SRow("Ask before deleting or archiving", "Ask before a chat is deleted or archived.") {
+                SSwitch(isOn: Binding(get: { confirmArchive || confirmDelete },
+                                      set: { confirmArchive = $0; confirmDelete = $0 }),
+                        label: "Ask before deleting or archiving")
+            }
+            .simpleOnly()
+            Group {
+                SRow("Unpin confirmation", "Ask before unpinning a thread from the pinned section.") { SSwitch(isOn: $confirmUnpin, label: "Confirm thread unpinning") }
+                SRow("Archive confirmation", "Require a second click on the inline archive action before a thread is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm thread archiving") }
+                SRow("Delete confirmation", "Ask before deleting a thread and its chat history.") { SSwitch(isOn: $confirmDelete, label: "Confirm thread deletion") }
+                SRow("Terminal close confirmation", "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
+                SRow("Quit shortcut", "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
+                    .titleExtra { SResetIcon(confirmQuit != QuitShortcutPref.defaultValue, label: "Reset quit shortcut behavior to default") { confirmQuit = QuitShortcutPref.defaultValue } }
+            }
+            .advancedOnly()
         }
         SSection("Display") {
             SRow("Language", "System default follows your browser or OS language.") {
@@ -82,6 +94,7 @@ struct GeneralSettingsPage: View {
             SRow("Time format", "System default follows your browser or OS clock preference.") {
                 SPicker(value: $timeFormat, options: [("locale", "System default"), ("12h", "12-hour"), ("24h", "24-hour")], label: "Timestamp format")
             }
+            .advancedOnly()
         }
     }
 }
@@ -170,8 +183,9 @@ struct AppearanceSettingsPage: View {
 
     var body: some View {
         let theme = store.serverBinding(\.theme, fallback: "system")
+        // [ui-mode] Simple: Theme, Color scheme, Text size. Palettes, interface and fonts are advanced.
         MacThemePicker(store: store)
-        MacWorkingIndicatorPicker(store: store)
+        MacWorkingIndicatorPicker(store: store).advancedOnly()
         VStack(alignment: .leading, spacing: 12) {
             SText(text: "Color scheme", size: 15, weight: .semibold, lineHeight: 24)
                 .foregroundStyle(SettingsColors.strong(scheme))
@@ -186,6 +200,7 @@ struct AppearanceSettingsPage: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Appearance mode")
         }
+        Group {
         HStack(spacing: 8) {
             SText(text: "Accent palettes", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             Spacer()
@@ -246,6 +261,16 @@ struct AppearanceSettingsPage: View {
                 themeName = "custom:\(t.name)"
             }, onClose: { creatingTheme = false })
         }
+        }
+        .advancedOnly()
+        SSection("Text") {
+            SRow("Text size", "Size of the text outside code blocks and the terminal.") {
+                SIntPicker(value: $uiFontSize, options: (12...20).map { ($0, "\($0) px") }, width: 110, label: "Text size")
+            }
+            .titleExtra { SResetIcon(uiFontSize != 16, label: "Reset text size to default") { uiFontSize = 16 } }
+        }
+        .padding(.top, 24)
+        .simpleOnly()
         SSection("Interface") {
             SRow("Contrast", "Adjust the contrast of colors and borders across the interface.") {
                 slider($contrast, 50...200, "Contrast")
@@ -299,6 +324,7 @@ struct AppearanceSettingsPage: View {
                 }
             }
         }
+        .advancedOnly()
         SSection("Typography") {
             SRow("Interface font", "Everything outside code blocks and the terminal.") {
                 HStack(spacing: 8) {
@@ -359,6 +385,7 @@ struct AppearanceSettingsPage: View {
                 }
             }
         }
+        .advancedOnly()
     }
 
     private func schemeCard(_ title: String, _ value: String, _ b: Binding<String>, _ a11y: String) -> some View {
@@ -559,13 +586,17 @@ struct ChatSettingsPage: View {
     @AppStorage(Pref.screenReaderWindowTitle) private var srWindowTitle = false
     @AppStorage(Pref.modelPickerStyle) private var modelPicker = "full"
     @AppStorage(Pref.modelChipLabel) private var modelChipLabel = "full"
+    @UIModeSetting private var uiMode
 
     var body: some View {
-        SSection("Composer") {
+        // [ui-mode] Simple: "Send with" only (the Send shortcut row, renamed). The rest is advanced.
+        SSection(uiMode == .advanced ? "Composer" : "Keyboard") {
             SRow("Rich text composer", "Show formatted Markdown as you type.") { SSwitch(isOn: $richText, label: "Rich text composer") }
-            SRow("Send shortcut", "Choose when Enter sends a prompt or inserts a new line") {
-                SPicker(value: $sendShortcut, options: [("enter", "Enter"), ("cmdEnter", "⌘ + Enter")], width: 160, label: "Send shortcut")
+                .advancedOnly()
+            SRow(uiMode == .advanced ? "Send shortcut" : "Send with", "Choose when Enter sends a prompt or inserts a new line") {
+                SPicker(value: $sendShortcut, options: [("enter", "Enter"), ("cmdEnter", "⌘ + Enter")], width: 160, label: uiMode == .advanced ? "Send shortcut" : "Send with")
             }
+            Group {
             SRow("Model picker", "Full shows providers, models, and reasoning side by side. Minimal is one short list of your favorite and recent models.") {
                 SPicker(value: $modelPicker, options: [("full", "Full (default)"), ("minimal", "Minimal")], width: 160, label: "Model picker")
             }
@@ -577,7 +608,10 @@ struct ChatSettingsPage: View {
             SAdvanced {
                 SRow("Show skills in slash menu", "Also include skills in the / command menu. Skills always appear when you type $.") { SSwitch(isOn: $showSkillsInSlash, label: "Show skills in slash menu") }
             }
+            }
+            .advancedOnly()
         }
+        Group {
         SSection("Follow-ups") {
             // T3 : la touche d'inversion suit le raccourci d'envoi (⌘ + Enter envoie → ⌘ + Shift + Enter inverse).
             SRow("Follow-up behavior", sendShortcut == "cmdEnter"
@@ -606,6 +640,8 @@ struct ChatSettingsPage: View {
             }
             .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }
         }
+        }
+        .advancedOnly()
     }
 }
 
@@ -723,16 +759,22 @@ struct VoiceSettingsPage: View {
     @State private var firstMic: String?
     @State private var voiceStatus: EnvironmentVoiceStatus?
     @AppStorage(DictationPrefs.cloudProvider) private var cloudProvider = CloudSpeechProvider.openai.rawValue
+    @UIModeSetting private var uiMode
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
-        SSection("Input") {
-            VoiceMicrophoneList { firstMic = $0 }
-            VoiceMicTestRow(deviceId: firstMic)
+        // [ui-mode] Simple: Dictation shortcut and Read aloud. Microphones, transcription, dictionary, cleanup are advanced.
+        SSection(uiMode == .advanced ? "Input" : "Dictation") {
+            Group {
+                VoiceMicrophoneList { firstMic = $0 }
+                VoiceMicTestRow(deviceId: firstMic)
+            }
+            .advancedOnly()
             SRow("Dictation shortcut", "Tap to toggle, hold to talk.") {
                 SPicker(value: $dictationMode, options: [("auto", "Auto"), ("hold", "Hold"), ("toggle", "Toggle")], width: 160, label: "Dictation shortcut mode", details: ["auto": "Tap to toggle, hold to talk", "hold": "Record while held", "toggle": "Tap to start, tap to stop"])
             }
         }
+        Group {
         SSection("Transcription") {
             SRow("Transcribe with", transcribeDetail) {
                 SPicker(value: $transcriber, options: [("unset", "Not set"), ("apple", voiceStatus?.apple.available == false ? "Apple Speech (unavailable)" : "Apple on this Mac"), ("whisper", "Local model (Whisper)"), ("cloud", "Cloud provider")], width: 200, label: "Transcribe with", icon: transcriber == "unset" ? "mic-off" : "mic",
@@ -771,12 +813,17 @@ struct VoiceSettingsPage: View {
                 VoiceCleanupExtraRows(store: store)
             }
         }
+        }
+        .advancedOnly()
         SSection("Read aloud") {
             SRow("Speech provider", "Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.") {
                 SPicker(value: $readAloud, options: [("off", "Off"), ("system", "System voices"), ("openai", "OpenAI")], width: 160, label: "Read-aloud provider")
             }
-            if readAloud == "system" { ReadAloudSystemRows() }
-            if readAloud == "openai" { ReadAloudHostedRows() }
+            Group {
+                if readAloud == "system" { ReadAloudSystemRows() }
+                if readAloud == "openai" { ReadAloudHostedRows() }
+            }
+            .advancedOnly()
         }
         .onAppear { refreshMics() }
         .task(id: transcriber) { voiceStatus = await EnvironmentSpeechClient(baseURL: store.baseURL).status(timeout: 5) }

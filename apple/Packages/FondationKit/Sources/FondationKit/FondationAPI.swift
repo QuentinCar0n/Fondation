@@ -64,6 +64,8 @@ public final class FondationStoreViewModel {
     @ObservationIgnored var botsRefreshTask: Task<Void, Never>?
     /// Bumped by each bot list request and by an environment switch: only the latest answer applies.
     @ObservationIgnored var botsGeneration = 0
+    /// Active threads paged past the shell's cap (FondationAPI+ActiveThreads.swift).
+    @ObservationIgnored var activePaging = ActivePagingState()
     public var currentDiffs: [DiffFile] = []
     /// T3 DiffPanel : « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
@@ -125,6 +127,8 @@ public final class FondationStoreViewModel {
     public var isConnected: Bool = false
     /// [threads-B1] HTTP status of the last send_turn dispatch (0: the host did not answer).
     public private(set) var lastSendTurnStatus: Int = 0
+    /// HTTP status of the last create_thread dispatch (0: the host did not answer).
+    public private(set) var lastCreateThreadStatus: Int = 0
     public var isRealtimeStreaming: Bool = false
     public var lastError: String?
     /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
@@ -184,6 +188,14 @@ public final class FondationStoreViewModel {
     /// Refreshes asked by the event stream, run one at a time outside the receive loop (see `requestRefresh`).
     @ObservationIgnored private var pendingRefresh = PendingRefresh()
     @ObservationIgnored private var refreshRunner: Task<Void, Never>?
+    /// Earlier windows on their way, as "thread:before_ordinal": a second request for one is dropped.
+    @ObservationIgnored var earlierLoads: Set<String> = []
+    /// The open thread's first page could not be loaded (after a few retries): the thread screen
+    /// shows an error with Retry instead of an endless skeleton. See `FondationAPI+ThreadLoad.swift`.
+    public internal(set) var threadLoadFailure: ThreadLoadFailure?
+    @ObservationIgnored var threadLoadRetry: Task<Void, Never>?
+    @ObservationIgnored var threadLoadBackoff = ReconnectBackoff(base: 1, cap: 8, firstRetry: 0.5, hostOfflineCap: 4)
+    @ObservationIgnored var threadLoadBackoffThread: String?
     /// The Settled list was loaded once: from then on the event stream keeps it current.
     @ObservationIgnored private var settledLoaded = false
 
@@ -283,7 +295,11 @@ public final class FondationStoreViewModel {
 
     public func startSync() {
         applyLocalAuth() // new base URL, or the local daemon's token now readable
+        // A second call (a reopened Mac window) replaces the running loop: its socket closes too,
+        // so two sockets never stay open, and the old loop leaves the new `wsTask` alone.
         syncLoopTask?.cancel()
+        wsTask?.cancel(with: .goingAway, reason: nil)
+        wsTask = nil
         startLifecycleObservers()
         markLatency("start")
         syncLoopTask = Task { [weak self] in
@@ -297,16 +313,23 @@ public final class FondationStoreViewModel {
                 self.attemptStartedAt = nil
                 if self.isConnected {
                     Task { [weak self] in await self?.refreshSecondary() }
-                    self.syncBackoff.reset()
                     if let lost = self.streamLostAt {
                         self.lastReconnectMs = Int(Date().timeIntervalSince(lost) * 1000)
                         self.streamLostAt = nil
                     }
+                    let streamStartedAt = Date()
                     await self.runWebSocketLoop()
+                    // Reset the backoff only after a stream that stayed up: a socket that drops
+                    // right after opening while HTTP answers otherwise looped every ~25 ms, each
+                    // time refetching the shell and rewriting the disk cache.
+                    if Date().timeIntervalSince(streamStartedAt) >= RelayLinkPolicy.stableLinkSeconds {
+                        self.syncBackoff.reset()
+                    }
                     if !Task.isCancelled && self.streamLostAt == nil { self.streamLostAt = Date() }
                 }
-                self.isRealtimeStreaming = false
+                // A cancelled loop was replaced (startSync, stopSync): the state is no longer its own.
                 if Task.isCancelled { return }
+                self.isRealtimeStreaming = false
                 // A live stream that just dropped is most often a daemon restart: retry every
                 // 0.5 s for a while so the app is back right after the daemon (ReconnectBackoff).
                 let sinceLost = self.streamLostAt.map { Date().timeIntervalSince($0) }
@@ -494,6 +517,20 @@ public final class FondationStoreViewModel {
             commandOutputs = [:]
             // Bots belong to the daemon that was left.
             resetBotsState()
+            // And the active threads paged past its shell (an in-flight run is cancelled).
+            resetActivePaging()
+            // So do the side chat, the streamed replies and the refreshes asked by its event stream:
+            // kept, they showed the old daemon's conversation and ran its refreshes against the new one.
+            sideChatThreadId = nil
+            sideChatPage = nil
+            streamVersions = [:]
+            streamResyncAt = [:]
+            TimelineLiveStream.shared.retain(threads: [])
+            refreshRunner?.cancel()
+            refreshRunner = nil
+            pendingRefresh = PendingRefresh()
+            earlierLoads = []
+            resetThreadLoadRetry(for: nil)
             cacheURL = Self.shellCacheURL(for: newURL)
             loadCachedShell()
         }
@@ -540,7 +577,7 @@ public final class FondationStoreViewModel {
                 if p.shell { await me.refreshShell() }
                 if p.settled && me.settledLoaded { await me.refreshSettledThreads() }
                 if p.thread {
-                    if let tid = me.selectedThreadId { await me.loadThread(tid, includeDiff: p.diff) }
+                    if let tid = me.selectedThreadId { await me.loadThread(tid, includeDiff: p.diff, select: false) }
                     if let stid = me.sideChatThreadId { await me.loadSideChat(stid) }
                 }
             }
@@ -630,6 +667,8 @@ public final class FondationStoreViewModel {
             }
         }
         task.cancel(with: .normalClosure, reason: nil)
+        // A newer loop may own the stream now (startSync called again): leave its state alone.
+        guard self.wsTask === task else { return }
         self.wsTask = nil
         self.isRealtimeStreaming = false
     }
@@ -645,7 +684,7 @@ public final class FondationStoreViewModel {
             if let snapObj = payload["snapshot"],
                let snapData = try? JSONSerialization.data(withJSONObject: snapObj),
                let snap = try? JSONDecoder().decode(ShellSnapshot.self, from: snapData) {
-                self.shell = snap
+                self.shell = shellArrived(snap)
                 self.shellSourceURL = baseURL
                 self.shellIsStale = false
                 self.isConnected = true
@@ -699,9 +738,12 @@ public final class FondationStoreViewModel {
             guard let termId = payload["terminal_id"] as? String,
                   let cols = payload["cols"] as? Int,
                   let rows = payload["rows"] as? Int,
-                  let dirty = payload["dirty_rows"] as? [[String: Any]] else { return }
-            let curRow = UInt16(payload["cursor_row"] as? Int ?? 0)
-            let curCol = UInt16(payload["cursor_col"] as? Int ?? 0)
+                  let dirty = payload["dirty_rows"] as? [[String: Any]],
+                  // A malformed frame is dropped: UInt16(_) and Array(repeating:count:) trap
+                  // out of range. The daemon bounds terminals to 1000x500.
+                  (1...1000).contains(cols), (1...500).contains(rows) else { return }
+            let curRow = UInt16(clamping: payload["cursor_row"] as? Int ?? 0)
+            let curCol = UInt16(clamping: payload["cursor_col"] as? Int ?? 0)
             var snap = terminalSnapshots[termId] ?? TerminalSnapshot(
                 terminalId: termId,
                 cols: UInt16(cols),
@@ -714,7 +756,7 @@ public final class FondationStoreViewModel {
                 snap.lines = Array(repeating: "", count: rows)
             }
             for rowObj in dirty {
-                if let idx = rowObj["row"] as? Int, let txt = rowObj["text"] as? String, idx < snap.lines.count {
+                if let idx = rowObj["row"] as? Int, let txt = rowObj["text"] as? String, snap.lines.indices.contains(idx) {
                     snap.lines[idx] = txt
                 }
             }
@@ -791,7 +833,7 @@ public final class FondationStoreViewModel {
                 return
             }
             let snap = try JSONDecoder().decode(ShellSnapshot.self, from: data)
-            self.shell = snap
+            self.shell = shellArrived(snap)
             self.shellSourceURL = baseURL
             self.shellIsStale = false
             self.isConnected = true
@@ -845,8 +887,25 @@ public final class FondationStoreViewModel {
         return try? JSONDecoder().decode([ThreadSummary].self, from: data)
     }
 
-    public func loadThread(_ threadId: String, includeDiff: Bool = true, beforeOrdinal: UInt64? = nil) async {
-        selectedThreadId = threadId
+    /// Loads a thread's page. `select`: navigation, the thread becomes the open one. False: a reload
+    /// after an action (send, steer, stop, approval, retry...), which never changes the open thread
+    /// and does nothing unless `threadId` is the one shown: sending in A then opening B used to pull
+    /// the view back to A, and the next message went to A. An earlier window (`beforeOrdinal`) never
+    /// selects either.
+    public func loadThread(_ threadId: String, includeDiff: Bool = true, beforeOrdinal: UInt64? = nil, select: Bool = true) async {
+        if select && beforeOrdinal == nil {
+            if threadLoadBackoffThread != threadId { resetThreadLoadRetry(for: threadId) }
+            selectedThreadId = threadId
+        } else if selectedThreadId != threadId {
+            return
+        }
+        // The same earlier window asked again while it is on its way (double tap, preload): dropped.
+        let earlierKey = beforeOrdinal.map { "\(threadId):\($0)" }
+        if let earlierKey {
+            guard !earlierLoads.contains(earlierKey) else { return }
+            earlierLoads.insert(earlierKey)
+        }
+        defer { if let earlierKey { earlierLoads.remove(earlierKey) } }
         // Offline-first: the transcript this device last saw shows at once, the daemon's page follows.
         if beforeOrdinal == nil { showCachedPage(threadId: threadId) }
         do {
@@ -869,6 +928,7 @@ public final class FondationStoreViewModel {
             if let http = resp as? HTTPURLResponse, http.statusCode == 404 {
                 ThreadPageCache.remove(base: baseURL, threadId: threadId)
                 if selectedThreadId == threadId { selectedThreadId = nil; currentPage = nil }
+                if threadLoadFailure?.threadId == threadId { threadLoadFailure = nil }
                 NotificationCenter.default.post(name: .fondationThreadNotFound, object: threadId)
                 return
             }
@@ -876,22 +936,17 @@ public final class FondationStoreViewModel {
             // The user opened another thread while this page was on its way.
             guard selectedThreadId == threadId else { return }
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
-                let merged = page.items + existing.items
-                self.currentPage = TimelinePage(
-                    thread: page.thread,
-                    items: merged,
-                    hasEarlier: page.hasEarlier,
-                    gapBeforeOrdinal: page.gapBeforeOrdinal,
-                    totalItems: page.totalItems
-                )
+                self.currentPage = Self.mergingEarlier(page, into: existing)
             } else {
                 self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPage))
             }
+            if beforeOrdinal == nil { threadPageLoaded(threadId) }
             if includeDiff {
                 await refreshDiff(threadId: threadId)
             }
         } catch {
             lastError = FondationErrorText.describe(error)
+            if beforeOrdinal == nil { threadPageLoadFailed(threadId, message: FondationErrorText.describe(error)) }
         }
     }
 
@@ -915,7 +970,9 @@ public final class FondationStoreViewModel {
     public func loadSideChat(_ threadId: String) async {
         sideChatThreadId = threadId
         if let (data, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)")),
-           let page = try? JSONDecoder().decode(TimelinePage.self, from: data) {
+           let page = try? JSONDecoder().decode(TimelinePage.self, from: data),
+           // Another side chat was opened (or the panel closed) while this one was on its way.
+           sideChatThreadId == threadId {
             sideChatPage = page
         }
     }
@@ -1018,11 +1075,18 @@ public final class FondationStoreViewModel {
         useWorktree: Bool = false,
         baseBranch: String? = nil,
         isSideChat: Bool = false,
-        parentThreadId: String? = nil
+        parentThreadId: String? = nil,
+        threadId: String? = nil,
+        idempotencyKey: String? = nil,
+        select: Bool = true
     ) async -> String {
-        let tid = "thr_\(UUID().uuidString.prefix(8).lowercased())"
+        // `threadId` and `idempotencyKey`: those a device kept for a create it sends again (pending
+        // tasks outbox), so a retry whose first answer was lost does not make a second thread.
+        // `select` false: created in the background, the open thread does not change.
+        let tid = threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"
         createThreadFailure = nil
-        let (status, body) = await postJSONWithStatus("api/dispatch", body: ["idempotency_key": "k_\(UUID().uuidString)", "command": [
+        lastCreateThreadStatus = 0
+        let (status, body) = await postJSONWithStatus("api/dispatch", body: ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": [
             "type": "create_thread",
             "thread_id": tid,
             "project_id": projectId,
@@ -1037,6 +1101,7 @@ public final class FondationStoreViewModel {
             "link_origin": NSNull(),
             "is_side_chat": isSideChat
         ] as [String: Any]])
+        lastCreateThreadStatus = status
         // [threads-B] T3 ThreadCreationFailedCard: a refused create_thread keeps its reason (daemon text,
         // else "An error occurred.") and the thread is not opened.
         if !(200..<300).contains(status) {
@@ -1047,10 +1112,12 @@ public final class FondationStoreViewModel {
         if isSideChat {
             sideChatThreadId = tid
             await loadSideChat(tid)
-        } else {
+        } else if select {
             selectedThreadId = tid
             await refreshShell()
             await loadThread(tid)
+        } else {
+            await refreshShell()
         }
         return tid
     }
@@ -1071,18 +1138,39 @@ public final class FondationStoreViewModel {
         runId: String? = nil,
         idempotencyKey: String? = nil
     ) async {
+        // Every send starts from a clean result, whatever path it takes (steer included): the outbox
+        // and the composer read these right after, and a stale one deleted or pushed back a message.
+        sendTurnFailure = nil
+        lastSendTurnStatus = 0
         guard let tid = threadId ?? selectedThreadId,
               (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
 
         lastLocalSend = LocalSend(threadId: tid, count: (lastLocalSend?.count ?? 0) + 1)
-        let targetThread = (tid == sideChatThreadId) ? sideChatPage?.thread : selectedThread
+        // The thread the message goes to, not the one open (the outbox sends to any thread).
+        let targetThread = (tid == sideChatThreadId) ? sideChatPage?.thread
+            : (tid == selectedThreadId ? selectedThread : shell?.activeThreads.first { $0.id == tid })
         // If thread is already working, automatically steer or queue cleanly!
         // A message to another provider cannot be steered into the running session (the steer
         // dropped the switch): it goes out as a turn, which the daemon queues with its provider
         // and starts there, with the handoff, once the current turn ends.
+        // A steer carries no attachments: a message with files goes out as a turn, which the
+        // daemon queues behind the running one (before, the files were dropped).
         let switchesProvider = provider.map { !$0.isEmpty && $0 != targetThread?.providerInstanceId } ?? false
-        if targetThread?.runState.isWorking == true, !switchesProvider {
-            await steerRun(threadId: tid, text: text, declinePending: false)
+        if targetThread?.runState.isWorking == true, !switchesProvider, attachments.isEmpty {
+            // Same result fields as a turn (`lastSendTurnStatus`, `sendTurnFailure`), and the same
+            // idempotency key on a retry. A steer the provider cannot take is queued by the daemon.
+            await postDispatchReportingRefusal([
+                "type": "steer_run",
+                "thread_id": tid,
+                "steer_id": "str_\(UUID().uuidString.prefix(8).lowercased())",
+                "text": text,
+                "decline_pending_request": false
+            ], idempotencyKey: idempotencyKey)
+            if tid == sideChatThreadId {
+                await loadSideChat(tid)
+            } else {
+                await loadThread(tid, includeDiff: false, select: false)
+            }
             return
         }
 
@@ -1092,7 +1180,6 @@ public final class FondationStoreViewModel {
         let attDicts: [[String: Any]] = attachments.map {
             ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes]
         }
-        sendTurnFailure = nil
         await postDispatchReportingRefusal([
             "type": "send_turn",
             "thread_id": tid,
@@ -1109,11 +1196,13 @@ public final class FondationStoreViewModel {
         if tid == sideChatThreadId {
             await loadSideChat(tid)
         } else {
-            await loadThread(tid, includeDiff: false)
+            await loadThread(tid, includeDiff: false, select: false)
         }
     }
 
-    public func queueTurn(threadId: String, text: String) async {
+    /// False when the daemon did not take the message: the caller gives its text back.
+    @discardableResult
+    public func queueTurn(threadId: String, text: String) async -> Bool {
         let rid = "run_\(UUID().uuidString.prefix(8).lowercased())"
         let ok = await postDispatch(failure: "Couldn't queue the message", [
             "type": "queue_turn",
@@ -1123,17 +1212,21 @@ public final class FondationStoreViewModel {
             "attachments": []
         ])
         await refreshShell()
+        return ok
     }
 
-    public func steerRun(threadId: String, text: String, declinePending: Bool) async {
-        await postDispatch(failure: "Couldn't send the message", [
+    /// False when the daemon did not take the message: the caller gives its text back.
+    @discardableResult
+    public func steerRun(threadId: String, text: String, declinePending: Bool) async -> Bool {
+        let ok = await postDispatch(failure: "Couldn't send the message", [
             "type": "steer_run",
             "thread_id": threadId,
             "steer_id": "str_\(UUID().uuidString.prefix(8).lowercased())",
             "text": text,
             "decline_pending_request": declinePending
         ])
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
+        return ok
     }
 
     public func cancelRun(threadId: String) async {
@@ -1142,7 +1235,7 @@ public final class FondationStoreViewModel {
             "thread_id": threadId,
             "reason": "user_stop"
         ])
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
     }
 
     public func updateThread(threadId: String, title: String? = nil, pinned: Bool? = nil, runtimeMode: String? = nil, interactionMode: String? = nil) async {
@@ -1221,7 +1314,7 @@ public final class FondationStoreViewModel {
             "thread_id": threadId,
             "fork_session_id": "cmp_\(UUID().uuidString.prefix(8).lowercased())"
         ])
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
     }
 
     /// T3 checkpoint revert: files back to the checkpoint (git index untouched), timeline cut
@@ -1252,7 +1345,7 @@ public final class FondationStoreViewModel {
                 totalItems: page.totalItems - min(page.totalItems, UInt64(page.items.count - kept.count))
             )
         }
-        await loadThread(threadId, includeDiff: true)
+        await loadThread(threadId, includeDiff: true, select: false)
     }
 
     public func respondApproval(threadId: String? = nil, requestId: String, mode: String, feedback: String? = nil) async {
@@ -1279,7 +1372,7 @@ public final class FondationStoreViewModel {
             reportActionFailure(mode == "session" || mode == "once" ? "Couldn't approve the request" : "Couldn't decline the request",
                                 status: status, body: body, envelope: nil, requestId: requestId)
         }
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
     }
 
     public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async {
@@ -1298,7 +1391,7 @@ public final class FondationStoreViewModel {
             }
         }
         await postDispatch(failure: answer.isEmpty ? "Couldn't dismiss the question" : "Couldn't send your answer", cmd, requestId: requestId)
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
     }
 
     /// Transmet la valeur du secret au daemon (gardée en RAM côté daemon, jamais dans le journal).
@@ -1308,7 +1401,7 @@ public final class FondationStoreViewModel {
             KeychainVault.save(key: "secret_\(requestId)", value: secretValue)
         }
         _ = await postJSON("api/threads/\(tid)/requests/\(requestId)/secret", body: ["answer": ["type": "save", "secret": secretValue]])
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
     }
 
     public func approvePlan(threadId: String? = nil, itemId: String, approved: Bool, feedback: String? = nil) async {
@@ -1320,7 +1413,7 @@ public final class FondationStoreViewModel {
             "approved": approved,
             "feedback": feedback as Any
         ])
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
     }
 
     // ── Project Files, Git, PRs & Issues ──
@@ -1697,101 +1790,6 @@ public final class FondationStoreViewModel {
     public func reclaimDatabaseSpace() async {
         _ = await postJSON("api/diagnostics/reclaim", body: [:])
         await refreshAdminData()
-    }
-
-    /// Routes Device : `FONDATION_DEVICES_URL` permet de viser un autre démon (tests avec un faux simctl).
-    private var devicesBaseURL: URL {
-        ProcessInfo.processInfo.environment["FONDATION_DEVICES_URL"].flatMap(URL.init(string:)) ?? baseURL
-    }
-
-    public func refreshDevices() async {
-        let url = devicesBaseURL.appendingPathComponent("api/devices/discovery")
-        if let (d, _) = try? await session.data(from: url),
-           let r = try? JSONDecoder().decode(DeviceDiscovery.self, from: d) {
-            devices = r.devices
-            deviceDiscoveryWarning = r.warning
-        } else if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices")),
-                  let list = try? JSONDecoder().decode([DeviceInfo].self, from: d) {
-            devices = list
-            deviceDiscoveryWarning = nil
-        }
-    }
-
-    /// Démarre l'appareil ; renvoie le message d'erreur simctl éventuel.
-    @discardableResult
-    public func bootDevice(_ id: String) async -> String? {
-        let r = await devicePOST("api/devices/\(id)/boot", body: [:])
-        await refreshDevices()
-        return r
-    }
-
-    @discardableResult
-    public func shutdownDevice(_ id: String) async -> String? {
-        let r = await devicePOST("api/devices/\(id)/shutdown", body: [:])
-        if openDeviceId == id { openDeviceId = nil }
-        if floatingDeviceId == id { floatingDeviceId = nil }
-        await refreshDevices()
-        return r
-    }
-
-    public func fetchDeviceScreenshot(_ id: String) async -> Data? {
-        if let (d, resp) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/screenshot")),
-           let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-            return d
-        }
-        return nil
-    }
-
-    /// État lu de l'appareil (Appearance, Text size, toggles, app au premier plan).
-    public func refreshDeviceDetail(_ id: String) async {
-        if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/detail")),
-           let detail = try? JSONDecoder().decode(DeviceDetail.self, from: d) {
-            deviceDetails[id] = detail
-        }
-    }
-
-    public func refreshDeviceEvents(_ id: String) async {
-        if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices/\(id)/events")),
-           let list = try? JSONDecoder().decode([DeviceEvent].self, from: d) {
-            deviceEvents[id] = list
-        }
-    }
-
-    /// Action T3 `controls.act({type, ...})` traduite en simctl par le démon. Renvoie l'erreur éventuelle.
-    @discardableResult
-    public func deviceAction(_ id: String, _ action: [String: Any]) async -> String? {
-        let r = await devicePOST("api/devices/\(id)/action", body: action)
-        await refreshDeviceDetail(id)
-        await refreshDeviceEvents(id)
-        return r
-    }
-
-    /// "Save screenshot" : PNG dans ~/Downloads (macOS) ou Documents (iOS), nommé comme T3.
-    public func saveDeviceScreenshot(_ id: String, name: String) async -> URL? {
-        guard let png = await fetchDeviceScreenshot(id) else { return nil }
-        let safe = String(name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
-        let ms = Int64(Date().timeIntervalSince1970 * 1000)
-        let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let url = dir.appendingPathComponent("\(safe)-\(ms).png")
-        do { try png.write(to: url) } catch { return nil }
-        return url
-    }
-
-    private func devicePOST(_ path: String, body: [String: Any]) async -> String? {
-        var req = URLRequest(url: devicesBaseURL.appendingPathComponent(path))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await session.data(for: req), let http = resp as? HTTPURLResponse else {
-            return "The device host is unreachable."
-        }
-        if (200..<300).contains(http.statusCode) { return nil }
-        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let e = obj["error"] as? String {
-            return e
-        }
-        let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "Device action failed (\(http.statusCode))." : text
     }
 
     public func uploadAttachment(filename: String, mime: String, data: Data) async -> AssetRef? {

@@ -283,7 +283,7 @@ struct MobileNativeRoot: View {
                                 .navigationTitle("")
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {
-                                        Button(action: compose) { Image(systemName: "plus") }.accessibilityLabel("New chat")
+                                        Button(action: compose) { Image(systemName: "plus") }.accessibilityLabel("New chat").accessibilityIdentifier("fd.sidebar.newThread")
                                     }
                                 }
                         } else if MobileScreensIPad.split(sizeClass) {
@@ -896,6 +896,8 @@ struct MobileEmbeddedChrome: ViewModifier {
     var minimal = false
     /// Offline-first: a thread whose title is not known yet (nothing cached) shows a placeholder, never "New chat".
     var titleLoading = false
+    /// E2E contract: run state kind of the open thread (`fd.thread.status` value).
+    var runStateKind = ""
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -940,6 +942,10 @@ struct MobileEmbeddedChrome: ViewModifier {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
                                                 machine: machine, working: working, connected: connected,
                                                 titleLoading: titleLoading)
+                            .accessibilityIdentifier("fd.thread.title") // E2E contract
+                            // E2E contract: status of the open thread, a container around the title element.
+                            .accessibilityElement(children: .contain)
+                            .e2eMarker("fd.thread.status", value: runStateKind)
                     } }
                     if enabled && !minimal { // [ios-threads] brouillon aussi (DraftThreadHeader.tsx)
                         // ThreadHeader.tsx : menus [Terminal, Git controls] puis action "Open files" (même groupe).
@@ -964,8 +970,15 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     }
                                     Section("Terminal") { terminalItems }
                                     Section("Git") { gitMenuItems }
-                                } label: { MobileBarTextGlyph(symbol: "ellipsis", size: 16, weight: .regular) }
+                                } label: {
+                                    // An image, not Text(Image): as text, the symbol was exposed as a clipped "More"
+                                    // (XCUITest audit, E2E G3).
+                                    Image(systemName: "ellipsis")
+                                        .font(.scaled(16, weight: .regular))
+                                        .foregroundStyle(T3M.fg)
+                                }
                                     .accessibilityLabel("Thread actions")
+                                    .accessibilityIdentifier("fd.thread.menu") // E2E contract
                                     .accessibilityHint("Files, terminal and Git")
                             }
                         }
@@ -977,6 +990,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                     MobileBarTextGlyph(symbol: "square.and.pencil", size: 15, weight: .medium)
                                 }
                                 .accessibilityLabel("New chat")
+                                .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
                             }
                         }
                     }
@@ -1158,6 +1172,7 @@ final class MobileTabDockView: UIView, UITabBarDelegate {
         config.image = Self.icon(UIImage(systemName: "plus"), side: 21) // le + remplit sa boîte : un peu plus petit, même poids optique
         composeButton.configuration = config
         composeButton.accessibilityLabel = "New chat"
+        composeButton.accessibilityIdentifier = "fd.sidebar.newThread" // E2E contract
         composeButton.addAction(UIAction { [weak self] _ in self?.onCompose() }, for: .touchUpInside)
         addSubview(composeButton)
         let items: [(MobileTab, String, UIImage?, UIImage?)] = [
@@ -1320,7 +1335,8 @@ struct MobileThreadHeaderTitle: View {
                 }
             }
             .font(.scaled(12, weight: .medium))
-            .foregroundStyle(T3M.muted)
+            // fg at 70 %: muted nearly failed the contrast audit over the glass header (E2E G3).
+            .foregroundStyle(T3M.fg.opacity(0.7))
             .animation(MobileMotion.snappy, value: working)
             .animation(MobileMotion.snappy, value: connected)
         }

@@ -87,7 +87,8 @@ struct MobileScreensThreadPreviewControls: View {
         let devices = botChrome == nil ? bootedDevices : []
         HStack(spacing: 0) {
             if !devices.isEmpty {
-                segment(icon: "iphone", tint: T3M.muted, text: "\(devices.count)",
+                // fg at 75 %: muted nearly failed the contrast audit on the composer (E2E G3).
+                segment(icon: "iphone", tint: T3M.fg.opacity(0.75), text: "\(devices.count)",
                         label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
                         hint: "Watch and control devices open in this thread", height: 44) {
                     if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }

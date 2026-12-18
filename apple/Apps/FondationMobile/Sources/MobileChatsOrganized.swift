@@ -319,6 +319,7 @@ struct MobileProjectGroupRow: View {
             .accessibilityLabel([p.name, "\(section.rows.count) chats", dot?.label].compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(onToggle == nil ? "" : (collapsed ? "Collapsed" : "Expanded"))
             .accessibilityAction(named: "Show all chats") { onOpen?() }
+            .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
             Button(action: onNewChat) {
                 Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
                     .frame(width: 36, height: 48).contentShape(Rectangle())

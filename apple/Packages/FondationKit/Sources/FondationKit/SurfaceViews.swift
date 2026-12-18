@@ -605,6 +605,7 @@ public struct DiffInspectorView: View {
             .buttonStyle(.plain)
             .help(open ? "Collapse diff" : "Expand diff")
             .accessibilityLabel("\(open ? "Collapse diff" : "Expand diff"), \(file.path)")
+            .e2eMarker("fd.diff.file", value: file.path) // E2E bench, scripts/e2e-user/CONTRACT.md
             Button { fondationCopyToPasteboard(file.path) } label: {
                 Image(systemName: "doc.on.doc").font(.system(size: 10)).foregroundStyle(T3.textDim(scheme))
                     .frame(width: 20, height: 20).contentShape(Rectangle())
@@ -2864,7 +2865,6 @@ public struct PullRequestsSurfaceView: View {
         return store.activeProject?.name ?? ""
     }
 }
-
 
 // ── 5. Native WKWebView Browser Preview Surface ──
 
@@ -5295,33 +5295,6 @@ public struct SideChatView: View {
             if let tid {
                 await store.sendTurn(text: msg, threadId: tid, attachments: files)
             }
-        }
-    }
-}
-
-
-/// Moteur de la barre d'adresse (réglage Browser > Search engine, clés partagées avec l'app Mac).
-public enum BrowserSearch {
-    public static let engineKey = "pref.browser.searchEngine"
-    public static let customKey = "pref.browser.searchURL"
-
-    /// Un modèle personnalisé valide : URL http(s) contenant `%s`.
-    public static func isValidTemplate(_ t: String) -> Bool {
-        let v = t.trimmingCharacters(in: .whitespaces)
-        return (v.hasPrefix("http://") || v.hasPrefix("https://")) && v.contains("%s") && URL(string: v.replacingOccurrences(of: "%s", with: "q")) != nil
-    }
-
-    public static func url(for query: String, defaults: UserDefaults = .standard) -> String {
-        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        switch defaults.string(forKey: engineKey) ?? "duckduckgo" {
-        case "google": return "https://www.google.com/search?q=" + q
-        case "bing": return "https://www.bing.com/search?q=" + q
-        case "kagi": return "https://kagi.com/search?q=" + q
-        case "custom":
-            let t = defaults.string(forKey: customKey) ?? ""
-            // T3 : tant que le modèle est invalide, les recherches passent par DuckDuckGo.
-            return isValidTemplate(t) ? t.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%s", with: q) : "https://duckduckgo.com/?q=" + q
-        default: return "https://duckduckgo.com/?q=" + q
         }
     }
 }

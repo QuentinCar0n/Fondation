@@ -450,6 +450,48 @@ public struct TimelinePage: Codable, Sendable, Equatable {
     }
 }
 
+extension TimelinePage {
+    /// Lossy `items`: one item this app cannot read (a newer kind, a field of another shape) is
+    /// skipped and logged instead of failing the whole page, which blanked the thread and made the
+    /// app fetch it again forever.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        thread = try c.decode(ThreadSummary.self, forKey: .thread)
+        items = try c.decodeIfPresent(LossyTurnItems.self, forKey: .items)?.items ?? []
+        hasEarlier = try c.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
+        gapBeforeOrdinal = try c.decodeIfPresent(UInt64.self, forKey: .gapBeforeOrdinal)
+        totalItems = try c.decodeIfPresent(UInt64.self, forKey: .totalItems) ?? UInt64(items.count)
+    }
+}
+
+/// Decodes an array of turn items, skipping (and logging) the elements that do not decode.
+struct LossyTurnItems: Decodable {
+    let items: [TurnItem]
+    /// Elements skipped (tests).
+    let skipped: Int
+
+    /// Reads nothing, so it decodes from any element (object, string, null) and moves past it.
+    private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        var items: [TurnItem] = []
+        var skipped = 0
+        while !c.isAtEnd {
+            do {
+                items.append(try c.decode(TurnItem.self))
+            } catch {
+                // Move past the element: an unkeyed container only advances on a successful decode.
+                _ = try? c.decode(Skip.self)
+                skipped += 1
+                FondationStoreViewModel.diagnostic?("[store] skipped a timeline item that does not decode: \(error)")
+            }
+        }
+        self.items = items
+        self.skipped = skipped
+    }
+}
+
 // ── Diff, Files, Git, PR, Issue, PTY, Provider, Settings, Devices, Preview ──
 
 public struct DiffLine: Codable, Sendable, Equatable, Hashable {

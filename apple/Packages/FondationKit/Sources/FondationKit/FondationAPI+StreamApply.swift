@@ -35,8 +35,16 @@ extension FondationStoreViewModel {
                        text: kind["text"] as? String, current: onMain ? currentPage : sideChatPage) {
             return true
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: event),
-              let item = try? JSONDecoder().decode(TurnItem.self, from: data) else { return false }
+        guard let data = try? JSONSerialization.data(withJSONObject: event) else { return false }
+        let item: TurnItem
+        do {
+            item = try JSONDecoder().decode(TurnItem.self, from: data)
+        } catch {
+            // An item this app cannot read: the page would skip it too (lossy `TimelinePage`), so a
+            // refetch would not help and would repeat at every update of that item. Skip it.
+            Self.diagnostic?("[store] skipped a streamed timeline item that does not decode: \(error)")
+            return true
+        }
         if live.absorb(item, current: onMain ? currentPage : sideChatPage) { return true }
         if onMain {
             guard let page = currentPage, let next = Self.applying(item, to: page) else { return false }
@@ -146,20 +154,50 @@ extension FondationStoreViewModel {
                             gapBeforeOrdinal: page.gapBeforeOrdinal, totalItems: max(page.totalItems, item.ordinal))
     }
 
-    /// A fetched page can be older than items the stream already applied: keep the newer snapshot.
+    /// A fetched page can be older than items the stream already applied: keep the newer snapshot,
+    /// and keep the items the stream appended after the page was read (above its last ordinal), which a
+    /// page that lands late used to drop.
     nonisolated static func keepingNewerItems(_ fetched: TimelinePage, over existing: TimelinePage?) -> TimelinePage {
         guard !ChatPerfFlags.legacy, let existing, existing.thread.id == fetched.thread.id, !existing.items.isEmpty else { return fetched }
         let tail = existing.items.suffix(fetched.items.count + 8)
         var newer: [String: TurnItem] = [:]
         for it in tail { newer[it.id] = it }
         var changed = false
-        let items = fetched.items.map { it -> TurnItem in
+        var items = fetched.items.map { it -> TurnItem in
             if let mine = newer[it.id], mine.updatedAtMs > it.updatedAtMs { changed = true; return mine }
             return it
         }
+        // Items the stream applied after the fetch: newer than anything in the page.
+        if let last = fetched.items.last?.ordinal {
+            let fetchedIds = Set(fetched.items.map(\.id))
+            let above = existing.items.filter { $0.ordinal > last && !fetchedIds.contains($0.id) }
+            if !above.isEmpty { items.append(contentsOf: above.sorted { $0.ordinal < $1.ordinal }); changed = true }
+        }
         guard changed else { return fetched }
+        let top = items.last?.ordinal ?? 0
         return TimelinePage(thread: fetched.thread, items: items, hasEarlier: fetched.hasEarlier,
-                            gapBeforeOrdinal: fetched.gapBeforeOrdinal, totalItems: fetched.totalItems)
+                            gapBeforeOrdinal: fetched.gapBeforeOrdinal, totalItems: max(fetched.totalItems, top))
+    }
+
+    /// An earlier window (`before_ordinal`) merged into the page shown: items by ordinal, each id
+    /// once (the copy already shown wins: the stream may have updated it). Loading the same window
+    /// twice (a double tap, the preload racing the button) no longer duplicates messages.
+    nonisolated static func mergingEarlier(_ fetched: TimelinePage, into existing: TimelinePage) -> TimelinePage {
+        let shownIds = Set(existing.items.map(\.id))
+        let shownOrdinals = Set(existing.items.map(\.ordinal))
+        let added = fetched.items.filter { !shownIds.contains($0.id) && !shownOrdinals.contains($0.ordinal) }
+        let items = (added + existing.items).enumerated()
+            .sorted { $0.element.ordinal != $1.element.ordinal ? $0.element.ordinal < $1.element.ordinal : $0.offset < $1.offset }
+            .map(\.element)
+        // The earliest window decides whether there is more before it.
+        let earliestIsFetched = (fetched.items.first?.ordinal ?? .max) <= (existing.items.first?.ordinal ?? .max)
+        return TimelinePage(
+            thread: fetched.thread,
+            items: items,
+            hasEarlier: earliestIsFetched ? fetched.hasEarlier : existing.hasEarlier,
+            gapBeforeOrdinal: earliestIsFetched ? fetched.gapBeforeOrdinal : existing.gapBeforeOrdinal,
+            totalItems: max(fetched.totalItems, existing.totalItems)
+        )
     }
 
     /// Decodes a page off the main thread: a first page of a long thread is about 130 KB of JSON.

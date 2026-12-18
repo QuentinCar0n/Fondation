@@ -36,11 +36,12 @@ struct SidebarRowLayout: Codable, Equatable {
     }
     static func label(_ id: String) -> String { tokens.first { $0.id == id }?.label ?? id }
 
-    /// Défaut T3 (`PL`).
+    /// Default (design review NAV-1): two lines, title and status, then project, machine and badges.
+    /// The machine shows only when several machines are connected (`SidebarCardContent.environment`).
     static let standard = SidebarRowLayout(
-        top: ["projectIcon", "projectName", "spacer", "time"],
-        middle: ["title"],
-        bottom: ["environment:wide", "spacer", "terminals", "subagents", "pullRequest", "issues", "agents"],
+        top: ["title", "spacer", "time"],
+        middle: ["projectIcon", "projectName", "environment:wide", "spacer", "terminals", "subagents", "pullRequest", "issues", "agents"],
+        bottom: [],
         hidden: ["branch:wide"],
         keep: [])
 
@@ -138,7 +139,8 @@ struct SidebarCardContent {
     var projectIcon: AnyView
     var projectName: String
     var title: (_ wrap: Bool) -> AnyView
-    var environment: String
+    /// Machine name, nil when only one machine is connected (then the token draws nothing).
+    var environment: String?
     var branch: String?
     var terminals: Int = 0
     var pullRequest: String?
@@ -157,6 +159,7 @@ struct SidebarCardLines: View {
 
     private func hasContent(_ token: String) -> Bool {
         switch SidebarRowLayout.id(token) {
+        case "environment": content.environment != nil
         case "branch": (content.branch ?? "").isEmpty == false
         case "terminals": content.terminals > 0
         case "pullRequest": content.pullRequest != nil
@@ -185,10 +188,13 @@ struct SidebarCardLines: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(resolved, id: \.0) { line, tokens in
+        let lines = resolved
+        VStack(alignment: .leading, spacing: lines.count > 2 ? 5 : 2) {
+            ForEach(lines, id: \.0) { line, tokens in
                 HStack(spacing: 6) {
-                    ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in tokenView(token) }
+                    ForEach(Array(tokens.enumerated()), id: \.offset) { i, token in
+                        tokenView(token, afterProjectName: i > 0 && SidebarRowLayout.id(tokens[i - 1]) == "projectName")
+                    }
                     if !tokens.contains(where: { SidebarRowLayout.id($0) == "spacer" }) { Spacer(minLength: 0) }
                 }
                 .frame(minHeight: line == "top" ? 20 : 18)
@@ -197,18 +203,25 @@ struct SidebarCardLines: View {
     }
 
     @ViewBuilder
-    private func tokenView(_ token: String) -> some View {
+    private func tokenView(_ token: String, afterProjectName: Bool) -> some View {
         let muted = T3.textMuted(scheme)
         switch SidebarRowLayout.id(token) {
         case "projectIcon": content.projectIcon
-        case "projectName": Text(content.projectName).font(.system(size: 12.5)).foregroundStyle(muted).lineLimit(1)
+        case "projectName": Text(content.projectName).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
         case "title": content.title(SidebarRowLayout.form(token) == "wrap")
         case "environment":
-            HStack(spacing: 6) {
-                T3Icon(name: .laptop, size: 12, color: muted)
-                if SidebarRowLayout.form(token) != "compact" { Text(content.environment).font(.system(size: 12.5)).foregroundStyle(muted).lineLimit(1) }
+            if let env = content.environment {
+                if afterProjectName && SidebarRowLayout.form(token) != "compact" {
+                    // Suffix of the project name: "fondation · Studio".
+                    Text("· \(env)").font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
+                } else {
+                    HStack(spacing: 6) {
+                        T3Icon(name: .laptop, size: 12, color: muted)
+                        if SidebarRowLayout.form(token) != "compact" { Text(env).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+                    }
+                    .help(env)
+                }
             }
-            .help(content.environment)
         case "branch":
             if let b = content.branch, !b.isEmpty {
                 HStack(spacing: 4) {

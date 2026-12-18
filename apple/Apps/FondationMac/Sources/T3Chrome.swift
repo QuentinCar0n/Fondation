@@ -4,22 +4,24 @@ import SwiftUI
 
 struct ProjectBadge: View {
     let name: String
+    var size: CGFloat = 18
     /// Icône choisie dans « Choose project icon » (rangée par nom, voir ProjectIconChoice).
     @AppStorage private var icon: String
-    init(name: String) {
+    init(name: String, size: CGFloat = 18) {
         self.name = name
+        self.size = size
         _icon = AppStorage(wrappedValue: "", ProjectIconChoice.byNameKey(name))
     }
     var body: some View {
         if let c = ProjectIconChoice(icon) {
-            ProjectIconGlyph(name: name, size: 18, choice: c)
+            ProjectIconGlyph(name: name, size: size, choice: c)
         } else {
             monogram
         }
     }
     /// Icône du projet (détectée par le démon) ou icône générée depuis le nom.
     private var monogram: some View {
-        ProjectIconView(name: name, size: 18)
+        ProjectIconView(name: name, size: size)
     }
 }
 
@@ -110,40 +112,6 @@ struct SpinningDots: View {
             .onAppear {
                 withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { angle = 360 }
             }
-    }
-}
-
-/// Statut d'un thread dans la sidebar, à la T3 : "Working", "Done", "Waiting", ou l'âge.
-struct ThreadStatusLabel: View {
-    @Environment(\.colorScheme) private var scheme
-    let thread: ThreadSummary
-
-    var body: some View {
-        Group {
-            if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
-                HStack(spacing: 4) {
-                    Image(systemName: "circle.dashed").font(.system(size: 11))
-                    Text("Waiting")
-                }
-                .foregroundStyle(T3.textMuted(scheme))
-            } else if thread.runState.isWorking {
-                HStack(spacing: 4) {
-                    SpinningDots(color: T3.working)
-                    Text("Working")
-                }
-                .foregroundStyle(T3.working)
-            } else if thread.runState.kind == "completed" && Int64(Date().timeIntervalSince1970 * 1000) - thread.updatedAtMs < 120_000 {
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle").font(.system(size: 11))
-                    Text("Done")
-                }
-                .foregroundStyle(T3.done)
-            } else {
-                Text(T3.relative(thread.updatedAtMs))
-                    .foregroundStyle(T3.textMuted(scheme))
-            }
-        }
-        .font(.system(size: 12.5))
     }
 }
 

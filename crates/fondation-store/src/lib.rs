@@ -205,7 +205,8 @@ CREATE TABLE IF NOT EXISTS thread_external_links (
 "#;
 
 /// Search documents are committed (one fsync'd tantivy segment) at most this often; a
-/// background thread flushes what is left, and `search()` flushes before querying.
+/// background thread, woken only by a pending write, flushes what is left, and `search()`
+/// flushes before querying.
 const SEARCH_COMMIT_INTERVAL: Duration = Duration::from_secs(1);
 
 pub struct FondationStore {
@@ -229,6 +230,9 @@ struct SearchEngine {
     f_source: tantivy::schema::Field,
     dirty: bool,
     last_commit: Instant,
+    /// Wakes the flush thread when a write stays pending. Before, that thread woke every
+    /// second for the life of the daemon, writes or not.
+    flush_wake: Option<std::sync::mpsc::SyncSender<()>>,
     /// Index d'avant le champ `source`, recréé vide : à remplir depuis SQLite à l'ouverture.
     rebuilt: bool,
 }
@@ -278,6 +282,7 @@ impl SearchEngine {
             f_source,
             dirty: false,
             last_commit: Instant::now(),
+            flush_wake: None,
             rebuilt,
         })
     }
@@ -287,6 +292,9 @@ impl SearchEngine {
             self.dirty = true;
             if self.last_commit.elapsed() >= SEARCH_COMMIT_INTERVAL {
                 self.flush()?;
+            } else if let Some(wake) = &self.flush_wake {
+                // Full: a wake is already queued.
+                let _ = wake.try_send(());
             }
         }
         Ok(())
@@ -505,18 +513,25 @@ impl FondationStore {
             &data_dir.join("search_index"),
         )?));
         let rebuilt = search.lock().rebuilt;
+        let (wake_tx, wake_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        search.lock().flush_wake = Some(wake_tx);
         let weak = Arc::downgrade(&search);
+        // Sleeps until a write is pending; ends when the engine (and its sender) is dropped.
         let _ = std::thread::Builder::new()
             .name("fondation-search-flush".into())
             .spawn(move || {
-                loop {
-                    std::thread::sleep(SEARCH_COMMIT_INTERVAL);
-                    let Some(se) = weak.upgrade() else { break };
-                    if let Some(mut g) = se.try_lock()
-                        && g.dirty
-                        && g.last_commit.elapsed() >= SEARCH_COMMIT_INTERVAL
-                    {
-                        let _ = g.flush();
+                while wake_rx.recv().is_ok() {
+                    loop {
+                        std::thread::sleep(SEARCH_COMMIT_INTERVAL);
+                        let Some(se) = weak.upgrade() else { return };
+                        let mut g = se.lock();
+                        if !g.dirty {
+                            break;
+                        }
+                        if g.last_commit.elapsed() >= SEARCH_COMMIT_INTERVAL {
+                            let _ = g.flush();
+                            break;
+                        }
                     }
                 }
             });
@@ -2431,6 +2446,9 @@ fn decode_page_item(thread_id: &str, blob: &[u8]) -> Option<TurnItem> {
         }
     }
 }
+
+#[cfg(test)]
+mod search_flush_tests;
 
 #[cfg(test)]
 mod tests {

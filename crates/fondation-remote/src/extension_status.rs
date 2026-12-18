@@ -56,6 +56,14 @@ pub fn apply(thread_id: &str, key: &str, raw_text: &str) {
             text,
         }),
     }
+    if list.is_empty() {
+        t.remove(thread_id);
+    }
+}
+
+/// Drops a deleted thread's statuses: they stayed in memory for the life of the daemon.
+pub fn forget(thread_id: &str) {
+    table().lock().remove(thread_id);
 }
 
 pub fn statuses(thread_id: &str) -> Vec<ExtensionStatus> {
@@ -76,6 +84,14 @@ pub fn extension_status_router() -> Router<Arc<FondationRuntime>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forget_drops_a_thread() {
+        apply("thr_forget", "k", "busy");
+        assert_eq!(statuses("thr_forget").len(), 1);
+        forget("thr_forget");
+        assert!(table().lock().get("thr_forget").is_none());
+    }
 
     #[test]
     fn set_status_adds_updates_and_clears_like_pi() {

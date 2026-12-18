@@ -338,7 +338,9 @@ pub async fn install_template(rt: &FondationRuntime, template: &str) -> Result<W
 pub fn spawn_ticker(rt: Arc<FondationRuntime>) {
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(TICK).await;
+            if rt.until_shutdown(tokio::time::sleep(TICK)).await.is_none() {
+                break;
+            }
             let now = now_ms();
             let due: Vec<String> = store_of(&rt)
                 .list()

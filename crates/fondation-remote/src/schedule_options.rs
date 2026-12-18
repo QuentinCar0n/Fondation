@@ -450,7 +450,9 @@ pub fn spawn_time_scheduler(rt: Arc<FondationRuntime>) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(20));
         loop {
-            tick.tick().await;
+            if rt.until_shutdown(tick.tick()).await.is_none() {
+                break;
+            }
             // Automations share this timer (automations_glue.rs).
             crate::automations_glue::on_scheduler_tick(&rt);
             let Ok(tasks) = rt.store.list_scheduled_tasks() else {

@@ -6,6 +6,7 @@ pub(crate) mod automations_glue;
 pub mod boot_recovery;
 pub(crate) mod bot_channels;
 pub mod bots_glue;
+mod bots_journal_sweep;
 pub mod bots_native;
 pub mod bots_team_host;
 pub(crate) mod checkpoint_revert;
@@ -323,6 +324,9 @@ pub struct FondationRuntime {
     pub host_control: host_app::HostControl,
     /// Worktree creations a thread's first turn waits for (turn_effects.rs, B6).
     pub(crate) worktree_gates: turn_effects::WorktreeGates,
+    /// Cancelled at shutdown: the background loops (schedulers, tickers, pruners) end then
+    /// instead of running, and holding the runtime, forever.
+    pub shutdown: tokio_util::sync::CancellationToken,
 }
 
 impl FondationRuntime {
@@ -373,7 +377,20 @@ impl FondationRuntime {
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
+            shutdown: tokio_util::sync::CancellationToken::new(),
         })
+    }
+
+    /// Waits for `wait`, or returns `None` once the runtime shuts down (`shutdown`).
+    pub(crate) async fn until_shutdown<F: std::future::Future>(
+        &self,
+        wait: F,
+    ) -> Option<F::Output> {
+        tokio::select! {
+            biased;
+            _ = self.shutdown.cancelled() => None,
+            out = wait => Some(out),
+        }
     }
 
     pub fn descriptor(&self) -> EnvironmentDescriptor {
@@ -451,7 +468,9 @@ impl FondationRuntime {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             loop {
-                interval.tick().await;
+                if rt.until_shutdown(interval.tick()).await.is_none() {
+                    break;
+                }
                 let now = now_ms();
                 if let Ok(tasks) = rt.store.list_scheduled_tasks() {
                     for task in tasks {
@@ -819,6 +838,9 @@ impl FondationRuntime {
                 } = ev
                 {
                     timeline::mark_handoff_replay(&self.store, thread_id, summary);
+                }
+                if let fondation_protocol::DomainEvent::ThreadDeleted { thread_id } = ev {
+                    extension_status::forget(thread_id);
                 }
             }
             if let Some(idx) = self.locations.lock().as_mut() {
@@ -4161,10 +4183,18 @@ const HISTORY_PRUNE_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// the store for a moment only, so chats keep committing.
 fn spawn_history_pruner(rt: Arc<FondationRuntime>) {
     tokio::spawn(async move {
-        tokio::time::sleep(HISTORY_PRUNE_DELAY).await;
+        if rt
+            .until_shutdown(tokio::time::sleep(HISTORY_PRUNE_DELAY))
+            .await
+            .is_none()
+        {
+            return;
+        }
         let mut every = tokio::time::interval(HISTORY_PRUNE_EVERY);
         loop {
-            every.tick().await;
+            if rt.until_shutdown(every.tick()).await.is_none() {
+                break;
+            }
             let store = Arc::clone(&rt.store);
             let started = Instant::now();
             match tokio::task::spawn_blocking(move || store.prune_history(now_ms())).await {

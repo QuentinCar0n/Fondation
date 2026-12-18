@@ -1117,7 +1117,7 @@ pub fn install_full(
     cleanup_orphans(rt, &bots.store);
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
-        spawn_journal_sweep(bots.clone());
+        crate::bots_journal_sweep::spawn(bots.clone(), rt.shutdown.clone());
         start_channels(&bots);
         fondation_bots::proactive::start(&bots);
     } else {
@@ -1173,28 +1173,6 @@ async fn list_with_retry<E>(
 /// The native engine's home folder: `HOME` when it is an absolute path, else `None`.
 fn native_home(home: Option<std::ffi::OsString>) -> Option<PathBuf> {
     home.map(PathBuf::from).filter(|p| p.is_absolute())
-}
-
-/// How often `journal/` files are swept (as often as the supervisor purges journal rows).
-const JOURNAL_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
-
-/// Sweeps the files of every bot's `journal/` older than the retention (I8: a capture whose row
-/// is gone, a card preview left by a crash), now and then every [`JOURNAL_SWEEP_EVERY`].
-fn spawn_journal_sweep(bots: BotsRuntime) {
-    tokio::spawn(async move {
-        loop {
-            let (paths, store) = (bots.paths.clone(), bots.store.clone());
-            let _ = tokio::task::spawn_blocking(move || {
-                fondation_bots::journal::purge_journal_files(
-                    &paths,
-                    store.journal_retention_days(),
-                    now_ms(),
-                )
-            })
-            .await;
-            tokio::time::sleep(JOURNAL_SWEEP_EVERY).await;
-        }
-    });
 }
 
 /// Startup cleanup (M14): a `bot:` home thread whose bot row does not exist (crash between the

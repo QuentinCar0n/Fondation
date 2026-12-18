@@ -21,6 +21,7 @@ pub mod git;
 pub mod mcp;
 pub mod redact;
 pub mod render;
+pub use render::load_items;
 pub mod search;
 
 use std::collections::{HashMap, HashSet};
@@ -33,7 +34,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_protocol::{DomainEvent, RunState, TurnItem};
+use fondation_protocol::{DomainEvent, RunState};
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
@@ -677,26 +678,6 @@ fn write_index(repo: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Every item of a thread, oldest first (pages of 200).
-pub fn load_items(store: &FondationStore, thread_id: &str) -> Vec<TurnItem> {
-    let mut all: Vec<TurnItem> = Vec::new();
-    let mut before = None;
-    loop {
-        let Ok(page) = store.get_thread_page(thread_id, before, 200) else {
-            break;
-        };
-        let first = page.items.first().map(|i| i.ordinal);
-        let mut items = page.items;
-        items.append(&mut all);
-        all = items;
-        if !page.has_earlier || first.is_none() || first == before {
-            break;
-        }
-        before = first;
-    }
-    all
-}
-
 // ── Daemon instance and background loop ──
 
 fn services() -> &'static Mutex<HashMap<PathBuf, Arc<MemoryBackup>>> {
@@ -735,9 +716,14 @@ fn spawn_loops(rt: &Arc<FondationRuntime>, svc: &Arc<MemoryBackup>) {
     // Events: mark changed threads; the end of a turn asks for a sync.
     let mut rx = rt.events_tx.subscribe();
     let s = Arc::clone(svc);
+    let stop = rt.shutdown.clone();
     tokio::spawn(async move {
         loop {
-            match rx.recv().await {
+            let next = tokio::select! {
+                _ = stop.cancelled() => break,
+                next = rx.recv() => next,
+            };
+            match next {
                 Ok((_, ev)) => match ev {
                     DomainEvent::TurnItemUpserted(item) => s.mark_dirty(&item.thread_id),
                     DomainEvent::ThreadTruncated { thread_id, .. }
@@ -776,9 +762,11 @@ fn spawn_loops(rt: &Arc<FondationRuntime>, svc: &Arc<MemoryBackup>) {
     // Sync loop: woken at the end of a turn, else every 30 s it checks the interval and retries
     // pending pushes.
     let s = Arc::clone(svc);
+    let stop = rt.shutdown.clone();
     tokio::spawn(async move {
         loop {
             let woken = tokio::select! {
+                _ = stop.cancelled() => break,
                 _ = s.wake.notified() => true,
                 _ = tokio::time::sleep(Duration::from_secs(30)) => false,
             };

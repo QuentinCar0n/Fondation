@@ -2,9 +2,10 @@
 //! Approve / Deny / Review).
 //!
 //! When Settings > Sharing & access > "Require approval for new devices" is on, a device that
-//! uses a pairing link first files a connection request here. The request carries a short
-//! verification code the device also shows, so the person approves only the device that shows
-//! the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
+//! uses a pairing link first files a connection request here: `POST /api/pair/exchange` files it
+//! and keeps the link's ticket until the request is approved (local_guard/client_pairing.rs).
+//! The request carries a short verification code the device also shows, so the person approves
+//! only the device that shows the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
 //! request until it is approved, denied, or expires (5 minutes, like T3's `remainingMs`).
 //! When the setting is off the request is approved at once.
 //!
@@ -148,7 +149,17 @@ pub fn file_relay_request(device: &str, code: &str, now: i64) -> DeviceRequest {
     requests().file_with_code(device, code, now)
 }
 
-/// Status of a request filed by `file_relay_request`.
+/// A device redeeming a pairing link waits for approval on this machine (client_pairing.rs).
+pub fn file_link_request(device: &str, now: i64) -> DeviceRequest {
+    requests().file(device, true, now)
+}
+
+/// A request filed by `file_link_request`, with its verification code.
+pub fn request(id: &str) -> Option<DeviceRequest> {
+    requests().get(id, now_ms())
+}
+
+/// Status of a request filed by `file_relay_request` or `file_link_request`.
 pub fn relay_request_status(id: &str) -> Option<String> {
     requests().get(id, now_ms()).map(|r| r.status)
 }
@@ -164,7 +175,7 @@ struct FileBody {
     device: String,
 }
 
-fn require_approval(rt: &FondationRuntime) -> bool {
+pub(crate) fn require_approval(rt: &FondationRuntime) -> bool {
     rt.store
         .get_settings()
         .map(|s| s.require_device_approval)

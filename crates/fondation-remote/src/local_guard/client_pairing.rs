@@ -3,6 +3,10 @@
 //! - `POST /api/pair/exchange` `{ "secret": "tkt_..." }`: redeems the one-time ticket of a
 //!   pairing link and answers `{ token, client_id, label, scopes }`. Open to every peer: the
 //!   ticket is the credential (the guard lets this route through without the API token).
+//!   With "Require approval for new devices" on, the first call files a device request
+//!   (device_approval.rs) and answers 202 `{ status: "pending", request_id, verification_code,
+//!   expires_ms }` without redeeming the ticket; the device calls again with `request_id` until
+//!   the Mac approves (the ticket is then redeemed), denies (403) or the request expires (401).
 //! - `GET /api/pair/clients`: the paired clients, without any hash.
 //! - `DELETE /api/pair/clients/{id}`: revokes a client. Its next request gets 401 and its open
 //!   WebSockets are closed.
@@ -10,23 +14,99 @@
 //! The management routes are for this machine only (loopback, API token) and the tunnel; a client
 //! token never reaches them (`client_routes`, checked here again).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::json;
 
 use super::client_tokens;
 use super::{RequestAuth, current_request_auth};
-use crate::FondationRuntime;
+use crate::{FondationRuntime, device_approval, now_ms};
 
 #[derive(Deserialize)]
 struct ExchangeBody {
     secret: String,
+    /// The device request filed by an earlier call, when approval is required.
+    #[serde(default)]
+    request_id: Option<String>,
+}
+
+const INVALID_LINK: &str =
+    "This pairing link is invalid, expired or already used. Create a new link on the Mac.";
+
+/// Device requests filed for a pairing link: request id to the link's ticket, so a request
+/// approved on the Mac only releases the ticket it was filed for.
+fn link_requests() -> &'static Mutex<HashMap<String, String>> {
+    static R: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    R.get_or_init(Mutex::default)
+}
+
+/// With "Require approval for new devices" on: None once the Mac approved this ticket's
+/// request, else the answer to send now (pending, denied, expired).
+fn approval_gate(
+    rt: &FondationRuntime,
+    secret: &str,
+    request_id: Option<&str>,
+) -> Option<Response> {
+    if !device_approval::require_approval(rt) {
+        return None;
+    }
+    let Ok(ticket) = rt.tickets.peek(secret) else {
+        tracing::warn!("pairing_exchange_refused");
+        return Some(error(StatusCode::UNAUTHORIZED, INVALID_LINK));
+    };
+    let filed =
+        request_id.filter(|id| link_requests().lock().get(*id).is_some_and(|t| t == secret));
+    let request = match filed {
+        Some(id) => {
+            device_approval::relay_request_status(id).map(|status| (id.to_string(), status))
+        }
+        None => {
+            let r = device_approval::file_link_request(&ticket.session_id, now_ms());
+            let mut filed = link_requests().lock();
+            // Requests of tickets that expired or were redeemed meanwhile are dropped.
+            filed.retain(|_, t| rt.tickets.peek(t).is_ok());
+            filed.insert(r.id.clone(), secret.to_string());
+            drop(filed);
+            tracing::info!(request_id = %r.id, "pairing_exchange_waits_for_approval");
+            return Some(pending(&r.id));
+        }
+    };
+    match request {
+        Some((_, status)) if status == "approved" => None,
+        Some((id, status)) if status == "pending" => Some(pending(&id)),
+        Some((_, status)) if status == "denied" => Some(error(
+            StatusCode::FORBIDDEN,
+            "The Mac declined this device. Ask for a new pairing link.",
+        )),
+        _ => Some(error(
+            StatusCode::UNAUTHORIZED,
+            "Nobody approved this device on the Mac in time. Create a new link on the Mac.",
+        )),
+    }
+}
+
+fn pending(request_id: &str) -> Response {
+    let Some(r) = device_approval::request(request_id) else {
+        return error(StatusCode::UNAUTHORIZED, INVALID_LINK);
+    };
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "status": "pending",
+            "request_id": r.id,
+            "verification_code": r.verification_code,
+            "expires_ms": r.expires_ms,
+        })),
+    )
+        .into_response()
 }
 
 fn error(status: StatusCode, message: &str) -> Response {
@@ -39,13 +119,16 @@ async fn api_exchange(
 ) -> Response {
     let secret = body.secret.trim();
     let secret = secret.strip_prefix("secret=").unwrap_or(secret);
+    if let Some(answer) = approval_gate(&rt, secret, body.request_id.as_deref()) {
+        return answer;
+    }
     let Ok(ticket) = rt.tickets.redeem(secret) else {
         tracing::warn!("pairing_exchange_refused");
-        return error(
-            StatusCode::UNAUTHORIZED,
-            "This pairing link is invalid, expired or already used. Create a new link on the Mac.",
-        );
+        return error(StatusCode::UNAUTHORIZED, INVALID_LINK);
     };
+    if let Some(id) = &body.request_id {
+        link_requests().lock().remove(id);
+    }
     let clients = client_tokens::for_data_dir(rt.store.data_dir());
     match clients.create(&ticket.session_id, ticket.scopes) {
         Ok((token, info)) => {

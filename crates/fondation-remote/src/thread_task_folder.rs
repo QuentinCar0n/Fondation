@@ -93,6 +93,7 @@ fn place(rt: &FondationRuntime, thread_id: &str) -> Result<Option<ThreadPlace>, 
     // Only a worktree thread of a project whose root is not a repository has a task folder,
     // in the worktrees folder or, not migrated yet, in the project's legacy one.
     let own = workspace == thread_workspace(&rt.worktrees_root(), &root, thread_id)
+        || workspace == thread_workspace(&rt.default_worktrees_root(), &root, thread_id)
         || workspace == legacy_thread_workspace(&root, thread_id);
     if root.join(".git").exists() || !own {
         return Ok(None);
@@ -180,7 +181,7 @@ async fn api_add(
         }
         let _ = std::fs::remove_dir(&wt);
         let repo_path = PathBuf::from(&repo.repository_path);
-        let start = base_for(&repo_path, Some(&branch));
+        let start = base_for(&repo_path, Some(&branch), false);
         git.create_worktree(&repo_path, &wt, &branch, start.as_deref())
             .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
         Ok(TaskFolderRepository {

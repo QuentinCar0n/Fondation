@@ -926,6 +926,8 @@ impl GitService {
             "core.hooksPath=/dev/null",
             "worktree",
             "add",
+            // A branch started from `origin/<base>` must not track it: a push would go to the base.
+            "--no-track",
             "-b",
             branch,
         ]);

@@ -119,7 +119,7 @@ enum MacLimitsLoader {
         var comps = URLComponents(url: base.appendingPathComponent("api/usage/limits"), resolvingAgainstBaseURL: false)
         if fresh { comps?.queryItems = [URLQueryItem(name: "fresh", value: "1")] }
         guard let url = comps?.url,
-              let (d, r) = try? await URLSession.shared.data(from: url),
+              let (d, r) = try? await DaemonClient.shared.data(from: url),
               (r as? HTTPURLResponse)?.statusCode == 200,
               let report = try? JSONDecoder().decode(Report.self, from: d) else { return nil }
         if !report.pools.isEmpty { try? d.write(to: diskURL(base), options: .atomic) }
@@ -188,7 +188,7 @@ struct MacResetCreditsSection: View {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["account": accountKey])
-        let result = try? await URLSession.shared.data(for: req)
+        let result = try? await DaemonClient.shared.data(for: req)
         busy = false
         guard let (d, r) = result else { status = "Could not reach the environment."; return }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

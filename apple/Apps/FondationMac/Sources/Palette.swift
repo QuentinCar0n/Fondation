@@ -512,7 +512,7 @@ struct ProjectSearchView: View {
         c.queryItems = [.init(name: "q", value: query), .init(name: "case", value: matchCase ? "1" : "0"),
                         .init(name: "word", value: wholeWord ? "1" : "0"), .init(name: "regex", value: regex ? "1" : "0"),
                         .init(name: "limit", value: "\(Self.limit)")]
-        guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url) else { return }
+        guard let url = c.url, let (data, resp) = try? await DaemonClient.shared.data(from: url) else { return }
         if (resp as? HTTPURLResponse)?.statusCode == 400 {
             error = String(data: data, encoding: .utf8) ?? "Invalid search"; results = []; return
         }

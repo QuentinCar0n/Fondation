@@ -1346,7 +1346,7 @@ struct AgentSignInFlow: View {
 
     static func fetchLines(store: FondationStoreViewModel, _ tid: String) async -> [String]? {
         let u = store.baseURL.appendingPathComponent("api/terminals/\(tid)/snapshot")
-        guard let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
               let snap = try? JSONDecoder().decode(TerminalSnapshot.self, from: d) else { return nil }
         // Les lignes pleines continuent sur la suivante (adresse longue coupée par le terminal).
         var out: [String] = []

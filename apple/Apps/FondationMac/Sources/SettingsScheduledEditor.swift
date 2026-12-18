@@ -164,8 +164,7 @@ enum MacSchedule {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let http = r as? HTTPURLResponse else { return (0, Data()) }
-        return (http.statusCode, d)
+        return await DaemonClient.shared.statusAndData(for: req)
     }
 }
 

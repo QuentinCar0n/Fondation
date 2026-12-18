@@ -97,7 +97,7 @@ final class MachineLinksModel {
 
     nonisolated static func fetchLinks(base: URL, envId: String) async -> MachineLinksState {
         let url = base.appendingPathComponent("api/peers/\(envId)/links")
-        guard let (data, resp) = try? await URLSession.shared.data(from: url),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
               let code = (resp as? HTTPURLResponse)?.statusCode else { return .notConnected }
         if code == 502 || code == 404 { return .notConnected }
         struct Page: Decodable { let links: [MachineLinkRecord] }
@@ -133,7 +133,7 @@ final class MachineLinksModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode else { return "This app could not reach its environment." }
         if (200..<300).contains(code) { return nil }
         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

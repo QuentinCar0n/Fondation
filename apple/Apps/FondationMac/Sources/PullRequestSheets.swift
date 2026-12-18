@@ -42,7 +42,7 @@ func w4CreatePullRequest(base: URL, projectId: String, threadId: String?, title:
     var payload: [String: Any] = ["title": title, "body": body, "draft": draft]
     if let baseRef, !baseRef.isEmpty { payload["base"] = baseRef }
     req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-    guard let (data, resp) = try? await URLSession.shared.data(for: req) else {
+    guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else {
         return .failure(W4PullRequestError(message: "The environment did not answer."))
     }
     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0

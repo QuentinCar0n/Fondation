@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import FondationKit
 
 /// Supervises the local `fondationd` Rust daemon and macOS Keep-Awake activity assertion.
 ///
@@ -443,7 +444,7 @@ final class DaemonSupervisor {
         req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await DaemonClient.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .foreign }
             return .healthy(obj["environment_id"] as? String ?? "")

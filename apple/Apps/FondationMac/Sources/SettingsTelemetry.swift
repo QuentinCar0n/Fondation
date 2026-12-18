@@ -245,7 +245,7 @@ struct ResourceMonitorPanel: View {
         defer { loading = false }
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/diagnostics/telemetry"))
         req.timeoutInterval = 10
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(TelemetrySnapshot.self, from: d) else {
             // Échec réseau : on garde le dernier relevé affiché.
             error = "The resource monitor did not answer."
@@ -260,7 +260,7 @@ struct ResourceMonitorPanel: View {
         Task {
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/diagnostics/telemetry/restart"))
             req.httpMethod = "POST"
-            let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
+            let ok = ((try? await DaemonClient.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
             retrying = false
             if ok { await refresh() } else { error = "Could not restart resource monitor. The resource monitor retry failed." }
         }

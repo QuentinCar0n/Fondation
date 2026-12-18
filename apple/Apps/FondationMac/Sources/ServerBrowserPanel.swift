@@ -59,7 +59,7 @@ struct ServerBrowserPanel<Fallback: View>: View {
     }
 
     private func refresh() async {
-        if let (d, r) = try? await URLSession.shared.data(from: store.baseURL.appendingPathComponent("api/preview")),
+        if let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/preview")),
            (r as? HTTPURLResponse)?.statusCode == 200 {
             apply(d)
         }

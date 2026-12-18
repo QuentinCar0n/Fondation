@@ -37,7 +37,7 @@ final class MacWidgetsModel {
     private func call(_ base: URL, _ path: String, method: String = "GET") async throws -> Any {
         var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 40)
         req.httpMethod = method
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         guard (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true else {
             throw URLError(.badServerResponse)
         }

@@ -73,7 +73,7 @@ func prFetchCommitDiff(base: URL, projectId: String, sha: String) async throws -
     let url = base.appendingPathComponent("api/activity/projects/\(projectId)/commits/\(sha)/diff")
     var req = URLRequest(url: url)
     req.timeoutInterval = 90
-    let (data, resp) = try await URLSession.shared.data(for: req)
+    let (data, resp) = try await DaemonClient.shared.data(for: req)
     let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
         throw NSError(domain: "pr", code: status, userInfo: [NSLocalizedDescriptionKey: String(data: data, encoding: .utf8) ?? "HTTP \(status)"])
@@ -268,7 +268,7 @@ struct PrCommentMeta: Decodable, Equatable {
 
 func prFetchCommentMeta(base: URL, projectId: String, number: UInt64) async -> PrCommentMeta? {
     let url = base.appendingPathComponent("api/activity/projects/\(projectId)/prs/\(number)/comment-meta")
-    guard let (data, resp) = try? await URLSession.shared.data(from: url),
+    guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
           (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
     return try? JSONDecoder().decode(PrCommentMeta.self, from: data)
 }
@@ -279,7 +279,7 @@ func prEditComment(base: URL, projectId: String, id: UInt64, body: String) async
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try? JSONSerialization.data(withJSONObject: ["body": body, "confirmed": true])
-    guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return "The comment could not be saved" }
+    guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else { return "The comment could not be saved" }
     if (resp as? HTTPURLResponse)?.statusCode == 200 { return nil }
     return String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "The comment could not be saved"
 }
@@ -359,7 +359,7 @@ func prReact(base: URL, projectId: String, id: UInt64, reaction: String) async -
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try? JSONSerialization.data(withJSONObject: ["reaction": reaction, "confirmed": true])
-    guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return "Could not add the reaction" }
+    guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else { return "Could not add the reaction" }
     if (resp as? HTTPURLResponse)?.statusCode == 200 { return nil }
     return String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Could not add the reaction"
 }

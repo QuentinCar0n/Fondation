@@ -546,7 +546,7 @@ struct AddEnvironmentSheet: View {
                 let base = host.hasPrefix("http") ? host : "http://\(host)"
                 guard var c = URLComponents(string: base + "/api/pair/redeem") else { error = "Enter a backend host and pairing code."; return }
                 c.queryItems = [URLQueryItem(name: "code", value: code)]
-                guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+                guard let url = c.url, let (data, resp) = try? await DaemonClient.shared.data(from: url),
                       (resp as? HTTPURLResponse)?.statusCode == 200,
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let u = obj["uri"] as? String
                 else { error = "Failed to add backend."; return }

@@ -188,7 +188,7 @@ struct CloseAgentBrowsersButton: View {
         for t in tabs {
             var r = URLRequest(url: base.appendingPathComponent("api/preview/\(t.tabId)"))
             r.httpMethod = "DELETE"
-            _ = try? await URLSession.shared.data(for: r)
+            _ = try? await DaemonClient.shared.data(for: r)
         }
         onClosed()
     }

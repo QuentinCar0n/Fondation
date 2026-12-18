@@ -978,7 +978,7 @@ enum SidebarAPI {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["idempotency_key": "k_\(UUID().uuidString)", "command": command])
         LocalDaemonAuth.shared.authorize(&req) // the local daemon's API token (I11); nothing for another daemon
-        guard let (_, resp) = try? await URLSession.shared.data(for: req), let http = resp as? HTTPURLResponse else { return false }
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else { return false }
         return (200..<300).contains(http.statusCode)
     }
     @discardableResult
@@ -1003,7 +1003,7 @@ enum SidebarAPI {
                               "group_name": name])
     }
     static func page(_ base: URL, _ threadId: String) async -> TimelinePage? {
-        guard let (data, _) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")) else { return nil }
+        guard let (data, _) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")) else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
     }
     /// Titre court tiré du premier message (pas de route LLM côté serveur pour "Regenerate title").

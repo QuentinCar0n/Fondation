@@ -18,7 +18,7 @@ struct SidebarRowLayoutSheet: View {
     private static let samples: [(title: String, project: String, branch: String, pr: String?, issues: Int, subagents: Int, status: String)] = [
         ("Fix the flaky deploy check", "fondation", "fix/login-flake", "#18630", 1, 0, "35m"),
         ("Review the onboarding copy", "website", "feat/search", nil, 0, 2, "Working"),
-        ("Rename the settings sections", "fondation", "voice-models", "#18660", 3, 0, "Needs input"),
+        ("Rename the settings sections", "fondation", "voice-models", "#18660", 3, 0, "Needs you"),
     ]
 
     var body: some View {
@@ -83,16 +83,17 @@ struct SidebarRowLayoutSheet: View {
     private func previewCard(_ index: Int, selected: Bool) -> some View {
         let s = Self.samples[index]
         let content = SidebarCardContent(
-            projectIcon: AnyView(ProjectBadge(name: s.project)),
+            projectIcon: AnyView(ProjectBadge(name: s.project, size: 14)),
             projectName: s.project,
-            title: { wrap in AnyView(Text(s.title).font(.system(size: 14)).foregroundStyle(T3.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
-            environment: multiEnv ? "Studio Mac" : (Host.current().localizedName ?? "This machine"),
+            title: { wrap in AnyView(Text(s.title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
+            // Like the sidebar: the machine shows only with several machines.
+            environment: multiEnv ? "Studio Mac" : nil,
             branch: s.branch, terminals: 0, pullRequest: s.pr, issues: s.issues,
             agent: AnyView(AgentLogo(id: "claude", label: "Claude", size: 12)),
             subagents: s.subagents,
-            time: AnyView(Text(s.status).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))))
+            time: AnyView(Text(s.status).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))))
         return SidebarCardLines(layout: layout, content: content)
-            .padding(.horizontal, 10).padding(.vertical, 10)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(selected ? T3.selectedRow(scheme) : .clear))
     }

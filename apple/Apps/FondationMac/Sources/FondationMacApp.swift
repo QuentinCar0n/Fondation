@@ -1531,7 +1531,7 @@ struct FondationMacRootView: View {
 
     // ── Lignes ──
 
-    /// Carte T3 (82 pt) : projet + statut/âge, titre, machine. Survol : Snooze + Settle (et Unpin si épinglé).
+    /// Thread card (52 pt by default, NAV-1): title + status/age, then project (machine only with several connected, provider logo in advanced mode). Hover: Snooze + Settle (and Unpin when pinned).
     /// Each row is built in its own `body` (IsolatedSubtree): a hover re-evaluates that row only.
     private func cardRow(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout? = nil) -> some View {
         IsolatedSubtree { cardRowContent(thread, layoutOverride: layoutOverride) }
@@ -1544,7 +1544,7 @@ struct FondationMacRootView: View {
         let projectName = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
         // Mise en page T3 (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
         SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decodeCached(sidebarRowLayoutJSON), content: SidebarCardContent(
-            projectIcon: AnyView(ProjectBadge(name: projectName)),
+            projectIcon: AnyView(ProjectBadge(name: projectName, size: 14)),
             projectName: projectName,
             title: { wrap in AnyView(
                     HStack(spacing: 6) {
@@ -1554,22 +1554,22 @@ struct FondationMacRootView: View {
                         if renamingThreadId == thread.id {
                             TextField("Thread title", text: $renameText)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 14))
+                                .font(.system(size: 13, weight: .medium))
                                 .focused($renameFocused)
                                 .onSubmit { commitRename(thread) }
                                 .onExitCommand { renamingThreadId = nil }
                         } else {
                             Text(sb.regenerating.contains(thread.id) ? "Regenerating…" : thread.title)
-                                .font(.system(size: 14, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .regular))
+                                .font(.system(size: 13, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium))
                                 .foregroundStyle(selected ? T3.textStrong(scheme) : T3.text(scheme))
                                 .lineLimit(wrap ? 2 : 1)
                                 .threadTitleFade(thread.title)
                         }
                     }
             ) },
-            environment: MacHostName.current ?? store.shell?.environment.name ?? "This machine",
+            environment: store.peers.contains { $0.status == "connected" } ? (MacHostName.current ?? store.shell?.environment.name ?? "This machine") : nil,
             branch: thread.branch,
-            agent: AnyView({
+            agent: !advancedUI ? nil : AnyView({
                 let inst = store.providers.first { $0.instanceId == thread.providerInstanceId }
                 return ProviderAccountMark(name: inst?.label ?? thread.providerInstanceId, appearance: inst?.appearance ?? ProviderAppearance(), badgeSize: 9) {
                     AgentLogo(id: inst?.logoKey ?? thread.providerInstanceId, label: inst?.label ?? thread.providerInstanceId, size: 12)
@@ -1621,7 +1621,7 @@ struct FondationMacRootView: View {
             })
         ))
         .padding(.horizontal, 10)
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
         .background(selected ? T3.accentSoft(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         // Chat ouvert : contour + barre d'accent à gauche, visible d'un coup d'œil.

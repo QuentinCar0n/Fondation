@@ -1,3 +1,4 @@
+import FondationHTTP
 import Foundation
 
 /// Résultat d'un segment.
@@ -59,7 +60,7 @@ public struct EnvironmentSpeechClient: Sendable {
     public func status(timeout: TimeInterval = 2) async -> EnvironmentVoiceStatus? {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/voice/status"))
         req.timeoutInterval = timeout
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(EnvironmentVoiceStatus.self, from: data)
     }
 
@@ -68,7 +69,7 @@ public struct EnvironmentSpeechClient: Sendable {
         var r = URLRequest(url: baseURL.appendingPathComponent("api/voice/prepare"))
         r.httpMethod = "POST"
         r.timeoutInterval = 3
-        _ = try? await URLSession.shared.data(for: r)
+        _ = try? await DaemonClient.shared.data(for: r)
     }
 
     public func request(wav: Data, engine: String, provider: CloudSpeechProvider? = nil, model: String = "",
@@ -95,7 +96,7 @@ public struct EnvironmentSpeechClient: Sendable {
     public func transcribe(wav: Data, engine: String, provider: CloudSpeechProvider? = nil, model: String = "",
                            language: DictationLanguage, vocabulary: [String], prompt: String) async throws -> ChunkTranscript {
         let req = request(wav: wav, engine: engine, provider: provider, model: model, language: language, vocabulary: vocabulary, prompt: prompt)
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
             if code == 401 || code == 403 { throw CloudSpeechError.rejectedKey }
@@ -118,7 +119,7 @@ public struct EnvironmentSpeechClient: Sendable {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try? JSONSerialization.data(withJSONObject: ["key": key])
         }
-        guard let (_, resp) = try? await URLSession.shared.data(for: r) else { return false }
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: r) else { return false }
         return (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }

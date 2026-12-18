@@ -163,7 +163,7 @@ public enum AppNoticeSources {
     static func decidePair(_ base: URL, _ id: String, approve: Bool) async -> Bool {
         var req = URLRequest(url: base.appendingPathComponent("api/pair/requests/\(id)/\(approve ? "approve" : "deny")"))
         req.httpMethod = "POST"
-        let resp = try? await LocalDaemonAuth.shared.send(req) { try await URLSession.shared.data(for: $0) }
+        let resp = try? await DaemonClient.shared.data(for: req)
         return (resp?.1 as? HTTPURLResponse)?.statusCode == 200
     }
 

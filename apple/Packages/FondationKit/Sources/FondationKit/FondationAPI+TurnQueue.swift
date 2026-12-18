@@ -121,7 +121,7 @@ extension FondationStoreViewModel {
     }
 
     public func loadTurnQueue(threadId: String) async -> TurnQueueDTO? {
-        guard let (data, resp) = try? await URLSession.shared.data(from: queueURL(threadId)),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: queueURL(threadId)),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(TurnQueueDTO.self, from: data)
     }
@@ -133,7 +133,7 @@ extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body.mapValues { $0 ?? NSNull() })
         }
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 204 else { return false }
         await refreshShell()
         return true
@@ -167,7 +167,7 @@ extension FondationStoreViewModel {
     public func resumeTurnQueue(threadId: String) async -> String? {
         var req = URLRequest(url: queueURL(threadId, "/resume"))
         req.httpMethod = "POST"
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return "Try again." }
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else { return "Try again." }
         guard (resp as? HTTPURLResponse)?.statusCode == 204 else {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? "Try again." : text

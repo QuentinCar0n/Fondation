@@ -45,7 +45,7 @@ public struct LongPoll: Sendable {
             if answered && !longPolling { try? await Task.sleep(for: fallback) }
             guard !Task.isCancelled else { return nil }
             let started = ContinuousClock.now
-            guard let (data, resp) = try? await Self.session.data(for: request()),
+            guard let (data, resp) = try? await DaemonClient.shared.data(for: request(), via: Self.session),
                   let http = resp as? HTTPURLResponse else {
                 try? await Task.sleep(for: fallback)
                 continue
@@ -76,7 +76,8 @@ public struct LongPoll: Sendable {
             return req
         }
         comps.queryItems = (comps.queryItems ?? []) + [URLQueryItem(name: "wait", value: "\(Self.waitSeconds)")]
-        var req = URLRequest(url: comps.url ?? url)
+        // Above the daemon's hold (`waitSeconds`): DaemonClient's 15 s default would cut it.
+        var req = URLRequest(url: comps.url ?? url, timeoutInterval: 45)
         req.setValue(etag, forHTTPHeaderField: "If-None-Match")
         // The local daemon's token (only to the registered daemon, see `LocalDaemonAuth`).
         LocalDaemonAuth.shared.authorize(&req)

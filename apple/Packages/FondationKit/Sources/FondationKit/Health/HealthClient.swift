@@ -25,7 +25,7 @@ public struct HealthClient: Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         LocalDaemonAuth.shared.authorize(&req) // the daemon serves Health data only with its token
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

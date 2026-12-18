@@ -1000,7 +1000,7 @@ public final class AccountStore {
             }
             var comps = URLComponents(url: daemon.appendingPathComponent("api/cloud/identity"), resolvingAgainstBaseURL: false)!
             comps.queryItems = [URLQueryItem(name: "purpose", value: "enroll"), URLQueryItem(name: "bound", value: me)]
-            let (idData, _) = try await URLSession.shared.data(from: comps.url!)
+            let (idData, _) = try await DaemonClient.shared.data(from: comps.url!)
             guard let ident = try JSONSerialization.jsonObject(with: idData) as? [String: Any],
                   let hid = ident["host_id"] as? String,
                   let noise = (ident["noise_pub"] as? String).flatMap(AccountB64.decode),
@@ -1022,7 +1022,7 @@ public final class AccountStore {
                 "account_url": serviceURL.absoluteString, "host_token": token,
                 "root_device_id": root.id, "root_sign_pub": root.signPub,
             ])
-            let (_, resp) = try await URLSession.shared.data(for: link)
+            let (_, resp) = try await DaemonClient.shared.data(for: link)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
                 throw AccountAPIError(status: 0, code: "link", message: "This Mac's server could not reach the relay.")
             }
@@ -1031,7 +1031,7 @@ public final class AccountStore {
     }
 
     public static func daemonCloudStatus(daemon: URL) async -> [String: Any]? {
-        guard let (d, r) = try? await URLSession.shared.data(from: daemon.appendingPathComponent("api/cloud/status")),
+        guard let (d, r) = try? await DaemonClient.shared.data(from: daemon.appendingPathComponent("api/cloud/status")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
     }
@@ -1042,7 +1042,7 @@ public final class AccountStore {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["enabled": enabled])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
     }
 
     public static func setDaemonRelay(daemon: URL, enabled: Bool) async {
@@ -1050,7 +1050,7 @@ public final class AccountStore {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["enabled": enabled])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
     }
 
     // MARK: Relay tunnels (remote machines)

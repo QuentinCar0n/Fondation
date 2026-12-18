@@ -60,7 +60,7 @@ extension FondationStoreViewModel {
         ) else { return [] }
         comps.queryItems = [.init(name: "q", value: query), .init(name: "limit", value: String(limit))]
         guard let url = comps.url,
-              let (data, resp) = try? await composerSession.data(from: url),
+              let (data, resp) = try? await DaemonClient.shared.data(from: url, via: composerSession),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return (try? JSONDecoder().decode([ProjectPathEntry].self, from: data)) ?? []
     }
@@ -73,7 +73,7 @@ extension FondationStoreViewModel {
         ) else { return ComposerCatalog() }
         if let projectId { comps.queryItems = [.init(name: "project_id", value: projectId)] }
         guard let url = comps.url,
-              let (data, resp) = try? await composerSession.data(from: url),
+              let (data, resp) = try? await DaemonClient.shared.data(from: url, via: composerSession),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return ComposerCatalog() }
         return (try? JSONDecoder().decode(ComposerCatalog.self, from: data)) ?? ComposerCatalog()
     }
@@ -85,7 +85,7 @@ extension FondationStoreViewModel {
 
     /// Télécharge une pièce jointe dans un fichier temporaire portant son nom (pour QuickLook).
     public func downloadAssetForPreview(_ asset: AssetRef) async -> URL? {
-        guard let (data, resp) = try? await composerSession.data(from: assetURL(hash: asset.hashBlake3)),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: assetURL(hash: asset.hashBlake3), via: composerSession),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("fondation-preview", isDirectory: true)

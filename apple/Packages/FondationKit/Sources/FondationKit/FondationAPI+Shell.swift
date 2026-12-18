@@ -12,7 +12,7 @@ extension FondationStoreViewModel {
             "idempotency_key": "k_\(UUID().uuidString)",
             "command": ["type": "snooze_thread", "thread_id": threadId, "snoozed_until_ms": ms],
         ])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
         await refreshShell()
     }
 }

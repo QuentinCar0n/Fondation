@@ -231,7 +231,7 @@ extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, resp) = try await mobilePRSession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: mobilePRSession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"

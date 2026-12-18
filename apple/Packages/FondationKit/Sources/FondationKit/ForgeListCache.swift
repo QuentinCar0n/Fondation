@@ -69,7 +69,7 @@ extension FondationStoreViewModel {
         comps.queryItems = query + [fresh ? .init(name: "fresh", value: "true") : .init(name: "swr", value: "true")]
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = timeout
-        let (data, resp) = try await forgeListSession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: forgeListSession)
         try Task.checkCancellation()
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

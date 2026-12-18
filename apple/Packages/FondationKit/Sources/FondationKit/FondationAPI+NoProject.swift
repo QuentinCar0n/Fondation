@@ -15,7 +15,7 @@ extension FondationStoreViewModel {
         if shell?.projects.contains(where: \.isNoProject) == true { return Project.noProjectId }
         var req = URLRequest(url: baseURL.appendingPathComponent("api/shell/no-project"))
         req.httpMethod = "POST"
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let id = obj["project_id"] as? String else { return nil }
@@ -52,7 +52,7 @@ extension FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["thread_id": threadId, "auto_resume": on])
-        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 204 else { return false }
         await refreshShell()
         return true
@@ -88,7 +88,7 @@ extension FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["thread_id": threadId])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let code = (resp as? HTTPURLResponse)?.statusCode, code == 200 || code == 204 else { return nil }
         await refreshShell()
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

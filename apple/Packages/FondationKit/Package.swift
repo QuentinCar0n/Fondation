@@ -15,13 +15,19 @@ let package = Package(
         .library(name: "FondationWidgetCore", targets: ["FondationWidgetCore"])
     ],
     targets: [
+        // The one authenticated HTTP gateway to a daemon (DaemonClient), shared by every target.
+        .target(
+            name: "FondationHTTP",
+            path: "Sources/FondationHTTP"
+        ),
         .target(
             name: "FondationSpeech",
+            dependencies: ["FondationHTTP"],
             path: "Sources/FondationSpeech"
         ),
         .target(
             name: "FondationKit",
-            dependencies: ["FondationSpeech"],
+            dependencies: ["FondationSpeech", "FondationHTTP"],
             path: "Sources/FondationKit",
             // Health suggestion card art (Mac and iOS).
             resources: [.process("Health/HealthCards.xcassets")]
@@ -33,6 +39,7 @@ let package = Package(
         ),
         .target(
             name: "FondationWidgetCore",
+            dependencies: ["FondationHTTP"],
             path: "Sources/FondationWidgetCore"
         ),
         .testTarget(

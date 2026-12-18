@@ -68,7 +68,7 @@ public extension FondationStoreViewModel {
         guard let url = c?.url else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 15
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
@@ -87,7 +87,7 @@ public extension FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["signal": signal])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let http = resp as? HTTPURLResponse else { return "Could not confirm signal" }
         return http.statusCode == 200 ? nil : (String(data: data, encoding: .utf8) ?? "Could not confirm signal")
     }

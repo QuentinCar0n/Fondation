@@ -278,7 +278,7 @@ public final class DesktopStream {
 
     private func connect(url: URL?) {
         guard !stopped, let url else { return }
-        let t = session.webSocketTask(with: url)
+        let t = DaemonClient.shared.webSocketTask(with: url, via: session)
         t.maximumMessageSize = 16 << 20
         task = t
         state = .connecting

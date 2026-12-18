@@ -41,7 +41,7 @@ public enum CloneToMachineAPI {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw CloneToMachineError(message: String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)")
@@ -119,7 +119,7 @@ public extension CloneToMachineAPI {
     static func repositories(base: URL, projectId: String) async throws -> [ProjectRepository] {
         var req = URLRequest(url: base.appendingPathComponent("api/projects/\(projectId)/repositories"))
         req.timeoutInterval = 20
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return try JSONDecoder().decode([ProjectRepository].self, from: data)
     }

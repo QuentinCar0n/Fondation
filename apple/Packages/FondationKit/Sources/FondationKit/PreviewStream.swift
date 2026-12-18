@@ -136,7 +136,7 @@ public final class PreviewStreamClient {
             .init(name: "viewer", value: viewer),
         ]
         guard let url = comps.url else { return }
-        let t = URLSession.shared.webSocketTask(with: url)
+        let t = DaemonClient.shared.webSocketTask(with: url)
         t.maximumMessageSize = 16 << 20
         task = t
         t.resume()
@@ -380,7 +380,7 @@ public final class PreviewStreamClient {
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.httpBody = body
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let http = r as? HTTPURLResponse else { return "The upload was refused." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else { return "The upload was refused." }
         if (200..<300).contains(http.statusCode) { fileChooser = nil; return nil }
         return String(data: d, encoding: .utf8) ?? "The upload was refused."
     }

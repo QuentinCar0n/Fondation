@@ -663,7 +663,7 @@ extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, resp) = try await activitySession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: activitySession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
@@ -713,8 +713,8 @@ extension FondationStoreViewModel {
         var req = URLRequest(url: activityURL("api/activity/\(kind)", [
             .init(name: "state", value: state), .init(name: "limit", value: String(limit)),
         ]))
-        req.timeoutInterval = 60
-        let (data, resp) = try await activitySession.data(for: req)
+        req.timeoutInterval = 90
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: activitySession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
@@ -749,7 +749,7 @@ extension FondationStoreViewModel {
     }
 
     nonisolated private static func decodedDetail<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, resp) = try await activitySession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: activitySession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"
@@ -784,7 +784,7 @@ extension FondationStoreViewModel {
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(prices)
-        let (data, resp) = try await activitySession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: activitySession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw ActivityAPIError(status: status, message: String(data: data, encoding: .utf8) ?? "HTTP \(status)")

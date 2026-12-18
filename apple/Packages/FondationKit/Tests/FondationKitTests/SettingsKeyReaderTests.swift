@@ -42,7 +42,6 @@ struct SettingsKeyReaderTests {
     static let hidden: [String: String] = [
         "contrast": "theme colors take no contrast factor",
         "htmlPreviewWidth": "no inline HTML preview in chats",
-        "renderMath": "no LaTeX typesetting",
         "uiFontFamily": "views set the system font themselves; a family needs each view to take AppFonts",
         "envIdentification": "no Dev or Nightly artwork",
         "richTextComposer": "no Markdown editor in the composer",
@@ -54,8 +53,6 @@ struct SettingsKeyReaderTests {
         "autoShowPreview": "the floating preview does not read it",
         "recordKeys": "recordings draw no key overlay",
         "recordMouse": "recordings draw no mouse overlay",
-        "deviceHub": "the Device panel is always on",
-        "agentDeviceAccess": "agent device tools do not read it",
         "deviceSources": "the Device panel lists local simulators only",
         "autoPull": "each project's own switch applies",
         "removeAgentCredits": "merges do not edit commit messages",

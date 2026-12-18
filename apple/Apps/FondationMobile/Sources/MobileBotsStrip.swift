@@ -13,9 +13,12 @@ struct MobileBotsStrip: View {
     @State private var busy = false
 
     var body: some View {
+        // BOT-9: without bots, one 44 pt row "Bots" with "New bot"; with bots, the strip under a
+        // sentence-case title like the other sections of the list.
+        let empty = store.bots.isEmpty
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Your bots").modifier(MobileBotsStripHeader())
+            HStack(alignment: .center) {
+                Text(empty ? "Bots" : "Your bots").modifier(MobileSectionTitleStyle())
                 Spacer()
                 if store.botsStopped {
                     Button { resumeAll() } label: {
@@ -26,18 +29,22 @@ struct MobileBotsStrip: View {
                     .disabled(busy)
                     .accessibilityLabel("All bots are stopped. Resume all")
                 }
+                if empty { newBotInline }
             }
             .padding(.horizontal, 20)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(store.bots) { bot in item(bot) }
-                    newBot
+            .frame(minHeight: empty ? 44 : nil)
+            if !empty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(store.bots) { bot in item(bot) }
+                        newBot
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 6)
+                    .padding(.bottom, 14)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 6)
-                .padding(.bottom, 14)
+                .scrollClipDisabled()
             }
-            .scrollClipDisabled()
             Rectangle().fill(T3M.borderSubtle).frame(height: 0.5)
         }
         .padding(.top, 4)
@@ -61,6 +68,7 @@ struct MobileBotsStrip: View {
             VStack(spacing: 6) {
                 BotAvatar(bot: bot, size: 58, needsYou: word.isNeedsYou, ringGap: T3M.screen)
                     .padding(4)
+                    .mobileZoomSource(.bot(bot.id), cornerRadius: 33) // [motion]
                 VStack(spacing: 1) {
                     Text(bot.name).font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     Text(word.label)
@@ -120,6 +128,20 @@ struct MobileBotsStrip: View {
         .accessibilityIdentifier("fd.bots.strip.new")
     }
 
+    /// "New bot" of the empty row: plus and label on one line, 44 pt target.
+    private var newBotInline: some View {
+        Button { showNewBot = true } label: {
+            Label("New bot", systemImage: "plus")
+                .font(.scaled(15, weight: .medium))
+                .foregroundStyle(T3M.primary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("New bot")
+        .accessibilityIdentifier("fd.bots.strip.new")
+    }
+
     private func act(_ failure: String, _ action: @escaping () async -> String?) {
         Task {
             if let msg = await action() { notices.error(failure, msg) }
@@ -133,17 +155,5 @@ struct MobileBotsStrip: View {
             if store.botsStopped { notices.error("Could not resume the bots", "The Mac did not confirm. Try again.") }
             busy = false
         }
-    }
-}
-
-/// Small gray section label of the strip ("Your bots").
-private struct MobileBotsStripHeader: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.scaled(12, weight: .medium))
-            .foregroundStyle(T3M.muted)
-            .textCase(.uppercase)
-            .tracking(0.5)
-            .accessibilityAddTraits(.isHeader)
     }
 }

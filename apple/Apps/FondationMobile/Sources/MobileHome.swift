@@ -6,6 +6,8 @@ import UIKit
 // composer), with a round glass menu button top left that opens the chats list as a full-screen page over
 // the home (slides in from the left), the account bubble top right, and a bottom bar of icon tabs (selected
 // tab in a soft pill) under the composer. The chats list itself is MobileChatsListScreen, unchanged.
+// [NAV-7] On iPhone the chats list is now the root of the Chats tab (MobileNativeRoot.swift): the home
+// opens over it from New chat, and its menu button goes back to the list. MobileHomeChatsPage is unused there; MobileHomeEdgeSwipeToChats keeps its left edge swipe.
 
 // MARK: - Keyboard
 
@@ -58,7 +60,7 @@ struct MobileHomeScreen: View {
             .fullScreenCover(isPresented: $settingsOpen) {
                 MobileSettingsTab(store: store, onClose: { settingsOpen = false }).mobileZoomDestination(.settings)
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: settingsOpen) { _, open in open }
+            .haptic(.tap, trigger: settingsOpen) { _, open in open }
     }
 }
 
@@ -130,7 +132,7 @@ struct MobileHomeChatsPage<Main: View, Page: View>: View {
                 }
             }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: isOpen)
+        .haptic(.tap, trigger: isOpen)
     }
 
     private func edgeStrip(width: CGFloat) -> some View {
@@ -162,17 +164,29 @@ struct MobileHomeChatsPage<Main: View, Page: View>: View {
     }
 }
 
-/// Close button of the full-screen chats list: back to the home.
-struct MobileChatsPageCloseItem: ViewModifier {
-    let onClose: () -> Void
+// MARK: - Left edge swipe back to the chats list
+
+/// iPhone home: a drag from the left screen edge opens the chats list, as the old sliding page did.
+struct MobileHomeEdgeSwipeToChats: ViewModifier {
+    let enabled: Bool
+    let open: () -> Void
+
     func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
-                }
-                .accessibilityLabel("Close chats")
-                .accessibilityHint("Back to the home screen.")
+        content.overlay(alignment: .leading) {
+            if enabled {
+                Color.clear
+                    .frame(width: 16)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                            .onEnded { v in
+                                // Decide with the release speed, not only the distance.
+                                if v.predictedEndTranslation.width > 120 || v.translation.width > 80 { open() }
+                            }
+                    )
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -250,7 +264,7 @@ struct MobileHomeTabBar: View {
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
         }
-        .sensoryFeedback(.selection, trigger: selection)
+        .haptic(.select, trigger: selection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
     }

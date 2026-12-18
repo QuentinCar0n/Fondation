@@ -204,7 +204,7 @@ struct PadLaunchRouteTracker: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 let path = nav.chatsSelection.map { [$0] } ?? []
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
-                guard phase == .active, let r = MobileLaunchRoute.resumeState(current: path) else { return }
+                guard phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) else { return }
                 // Même écran qu'un lancement à froid (comme le retour d'arrière-plan de l'iPhone).
                 switch r.path.last {
                 case .thread(let id)?: nav.route(.openThread(id))

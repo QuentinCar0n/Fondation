@@ -366,6 +366,15 @@ struct MobileChatsListScreen: View {
     private func list(_ model: MobileChatsListModel) -> some View {
         List { listContent(model) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { MobileChatsListWidth.shared.width = $0 }
+            // On the list, not on the chip: the header menu opens it too, chips scrolled away or not.
+            .sheet(isPresented: $showArchived) {
+                NavigationStack {
+                    MobileArchivedThreadsScreen(store: store)
+                        .navigationTitle("Archived chats")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showArchived = false } } }
+                }
+            }
             // [motion] Insertions et retraits de fils animés (ressort court).
             // Every shelf: a thread that settles or snoozes slides from one to the other.
             .animation(MobileMotion.snappy, value: model.active.map(\.id) + model.snoozed.map(\.id) + model.settled.map(\.id))
@@ -418,7 +427,7 @@ struct MobileChatsListScreen: View {
         // T3 : la recherche retrouve aussi les fils archivés, avec le badge « Archived ».
         let archivedHits = archivedMatches
         if !archivedHits.isEmpty {
-            Text("Archived").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
+            Text("Archived").modifier(MobileSectionTitleStyle())
                 .padding(.horizontal, 20).padding(.top, 8)
                 .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
             ForEach(archivedHits) { t in archivedHitRow(t) }
@@ -747,16 +756,18 @@ struct MobileChatsListScreen: View {
             }
                 .modifier(MobileScreensSidebarHeaderLabel(on: sidebar))
         }.withoutGlass()
-        if uiMode == .advanced {
-            // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
-            ToolbarItem(placement: .topBarTrailing) {
-                MobileRecentSearchesMenu(history: searchHistory,
-                                         onRecall: { q in searching = true; query = q },
-                                         onClear: { query = "" })
+        if sidebar {
+            if uiMode == .advanced {
+                // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
+                ToolbarItem(placement: .topBarTrailing) {
+                    MobileRecentSearchesMenu(history: searchHistory,
+                                             onRecall: { q in searching = true; query = q },
+                                             onClear: { query = "" })
+                }
             }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            MobileHealthButton { MobileScreens.push(.health) }
+            ToolbarItem(placement: .topBarTrailing) {
+                MobileHealthButton { MobileScreens.push(.health) }
+            }
         }
         ToolbarItem(placement: .topBarTrailing) {
             // Usage ring (MobileUsageRing.swift) in the same item as Search: a fourth trailing item would
@@ -769,21 +780,31 @@ struct MobileChatsListScreen: View {
                     .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
                 NoticeInboxButton(size: 16)
-                // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
-                MobileRemoteDesktopButton(store: store)
-                MobileUsageRingButton(store: store)
+                if sidebar {
+                    // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
+                    MobileRemoteDesktopButton(store: store)
+                    MobileUsageRingButton(store: store)
+                } else {
+                    // iPhone (NAV-7): Health, Mac screen, Archived, Select, Settings in one menu (MobileChatsHeader.swift).
+                    MobileChatsMoreMenu(store: store, selecting: selecting,
+                                        onToggleSelect: { withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] } },
+                                        onArchived: { showArchived = true }, history: searchHistory,
+                                        showRecentSearches: uiMode == .advanced,
+                                        onRecall: { q in searching = true; query = q }, onClearHistory: { query = "" })
+                }
             }
         }
-        if sidebar {
-            // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
-            ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarTrailing) {
+            if sidebar {
+                // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
                 Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
                     .accessibilityLabel("New chat")
                     .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
+            } else {
+                MobileChatsComposeButton(action: onCompose) // iPhone: the home (new chat) opens over the list
             }
         }
-        // Plus de bulle du compte ici : sur téléphone la liste est une page posée sur l'accueil,
-        // qui porte déjà le compte en haut à droite ; un seul accès, au même endroit.
+        // iPhone: Settings is in the "More" menu; the home keeps the account bubble.
     }
 
     private func bottomOverlay<V: View>(_ content: V, model: MobileChatsListModel) -> some View {
@@ -1046,14 +1067,6 @@ struct MobileChatsListScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Archived chats")
-                .sheet(isPresented: $showArchived) {
-                    NavigationStack {
-                        MobileArchivedThreadsScreen(store: store)
-                            .navigationTitle("Archived chats")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showArchived = false } } }
-                    }
-                }
             }
             .padding(.horizontal, 20)
         }
@@ -1475,7 +1488,7 @@ struct MobileChatsListScreen: View {
     private func shelf(_ label: String, count: Int, expanded: Binding<Bool>) -> some View {
         Button { withAnimation(MobileMotion.snappy) { expanded.wrappedValue.toggle() } } label: {
             HStack(spacing: 8) {
-                Text(label).font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                Text(label).modifier(MobileSectionTitleStyle()).frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(count)").font(.scaled(13).monospacedDigit())
                 Image(systemName: "chevron.down").font(.scaled(12))
                     .rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90))

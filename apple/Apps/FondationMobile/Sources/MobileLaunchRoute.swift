@@ -4,7 +4,9 @@ import UIKit
 
 // Écran d'ouverture de l'app (style app Claude) : la racine de la pile Chats est l'accueil (nouveau chat
 // sur le dernier projet utilisé, ou « Just chat »), la liste des chats s'ouvre en page plein écran
-// par-dessus (bouton menu, MobileHome.swift). Au lancement à froid, et au retour après plus de 10 minutes en arrière-plan :
+// par-dessus (bouton menu, MobileHome.swift). [NAV-7] On iPhone the list is now the root and the home
+// opens over it (MobileNativeRoot.swift); `chatsOpen` false means the home is shown.
+// Au lancement à froid, et au retour après plus de 10 minutes en arrière-plan :
 // réglage Settings > General > « Open on launch » : New chat (défaut, accueil) / Last chat (dernier fil,
 // ou l'accueil) / Chat list (liste des chats ouverte). Liens profonds, notifications, Live Activities,
 // Handoff et raccourcis poussent leur écran par-dessus l'accueil.
@@ -26,7 +28,7 @@ enum MobileOpenOnLaunch: String, CaseIterable {
         switch self {
         case .newChat: "Start on a new chat in your last project."
         case .lastChat: "Reopen the chat you were in."
-        case .chatList: "Start on the home screen with the list of chats open."
+        case .chatList: "Start on the list of chats."
         }
     }
 
@@ -197,6 +199,13 @@ enum MobileLaunchRoute {
         if let auto = autoPath, auto == path { path = [route]; autoPath = nil } else { path.append(route) }
     }
 
+    /// A thread with a turn running or waiting for the user (approval, question): a return goes back to it.
+    /// Reads the last known state, the one the user left (the shell refreshes after the return).
+    static func isLive(_ threadId: String, store: FondationStoreViewModel) -> Bool {
+        guard let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) else { return false }
+        return t.runState.isWorking || t.runState.isAwaitingInput || t.pendingApprovals > 0 || (t.queuedTurns ?? 0) > 0
+    }
+
     static func didEnterBackground(path: [MobileRoute]) {
         backgroundedAt = Date()
         pathAtBackground = path
@@ -204,11 +213,13 @@ enum MobileLaunchRoute {
 
     /// Retour au premier plan : au-delà de 10 minutes, l'écran d'ouverture remplace la pile, sauf si un
     /// lien entrant l'a déjà changée, si l'utilisateur est sur l'accueil ou un brouillon, ou en mode « Last chat ».
-    static func resumeState(current: [MobileRoute]) -> (path: [MobileRoute], chatsOpen: Bool)? {
+    /// The open thread always stays when `isLive` says it is working or waits for the user, whatever the setting.
+    static func resumeState(current: [MobileRoute], isLive: (String) -> Bool) -> (path: [MobileRoute], chatsOpen: Bool)? {
         defer { backgroundedAt = nil; pathAtBackground = nil }
         guard let since = backgroundedAt, Date().timeIntervalSince(since) > resetAfter,
               current == pathAtBackground, MobileOpenOnLaunch.current != .lastChat, !current.isEmpty else { return nil }
         if case .draft? = current.last { return nil }
+        if case .thread(let id)? = current.last, isLive(id) { return nil }
         autoPath = nil
         return ([], MobileOpenOnLaunch.current == .chatList)
     }
@@ -219,7 +230,7 @@ struct MobileOpenOnLaunchSection: View {
     @AppStorage(MobileOpenOnLaunch.key) private var raw = MobileOpenOnLaunch.newChat.rawValue
 
     var body: some View {
-        MSSection("Open on launch", footer: "After more than 10 minutes away, Fondation also returns to this screen.") {
+        MSSection("Open on launch", footer: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
             MSChoiceGroup(options: MobileOpenOnLaunch.allCases.map { ($0.rawValue, $0.label, $0.hint) },
                           selection: raw) { raw = $0 }
         }
@@ -246,7 +257,7 @@ struct MobileLaunchRouteTracker: ViewModifier {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
-                if phase == .active, let r = MobileLaunchRoute.resumeState(current: path) {
+                if phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) {
                     tab = .chats; path = r.path; chatsOpen = r.chatsOpen
                 }
             }

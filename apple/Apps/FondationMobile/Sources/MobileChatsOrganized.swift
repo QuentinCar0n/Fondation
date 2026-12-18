@@ -175,8 +175,6 @@ struct MobileChatRow: View, Equatable {
         guard let s = data.status else { return nil }
         switch s.label {
         case "Done": return nil // the check glyph says it, the line keeps the time
-        case "Approval": return ("Needs approval", s.color)
-        case "Input": return ("Needs input", s.color)
         case "Limited": return ("Usage limit", s.color)
         default: return (s.label, s.color)
         }
@@ -239,7 +237,7 @@ struct MobileChatStatusGlyph: View {
         switch status?.label {
         case "Working", "Goal", "Setting up":
             ProgressView().controlSize(.mini).tint(T3M.sky)
-        case "Approval", "Limited", "Input", "Failed":
+        case FStatus.needsYou.label, "Limited", "Failed":
             Circle().fill(status?.color ?? T3M.warning).frame(width: 8, height: 8)
         case "Done":
             Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.muted)
@@ -268,7 +266,7 @@ struct MobileChatsSectionHeader: View {
         HStack(spacing: 6) {
             Button { onToggle?() } label: {
                 HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text(title).modifier(MobileSectionTitleStyle()) // NAV-7: one section title style
                     if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary) }
                     if let collapsed {
                         Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)

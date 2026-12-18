@@ -30,7 +30,7 @@ struct MobileBotEmptyThread: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            BotAvatar(botId: bot.id, size: 64)
+            BotAvatar(botId: bot.id, avatar: bot.avatar, size: 64)
             Text(bot.name)
                 .font(.scaled(30, weight: .semibold, design: .serif))
                 .foregroundStyle(T3M.fg)

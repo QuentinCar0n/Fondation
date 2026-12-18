@@ -1,27 +1,38 @@
 import SwiftUI
 
-// [bots] Design v4: the glass pebble mascot is the face of every bot, and only of bots (projects and
-// agent chats keep a neutral icon). Behind it sits a muted dark tint picked from the bot's id, the
-// same in the Chats strip, the thread header and the Mac. The emoji the user picked stays in the
-// model but is not drawn. The image is `BotMascot` in each app's asset catalog.
+// [bots] Design v4 + [BOT-4]: the glass pebble mascot is the face of every bot, and only of bots
+// (projects and agent chats keep a neutral icon). Behind it sits one of eight distinct tints picked
+// from the bot's id, and the emoji the user picked sits in a small badge at the bottom right. The
+// same face everywhere: sidebar, bot page, Today, approval card, iPhone strip. The image is
+// `BotMascot` in each app's asset catalog.
 
-/// The eight muted tints behind the mascot.
+/// The eight tints behind the mascot: OKLCH L 0.42, C 0.09, hues 45 degrees apart, so they share a
+/// lightness (the pebble reads on each, in light and dark mode) and differ by hue.
 public enum BotTint: Int, CaseIterable, Sendable {
-    case sage, slate, sand, clay, mist, plum, stone, ink
+    case clay, sand, moss, pine, teal, slate, plum, rose
 
     public var name: String { String(describing: self) }
 
-    /// Dark and muted, so the pebble reads on it in light and dark mode.
+    // Old v4 names, kept so callers still compile.
+    public static let sage = BotTint.pine
+    public static let mist = BotTint.teal
+    public static let stone = BotTint.sand
+    public static let ink = BotTint.slate
+
+    /// OKLCH hue in degrees.
+    public var hue: Double { 25 + Double(rawValue) * 45 }
+
+    /// sRGB of oklch(0.42 0.09 hue).
     public var hex: UInt32 {
         switch self {
-        case .sage: 0x2E3B33
-        case .slate: 0x283240
-        case .sand: 0x3D3527
-        case .clay: 0x3F2B25
-        case .mist: 0x2B3739
-        case .plum: 0x33263A
-        case .stone: 0x34312C
-        case .ink: 0x1C2233
+        case .clay: 0x773733
+        case .sand: 0x6C4302
+        case .moss: 0x4C520A
+        case .pine: 0x0C5C3C
+        case .teal: 0x005A64
+        case .slate: 0x214F7C
+        case .plum: 0x514279
+        case .rose: 0x6D385C
         }
     }
 
@@ -41,28 +52,62 @@ public enum BotTint: Int, CaseIterable, Sendable {
     }
 }
 
+/// The emoji badge of a bot's face.
+public enum BotFace {
+    /// Smallest avatar that draws the emoji badge.
+    public static let badgeMinSize: CGFloat = 22
+    /// Badge diameter as a share of the avatar's.
+    public static let badgeRatio: CGFloat = 0.4
+
+    /// The emoji to draw from the bot's `avatar` string: one emoji grapheme, else nil (a letter
+    /// such as "S", a word such as "robot", digits or an empty string draw no badge).
+    public static func emoji(_ avatar: String) -> String? {
+        let t = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count == 1, let c = t.first else { return nil }
+        let scalars = c.unicodeScalars
+        let isEmoji = scalars.contains { $0.properties.isEmojiPresentation }
+            || (scalars.contains { $0.value == 0xFE0F } && scalars.contains { $0.properties.isEmoji && $0.value > 0x7F })
+            || (scalars.count > 1 && scalars.first.map { $0.properties.isEmoji && $0.value > 0x7F } == true)
+        return isEmoji ? t : nil
+    }
+
+    /// Badge diameter for an avatar of `size`, or nil when it is too small for one.
+    public static func badgeSize(avatar size: CGFloat) -> CGFloat? {
+        size >= badgeMinSize ? (size * badgeRatio).rounded() : nil
+    }
+
+    /// "🦊 Ops" for a title line (notifications), or the name alone without an emoji.
+    public static func titled(_ bot: Bot) -> String {
+        emoji(bot.avatar).map { "\($0) \(bot.name)" } ?? bot.name
+    }
+}
+
 /// Colors of the bot screens: monochrome, with amber only for "Needs you".
 public enum BotStyle {
-    /// The "Needs you" dot, word and ring.
-    public static let amber = Color(red: 0xD9 / 255.0, green: 0xA4 / 255.0, blue: 0x41 / 255.0)
+    /// The "Needs you" dot, word and ring: the single FStatus amber.
+    public static var amber: Color { FStatus.needsYouColor }
     /// Name of the mascot image in the app's asset catalog.
     public static let mascotAsset = "BotMascot"
 }
 
-/// A bot's face: the mascot on its tint, in a circle. `needsYou` adds the amber ring.
+/// A bot's face: the mascot on its tint, in a circle, with the chosen emoji in a badge at the bottom
+/// right from 22 pt. `needsYou` adds the amber ring.
 public struct BotAvatar: View {
     let botId: String
+    let emoji: String?
     let size: CGFloat
     let needsYou: Bool
     /// Color between the face and the ring (the screen behind the avatar).
     let ringGap: Color
 
     public init(bot: Bot, size: CGFloat, needsYou: Bool = false, ringGap: Color = .clear) {
-        self.init(botId: bot.id, size: size, needsYou: needsYou, ringGap: ringGap)
+        self.init(botId: bot.id, avatar: bot.avatar, size: size, needsYou: needsYou, ringGap: ringGap)
     }
 
-    public init(botId: String, size: CGFloat, needsYou: Bool = false, ringGap: Color = .clear) {
+    /// - avatar: the bot's `avatar` string; its emoji is drawn in the badge.
+    public init(botId: String, avatar: String = "", size: CGFloat, needsYou: Bool = false, ringGap: Color = .clear) {
         self.botId = botId
+        self.emoji = BotFace.emoji(avatar)
         self.size = size
         self.needsYou = needsYou
         self.ringGap = ringGap
@@ -87,7 +132,37 @@ public struct BotAvatar: View {
                 Circle().stroke(BotStyle.amber, lineWidth: w).padding(-w * 1.5)
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if let emoji, let d = BotFace.badgeSize(avatar: size) {
+                BotEmojiBadge(emoji: emoji, diameter: d)
+                    .offset(x: d * 0.12, y: d * 0.12)
+            }
+        }
         .accessibilityHidden(true)
+    }
+}
+
+/// The emoji badge: system background, 1.5 pt contour.
+struct BotEmojiBadge: View {
+    let emoji: String
+    let diameter: CGFloat
+
+    private static var background: Color {
+        #if os(iOS)
+        Color(uiColor: .systemBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    var body: some View {
+        Text(emoji)
+            .font(.system(size: diameter * 0.62))
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+            .frame(width: diameter, height: diameter)
+            .background(Circle().fill(Self.background))
+            .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1.5))
     }
 }
 

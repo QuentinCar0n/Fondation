@@ -238,7 +238,7 @@ public final class BotProactiveStore {
             return nil
         case .message(let title, let body):
             var d = draft
-            d.title = title == "Proactive" ? "✦ \(bot.name)" : "✦ \(bot.name) · \(title)"
+            d.title = title == "Proactive" ? "✦ \(BotFace.titled(bot))" : "✦ \(BotFace.titled(bot)) · \(title)"
             d.body = String(body.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "✦ ", with: "").prefix(240))
             return d

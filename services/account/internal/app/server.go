@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -40,6 +39,7 @@ type Server struct {
 	connect  *connectState
 	http     *http.Client
 	now      func() time.Time
+	obs      *observability
 
 	limitAuthIP    *ratelimit.Limiter
 	limitEmailAddr *ratelimit.Limiter
@@ -67,6 +67,7 @@ func New(cfg config.Config, db *pgxpool.Pool, log zerolog.Logger, sender mail.Se
 		webauthn:       wa,
 		http:           &http.Client{Timeout: 10 * time.Second},
 		now:            time.Now,
+		obs:            newObservability(),
 		limitAuthIP:    ratelimit.New(30, time.Minute),
 		limitEmailAddr: ratelimit.New(5, time.Hour),
 		limitEmailIP:   ratelimit.New(20, time.Hour),
@@ -83,7 +84,9 @@ func (s *Server) Relay() *relay.Hub { return s.relay }
 // Handler returns the full HTTP handler with the shared logging middleware.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.healthz)
+	// Readiness (database, not draining): /readyz, and /healthz for the existing probe.
+	mux.HandleFunc("GET /healthz", s.readyz)
+	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /livez", s.livez)
 	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /v1/auth/providers", s.providers)
@@ -139,7 +142,7 @@ func (s *Server) Handler() http.Handler {
 	relay.RegisterGuestRoutes(mux, s.relay, s.clientIP) // guest links: /g/<token>
 	s.connectRoutes(mux)
 
-	return securityHeaders(httplog.Middleware(s.log, "account")(mux))
+	return securityHeaders(httplog.Middleware(s.log, "account", httplog.WithMetrics(s.obs.http))(mux))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -153,48 +156,12 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	if err := s.db.Ping(ctx); err != nil {
-		writeErr(w, http.StatusServiceUnavailable, "db_unavailable", "Database unavailable.")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version, "relay": s.relay.Stats()})
-}
-
 // livez is the liveness probe: the process and the relay hub answer. It never touches the
 // database, so a slow or restarting database never makes the platform restart the relay
 // (which would drop every live socket).
 func (s *Server) livez(w http.ResponseWriter, _ *http.Request) {
 	st := s.relay.Stats()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.cfg.Version, "hosts_online": st.HostsOnline, "devices_online": st.DevicesOnline})
-}
-
-// metrics exposes relay counters in the Prometheus text format. Aggregates only: no
-// account, host or device identifier.
-func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
-	st := s.relay.Stats()
-	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	w.Header().Set("Cache-Control", "no-store")
-	rows := []struct {
-		name, kind string
-		v          int64
-	}{
-		{"fondation_relay_hosts_online", "gauge", int64(st.HostsOnline)},
-		{"fondation_relay_devices_online", "gauge", int64(st.DevicesOnline)},
-		{"fondation_relay_host_connects_total", "counter", st.HostConnects},
-		{"fondation_relay_device_connects_total", "counter", st.DeviceConnects},
-		{"fondation_relay_host_offline_refused_total", "counter", st.HostOfflineRefuse},
-		{"fondation_relay_auth_refused_total", "counter", st.AuthRefused},
-		{"fondation_relay_rate_limited_total", "counter", st.RateLimited},
-		{"fondation_relay_slow_device_drops_total", "counter", st.SlowDeviceDrops},
-		{"fondation_relay_bytes_host_to_device_total", "counter", st.BytesHostToDevice},
-		{"fondation_relay_bytes_device_to_host_total", "counter", st.BytesDeviceToHost},
-	}
-	for _, r := range rows {
-		_, _ = fmt.Fprintf(w, "# TYPE %s %s\n%s %d\n", r.name, r.kind, r.name, r.v)
-	}
 }
 
 // providers tells the apps which sign-in buttons to show.

@@ -403,7 +403,9 @@ func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.No
 	for _, t := range targets {
 		n := tmpl
 		n.Token, n.Sandbox = t.token, t.sandbox
+		start := time.Now()
 		res, err := s.connect.apns.Send(ctx, n)
+		s.obs.pushSent(activity, pushOutcome(res, err), time.Since(start))
 		switch {
 		case err != nil:
 			log.Warn().Err(err).Str("device_id", t.device).Bool("activity", activity).Msg("apns_unreachable")
@@ -421,6 +423,20 @@ func (s *Server) sendAll(ctx context.Context, targets []pushTarget, tmpl apns.No
 		}
 	}
 	return sent, removed
+}
+
+// pushOutcome names one send's outcome for the push metrics (observability.go).
+func pushOutcome(res apns.Result, err error) string {
+	switch {
+	case err != nil:
+		return "unreachable"
+	case res.OK():
+		return "sent"
+	case res.Gone():
+		return "token_removed"
+	default:
+		return "refused"
+	}
 }
 
 func (s *Server) dropToken(ctx context.Context, t pushTarget, activity bool) {

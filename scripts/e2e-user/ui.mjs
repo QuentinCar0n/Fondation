@@ -2,6 +2,10 @@
 // The only tool of an explore session (spec section 6): drives the Mac or the iPhone through the
 // bench's control server (run.mjs --lane explore). No daemon API, no source code.
 //
+// Run it from the repository root as `node scripts/e2e-user/ui.mjs ...`: the explore session may
+// run exactly that command prefix (run.mjs `--allowedTools`). The port comes from E2E_UI_PORT,
+// which run.mjs sets for the session, so the command stays the same on every port.
+//
 //   ui.mjs [--port 47932] mac|ios tree
 //   ui.mjs mac|ios screenshot
 //   ui.mjs mac|ios tap <id or label>
@@ -12,7 +16,7 @@
 //   ui.mjs note '<json>'
 
 const argv = process.argv.slice(2);
-let port = 47932;
+let port = Number(process.env.E2E_UI_PORT || 47932);
 const pi = argv.indexOf("--port");
 if (pi >= 0) { port = Number(argv[pi + 1]); argv.splice(pi, 2); }
 const [device, verb, ...rest] = argv;

@@ -711,12 +711,15 @@ async function explore(persona) {
   const file = path.join(OUT, `explore-${persona}.jsonl`);
   fs.writeFileSync(file, "");
   const server = await startControlServer(file, O.budget);
-  const ui = `node ${path.join(HERE, "ui.mjs")} --port ${O.port + 2}`;
+  // A relative path with no space, run from the repository root: the session may run exactly
+  // this command prefix and nothing else (the checkout's absolute path holds a space, which
+  // split the command and failed the permission rule, so earlier sessions recorded 0 actions).
+  const ui = `node ${path.relative(REPO, path.join(HERE, "ui.mjs"))}`;
   const prompt = [
     `Tu joues un utilisateur réel de l'app Fondation, sur un Mac et un iPhone en même temps. Fiche persona :`,
     sheet,
     `Graine aléatoire de la session : ${O.seed} (utilise-la pour tes choix au hasard).`,
-    `Règles : tu ne vois que ce que voit l'utilisateur. Ton seul outil est la commande \`${ui}\`.`,
+    `Règles : tu ne vois que ce que voit l'utilisateur. Ton seul outil est la commande \`${ui}\`. Lance-la telle quelle depuis ton dossier de travail (la racine du dépôt) : sans cd, sans guillemets autour du chemin, sans --port, une commande par appel (ni &&, ni |, ni ;). Toute autre forme est refusée.`,
     `Commandes : \`${ui} mac tree\` / \`${ui} ios tree\` (arbre d'accessibilité), \`${ui} <mac|ios> screenshot\` (renvoie un chemin d'image à lire avec Read),`,
     `\`${ui} <mac|ios> tap <id ou libellé>\`, \`${ui} <mac|ios> type <id> <texte>\`, \`${ui} <mac|ios> key <combo>\`, \`${ui} ios swipe <up|down|left|right>\`, \`${ui} ios background\`, \`${ui} ios foreground\`.`,
     `Avant chaque action, écris ton intention ; après, ce que tu as observé, avec : \`${ui} note '{"device":"ios","intent":"...","action":"...","observed":"...","feeling":"ok|doute|frustration","severity":"none|low|medium|high"}'\`.`,
@@ -724,7 +727,14 @@ async function explore(persona) {
     `\`${ui} note '{"summary":true,"task_success":"oui|partielle|non","sus":{"q1":n,"q2":n,"q3":n,"q4":n,"q5":n},"sus_why":{"q1":"..."},"top_irritants":[{"what":"...","screenshot":"<chemin>"}]}'\``,
     `Les 5 questions SUS simplifiées (1 à 5) : q1 facile à utiliser, q2 je sais où je suis, q3 les erreurs sont claires, q4 Mac et iPhone restent d'accord, q5 je l'utiliserais chaque jour.`,
   ].join("\n");
-  const agent = spawn("claude", ["-p", prompt, "--allowedTools", `Bash(${ui}:*)`, "Read", "--output-format", "text"], { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] });
+  // Narrow permissions: the ui.mjs prefix and Read (screenshots), nothing else. ui.mjs reads the
+  // control server's port from E2E_UI_PORT. The Bash sandbox of the user's settings refuses
+  // loopback connections ("fetch failed"), so this one command prefix runs outside it; every
+  // other command stays sandboxed and refused.
+  const settings = JSON.stringify({ sandbox: { excludedCommands: [`${ui}:*`] } });
+  const agent = spawn("claude", ["-p", prompt, "--allowedTools", `Bash(${ui}:*)`, "Read", "--add-dir", OUT, "--settings", settings, "--output-format", "text"], {
+    cwd: REPO, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, E2E_UI_PORT: String(O.port + 2) },
+  });
   let out = "";
   agent.stdout.on("data", (d) => { out += d; });
   agent.stderr.on("data", (d) => { out += d; });
@@ -738,7 +748,19 @@ async function explore(persona) {
     "| Mesure | Valeur |", "|---|---|", ...Object.entries(metrics).map(([k, v]) => `| ${k} | ${typeof v === "object" ? JSON.stringify(v) : v} |`), "",
     "Rejouer : `node scripts/e2e-user/run.mjs --replay " + path.relative(REPO, file) + "`", ""].join("\n");
   fs.writeFileSync(path.join(OUT, `explore-${persona}.md`), md);
-  return metrics;
+  return { metrics, code, out };
+}
+
+/// The report row of an explore session. A session that recorded no action did not test
+/// anything (permission refused, agent crash, server down): BLOCKED with the agent's own words,
+/// and the run fails, instead of an empty session reported as if it had run.
+function exploreRow(persona, { metrics, code, out }) {
+  const base = { id: `explore-${persona}`, title: `Session explore ${persona}`, explore: true };
+  if (!metrics.Actions) {
+    const said = out.trim().split("\n").filter(Boolean).slice(0, 3).join(" ").slice(0, 400);
+    return { ...base, status: "BLOCKED", reason: `0 actions recorded (agent exit ${code}): ${said || "no output"}`, evidence: [`explore-${persona}.agent.txt`] };
+  }
+  return { ...base, status: "PASS", reason: `${metrics.Actions} actions, ${metrics["Actions en échec"]} failed, task ${metrics["Réussite de la tâche"]}`, evidence: [`explore-${persona}.md`] };
 }
 
 function exploreMetrics(file) {
@@ -896,7 +918,14 @@ async function main() {
     if (LANE === "explore" || (LANE === "nightly" && !O.only)) {
       extra.explore = {};
       const personas = O.persona ? [O.persona] : ["P3", "P4"];
-      for (const p of personas) { say(`explore ${p}`); extra.explore[p] = await explore(p); }
+      for (const p of personas) {
+        say(`explore ${p}`);
+        const session = await explore(p);
+        extra.explore[p] = session.metrics;
+        const row = exploreRow(p, session);
+        say(`  ${row.status} ${row.reason}`);
+        results.push({ ...row, rep: 0 });
+      }
     }
     if (O.score) extra.ui = scoreUI();
   } catch (e) {
@@ -911,7 +940,7 @@ async function main() {
     writeReport(results, extra);
   }
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))}`);
-  const bad = results.some((r) => r.status === "FAIL") || extra.ui?.drops?.length;
+  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED")) || extra.ui?.drops?.length;
   process.exit(bad ? 1 : 0);
 }
 

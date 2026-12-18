@@ -14,10 +14,11 @@ final class WorktreeLayoutApproval {
         let id = UUID()
         let projectTitle: String
         let commands: [String]
-        let resume: (Bool) -> Void
     }
 
     var pending: Request?
+    /// The waiting `ensure` call. Resumed exactly once, by `answer(_:)`.
+    @ObservationIgnored private var continuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var memory: [String: String] = [:]
     private var ephemeral: Bool { ProcessInfo.processInfo.environment["FONDATION_EPHEMERAL_APPROVALS"] == "1" }
 
@@ -29,14 +30,26 @@ final class WorktreeLayoutApproval {
         let sig = Self.signature(scripts)
         let saved = ephemeral ? memory[projectId] : UserDefaults.standard.string(forKey: Self.key(projectId))
         if saved == sig { return true }
+        // A second worktree thread while the dialog waits: the first request is cancelled (its
+        // message stays in the composer) instead of waiting forever behind the new dialog.
+        answer(false)
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
-            pending = Request(projectTitle: projectTitle, commands: scripts.map(\.command)) { c.resume(returning: $0) }
+            continuation = c
+            pending = Request(projectTitle: projectTitle, commands: scripts.map(\.command))
         }
-        pending = nil
         if ok {
             if ephemeral { memory[projectId] = sig } else { UserDefaults.standard.set(sig, forKey: Self.key(projectId)) }
         }
         return ok
+    }
+
+    /// Answers the shown request. Only the first answer counts: a double click, or Return and a
+    /// click together, never resumes the continuation twice.
+    func answer(_ ok: Bool) {
+        guard let c = continuation else { return }
+        continuation = nil
+        pending = nil
+        c.resume(returning: ok)
     }
 
     /// Lance les scripts dans le worktree du thread dès que le démon l'a lié (20 s au plus).
@@ -86,8 +99,8 @@ struct WorktreeLayoutApprovalOverlay: View {
                     }
                     HStack(spacing: 8) {
                         Spacer()
-                        Button("Cancel") { r.resume(false) }.keyboardShortcut(.cancelAction)
-                        Button("Approve and continue") { r.resume(true) }.keyboardShortcut(.defaultAction)
+                        Button("Cancel") { model.answer(false) }.keyboardShortcut(.cancelAction)
+                        Button("Approve and continue") { model.answer(true) }.keyboardShortcut(.defaultAction)
                     }
                 }
                 .padding(20)

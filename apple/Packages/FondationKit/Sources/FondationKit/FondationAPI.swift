@@ -614,7 +614,11 @@ public final class FondationStoreViewModel {
         }
         guard let wsURL = comps.url else { return }
 
-        let task = session.webSocketTask(with: wsURL)
+        // The upgrade carries the credential: this Mac's API token, or the client token of a
+        // daemon paired over the network (SEC1).
+        var wsRequest = URLRequest(url: wsURL)
+        localAuth.authorize(&wsRequest)
+        let task = session.webSocketTask(with: wsRequest)
         // The default (1 MiB) refused a large `shell` frame and the stream reconnected forever.
         task.maximumMessageSize = StreamFrameLimit.maxBytes
         self.wsTask = task
@@ -1450,7 +1454,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/files"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         if let url = comps?.url,
-           let (data, _) = try? await session.data(from: url),
+           let (data, _) = try? await daemonData(from: url),
            let list = try? JSONDecoder().decode([FileEntry].self, from: data) {
             fileEntries = list
         }
@@ -1461,7 +1465,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/files"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         guard let url = comps?.url,
-              let (data, _) = try? await session.data(from: url),
+              let (data, _) = try? await daemonData(from: url),
               let list = try? JSONDecoder().decode([FileEntry].self, from: data) else { return [] }
         return list.sorted { ($0.isDir ? 0 : 1, $0.name.lowercased()) < ($1.isDir ? 0 : 1, $1.name.lowercased()) }
     }
@@ -1470,7 +1474,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         if let url = comps?.url,
-           let (data, _) = try? await session.data(from: url),
+           let (data, _) = try? await daemonData(from: url),
            let content = try? JSONDecoder().decode(FileContent.self, from: data) {
             selectedFileContent = content
         }
@@ -1481,7 +1485,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
-        _ = try? await session.data(for: req)
+        _ = try? await daemonData(for: req)
         if let tid = selectedThreadId {
             await refreshDiff(threadId: tid)
         }
@@ -1495,7 +1499,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/search"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "q", value: query)]
         if let url = comps?.url,
-           let (data, _) = try? await session.data(from: url),
+           let (data, _) = try? await daemonData(from: url),
            let hits = try? JSONDecoder().decode([ContentSearchMatch].self, from: data) {
             fileSearchHits = hits
         }
@@ -1507,7 +1511,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/files/search"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
         guard let url = comps?.url,
-              let (data, _) = try? await session.data(from: url),
+              let (data, _) = try? await daemonData(from: url),
               let list = try? JSONDecoder().decode([FileEntry].self, from: data) else { return [] }
         return list
     }
@@ -1517,7 +1521,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file/raw"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         guard let url = comps?.url,
-              let (data, resp) = try? await session.data(from: url),
+              let (data, resp) = try? await daemonData(from: url),
               (resp as? HTTPURLResponse)?.statusCode ?? 200 < 300 else { return nil }
         return data
     }
@@ -1533,21 +1537,21 @@ public final class FondationStoreViewModel {
     }
 
     public func refreshGit(projectId: String) async {
-        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/status", projectId: projectId)),
+        if let (d, _) = try? await daemonData(from: gitURL("api/projects/\(projectId)/git/status", projectId: projectId)),
            let st = try? JSONDecoder().decode(GitStatusInfo.self, from: d) {
             gitStatus = st
             gitStatusProjectId = projectId
         }
-        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/refs", projectId: projectId)),
+        if let (d, _) = try? await daemonData(from: gitURL("api/projects/\(projectId)/git/refs", projectId: projectId)),
            let refs = try? JSONDecoder().decode([GitBranchRef].self, from: d) {
             gitRefs = refs
             gitRefsProjectId = projectId
         }
-        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/commits", projectId: projectId)),
+        if let (d, _) = try? await daemonData(from: gitURL("api/projects/\(projectId)/git/commits", projectId: projectId)),
            let commits = try? JSONDecoder().decode([GitCommitInfo].self, from: d) {
             gitCommits = commits
         }
-        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/git/worktrees", projectId: projectId)),
+        if let (d, _) = try? await daemonData(from: gitURL("api/projects/\(projectId)/git/worktrees", projectId: projectId)),
            let wts = try? JSONDecoder().decode([WorktreeInfo].self, from: d) {
             worktrees = wts
         }
@@ -1601,18 +1605,18 @@ public final class FondationStoreViewModel {
     }
 
     public func refreshPullRequestsAndIssues(projectId: String) async {
-        if let (d, _) = try? await session.data(from: gitURL("api/projects/\(projectId)/prs", projectId: projectId)),
+        if let (d, _) = try? await daemonData(from: gitURL("api/projects/\(projectId)/prs", projectId: projectId)),
            let prs = try? JSONDecoder().decode([PullRequestSummary].self, from: d) {
             pullRequests = prs
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/issues")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/projects/\(projectId)/issues")),
            let iss = try? JSONDecoder().decode([IssueSummary].self, from: d) {
             issues = iss
         }
     }
 
     public func loadPullRequestDetail(projectId: String, number: UInt64) async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs/\(number)")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs/\(number)")),
            let detail = try? JSONDecoder().decode(PullRequestDetail.self, from: d) {
             selectedPrDetail = detail
         }
@@ -1620,7 +1624,7 @@ public final class FondationStoreViewModel {
 
     /// Lit le détail d'une PR sans toucher `selectedPrDetail` (PR liées à la main).
     public func fetchPullRequestDetail(projectId: String, number: UInt64) async -> PullRequestDetail? {
-        guard let (d, resp) = try? await session.data(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs/\(number)")),
+        guard let (d, resp) = try? await daemonData(from: baseURL.appendingPathComponent("api/projects/\(projectId)/prs/\(number)")),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return try? JSONDecoder().decode(PullRequestDetail.self, from: d)
     }
@@ -1663,7 +1667,7 @@ public final class FondationStoreViewModel {
     public func closeTerminal(terminalId: String) async {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/terminals/\(terminalId)"))
         req.httpMethod = "DELETE"
-        _ = try? await session.data(for: req)
+        _ = try? await daemonData(for: req)
         terminalSnapshots[terminalId] = nil
     }
 
@@ -1686,7 +1690,7 @@ public final class FondationStoreViewModel {
         for delay in Self.providersRetryDelays {
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled, base == baseURL else { return }
-            if let (d, resp) = try? await session.data(from: base.appendingPathComponent("api/providers")),
+            if let (d, resp) = try? await daemonData(from: base.appendingPathComponent("api/providers")),
                (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
                let list = try? JSONDecoder().decode([ProviderInstanceStatus].self, from: d) {
                 guard base == baseURL else { return }
@@ -1705,7 +1709,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         req.timeoutInterval = 90
         do {
-            let (d, resp) = try await session.data(for: req)
+            let (d, resp) = try await daemonData(for: req)
             if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 return "HTTP \(http.statusCode)"
             }
@@ -1736,7 +1740,7 @@ public final class FondationStoreViewModel {
     }
 
     public func refreshSettings() async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/settings")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/settings")),
            let s = try? JSONDecoder().decode(ServerSettings.self, from: d) {
             settings = s
         }
@@ -1747,30 +1751,30 @@ public final class FondationStoreViewModel {
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(updated)
-        if let (d, _) = try? await session.data(for: req),
+        if let (d, _) = try? await daemonData(for: req),
            let saved = try? JSONDecoder().decode(ServerSettings.self, from: d) {
             settings = saved
         }
     }
 
     public func refreshAdminData() async {
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/mcp-servers")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/mcp-servers")),
            let list = try? JSONDecoder().decode([McpServerConfig].self, from: d) {
             mcpServers = list
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/schedules")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/schedules")),
            let list = try? JSONDecoder().decode([ScheduledTask].self, from: d) {
             schedules = list
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/peers")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/peers")),
            let list = try? JSONDecoder().decode([PeerLink].self, from: d) {
             peers = list
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/diagnostics")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/diagnostics")),
            let diag = try? JSONDecoder().decode(DiagnosticsReport.self, from: d) {
             diagnostics = diag
         }
-        if let (d, _) = try? await session.data(from: baseURL.appendingPathComponent("api/pair")),
+        if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/pair")),
            let pair = try? JSONDecoder().decode(PairingResponse.self, from: d) {
             pairingInfo = pair
         }
@@ -1781,7 +1785,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(cfg)
-        _ = try? await session.data(for: req)
+        _ = try? await daemonData(for: req)
         await refreshAdminData()
     }
 
@@ -1805,7 +1809,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(task)
-        _ = try? await session.data(for: req)
+        _ = try? await daemonData(for: req)
         await refreshAdminData()
     }
 
@@ -1830,7 +1834,7 @@ public final class FondationStoreViewModel {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.httpBody = data
-        if let (respData, _) = try? await session.data(for: req),
+        if let (respData, _) = try? await daemonData(for: req),
            let ref = try? JSONDecoder().decode(AssetRef.self, from: respData) {
             return ref
         }
@@ -1859,7 +1863,7 @@ public final class FondationStoreViewModel {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/search"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "q", value: query)]
         guard let url = comps?.url else { return }
-        if let (data, _) = try? await session.data(from: url),
+        if let (data, _) = try? await daemonData(from: url),
            let hits = try? JSONDecoder().decode([SearchHit].self, from: data) {
             searchResults = hits
         }

@@ -26,6 +26,9 @@ import uuid
 
 RESUME_TEXT = "Continue where you left off. Fondation restarted while you were working."
 
+# API token of each daemon, by port: local writes need it (SEC1).
+TOKENS = {}
+
 
 class Daemon:
     def __init__(self, binary, port, data_dir, log):
@@ -45,6 +48,8 @@ class Daemon:
         while time.monotonic() - t0 < 30:
             try:
                 if get(self.port, "/api/health") is not None:
+                    with open(os.path.join(self.data_dir, "api-token")) as f:
+                        TOKENS[self.port] = f.read().strip()
                     return (time.monotonic() - t0) * 1000
             except Exception:
                 pass
@@ -62,6 +67,8 @@ def request(port, method, path, body=None):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, method=method)
     req.add_header("Content-Type", "application/json")
+    if port in TOKENS:
+        req.add_header("Authorization", f"Bearer {TOKENS[port]}")
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             raw = r.read()

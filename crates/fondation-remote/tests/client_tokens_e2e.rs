@@ -17,6 +17,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
+/// API token of each test daemon, by address: a call with no header at all is the Mac app,
+/// which sends it (SEC1).
+static MAC_TOKENS: std::sync::Mutex<Vec<(SocketAddr, String)>> = std::sync::Mutex::new(Vec::new());
+
+fn mac_token(addr: SocketAddr) -> String {
+    let tokens = MAC_TOKENS.lock().unwrap();
+    tokens.iter().find(|(a, _)| *a == addr).unwrap().1.clone()
+}
+
 async fn spawn() -> (SocketAddr, Arc<FondationRuntime>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
@@ -31,6 +40,8 @@ async fn spawn() -> (SocketAddr, Arc<FondationRuntime>, tempfile::TempDir) {
     let mut settings = rt.store.get_settings().unwrap();
     settings.device_approval = fondation_protocol::DeviceApproval::Never;
     rt.store.save_settings(&settings, 0).unwrap();
+    let token = fondation_remote::local_guard::ensure_token(rt.store.data_dir()).unwrap();
+    MAC_TOKENS.lock().unwrap().push((addr, token));
     let app = build_router(Arc::clone(&rt)).into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
@@ -55,6 +66,9 @@ async fn call(
     }
     if !has_host {
         req.push_str(&format!("Host: 127.0.0.1:{}\r\n", addr.port()));
+    }
+    if headers.is_empty() {
+        req.push_str(&format!("Authorization: Bearer {}\r\n", mac_token(addr)));
     }
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     if method != "GET" && method != "HEAD" {
@@ -81,7 +95,7 @@ async fn call(
     (code, serde_json::from_str(body).unwrap_or(Value::Null))
 }
 
-/// A pairing link minted on the Mac (loopback, no token) and its one-time secret.
+/// A pairing link minted on the Mac (loopback, API token) and its one-time secret.
 async fn link(addr: SocketAddr, scopes: &str, label: &str) -> String {
     let (c, v) = call(
         addr,
@@ -424,6 +438,58 @@ async fn websocket_keeps_the_client_grant_and_closes_on_revoke() {
     .await
     .expect("closed in time");
     assert_eq!(closed, Some(1008));
+}
+
+async fn client_socket(
+    addr: SocketAddr,
+    token: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    let mut req = format!("ws://127.0.0.1:{}/ws-json", addr.port())
+        .into_client_request()
+        .unwrap();
+    req.headers_mut()
+        .insert("Authorization", bearer(token).parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    let hello = json!({ "protocol_version": 2, "request_id": 1, "payload": { "frame": "hello", "client_name": "test", "protocol_version": 2, "resume_seq": null } });
+    ws.send(Message::Text(hello.to_string().into()))
+        .await
+        .unwrap();
+    next_frame(&mut ws, "welcome").await;
+    ws
+}
+
+#[tokio::test]
+async fn command_output_reaches_only_sockets_granted_terminal_read() {
+    let (addr, rt, _dir) = spawn().await;
+    let (full, _) = pair(addr, "all", "full-ws").await;
+    // "threads" grants no terminal:read ("read-only" does, as in T3).
+    let (threads, _) = pair(addr, "threads", "threads-ws").await;
+    let mut full_ws = client_socket(addr, &full).await;
+    let mut threads_ws = client_socket(addr, &threads).await;
+
+    rt.output_hub.push("cmd_1", b"secret output");
+    let chunk = next_frame(&mut full_ws, "command_output_chunk").await;
+    assert_eq!(chunk["payload"]["command_id"], "cmd_1");
+
+    // That socket answers a later request without having seen the chunk.
+    let open = json!({ "protocol_version": 2, "request_id": 2, "payload": { "frame": "terminal_open", "terminal_id": "t1", "cwd": "/", "cols": 80, "rows": 24 } });
+    threads_ws
+        .send(Message::Text(open.to_string().into()))
+        .await
+        .unwrap();
+    loop {
+        let msg = tokio::time::timeout(Duration::from_secs(10), threads_ws.next())
+            .await
+            .expect("frame in time")
+            .expect("socket open")
+            .expect("frame");
+        let Message::Text(t) = msg else { continue };
+        let v: Value = serde_json::from_str(&t).unwrap();
+        assert_ne!(v["payload"]["frame"], "command_output_chunk", "{v}");
+        if v["payload"]["frame"] == "error" {
+            break;
+        }
+    }
 }
 
 async fn exchange_waiting(addr: SocketAddr, secret: &str, request_id: &str) -> (u16, Value) {

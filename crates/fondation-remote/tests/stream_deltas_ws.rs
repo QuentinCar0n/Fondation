@@ -1,6 +1,8 @@
 //! Streaming replies over `/ws-json`: a client that asks for appends (`?stream_deltas=1`) and one
 //! that does not (an older app) rebuild the same text from the same events.
 
+mod app_auth;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,8 +37,10 @@ async fn spawn_test_server() -> (String, tempfile::TempDir, Arc<FondationRuntime
 }
 
 /// Connects and waits for the first `shell` frame: the event subscription is live after it.
-async fn connect(url: &str) -> Ws {
-    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+async fn connect(url: &str, data_dir: &std::path::Path) -> Ws {
+    let (mut ws, _) = tokio_tungstenite::connect_async(app_auth::ws(url, data_dir))
+        .await
+        .unwrap();
     loop {
         let v = next_json(&mut ws).await;
         if v["payload"]["frame"] == "shell" {
@@ -97,8 +101,12 @@ fn apply(text: &mut String, version: &mut u64, v: &Value) -> String {
 #[tokio::test]
 async fn old_and_new_clients_rebuild_the_same_streamed_text() {
     let (host, _dir, rt) = spawn_test_server().await;
-    let mut old = connect(&format!("ws://{host}/ws-json")).await;
-    let mut new = connect(&format!("ws://{host}/ws-json?stream_deltas=1")).await;
+    let mut old = connect(&format!("ws://{host}/ws-json"), rt.store.data_dir()).await;
+    let mut new = connect(
+        &format!("ws://{host}/ws-json?stream_deltas=1"),
+        rt.store.data_dir(),
+    )
+    .await;
 
     let full =
         "Voilà **la réponse** 🚀\n\n```swift\nlet x = 1\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";

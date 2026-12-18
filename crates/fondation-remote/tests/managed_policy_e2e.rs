@@ -1,6 +1,8 @@
 //! Managed policy end to end on the real router (one test: the policy path is process-wide).
 //! `FONDATION_POLICY_PATH` replaces `/Library/Application Support/Fondation/policy.json`.
 
+mod app_auth;
+
 use std::sync::Arc;
 
 use fondation_auth::{AssetStore, HostIdentity};
@@ -56,7 +58,7 @@ async fn policy_file_is_enforced_and_absent_file_changes_nothing() {
     let app = build_router(Arc::clone(&rt));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let base = format!("http://127.0.0.1:{port}");
-    let http = reqwest::Client::new();
+    let http = app_auth::http(rt.store.data_dir());
     rt.dispatch(CommandEnvelope {
         idempotency_key: "p1".into(),
         command: OrchestrationCommand::CreateProject {

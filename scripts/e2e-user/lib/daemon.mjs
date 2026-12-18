@@ -71,9 +71,12 @@ export class Daemon {
   }
 
   async http(method, p, body, headers = {}) {
+    // The bench acts as the Mac: it sends the API token, as the Mac app does.
+    const token = this.token();
     const r = await fetch(this.base + p, {
       method,
-      headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const text = await r.text();

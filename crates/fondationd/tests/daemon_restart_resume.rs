@@ -12,6 +12,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -154,7 +155,24 @@ async fn ws_clients_resume_after_daemon_kill_without_gaps_or_duplicates() {
 
     let mut daemon = Daemon::start(dir.path(), port);
     wait_ready(&http, &base).await;
-    let (mut ws, _) = connect_async(&ws_url).await.unwrap();
+    // Writes and WebSocket upgrades need the API token, even on loopback (SEC1), as the apps
+    // send it. The daemon wrote it at start; it stays the same across restarts.
+    let token = std::fs::read_to_string(dir.path().join("api-token")).unwrap();
+    let auth = format!("Bearer {}", token.trim());
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::AUTHORIZATION, auth.parse().unwrap());
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .default_headers(headers)
+        .build()
+        .unwrap();
+    let ws_req = || {
+        let mut req = ws_url.as_str().into_client_request().unwrap();
+        req.headers_mut()
+            .insert("authorization", auth.parse().unwrap());
+        req
+    };
+    let (mut ws, _) = connect_async(ws_req()).await.unwrap();
     let first = next_payload(&mut ws).await;
     assert_eq!(
         first["frame"], "shell",
@@ -190,7 +208,7 @@ async fn ws_clients_resume_after_daemon_kill_without_gaps_or_duplicates() {
         let missed = format!("while-away-{i}");
         create_project(&http, &base, &missed, root.path()).await;
 
-        let (new_ws, _) = connect_async(&ws_url).await.unwrap();
+        let (new_ws, _) = connect_async(ws_req()).await.unwrap();
         ws = new_ws;
         reconnect_ms.push(t0.elapsed().as_millis() as u64);
         let snap = next_payload(&mut ws).await;

@@ -31,9 +31,7 @@ enum KeepReachableAgent {
         let dict: [String: Any] = [
             "Label": label,
             "ProgramArguments": [helperURL.path, "up", "--port", "\(port)", "--data-dir", dataDir.path],
-            // FONDATION_BOTS_LOCAL_TOKEN: the app sends the API token on loopback (I11). The
-            // daemon requires it by default; "1" keeps the opt-out (0) from ever applying.
-            "EnvironmentVariables": ["FONDATION_EMBEDDED": "1", "FONDATION_LAUNCHED_BY": "agent", "FONDATION_BOTS_LOCAL_TOKEN": "1"],
+            "EnvironmentVariables": ["FONDATION_EMBEDDED": "1", "FONDATION_LAUNCHED_BY": "agent"],
             "WorkingDirectory": NSHomeDirectory(),
             "RunAtLoad": true,
             "KeepAlive": true,

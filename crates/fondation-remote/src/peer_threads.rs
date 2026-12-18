@@ -74,10 +74,9 @@ async fn api_peer_thread_page(
     ) else {
         return Err(failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name));
     };
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .map_err(|_| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
+    let timeout = std::time::Duration::from_secs(8);
+    let client = crate::peer_tokens::client(&rt, &peer.environment_id, timeout)
+        .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
     let resp = client
         .get(&url)
         .send()

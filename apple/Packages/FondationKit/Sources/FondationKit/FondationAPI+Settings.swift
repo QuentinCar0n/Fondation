@@ -169,8 +169,14 @@ public extension FondationStoreViewModel {
         await refreshAdminData()
     }
 
-    func upsertPeer(environmentId: String, name: String, endpoint: String, hostPubkeyB64: String) async {
-        let body: [String: Any] = [
+    /// Links the daemon to another machine. With the pairing link's secret (`#secret=`), the
+    /// daemon redeems it on that machine for a token of its own (SEC1: calls between machines
+    /// carry it). When that machine asks its user to approve, this asks again every 3 s for up
+    /// to 5 minutes. Returns why the link has no credential, nil when it has one.
+    @discardableResult
+    func upsertPeer(environmentId: String, name: String, endpoint: String, hostPubkeyB64: String,
+                    pairingSecret: String? = nil) async -> String? {
+        var body: [String: Any] = [
             "environment_id": environmentId,
             "name": name,
             "endpoint": endpoint,
@@ -178,8 +184,26 @@ public extension FondationStoreViewModel {
             "status": "paired",
             "linked_at_ms": Int64(Date().timeIntervalSince1970 * 1000),
         ]
-        _ = await settingsRequest("api/peers", method: "POST", body: try? JSONSerialization.data(withJSONObject: body))
+        if let pairingSecret, !pairingSecret.isEmpty { body["pairing_secret"] = pairingSecret }
+        let deadline = Date().addingTimeInterval(300)
+        var failure: String?
+        while true {
+            let (code, data) = await settingsRequest("api/peers", method: "POST", body: try? JSONSerialization.data(withJSONObject: body))
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            if code == 202, let id = obj?["request_id"] as? String, Date() < deadline, !Task.isCancelled {
+                body["request_id"] = id
+                try? await Task.sleep(for: .seconds(3))
+                continue
+            }
+            if !(200..<300).contains(code) {
+                failure = code == 202 ? "The other machine did not approve this link in time." : "Could not link this machine."
+            } else if obj?["credential"] as? String == "refused" {
+                failure = (obj?["detail"] as? String) ?? "The other machine refused the pairing link."
+            }
+            break
+        }
         await refreshAdminData()
+        return failure
     }
 
     func deletePeer(_ environmentId: String) async {

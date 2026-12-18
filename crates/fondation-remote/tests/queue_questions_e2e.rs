@@ -2,6 +2,8 @@
 //! `multiSelect`, `minSelections`) bloque le tour, un message envoyé pendant ce tour part dans la
 //! file (T3 `ThreadQueueControl`), puis la réponse validée termine le tour et la file se vide.
 
+mod app_auth;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -172,7 +174,7 @@ async fn multi_question_request_validates_answers_and_drains_the_queue() {
         },
     )
     .unwrap();
-    let http = reqwest::Client::new();
+    let http = app_auth::http(rt.store.data_dir());
     let listed: serde_json::Value = http
         .get(format!("{base}/api/threads/tq/queue"))
         .send()

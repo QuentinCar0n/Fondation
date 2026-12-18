@@ -450,6 +450,104 @@ async fn pending_request_answers_only_for_descendants() {
     );
 }
 
+/// SEC1: through `POST /mcp`, the caller is the thread of the agent token, whatever
+/// `sender_thread_id` says: a thread cannot answer for a tree it is not the root of.
+#[tokio::test]
+async fn mcp_caller_comes_from_the_agent_token() {
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, dir.path());
+    commit(&rt, "k_other", create("other", None));
+    commit(
+        &rt,
+        "s_grand",
+        OrchestrationCommand::SendTurn {
+            thread_id: "grand".into(),
+            run_id: "run_grand".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+            model_options: None,
+            sender: None,
+        },
+    );
+    commit(
+        &rt,
+        "a_grand",
+        OrchestrationCommand::ProviderRequestOpened {
+            thread_id: "grand".into(),
+            run_id: "run_grand".into(),
+            item: TurnItem {
+                id: "itm_apr_g".into(),
+                thread_id: "grand".into(),
+                run_id: "run_grand".into(),
+                ordinal: 5,
+                created_at_ms: 10,
+                updated_at_ms: 10,
+                kind: TurnItemKind::ApprovalRequest {
+                    request_id: "apr_g".into(),
+                    title: "Run tests".into(),
+                    command: Some("cargo test".into()),
+                    hook_digest: None,
+                    subagent_name: None,
+                    decision: None,
+                    preview_path: None,
+                    preview_target: None,
+                },
+            },
+        },
+    );
+    let call = |auth: Option<String>| {
+        let body = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "t3_pending_request", "arguments": {
+                "request_id": "apr_g", "decision": "decline", "sender_thread_id": "par"
+            } }
+        });
+        let mut req = axum::http::Request::post("/mcp")
+            .header("Host", "127.0.0.1")
+            .header("Content-Type", "application/json");
+        if let Some(a) = auth {
+            req = req.header("Authorization", a);
+        }
+        let req = req.body(axum::body::Body::from(body.to_string())).unwrap();
+        let app = crate::build_router(Arc::clone(&rt));
+        async move {
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    // No token, or a made-up one: refused.
+    let (status, _) = call(None).await;
+    assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
+    let (status, _) = call(Some("Bearer not-a-token".into())).await;
+    assert_eq!(status, axum::http::StatusCode::UNAUTHORIZED);
+    // An unrelated thread's agent claims to be `par`: refused.
+    let (status, v) = call(Some(crate::agent_tokens::bearer_for("other"))).await;
+    assert_eq!(status, axum::http::StatusCode::OK);
+    let err = v["error"]["message"].as_str().unwrap_or_default();
+    assert!(err.contains("not a delegated task of other"), "{v}");
+    // The asking thread itself cannot approve its own request either.
+    let (_, v) = call(Some(crate::agent_tokens::bearer_for("grand"))).await;
+    assert!(v["error"].is_object(), "{v}");
+    assert!(load_state(&rt).unwrap().open_requests.contains_key("apr_g"));
+    // The root of the tree answers with its own token.
+    let (_, v) = call(Some(crate::agent_tokens::bearer_for("par"))).await;
+    assert!(v["error"].is_null(), "{v}");
+    assert!(!load_state(&rt).unwrap().open_requests.contains_key("apr_g"));
+}
+
 #[test]
 fn workflow_members_lists_running_children() {
     use fondation_protocol::{WorkflowMember, WorkflowOpening, WorkflowPhase};

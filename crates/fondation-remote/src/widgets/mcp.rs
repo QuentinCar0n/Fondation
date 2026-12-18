@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ pub fn session_for(http_port: u16, thread_id: &str) -> SessionMcp {
             url: endpoint(http_port, thread_id),
             headers: vec![(
                 "Authorization".into(),
-                format!("Bearer {}", crate::agent_browser::token()),
+                crate::agent_tokens::bearer_for(thread_id),
             )],
             stdio: None,
         }],
@@ -244,18 +244,6 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
     })
 }
 
-fn authorized(headers: &HeaderMap) -> bool {
-    let want = crate::agent_browser::token().as_bytes();
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| {
-            let t = t.as_bytes();
-            t.len() == want.len() && t.iter().zip(want).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
-        })
-}
-
 pub async fn no_stream() -> StatusCode {
     StatusCode::METHOD_NOT_ALLOWED
 }
@@ -266,8 +254,8 @@ pub async fn handle(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, "missing or wrong bearer token").into_response();
+    if !crate::agent_tokens::authorized(&headers, &thread_id) {
+        return crate::agent_tokens::unauthorized();
     }
     if let Value::Array(items) = body {
         let mut out = Vec::new();

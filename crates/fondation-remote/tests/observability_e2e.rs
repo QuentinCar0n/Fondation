@@ -1,5 +1,7 @@
 //! OTLP/HTTP JSON export to a local sink (127.0.0.1) and the observability routes.
 
+mod app_auth;
+
 use std::sync::Arc;
 
 use axum::Router;
@@ -151,7 +153,7 @@ async fn observability_routes_save_check_and_read_traces() {
     let app = build_router(rt);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let d = format!("http://127.0.0.1:{port}");
-    let c = reqwest::Client::new();
+    let c = app_auth::http(dir.path());
 
     let bad = c
         .put(format!("{d}/api/observability/settings"))

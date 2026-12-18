@@ -494,22 +494,20 @@ Captures de chaque écran (Mac, iPhone, iPad) pour la preuve, comme pour la pari
 - Créer ou modifier un bot (dont élargir son mode), le reprendre, écrire son inbox ou son
   `MEMORY.md`, enregistrer ou retirer une clé de fournisseur natif et répondre à ses cartes
   exigent le jeton d'API du démon, même en loopback. Une requête passée par le tunnel Fondation
-  Connect est acceptée sans lui. C'est le comportement par défaut : seul
-  `FONDATION_BOTS_LOCAL_TOKEN=0` le désactive. Les apps Mac lancent le démon avec `1` et
-  envoient le jeton.
+  Connect est acceptée sans lui. Rien ne le désactive (SEC1 : toute écriture locale exige
+  déjà le jeton). Les apps Mac envoient le jeton.
 - Les prix des modèles fixent ce qu'un tour natif coûte face au plafond du jour : les changer
   (`PUT /api/usage/prices`, ou `PUT` et `DELETE /api/kv/usage.model_prices`) exige le jeton d'API
-  sous la même règle (401 sans lui, tunnel accepté, `FONDATION_BOTS_LOCAL_TOKEN=0` pour s'en
-  passer).
+  sous la même règle (401 sans lui, tunnel accepté).
 - `/api/kv` refuse toujours (403), jeton ou non, l'écriture et la suppression de toute clé
   `bots.*`, sauf les réglages que les apps éditent (`bots.never_capture`, `bots.stop_hotkey`,
   `bots.journal_retention_days`). Seul le démon écrit `bots.stopped` et le registre du coût
   `bots.cost.<bot>.<jour>` : aucune requête ne remet la dépense du jour à zéro.
 - Ces trois réglages ne s'écrivent par `/api/kv` qu'avec le jeton d'API, sous la même règle
-  (401 sans lui, tunnel accepté, `FONDATION_BOTS_LOCAL_TOKEN=0` pour s'en passer). La liste
+  (401 sans lui, tunnel accepté). La liste
   « never capture » protège la vie privée : un processus local sans jeton ne peut pas la vider.
   Les apps Mac envoient le jeton sur ces écritures ; l'iPhone passe par le tunnel. La lecture
-  reste ouverte.
+  exige aussi le jeton (SEC1).
 - `/api/kv` refuse aussi toujours (403) les clés `import.t3.*` : seul l'import des réglages T3
   les écrit. L'import réel (`POST /api/import/t3-settings` sans `dry_run`) et son annulation
   (`POST /api/import/t3-settings/undo`) exigent le jeton sous la même règle. L'annulation ne

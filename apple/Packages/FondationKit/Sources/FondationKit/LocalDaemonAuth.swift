@@ -29,9 +29,8 @@ public struct LocalDaemonRegistration: Sendable, Equatable {
     }
 }
 
-/// API token of the local daemon, sent as `Authorization: Bearer` (final review I11): the bot
-/// routes that widen what a bot may do, and bot card answers, need it even on loopback. The
-/// daemon requires it by default; only `FONDATION_BOTS_LOCAL_TOKEN=0` turns that off (C-2).
+/// API token of the local daemon, sent as `Authorization: Bearer` (final review I11, SEC1):
+/// every local write, WebSocket upgrade and private read needs it, even on loopback.
 ///
 /// The token goes only to the registered daemon: a loopback base URL with its host and port.
 /// A Fondation Connect tunnel also listens on loopback, on another port, and never gets it; a
@@ -184,5 +183,12 @@ extension FondationStoreViewModel {
         let result = try await DaemonClient.logged(request) { try await localAuth.send(request) { try await s.data(for: $0) } }
         applyLocalAuth()
         return result
+    }
+
+    /// GET `url` like `daemonData(for:)`, with the store's 15 s read timeout.
+    func daemonData(from url: URL, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        return try await daemonData(for: request, via: other)
     }
 }

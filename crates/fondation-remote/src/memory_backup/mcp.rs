@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
@@ -229,25 +229,14 @@ pub async fn rpc(svc: &Arc<MemoryBackup>, thread_id: &str, msg: Value) -> Option
     })
 }
 
-fn authorized(headers: &HeaderMap) -> bool {
-    let token = crate::agent_browser::token().as_bytes();
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| {
-            t.len() == token.len() && t.bytes().zip(token).fold(0u8, |a, (x, y)| a | (x ^ y)) == 0
-        })
-}
-
 pub async fn handle(
     svc: &Arc<MemoryBackup>,
     thread_id: &str,
     headers: &HeaderMap,
     body: Value,
 ) -> Response {
-    if !authorized(headers) {
-        return (StatusCode::UNAUTHORIZED, "missing or wrong bearer token").into_response();
+    if !crate::agent_tokens::authorized(headers, thread_id) {
+        return crate::agent_tokens::unauthorized();
     }
     if let Value::Array(items) = body {
         let mut out = Vec::new();

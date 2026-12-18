@@ -10,7 +10,7 @@
 //! `{"type":"webhook_ack","id":N,"status":...}`. Ids already run are kept 25 h on disk, so
 //! a request replayed after a lost acknowledgement never runs twice.
 //!
-//! CLI routes (loopback only, never through the tunnel): `POST /api/cloud/link-code` and
+//! CLI routes (API token only, never through the tunnel): `POST /api/cloud/link-code` and
 //! `POST /api/cloud/unlink`, used by `fondationd connect link|unlink`.
 
 use std::collections::BTreeMap;
@@ -405,6 +405,12 @@ struct LinkCodeBody {
     root_fingerprint: Option<String>,
 }
 
+/// Only this Mac, with the API token, links or unlinks it (SEC1, same rule as `/api/cloud/link`).
+fn link_caller() -> Result<(), (StatusCode, Json<Value>)> {
+    crate::cloud_relay::link_guard::check_link_caller()
+        .map_err(|(s, m)| (s, Json(json!({ "error": { "message": m } }))))
+}
+
 fn api_error(msg: impl Into<String>) -> (StatusCode, Json<Value>) {
     (
         StatusCode::BAD_GATEWAY,
@@ -419,6 +425,7 @@ async fn api_link_code(
     State(c): State<Ctx>,
     Json(b): Json<LinkCodeBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    link_caller()?;
     let url = b.account_url.trim().trim_end_matches('/').to_string();
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(api_error("The account address must start with https://."));
@@ -494,6 +501,7 @@ async fn api_unlink(
     State(c): State<Ctx>,
     body: Option<Json<UnlinkBody>>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    link_caller()?;
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let cfg = c.st.config();
     let mut remote = "skipped";

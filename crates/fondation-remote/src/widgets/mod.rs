@@ -257,7 +257,11 @@ async fn usage_report(rt: &FondationRuntime) -> Value {
     let Ok(client) = client else {
         return Value::Null;
     };
-    match client.get(url).send().await {
+    let mut req = client.get(url);
+    if let Ok(token) = crate::local_guard::ensure_token(rt.store.data_dir()) {
+        req = req.bearer_auth(token);
+    }
+    match req.send().await {
         Ok(r) => r.json::<Value>().await.unwrap_or(Value::Null),
         Err(_) => Value::Null,
     }

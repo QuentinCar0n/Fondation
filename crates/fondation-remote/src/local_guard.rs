@@ -14,15 +14,18 @@
 //!    GET, HEAD and OPTIONS) or a WebSocket upgrade that carries an `Origin` must be same-origin
 //!    with the daemon (`Origin` authority equal to `Host`). `Origin: null` is refused. There is
 //!    no CORS layer: a foreign page cannot read any answer either.
-//! 3. **Bearer token for non-local peers (`--share`, `tailscale serve`, LAN).** A request is
-//!    local when its TCP peer is loopback, its `Host` is a loopback name and no proxy header is
-//!    present. Anything else must send `Authorization: Bearer <token>`, where the token lives in
-//!    `<data>/api-token` (mode 0600, created at first start, never served over HTTP). Requests
-//!    that arrive through the Fondation Connect tunnel (relay or LAN direct path) are already
-//!    authenticated by Noise_IK and device certificates, so they are exempt.
+//! 3. **Bearer token (SEC1).** The token lives in `<data>/api-token` (mode 0600, created at
+//!    first start, never served over HTTP). A non-local request (`--share`, `tailscale serve`,
+//!    LAN) needs it for everything. A local request (loopback peer, loopback `Host`, no proxy
+//!    header) needs it too, except for plain reads that a read-only client could make
+//!    ([`local_read_without_token`]): every write, every WebSocket upgrade and the private reads
+//!    (pairing, secrets, terminals, host files, admin surfaces) need it. Agent MCP routes
+//!    (`/mcp...`) check their own per-thread tokens (`agent_tokens`). Requests that arrive
+//!    through the Fondation Connect tunnel (relay or LAN direct path) are already authenticated
+//!    by Noise_IK and device certificates, so they are exempt.
 //!
-//! `GET /api/health` stays open to every allowed host, so a remote probe can still tell the
-//! daemon is up.
+//! `GET /api/health` stays open to every allowed host, so a probe can still tell the daemon is
+//! up.
 //!
 //! 4. **Client tokens of paired devices** (`client_tokens`). `Authorization: Bearer fct_...`
 //!    that matches a paired client admits the request from any peer, loopback included, as
@@ -108,6 +111,14 @@ pub(crate) async fn mark_tunnel(mut req: Request, next: Next) -> Response {
 #[cfg(test)]
 pub(crate) async fn assume_token(req: Request, next: Next) -> Response {
     REQUEST_AUTH.scope(RequestAuth::Token, next.run(req)).await
+}
+
+/// A request builder that carries the API token of `data_dir`, as the Mac app sends it (tests
+/// of routes behind the guard).
+#[cfg(test)]
+pub(crate) fn app_request(data_dir: &Path) -> axum::http::request::Builder {
+    let token = ensure_token(data_dir).expect("api token");
+    axum::http::Request::builder().header(header::AUTHORIZATION, format!("Bearer {token}"))
 }
 
 /// How the guard let the request in progress through, for checks further down the stack (the
@@ -199,6 +210,8 @@ pub enum Rejection {
     Host,
     Origin,
     Token,
+    /// A local request without the token, on a route that needs it (SEC1).
+    LocalToken,
     /// A client token (`fct_`) this daemon does not know: never issued, or revoked.
     ClientToken,
 }
@@ -218,6 +231,10 @@ impl Rejection {
                 StatusCode::UNAUTHORIZED,
                 "This Fondation daemon needs its API token (Authorization: Bearer) for connections that are not local.",
             ),
+            Rejection::LocalToken => (
+                StatusCode::UNAUTHORIZED,
+                "This Fondation daemon needs its API token (Authorization: Bearer) for this request, even from this Mac. It is in api-token in the daemon's data directory.",
+            ),
             Rejection::ClientToken => (
                 StatusCode::UNAUTHORIZED,
                 "This device was removed from the Mac. Pair it again.",
@@ -225,11 +242,13 @@ impl Rejection {
         };
         let body = match self {
             Rejection::ClientToken => json!({ "error": msg, "code": "client_revoked" }),
+            // Same code as the bots routes' own refusal (`fondation_bots::error_codes`).
+            Rejection::LocalToken => json!({ "error": msg, "code": "local_token_required" }),
             _ => json!({ "error": msg }),
         };
         let mut resp = (status, axum::Json(body)).into_response();
         let challenge = match self {
-            Rejection::Token => Some("Bearer"),
+            Rejection::Token | Rejection::LocalToken => Some("Bearer"),
             Rejection::ClientToken => Some("Bearer error=\"invalid_token\""),
             _ => None,
         };
@@ -247,6 +266,7 @@ impl Rejection {
             Rejection::Host => "host",
             Rejection::Origin => "origin",
             Rejection::Token => "token",
+            Rejection::LocalToken => "local_token",
             Rejection::ClientToken => "client_token",
         }
     }
@@ -354,10 +374,15 @@ impl Guard {
         if token {
             return Ok(RequestAuth::Token);
         }
-        if self.is_local(r, host_name.as_deref())
-            || (matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health")
-        {
+        if matches!(*r.method, Method::GET | Method::HEAD) && r.path == "/api/health" {
             return Ok(RequestAuth::NoToken);
+        }
+        if self.is_local(r, host_name.as_deref()) {
+            return if local_read_without_token(r.method, r.path, upgrade) {
+                Ok(RequestAuth::NoToken)
+            } else {
+                Err(Rejection::LocalToken)
+            };
         }
         Err(Rejection::Token)
     }
@@ -391,6 +416,18 @@ impl Guard {
             .any(|h| r.headers.contains_key(*h));
         peer_local && host_local && !proxied
     }
+}
+
+/// What a local request without the API token may reach (SEC1): the reads a read-only paired
+/// client may make (`client_routes::need` is `Nothing`), and the agent MCP routes, which check
+/// their own per-thread tokens. Never a write or a WebSocket upgrade.
+pub fn local_read_without_token(method: &Method, path: &str, upgrade: bool) -> bool {
+    if path == "/mcp" || path.starts_with("/mcp/") {
+        return true;
+    }
+    !upgrade
+        && matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+        && client_routes::need(method, path) == client_routes::Need::Nothing
 }
 
 /// Axum middleware: `from_fn_with_state(Arc<Guard>, local_guard::enforce)`.
@@ -456,6 +493,21 @@ pub fn ensure_token(data_dir: &Path) -> std::io::Result<String> {
         }
         Err(e) => Err(e),
     }
+}
+
+/// Files of `data_dir` that hold credentials agents must never read: the API token, the old
+/// shared agent token, the paired clients' token hashes and the linked machines' tokens (SEC1).
+pub fn credential_files(data_dir: &Path) -> Vec<PathBuf> {
+    let dir = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    [
+        TOKEN_FILE,
+        "agent-browser.token",
+        client_tokens::FILE,
+        crate::peer_tokens::FILE,
+    ]
+    .iter()
+    .map(|f| dir.join(f))
+    .collect()
 }
 
 /// Path of the token file, for messages.
@@ -699,7 +751,7 @@ mod tests {
         let app = axum::Router::new()
             .route(
                 "/probe",
-                axum::routing::post(|| async { format!("{:?}", current_request_auth()) }),
+                axum::routing::get(|| async { format!("{:?}", current_request_auth()) }),
             )
             .layer(axum::middleware::from_fn_with_state(
                 Arc::new(guard()),
@@ -707,7 +759,7 @@ mod tests {
             ));
         let send = |auth: Option<String>| {
             let mut req = Request::builder()
-                .method("POST")
+                .method("GET")
                 .uri("/probe")
                 .header("Host", "127.0.0.1:7433");
             if let Some(a) = auth {
@@ -730,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn loopback_hosts_pass_without_token() {
+    fn loopback_hosts_pass_without_token_for_plain_reads() {
         for host in [
             "127.0.0.1:7433",
             "localhost:7433",
@@ -740,7 +792,7 @@ mod tests {
             "127.0.0.1:61234",
         ] {
             assert_eq!(
-                check(Method::POST, "/api/dispatch", &[("host", host)], LO, false),
+                check(Method::GET, "/api/shell", &[("host", host)], LO, false),
                 Ok(()),
                 "{host}"
             );
@@ -814,15 +866,17 @@ mod tests {
     #[test]
     fn same_origin_and_no_origin_pass() {
         let host = ("host", "127.0.0.1:7433");
+        let auth = format!("Bearer {TOKEN}");
+        let auth = ("authorization", auth.as_str());
         assert_eq!(
-            check(Method::POST, "/api/dispatch", &[host], LO, false),
+            check(Method::POST, "/api/dispatch", &[host, auth], LO, false),
             Ok(())
         );
         assert_eq!(
             check(
                 Method::POST,
                 "/api/dispatch",
-                &[host, ("origin", "http://127.0.0.1:7433")],
+                &[host, auth, ("origin", "http://127.0.0.1:7433")],
                 LO,
                 false
             ),
@@ -832,7 +886,7 @@ mod tests {
             check(
                 Method::GET,
                 "/ws",
-                &[host, ("upgrade", "websocket")],
+                &[host, auth, ("upgrade", "websocket")],
                 LO,
                 false
             ),
@@ -1028,8 +1082,8 @@ mod tests {
         let headers = headers(&[("host", "localhost:7433")]);
         assert_eq!(
             guard().check(&RequestFacts {
-                method: &Method::POST,
-                path: "/api/dispatch",
+                method: &Method::GET,
+                path: "/api/shell",
                 headers: &headers,
                 peer: Some("[::ffff:127.0.0.1]:5000".parse().unwrap()),
                 tunnel: false,
@@ -1058,6 +1112,113 @@ mod tests {
         assert!(!take_tunnel_secret(&mut bad));
         assert!(!bad.headers().contains_key(TUNNEL_SECRET_HEADER));
         assert!(!take_tunnel_secret(&mut req(None)));
+    }
+
+    /// SEC1: on loopback, writes, WebSocket upgrades and private reads need the API token.
+    #[test]
+    fn loopback_without_token_is_refused_for_writes_sockets_and_secrets() {
+        let host = ("host", "127.0.0.1:7433");
+        for (method, path, h) in [
+            (Method::POST, "/api/dispatch", vec![host]),
+            (Method::PUT, "/api/settings", vec![host]),
+            (Method::DELETE, "/api/threads/t1", vec![host]),
+            (Method::GET, "/ws", vec![host, ("upgrade", "websocket")]),
+            (
+                Method::GET,
+                "/ws-json",
+                vec![host, ("upgrade", "websocket")],
+            ),
+            (Method::GET, "/api/pair", vec![host]),
+            (Method::GET, "/api/pair/scoped", vec![host]),
+            (Method::POST, "/api/pair/scoped", vec![host]),
+            (Method::GET, "/api/kv", vec![host]),
+            (Method::GET, "/api/secret-providers", vec![host]),
+            (Method::GET, "/api/terminals", vec![host]),
+            (Method::GET, "/api/projects/p1/file", vec![host]),
+        ] {
+            assert_eq!(
+                check(method.clone(), path, &h, LO, false),
+                Err(Rejection::LocalToken),
+                "{method} {path}"
+            );
+            // The same request with the token passes.
+            let auth = format!("Bearer {TOKEN}");
+            let mut with = h.clone();
+            with.push(("authorization", &auth));
+            assert_eq!(
+                check(method.clone(), path, &with, LO, false),
+                Ok(()),
+                "{method} {path} with token"
+            );
+        }
+        // A wrong token is no token.
+        assert_eq!(
+            check(
+                Method::POST,
+                "/api/dispatch",
+                &[host, ("authorization", "Bearer wrong-token-wrong-token")],
+                LO,
+                false
+            ),
+            Err(Rejection::LocalToken)
+        );
+        // Health, plain reads, the exchange and the agent MCP routes stay reachable.
+        for (method, path) in [
+            (Method::GET, "/api/health"),
+            (Method::HEAD, "/api/health"),
+            (Method::GET, "/api/shell"),
+            (Method::POST, client_routes::EXCHANGE_PATH),
+            (Method::POST, "/mcp"),
+            (Method::POST, "/mcp/agent-browser/thr_1"),
+        ] {
+            assert_eq!(
+                check(method.clone(), path, &[host], LO, false),
+                Ok(()),
+                "{path}"
+            );
+        }
+        // Health is open to remote peers too.
+        assert_eq!(
+            check(
+                Method::GET,
+                "/api/health",
+                &[("host", "192.168.1.5:7433")],
+                LAN,
+                false
+            ),
+            Ok(())
+        );
+    }
+
+    /// The refusal is a 401 with a Bearer challenge, so clients retry with the token.
+    #[tokio::test]
+    async fn loopback_write_without_token_gets_401_through_the_middleware() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        let app = axum::Router::new()
+            .route("/api/dispatch", axum::routing::post(|| async { "ran" }))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::new(guard()),
+                enforce,
+            ));
+        let send = |auth: Option<String>| {
+            let mut req = Request::builder()
+                .method("POST")
+                .uri("/api/dispatch")
+                .header("Host", "127.0.0.1:7433");
+            if let Some(a) = auth {
+                req = req.header("Authorization", a);
+            }
+            let mut req = req.body(Body::empty()).unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(LO.parse::<SocketAddr>().unwrap()));
+            app.clone().oneshot(req)
+        };
+        let refused = send(None).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(refused.headers()[header::WWW_AUTHENTICATE], "Bearer");
+        let ok = send(Some(format!("Bearer {TOKEN}"))).await.unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
     }
 
     #[test]

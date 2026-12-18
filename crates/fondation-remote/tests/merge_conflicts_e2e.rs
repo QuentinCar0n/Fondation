@@ -1,5 +1,7 @@
 //! Résolution de conflits de bout en bout sur le vrai routeur, avec un vrai dépôt temporaire.
 
+mod app_auth;
+
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -82,7 +84,7 @@ async fn conflicts_routes_merge_view_resolve_continue_and_abort() {
     })
     .unwrap();
     let base = format!("http://127.0.0.1:{port}/api/threads/t1/conflicts");
-    let http = reqwest::Client::new();
+    let http = app_auth::http(rt.store.data_dir());
 
     let v: Value = http.get(&base).send().await.unwrap().json().await.unwrap();
     assert_eq!(v["operation"], Value::Null);

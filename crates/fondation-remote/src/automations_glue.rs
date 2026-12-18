@@ -833,7 +833,9 @@ mod tests {
         let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
         let app = build_router(Arc::clone(&rt));
         let call = |method: &str, uri: &str, body: Option<&str>| {
-            let mut b = axum::http::Request::builder().method(method).uri(uri);
+            let mut b = crate::local_guard::app_request(rt.store.data_dir())
+                .method(method)
+                .uri(uri);
             if body.is_some() {
                 b = b.header("content-type", "application/json");
             }

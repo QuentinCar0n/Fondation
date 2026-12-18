@@ -11,13 +11,13 @@
 //!   watch live through `/api/preview-stream`, exactly like T3's server preview tabs;
 //! - the setting is checked again on every call, so turning it off stops a running session.
 //!
-//! Requests need `Authorization: Bearer <token>`. The token is random per daemon run and is
-//! written to `<data_dir>/agent-browser.token` (mode 0600) for local tools.
+//! Requests need `Authorization: Bearer <token>`, the per-thread token of `agent_tokens`: a
+//! session's token opens its own thread's server only.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
@@ -76,18 +76,6 @@ fn parse_switch(value: &Value) -> Option<bool> {
     }
 }
 
-/// Random bearer token of this daemon run.
-pub fn token() -> &'static str {
-    static T: OnceLock<String> = OnceLock::new();
-    T.get_or_init(|| {
-        format!(
-            "{:032x}{:032x}",
-            rand::random::<u128>(),
-            rand::random::<u128>()
-        )
-    })
-}
-
 /// Endpoint of one thread's server.
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/agent-browser/{thread_id}")
@@ -105,7 +93,10 @@ pub fn session_for_setting(on: bool, http_port: u16, thread_id: &str) -> Session
         servers: vec![SessionMcpServer {
             name: SERVER_NAME.into(),
             url: endpoint(http_port, thread_id),
-            headers: vec![("Authorization".into(), format!("Bearer {}", token()))],
+            headers: vec![(
+                "Authorization".into(),
+                crate::agent_tokens::bearer_for(thread_id),
+            )],
             stdio: None,
         }],
         notes: vec![ON_NOTE.to_string()],
@@ -128,20 +119,13 @@ pub fn session_for(rt: &FondationRuntime, thread_id: &str) -> SessionMcp {
     )
 }
 
-/// Writes the token file so local tools (and the proof script) can call the server.
-fn write_token_file(rt: &FondationRuntime) {
-    let path = rt.store.data_dir().join("agent-browser.token");
-    if std::fs::write(&path, token()).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        }
-    }
+/// Removes the shared token file older daemons wrote (SEC1): agent tokens are per thread now.
+fn remove_old_token_file(rt: &FondationRuntime) {
+    let _ = std::fs::remove_file(rt.store.data_dir().join("agent-browser.token"));
 }
 
 pub fn agent_browser_router(rt: Arc<FondationRuntime>) -> Router {
-    write_token_file(&rt);
+    remove_old_token_file(&rt);
     Router::new()
         .route(
             "/mcp/agent-browser/{thread_id}",
@@ -155,26 +139,14 @@ async fn no_stream() -> StatusCode {
     StatusCode::METHOD_NOT_ALLOWED
 }
 
-fn authorized(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| constant_eq(t.as_bytes(), token().as_bytes()))
-}
-
-fn constant_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 async fn handle(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !authorized(&headers) {
-        return (StatusCode::UNAUTHORIZED, "missing or wrong bearer token").into_response();
+    if !crate::agent_tokens::authorized(&headers, &thread_id) {
+        return crate::agent_tokens::unauthorized();
     }
     // A batch is answered item by item; notifications get 202 with no body.
     if let Value::Array(items) = body {
@@ -544,13 +516,17 @@ mod tests {
     #[test]
     fn bearer_check() {
         let mut h = HeaderMap::new();
-        assert!(!authorized(&h));
+        assert!(!crate::agent_tokens::authorized(&h, "thr_ab"));
         h.insert(
-            header::AUTHORIZATION,
-            format!("Bearer {}", token()).parse().unwrap(),
+            axum::http::header::AUTHORIZATION,
+            crate::agent_tokens::bearer_for("thr_ab").parse().unwrap(),
         );
-        assert!(authorized(&h));
-        h.insert(header::AUTHORIZATION, "Bearer nope".parse().unwrap());
-        assert!(!authorized(&h));
+        assert!(crate::agent_tokens::authorized(&h, "thr_ab"));
+        assert!(!crate::agent_tokens::authorized(&h, "thr_other"));
+        h.insert(
+            axum::http::header::AUTHORIZATION,
+            "Bearer nope".parse().unwrap(),
+        );
+        assert!(!crate::agent_tokens::authorized(&h, "thr_ab"));
     }
 }

@@ -3,6 +3,8 @@
 //! that records what it would do. Nothing here quits, kills or opens a real app, and the daemon
 //! restart never signals the test process.
 
+mod app_auth;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -133,7 +135,7 @@ impl Daemon {
     }
 
     async fn relaunch(&self, target: &str) -> (u16, Value, Option<String>) {
-        let res = reqwest::Client::new()
+        let res = app_auth::http(self.rt.store.data_dir())
             .post(self.url("/api/host/relaunch"))
             .json(&json!({ "target": target }))
             .send()

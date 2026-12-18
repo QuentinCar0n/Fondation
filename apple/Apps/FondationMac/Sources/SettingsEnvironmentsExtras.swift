@@ -555,7 +555,8 @@ struct AddEnvironmentSheet: View {
             guard let comps = URLComponents(string: uri), comps.scheme == "fondation" else { error = "Enter a backend host and pairing code."; return }
             let q = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
             guard let env = q["env"], let ep = q["endpoint"] else { error = "Failed to add backend."; return }
-            await store.upsertPeer(environmentId: env, name: q["name"] ?? URL(string: ep)?.host ?? env, endpoint: ep, hostPubkeyB64: q["pk"] ?? "")
+            await store.upsertPeer(environmentId: env, name: q["name"] ?? URL(string: ep)?.host ?? env, endpoint: ep, hostPubkeyB64: q["pk"] ?? "",
+                                  pairingSecret: comps.fragment)
             onDone()
         }
     }

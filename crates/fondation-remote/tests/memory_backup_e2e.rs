@@ -3,6 +3,8 @@
 //! and creation with local bare repositories, and a fake `claude` (Python) records its argv, reads
 //! the `--mcp-config` the daemon gave it and calls `fondation-memory` like Claude Code would.
 
+mod app_auth;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -240,7 +242,7 @@ async fn backup_repository_memory_server_and_injection() {
     let dir = tmp.path().join("data");
     std::fs::create_dir_all(&dir).unwrap();
     let (rt, base) = spawn_daemon(&dir).await;
-    let http = reqwest::Client::new();
+    let http = app_auth::http(rt.store.data_dir());
 
     // Not set up yet: no memory server in agent sessions.
     send(&rt, "r0", "hello").await;

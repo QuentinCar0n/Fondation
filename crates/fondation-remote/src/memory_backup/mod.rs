@@ -844,7 +844,7 @@ pub fn session_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> SessionMcp {
             url: endpoint(rt.http_port, thread_id),
             headers: vec![(
                 "Authorization".into(),
-                format!("Bearer {}", crate::agent_browser::token()),
+                crate::agent_tokens::bearer_for(thread_id),
             )],
             stdio: None,
         });

@@ -112,13 +112,16 @@ def answer(turn):
 
 
 class Client:
-    def __init__(self, port):
+    def __init__(self, port, token):
         self.port = port
+        # Local writes need the daemon's API token (SEC1).
+        self.token = token
         self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
 
     def request(self, method, path, body=None):
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Content-Type": "application/json"} if data else {}
+        headers["Authorization"] = f"Bearer {self.token}"
         for attempt in range(3):
             try:
                 self.conn.request(method, path, body=data, headers=headers)
@@ -209,13 +212,15 @@ def main():
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--turns", type=int, default=2000)
     ap.add_argument("--provider", default="replay")
+    ap.add_argument("--data-dir", required=True, help="the daemon's data directory (api-token)")
     args = ap.parse_args()
     if args.port in FORBIDDEN_PORTS:
         sys.exit(f"refusing port {args.port}: reserved for a real Fondation or T3 instance")
 
     root = tempfile.mkdtemp(prefix="fondation-perf-project-")
     subprocess.run(["git", "init", "-q", root], check=True)
-    c = Client(args.port)
+    with open(os.path.join(args.data_dir, "api-token")) as f:
+        c = Client(args.port, f.read().strip())
     project_id = f"prj_{uuid.uuid4().hex[:10]}"
     c.dispatch({"type": "create_project", "project_id": project_id, "name": "Perf", "root_path": root})
     started = time.time()

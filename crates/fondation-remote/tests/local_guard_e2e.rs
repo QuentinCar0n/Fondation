@@ -1,6 +1,7 @@
 //! Local guard over a real listener with peer addresses recorded, as `serve_http` runs it:
 //! Host allowlist (DNS rebinding), Origin check (CSRF and cross-site WebSocket), no CORS, and
-//! the API token for requests that are not local.
+//! and the API token: for every request that is not local, and for local writes, WebSocket
+//! upgrades and private reads (SEC1).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -129,15 +130,26 @@ async fn host_and_origin_rules_on_a_real_listener() {
         .await;
         assert_eq!(c, 403, "{origin}");
     }
-    // Same request without Origin (native) or same-origin passes the guard (the route then
-    // answers on its own: the empty body is not a valid command).
-    let (c, _) = raw(addr, "POST", "/api/dispatch", &[("Host", &lo)]).await;
+    // Same request without Origin (native) or same-origin, with the API token, passes the
+    // guard (the route then answers on its own: the empty body is not a valid command).
+    let auth = format!("Bearer {}", local_guard::ensure_token(_dir.path()).unwrap());
+    let (c, _) = raw(
+        addr,
+        "POST",
+        "/api/dispatch",
+        &[("Host", &lo), ("Authorization", &auth)],
+    )
+    .await;
     assert!(c != 403 && c != 401 && c != 0, "native POST got {c}");
     let (c, _) = raw(
         addr,
         "POST",
         "/api/dispatch",
-        &[("Host", &lo), ("Origin", &self_origin)],
+        &[
+            ("Host", &lo),
+            ("Origin", &self_origin),
+            ("Authorization", &auth),
+        ],
     )
     .await;
     assert!(c != 403 && c != 401 && c != 0, "same-origin POST got {c}");
@@ -164,16 +176,33 @@ async fn host_and_origin_rules_on_a_real_listener() {
 
 #[tokio::test]
 async fn websocket_upgrades_follow_the_same_rules() {
-    let (addr, _dir) = spawn("127.0.0.1:0").await;
+    let (addr, dir) = spawn("127.0.0.1:0").await;
     let lo = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {}", local_guard::ensure_token(dir.path()).unwrap());
     for path in ["/ws", "/ws-json"] {
-        let (c, head) = raw(addr, "GET", path, &with(&WS, &[("Host", &lo)])).await;
+        let (c, head) = raw(
+            addr,
+            "GET",
+            path,
+            &with(&WS, &[("Host", &lo), ("Authorization", &auth)]),
+        )
+        .await;
         assert_eq!(c, 101, "native upgrade {path}: {head}");
+        // SEC1: a local upgrade without the token is refused.
+        let (c, _) = raw(addr, "GET", path, &with(&WS, &[("Host", &lo)])).await;
+        assert_eq!(c, 401, "tokenless upgrade {path}");
         let (c, _) = raw(
             addr,
             "GET",
             path,
-            &with(&WS, &[("Host", &lo), ("Origin", "https://evil.example")]),
+            &with(
+                &WS,
+                &[
+                    ("Host", &lo),
+                    ("Origin", "https://evil.example"),
+                    ("Authorization", &auth),
+                ],
+            ),
         )
         .await;
         assert_eq!(c, 403, "cross-site upgrade {path}");
@@ -192,11 +221,51 @@ async fn websocket_upgrades_follow_the_same_rules() {
         .await;
         assert_eq!(c, 403, "rebinding upgrade {path}");
     }
-    // The tungstenite client the CLI uses sends no Origin and still connects.
-    let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{lo}/ws-json"))
+    // The tungstenite client the CLI uses sends no Origin and connects with the token.
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut req = format!("ws://{lo}/ws-json").into_client_request().unwrap();
+    req.headers_mut()
+        .insert("authorization", auth.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(req)
         .await
         .expect("native ws");
     drop(ws);
+}
+
+/// SEC1 on a real listener: on loopback, writes, WebSocket upgrades and pairing links need the
+/// API token; plain reads and `GET /api/health` stay open.
+#[tokio::test]
+async fn loopback_needs_the_token_for_writes_sockets_and_pairing() {
+    let (addr, dir) = spawn("127.0.0.1:0").await;
+    let lo = format!("127.0.0.1:{}", addr.port());
+    let auth = format!("Bearer {}", local_guard::ensure_token(dir.path()).unwrap());
+    for (method, path) in [
+        ("POST", "/api/dispatch"),
+        ("GET", "/api/pair"),
+        ("GET", "/api/pair/scoped?scopes=all&label=x"),
+        ("GET", "/api/pair/clients"),
+    ] {
+        let (c, head) = raw(addr, method, path, &[("Host", &lo)]).await;
+        assert_eq!(c, 401, "{method} {path}: {head}");
+        assert!(head.contains("local_token_required") || head.contains("www-authenticate"));
+        let (c, _) = raw(
+            addr,
+            method,
+            path,
+            &[("Host", &lo), ("Authorization", &auth)],
+        )
+        .await;
+        assert!(
+            c != 401 && c != 403 && c != 0,
+            "{method} {path} with token got {c}"
+        );
+    }
+    let (c, _) = raw(addr, "GET", "/ws", &with(&WS, &[("Host", &lo)])).await;
+    assert_eq!(c, 401);
+    for path in ["/api/health", "/api/shell"] {
+        let (c, _) = raw(addr, "GET", path, &[("Host", &lo)]).await;
+        assert_eq!(c, 200, "{path}");
+    }
 }
 
 #[tokio::test]

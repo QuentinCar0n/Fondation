@@ -25,6 +25,43 @@ pub type SharedStdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
 /// Most characters of a tool input shown on the approval card.
 const CARD_INPUT_MAX: usize = 4000;
 
+/// Files of the daemon that hold its credentials (API token, client tokens): Claude never reads
+/// nor edits them (SEC1). Set once by the daemon at start; empty otherwise (tests, tools).
+static PROTECTED_FILES: std::sync::OnceLock<Vec<std::path::PathBuf>> = std::sync::OnceLock::new();
+
+/// Records the daemon's credential files. The first call wins.
+pub fn protect_files(paths: Vec<std::path::PathBuf>) {
+    let _ = PROTECTED_FILES.set(paths);
+}
+
+/// `permissions.deny` rules for the protected files: `Read` and `Edit` on each absolute path
+/// (`//` marks an absolute path in Claude rules), and `Bash` on any command naming the file.
+/// The Bash rule matches the command text only: a command that builds the name (a glob, a
+/// variable, a script) still gets through, so it narrows the gap without closing it.
+pub fn protected_deny_rules() -> Vec<String> {
+    deny_rules_for(PROTECTED_FILES.get().map(Vec::as_slice).unwrap_or_default())
+}
+
+pub fn deny_rules_for(paths: &[std::path::PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|p| p.is_absolute())
+        .flat_map(|p| {
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string());
+            let p = p.display().to_string();
+            let bash = name
+                .filter(|n| !n.is_empty())
+                .map(|n| format!("Bash(*{n}*)"));
+            [
+                Some(format!("Read(/{p})")),
+                Some(format!("Edit(/{p})")),
+                bash,
+            ]
+        })
+        .flatten()
+        .collect()
+}
+
 /// Permission flags of a turn (T3 `permissionModeForClaudeRuntimePolicy`): Supervised asks for
 /// everything, Auto-accept edits asks for commands, Auto lets Claude's own review ask, Full access
 /// never asks. Plan keeps Claude's plan mode. The prompt tool is always set: Claude routes plan
@@ -341,5 +378,26 @@ pub fn expire_card(kind: &mut TurnItemKind) -> bool {
             true
         }
         other => crate::claude_questions::closed(other),
+    }
+}
+
+#[cfg(test)]
+mod protected_tests {
+    use super::*;
+
+    #[test]
+    fn credential_files_get_read_edit_and_bash_deny_rules() {
+        let rules = deny_rules_for(&[
+            "/Users/q/Library/Application Support/Fondation/api-token".into(),
+            "relative/api-token".into(),
+        ]);
+        assert_eq!(
+            rules,
+            vec![
+                "Read(//Users/q/Library/Application Support/Fondation/api-token)".to_string(),
+                "Edit(//Users/q/Library/Application Support/Fondation/api-token)".to_string(),
+                "Bash(*api-token*)".to_string(),
+            ]
+        );
     }
 }

@@ -271,6 +271,9 @@ struct MobileShellView: View {
                     store.currentPage = nil; draftProjectId = embeddedProjectId
                     // [threads-A] T3 composer drafts : le brouillon gardé du projet revient dans le composer.
                     if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
+                }
+                takeComposerInbox()
+                if embeddedThreadId == nil {
                     // [threads-A] T3 DraftThreadHeader reads the project folder's git status.
                     if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
                     // Bouton "New chat" (+) : clavier ouvert sur le composer, après l'animation de la poussée.
@@ -281,6 +284,7 @@ struct MobileShellView: View {
             }
             applyDebugEnvironment()
         }
+        .onReceive(NotificationCenter.default.publisher(for: MobileComposerInbox.changed)) { _ in takeComposerInbox() }
         // [threads-A] Brouillon d'un nouveau fil gardé sur l'appareil (ligne « Draft » de la liste).
         .onChange(of: promptText) { _, text in
             if embedded && embeddedThreadId == nil && store.selectedThreadId == nil {
@@ -662,6 +666,15 @@ struct MobileShellView: View {
         if let p = MobileThreadB1BranchCheckout.shared.pending, p.projectId == (draftProjectId ?? embeddedProjectId) { return .switching }
         if MobileThreadB1NoModelDraft.applies(store) { return .noModel }
         return nil
+    }
+
+    /// Text a PR action left for this screen (MobileComposerInbox), appended to the draft.
+    private func takeComposerInbox() {
+        guard embedded else { return }
+        let pid = embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil
+        guard let text = MobileComposerInbox.take(threadId: embeddedThreadId, projectId: pid) else { return }
+        promptText = MobileComposerInbox.appending(text, to: promptText)
+        composerExpanded = true
     }
 
     @ViewBuilder

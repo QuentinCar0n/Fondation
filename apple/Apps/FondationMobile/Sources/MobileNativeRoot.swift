@@ -182,8 +182,10 @@ struct MobileNativeRoot: View {
                             MobileThreadPRLinks.alert("Couldn't open a thread", failure)
                             return
                         }
+                        // The text waits for the screen (thread or new-thread draft) instead of a timed post
+                        // that a draft screen never received and a slow push could miss.
+                        MobileComposerInbox.deliver(text, threadId: tid, projectId: pid)
                         if let tid { tab = .chats; path = [.thread(tid)] } else { tab = .chats; path = [.draft(pid)] }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { NotificationCenter.default.post(name: .fondationAddToChat, object: text) }
                     }
                 }
                 // [ios-screens] Routes de MobileScreensRouter.swift (push, replace, feuilles Git, projet ajouté).

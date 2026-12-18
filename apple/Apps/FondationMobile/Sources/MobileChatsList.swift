@@ -286,6 +286,8 @@ struct MobileChatsListScreen: View {
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
+    /// "All environments" or the connected one (ThreadListFilters.tsx): every listed thread comes from it.
+    @State private var environmentScope = ThreadEnvironmentScope.all
     /// Settings > General > Working section (only without grouping by project).
     @AppStorage(MobilePref.workingSection.key) private var workingSection = true
     @State private var selecting = false
@@ -367,45 +369,50 @@ struct MobileChatsListScreen: View {
             loadingState
         } else {
             filterChips
-            pendingRows
-            // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
-            if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
-            if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
-            if boringSidebar {
-                organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
-                                                     scope: projectScope, query: query))
-            } else {
-                activeEntries(model.active)
+            if environmentShown { threadEntries(model) } else { environmentEmptyState }
+        }
+    }
+
+    /// Everything under the filter chips: pending tasks, bots, the shelves and their empty state.
+    @ViewBuilder private func threadEntries(_ model: MobileChatsListModel) -> some View {
+        pendingRows
+        // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
+        if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
+        if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
+        if boringSidebar {
+            organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
+                                                 scope: projectScope, query: query))
+        } else {
+            activeEntries(model.active)
+        }
+        // Grouped by project, working threads stay in their chat or project (spinner glyph).
+        if !boringSidebar && !model.working.isEmpty {
+            shelf("Working", count: model.working.count, expanded: $workingExpanded)
+            if workingExpanded { rows(model.working) }
+        }
+        if !model.snoozed.isEmpty {
+            shelf("Snoozed", count: model.snoozed.count, expanded: $snoozedExpanded)
+            if snoozedExpanded { shelfRows(model.snoozed) }
+        }
+        if model.settledCount > 0 {
+            shelf("Settled", count: model.settledCount, expanded: $settledExpanded)
+            if settledExpanded {
+                // [w4] T3 ThreadListShowMore : 10 fils réglés d'abord, puis par pages de 25.
+                shelfRows(Array(model.settled.prefix(settledShown)))
+                let hidden = model.settled.count - settledShown
+                if hidden > 0 { W4SettledShowMore(hidden: hidden) { settledShown += W4SettledShowMore.page } }
             }
-            // Grouped by project, working threads stay in their chat or project (spinner glyph).
-            if !boringSidebar && !model.working.isEmpty {
-                shelf("Working", count: model.working.count, expanded: $workingExpanded)
-                if workingExpanded { rows(model.working) }
-            }
-            if !model.snoozed.isEmpty {
-                shelf("Snoozed", count: model.snoozed.count, expanded: $snoozedExpanded)
-                if snoozedExpanded { shelfRows(model.snoozed) }
-            }
-            if model.settledCount > 0 {
-                shelf("Settled", count: model.settledCount, expanded: $settledExpanded)
-                if settledExpanded {
-                    // [w4] T3 ThreadListShowMore : 10 fils réglés d'abord, puis par pages de 25.
-                    shelfRows(Array(model.settled.prefix(settledShown)))
-                    let hidden = model.settled.count - settledShown
-                    if hidden > 0 { W4SettledShowMore(hidden: hidden) { settledShown += W4SettledShowMore.page } }
-                }
-            }
-            // T3 : la recherche retrouve aussi les fils archivés, avec le badge « Archived ».
-            let archivedHits = archivedMatches
-            if !archivedHits.isEmpty {
-                Text("Archived").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
-                    .padding(.horizontal, 20).padding(.top, 8)
-                    .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
-                ForEach(archivedHits) { t in archivedHitRow(t) }
-            }
-            if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 && archivedHits.isEmpty {
-                emptyState
-            }
+        }
+        // T3 : la recherche retrouve aussi les fils archivés, avec le badge « Archived ».
+        let archivedHits = archivedMatches
+        if !archivedHits.isEmpty {
+            Text("Archived").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
+                .padding(.horizontal, 20).padding(.top, 8)
+                .listRowInsets(EdgeInsets()).listRowBackground(T3M.screen).listRowSeparator(.hidden)
+            ForEach(archivedHits) { t in archivedHitRow(t) }
+        }
+        if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 && archivedHits.isEmpty {
+            emptyState
         }
     }
 
@@ -926,6 +933,37 @@ struct MobileChatsListScreen: View {
 
     // MARK: Filters (ThreadListFilters.tsx)
 
+    /// The connected environment: the daemon that lists these threads.
+    private var environmentOptions: [ThreadEnvironmentScope.Option] {
+        store.shell.map { [ThreadEnvironmentScope.Option(id: $0.environment.environmentId, name: $0.environment.name)] } ?? []
+    }
+
+    /// A choice that no longer matches (environment switched) counts as all environments.
+    private var currentEnvironmentScope: ThreadEnvironmentScope { environmentScope.validated(environmentOptions) }
+
+    private var environmentShown: Bool { currentEnvironmentScope.includes(store.shell?.environment.environmentId) }
+
+    private var environmentChoice: Binding<String?> {
+        Binding(get: { currentEnvironmentScope.environmentId }, set: { environmentScope = ThreadEnvironmentScope(environmentId: $0) })
+    }
+
+    private func resetThreadFilters() {
+        projectScope = "all"
+        environmentScope = .all
+    }
+
+    /// No thread of the chosen environment in this list.
+    private var environmentEmptyState: some View {
+        VStack(spacing: 6) {
+            Text("No threads in \(currentEnvironmentScope.label(environmentOptions))").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text("Choose another environment.").font(.scaled(14)).foregroundStyle(T3M.muted)
+            Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity).padding(.top, 80).padding(.horizontal, 40)
+        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
     private var filterChips: some View {
         let projectName = store.shell?.projects.first { $0.id == projectScope }?.name
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -933,9 +971,12 @@ struct MobileChatsListScreen: View {
                 // [ui-mode] Environment and project filters, and multi-select: advanced only.
                 if uiMode == .advanced {
                 Menu {
-                    Button { } label: { Label("All environments", systemImage: "checkmark") }
-                    if let env = store.shell?.environment { Button(env.name) { } }
-                } label: { chip("All environments", chevron: true) }
+                    Picker("Environment", selection: environmentChoice) {
+                        Text(ThreadEnvironmentScope.allLabel).tag(String?.none)
+                        ForEach(environmentOptions) { e in Text(e.name).tag(String?.some(e.id)) }
+                    }
+                    .pickerStyle(.inline)
+                } label: { chip(currentEnvironmentScope.label(environmentOptions), chevron: true) }
                 .accessibilityLabel("Filter threads by environment")
                 Menu {
                     Picker("Project", selection: $projectScope) {
@@ -946,8 +987,8 @@ struct MobileChatsListScreen: View {
                 } label: { chip(projectName ?? "All projects", chevron: true) }
                 .accessibilityLabel("Filter threads by project")
                 }
-                if projectScope != "all" {
-                    Button { projectScope = "all" } label: {
+                if projectScope != "all" || !currentEnvironmentScope.isAll {
+                    Button { resetThreadFilters() } label: {
                         Image(systemName: "xmark.circle.fill").font(.scaled(18)).foregroundStyle(T3M.muted)
                             .frame(width: 32, height: 32)
                     }
@@ -1039,7 +1080,7 @@ struct MobileChatsListScreen: View {
                 let name = store.shell?.projects.first { $0.id == projectScope }?.name
                 Text(name.map { "No threads in \($0)" } ?? "No threads in this project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
                 Text("Choose another project or create a new task.").font(.scaled(14)).foregroundStyle(T3M.muted)
-                Button("Reset thread filters") { projectScope = "all" }.font(.scaled(14)).padding(.top, 4)
+                Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
             }
         }
         .multilineTextAlignment(.center)

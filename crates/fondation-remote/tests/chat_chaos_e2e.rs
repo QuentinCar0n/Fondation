@@ -1191,6 +1191,142 @@ async fn two_quick_sends_with_the_same_key_make_one_turn() {
     }
 }
 
+// ---- Rows of a run the thread is no longer on (B7) ----
+
+/// A row the stopped `run` sends on its way out, as its turn feeder would (ordinal 0).
+fn late_row(tid: &str, run: &str, id: &str, text: &str, streaming: bool) -> OrchestrationCommand {
+    OrchestrationCommand::ProviderItemUpserted {
+        item: TurnItem {
+            id: id.into(),
+            thread_id: tid.into(),
+            run_id: run.into(),
+            ordinal: 0,
+            created_at_ms: 1,
+            updated_at_ms: 2,
+            kind: TurnItemKind::AssistantMessage {
+                text: text.into(),
+                streaming,
+            },
+        },
+    }
+}
+
+/// Stop, the next turn starts, then the stopped process sends a new final text and tries to
+/// reopen its reply: neither shows under the next turn; closing its own row still works. After
+/// "Edit from here" the cut run's rows do not come back either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopped_run_adds_no_row_to_the_next_turn_nor_after_edit_from_here() {
+    let c = Chaos::new(Agent::Claude, "late_rows");
+    c.send("r1", "chaos MODE=hang_progress");
+    wait_until("progress shown", Duration::from_secs(15), || {
+        assistant_text(&c.items(), "r1")
+            .contains("thinking hard")
+            .then_some(())
+    })
+    .await;
+    c.stop("stop1");
+    let end = c.wait_terminal("r1", Duration::from_secs(5)).await;
+    assert!(matches!(end, RunState::Cancelled { .. }), "{end:?}");
+    c.send("r2", "second MODE=wait_file");
+    wait_until("next turn working", Duration::from_secs(15), || {
+        assistant_text(&c.items(), "r2")
+            .contains("waiting for release")
+            .then_some(())
+    })
+    .await;
+    let r1_reply = c
+        .items()
+        .into_iter()
+        .find(|i| i.run_id == "r1" && matches!(i.kind, TurnItemKind::AssistantMessage { .. }))
+        .expect("r1 reply");
+
+    dispatch(
+        &c.rt,
+        "late_final",
+        late_row(&c.tid, "r1", "itm_late_final", "late final text", false),
+    )
+    .unwrap();
+    dispatch(
+        &c.rt,
+        "late_reopen",
+        late_row(&c.tid, "r1", &r1_reply.id, "thinking hard again", true),
+    )
+    .unwrap();
+    let items = c.items();
+    assert!(
+        !items.iter().any(|i| i.id == "itm_late_final"),
+        "new row of the stopped run\n{}",
+        dump(&items)
+    );
+    assert!(
+        !assistant_text(&items, "r1").contains("again"),
+        "stopped run reopened its reply\n{}",
+        dump(&items)
+    );
+    dispatch(
+        &c.rt,
+        "late_close",
+        late_row(&c.tid, "r1", &r1_reply.id, "thinking hard, stopped", false),
+    )
+    .unwrap();
+    assert!(
+        assistant_text(&c.items(), "r1").contains("stopped"),
+        "closing its own row is kept\n{}",
+        dump(&c.items())
+    );
+
+    c.release();
+    let end = c.wait_terminal("r2", Duration::from_secs(20)).await;
+    assert!(matches!(end, RunState::Completed { .. }), "{end:?}");
+    assert_sane(&c.rt, &c.tid).await;
+    // Every r1 row comes before r2's first row.
+    let items = c.items();
+    let first_r2 = items.iter().find(|i| i.run_id == "r2").unwrap().ordinal;
+    assert!(
+        items
+            .iter()
+            .filter(|i| i.run_id == "r1")
+            .all(|i| i.ordinal < first_r2),
+        "{}",
+        dump(&items)
+    );
+
+    // "Edit from here" on r2's message: r2's rows go; its process's last rows stay out.
+    let r2_reply = items
+        .iter()
+        .find(|i| i.run_id == "r2" && matches!(i.kind, TurnItemKind::AssistantMessage { .. }))
+        .expect("r2 reply")
+        .clone();
+    dispatch(
+        &c.rt,
+        "edit_from_here",
+        OrchestrationCommand::TruncateThread {
+            thread_id: c.tid.clone(),
+            from_ordinal: first_r2,
+        },
+    )
+    .unwrap();
+    assert!(!c.items().iter().any(|i| i.run_id == "r2"));
+    dispatch(
+        &c.rt,
+        "late_after_cut",
+        late_row(&c.tid, "r2", &r2_reply.id, "released", false),
+    )
+    .unwrap();
+    dispatch(
+        &c.rt,
+        "late_new_after_cut",
+        late_row(&c.tid, "r2", "itm_late_r2", "more", false),
+    )
+    .unwrap();
+    assert!(
+        !c.items().iter().any(|i| i.run_id == "r2"),
+        "cut run's rows came back\n{}",
+        dump(&c.items())
+    );
+    c.next_message_works("r3").await;
+}
+
 // ---- Daemon restart mid-turn ----
 
 /// Root folder of `restart_phase_a_daemon`.

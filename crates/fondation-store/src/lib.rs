@@ -2,11 +2,14 @@ mod bot_team;
 pub mod bots;
 pub mod migrations;
 pub mod queue_ops;
+mod state_index;
 pub mod thread_archive;
 pub mod usage;
 pub mod usage_ledger;
 
 pub use bot_team::BotChainLink;
+pub(crate) use state_index::migrate_state_index;
+use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
 
 use std::collections::HashSet;
 use std::fs;
@@ -447,15 +450,16 @@ fn copy_fork_items_tx(
     }
     for item in &copied {
         tx.execute(
-            "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at)
-             VALUES(?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at, state_kind)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(thread_id, ordinal) DO NOTHING",
             params![
                 item.id,
                 item.thread_id,
                 item.ordinal as i64,
                 rmp_serde::to_vec_named(item)?,
-                item.updated_at_ms
+                item.updated_at_ms,
+                item_state_kind(&item.kind)
             ],
         )?;
     }
@@ -600,7 +604,8 @@ impl FondationStore {
         self.load_orchestrator_state_uncached()
     }
 
-    /// Full rebuild from SQLite: every project, thread and turn item is deserialized.
+    /// Full rebuild from SQLite: every project and thread is deserialized; of the turn items,
+    /// only those `state_kind` marks (C5).
     fn load_orchestrator_state_uncached(&self) -> Result<OrchestratorState, StoreError> {
         let conn = self.conn.lock();
         let mut state = OrchestratorState::default();
@@ -630,57 +635,27 @@ impl FondationStore {
                 state.next_ordinal.insert(tid, (max_ord as u64) + 1);
             }
         }
+        // C5: only the rows the state needs are decoded, found through `state_kind` instead of
+        // a scan of every item payload: plans, open request cards, and each thread's last
+        // checkpoint (the one the full scan, in table order, kept).
         {
-            let mut stmt = conn.prepare("SELECT id, payload FROM proj_turn_items")?;
+            let mut stmt = conn.prepare(
+                "SELECT rowid AS r, id, payload FROM proj_turn_items
+                     WHERE state_kind IN ('plan', 'request')
+                 UNION ALL
+                 SELECT rowid, id, payload FROM proj_turn_items WHERE rowid IN
+                     (SELECT MAX(rowid) FROM proj_turn_items WHERE state_kind = 'checkpoint'
+                      GROUP BY thread_id)
+                 ORDER BY r",
+            )?;
             for row in stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+                Ok((r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?))
             })? {
                 let (item_id, blob) = row?;
-                // One item this binary cannot read (written by a newer build, then a rollback)
-                // must not fail every command of every thread: skip it and say so.
-                let item: TurnItem = match rmp_serde::from_slice(&blob) {
-                    Ok(item) => item,
-                    Err(e) => {
-                        note_undecodable();
-                        tracing::warn!(item_id = %item_id, error = %e, "turn_item_undecodable_skipped");
-                        continue;
-                    }
-                };
-                match &item.kind {
-                    TurnItemKind::Checkpoint { checkpoint_id, .. } => {
-                        state
-                            .last_checkpoint_id
-                            .insert(item.thread_id.clone(), checkpoint_id.clone());
-                    }
-                    TurnItemKind::ApprovalRequest {
-                        request_id,
-                        decision: None,
-                        ..
-                    }
-                    | TurnItemKind::UserInputRequest {
-                        request_id,
-                        answer: None,
-                        ..
-                    }
-                    | TurnItemKind::SecretRequest {
-                        request_id,
-                        answered: false,
-                        ..
-                    }
-                    | TurnItemKind::FeedbackRequest {
-                        request_id,
-                        response: None,
-                        ..
-                    } => {
-                        state.open_requests.insert(request_id.clone(), item);
-                    }
-                    TurnItemKind::ProposedPlan { .. } => {
-                        state.plan_items.insert(item.id.clone(), item);
-                    }
-                    _ => {}
-                }
+                absorb_state_item(&mut state, &item_id, &blob);
             }
         }
+        load_thread_runs(&conn, &mut state)?;
         {
             let mut stmt =
                 conn.prepare("SELECT thread_id, payload FROM turn_queue ORDER BY id ASC")?;
@@ -855,11 +830,27 @@ impl FondationStore {
                     if let Err(e) = usage_ledger::on_thread_upserted(&tx, &updated, now_ms) {
                         tracing::warn!(error = %e, "usage_ledger_write_failed");
                     }
+                    // B7: every run a thread starts is recorded, so a late row of a run it is
+                    // no longer on is told apart from a system row.
+                    if let Some(run_id) = fondation_orchestrator::current_run_id(&updated.run_state)
+                        && !cache.as_ref().is_some_and(|st| {
+                            st.thread_runs
+                                .get(&updated.id)
+                                .is_some_and(|runs| runs.iter().any(|r| r == run_id))
+                        })
+                    {
+                        record_thread_run(&tx, &updated.id, run_id)?;
+                        delta.runs.push(updated.clone());
+                    }
                     delta.threads_upserted.push(updated);
                 }
                 DomainEvent::ThreadDeleted { thread_id } => {
                     delta.invalidate = true;
                     tx.execute("DELETE FROM proj_threads WHERE id = ?1", params![thread_id])?;
+                    tx.execute(
+                        "DELETE FROM thread_runs WHERE thread_id = ?1",
+                        params![thread_id],
+                    )?;
                     tx.execute(
                         "DELETE FROM proj_turn_items WHERE thread_id = ?1",
                         params![thread_id],
@@ -883,15 +874,16 @@ impl FondationStore {
                         _ => {}
                     }
                     tx.execute(
-                        "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at)
-                         VALUES(?1, ?2, ?3, ?4, ?5)
-                         ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
+                        "INSERT INTO proj_turn_items(id, thread_id, ordinal, payload, updated_at, state_kind)
+                         VALUES(?1, ?2, ?3, ?4, ?5, ?6)
+                         ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at, state_kind=excluded.state_kind",
                         params![
                             item.id,
                             item.thread_id,
                             item.ordinal as i64,
                             rmp_serde::to_vec_named(item)?,
-                            item.updated_at_ms
+                            item.updated_at_ms,
+                            item_state_kind(&item.kind)
                         ],
                     )?;
                     if let TurnItemKind::Checkpoint {
@@ -2309,6 +2301,8 @@ struct StateDelta {
     /// Queue rows added and removed (B17: kept in the cache instead of a full rebuild).
     queued: Vec<(String, QueuedTurn, bool)>,
     popped: Vec<(String, String)>,
+    /// Threads whose run state names a run `thread_runs` did not know (B7).
+    runs: Vec<ThreadSummary>,
     invalidate: bool,
 }
 
@@ -2322,6 +2316,9 @@ impl StateDelta {
         }
         for t in self.threads_upserted {
             st.threads.insert(t.id.clone(), t);
+        }
+        for t in &self.runs {
+            fondation_orchestrator::note_thread_run(&mut st.thread_runs, t);
         }
         for item in self.plans {
             st.plan_items.insert(item.id.clone(), item);
@@ -2614,7 +2611,7 @@ mod tests {
         store.reclaim_space().unwrap();
     }
 
-    fn item(thread_id: &str, ordinal: u64, kind: TurnItemKind) -> TurnItem {
+    pub(crate) fn item(thread_id: &str, ordinal: u64, kind: TurnItemKind) -> TurnItem {
         TurnItem {
             id: format!("itm_{thread_id}_{ordinal}"),
             thread_id: thread_id.into(),

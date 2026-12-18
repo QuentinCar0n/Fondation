@@ -2,22 +2,21 @@ import FondationKit
 import SwiftUI
 
 // [bots] Design v4 settings sheet of a bot on iPhone, opened from the thread header (gear or face).
-// Two lines and a More: the face and the name (renamed in place), the engine under it, "Can use"
-// (allowed apps and folders), "Checks in" (proactive), then "More" with everything else: Pause or
-// Resume, Engine, Approvals, Workspace, Channels, Limits, Team (and the team room), Persona, Memory,
-// Scheduled tasks, Screen, Journal, Stop all, Delete. Every setting of the old profile page is here.
+// The face and the name (renamed in place), the engine under it, then titled sections with a value
+// on every row (MobileBotSettingsSections.swift, design review BOT-2): What it can do, When it speaks
+// first, Who it is, Where it lives, then Stop all bots and Delete bot. No "More" drawer. Pause and
+// Resume sit in the page header (MobileBotPauseButton). Every setting of the old profile page is here.
 
 /// Pages pushed inside the sheet.
 enum MobileBotSheetDest: Hashable {
-    case access, proactive, more, engine, approvals, workspace, channels, limits, team, persona, memory, schedules, screen, journal
+    case access, proactive, engine, approvals, workspace, channels, limits, team, persona, memory, schedules, screen, journal
 
     var title: String {
         switch self {
         case .access: "Can use"
         case .proactive: "Checks in"
-        case .more: "More"
         case .engine: "Engine"
-        case .approvals: "Approvals"
+        case .approvals: "Autonomy"
         case .workspace: "Workspace"
         case .channels: "Channels"
         case .limits: "Limits"
@@ -35,7 +34,7 @@ struct MobileBotSheet: View {
     @Bindable var store: FondationStoreViewModel
     let botId: String
     let close: () -> Void
-    /// The bot was deleted from More: the sheet closes and so does the bot's page.
+    /// The bot was deleted from its settings: the sheet closes and so does the bot's page.
     var onDeleted: () -> Void = {}
     @State private var path: [MobileBotSheetDest] = []
     @State private var proactive = BotProactiveStore.shared
@@ -98,13 +97,8 @@ struct MobileBotSheet: View {
                         else { run("Could not start the bot again") { await store.resumeBot(bot.id) } }
                     }
                 }
-                MobileBotSheetGroup {
-                    MobileBotSheetRow(label: "Can use", value: Self.appsSummary(bot)) { path.append(.access) }
-                    MobileBotSheetRow(label: "Checks in", value: checkSummary(bot), separated: true) { path.append(.proactive) }
-                }
-                MobileBotSheetGroup {
-                    MobileBotSheetRow(label: "More", value: "Pause, engine, approvals") { path.append(.more) }
-                }
+                MobileBotSettingsSections(store: store, bot: bot, checksIn: checkSummary(bot), open: { path.append($0) },
+                                          deleted: { close(); onDeleted() })
             }
             .padding(.horizontal, 16)
             .padding(.top, 22)
@@ -175,7 +169,6 @@ struct MobileBotSheet: View {
                 switch d {
                 case .access: MobileBotAccessPage(store: store, bot: bot)
                 case .proactive: MobileBotSettingsTab(store: store, bot: bot, parts: [.proactive])
-                case .more: MobileBotMorePage(store: store, bot: bot, open: { path.append($0) }, deleted: { close(); onDeleted() })
                 case .engine: MobileBotSettingsTab(store: store, bot: bot, parts: [.engine])
                 case .approvals: MobileBotSettingsTab(store: store, bot: bot, parts: [.mode, .approvals])
                 case .workspace: MobileBotSettingsTab(store: store, bot: bot, parts: [.workspace])
@@ -202,138 +195,6 @@ struct MobileBotSheet: View {
     }
 }
 
-// MARK: - More
-
-/// Everything that is not on the sheet's first page, in plain rows. No colored icons.
-struct MobileBotMorePage: View {
-    @Bindable var store: FondationStoreViewModel
-    let bot: Bot
-    let open: (MobileBotSheetDest) -> Void
-    let deleted: () -> Void
-    @State private var notices = MobileBotNotices.shared
-    @State private var busy = false
-    @State private var confirmDelete = false
-
-    var body: some View {
-        List {
-            Section {
-                control
-            }
-            Section {
-                row(.engine, value: MobileBotSheet.engineLabel(bot, store: store))
-                row(.approvals, value: nil, subtitle: MobileBotSettingsTab.modeSentence(bot.mode))
-                row(.workspace, value: bot.workspace.kind == "vm" ? "Virtual Mac" : "This Mac")
-                row(.channels, value: nil)
-                row(.limits, value: nil)
-                row(.team, value: nil)
-            }
-            Section {
-                row(.persona, value: nil)
-                row(.memory, value: nil)
-                row(.schedules, value: nil)
-            }
-            Section {
-                row(.screen, value: nil)
-                row(.journal, value: nil)
-            }
-            Section {
-                if store.botsStopped {
-                    plainButton("Resume all bots") { run("Could not resume the bots") { await store.resumeAllBots(); return nil } }
-                } else {
-                    plainButton("Stop all bots") { run("Could not stop the bots") { await store.stopAllBots() ? nil : "The Mac did not confirm. Try again." } }
-                }
-            } footer: {
-                Text(store.botsStopped ? "None of your bots acts until you resume them." : "Stops every bot at once, mid-turn.")
-            }
-            Section {
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Text("Delete bot").font(.scaled(17)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
-                .listRowBackground(T3M.groupedCard)
-            } footer: {
-                Text("Its queue is dropped and its conversation is archived, not deleted.")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 44)
-        .confirmationDialog("Delete \(bot.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete bot", role: .destructive) { delete() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The bot stops at once. Its queue is dropped and its conversation is archived.")
-        }
-    }
-
-    /// Pause, Resume or Try again.
-    @ViewBuilder
-    private var control: some View {
-        switch bot.status {
-        case .paused, .stopped:
-            plainButton("Resume", disabled: store.botsStopped) { run("Could not resume the bot") { await store.resumeBot(bot.id) } }
-        case .blocked:
-            plainButton("Try again", disabled: store.botsStopped) { run("Could not start the bot again") { await store.resumeBot(bot.id) } }
-        default:
-            plainButton("Pause") { run("Could not pause the bot") { await store.pauseBot(bot.id) } }
-        }
-    }
-
-    private func row(_ d: MobileBotSheetDest, value: String?, subtitle: String? = nil) -> some View {
-        Button { open(d) } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(d.title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(2) }
-                }
-                Spacer(minLength: 8)
-                if let value { Text(value).font(.scaled(15)).foregroundStyle(T3M.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(T3M.groupedCard)
-        .accessibilityLabel([d.title, subtitle, value].compactMap { $0 }.joined(separator: ", "))
-    }
-
-    private func plainButton(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(title).font(.scaled(17)).foregroundStyle(T3M.fg)
-                Spacer()
-                if busy { ProgressView() }
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy || disabled)
-        .opacity(disabled ? 0.45 : 1)
-        .listRowBackground(T3M.groupedCard)
-    }
-
-    private func run(_ failure: String, _ action: @escaping () async -> String?) {
-        busy = true
-        Task {
-            if let msg = await action() { notices.error(failure, msg) }
-            busy = false
-        }
-    }
-
-    private func delete() {
-        Task {
-            if let msg = await store.deleteBot(bot.id) {
-                notices.error("Could not delete the bot", msg)
-            } else {
-                MobileBotSettingsWriter.forget(bot.id)
-                notices.success("Bot deleted")
-                deleted()
-            }
-        }
-    }
-}
-
 /// Team: which bots this one may message, and the team room (kept out of the main screens).
 struct MobileBotTeamPage: View {
     @Bindable var store: FondationStoreViewModel
@@ -351,20 +212,10 @@ struct MobileBotTeamPage: View {
 
 // MARK: - Small parts
 
-/// Rounded group of the sheet's first page.
-struct MobileBotSheetGroup<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
 /// "Can use      Mail, TextEdit, Notes ›".
 struct MobileBotSheetRow: View {
     let label: String
-    let value: String
+    let value: String?
     var separated = false
     let action: () -> Void
 
@@ -373,7 +224,7 @@ struct MobileBotSheetRow: View {
             HStack(spacing: 12) {
                 Text(label).font(.scaled(15)).foregroundStyle(T3M.fg)
                 Spacer(minLength: 8)
-                Text(value).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
+                if let value { Text(value).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1) }
                 Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, 14)
@@ -384,6 +235,6 @@ struct MobileBotSheetRow: View {
         .overlay(alignment: .top) {
             if separated { Rectangle().fill(T3M.borderSubtle).frame(height: 0.5).padding(.leading, 14) }
         }
-        .accessibilityLabel("\(label), \(value)")
+        .accessibilityLabel([label, value].compactMap { $0 }.joined(separator: ", "))
     }
 }

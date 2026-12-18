@@ -94,6 +94,8 @@ struct MobileShellView: View {
     @AppStorage(MobileModelPickerPrefs.chipLabel) private var chipLabelRaw = ""
     @AppStorage("fondation.mobile.agent") private var agentPick = ""
     @AppStorage("fondation.mobile.followUp") private var followUpSetting = "queue"
+    /// Redraws the timeline when "Tool calls in chat" changes (read by TimelineBlock.cached).
+    @AppStorage(MobilePref.toolCalls.key) private var toolCallsSetting = MobileToolCalls.defaultValue
 
     private var isPad: Bool { sizeClass == .regular }
     /// [ios-screens] Vue partagée iPad : le panneau droit devient un volet inspecteur ancré et réglable.

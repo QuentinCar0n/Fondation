@@ -29,20 +29,23 @@ public enum MobilePref: String, CaseIterable, Sendable {
     /// Former key of "Show usage consumed" in Settings, read once by `migrate`.
     case legacyUsageShowUsed = "fondation.mobile.usageShowUsed"
 
-    // Controls hidden until the app can apply them (see `hiddenControls`).
-    /// "system" | "dm-sans": not bundled.
+    /// "system" | "rounded" | "serif": design of the app's text and of the agent's replies.
     case font = "fondation.mobile.font"
-    /// "system" | "meslo": not bundled.
+    /// "system" | "menlo": font of code in replies and of monospaced text (SF Mono or Menlo).
     case monoFont = "fondation.mobile.monoFont"
-    /// Bool: formulas show as TeX text, there is no math renderer.
+    /// Bool, on by default: TeX formulas in replies render as Unicode math (`MathText`).
     case renderMath = "fondation.mobile.renderMath"
-    /// Bool and Double: code blocks in replies keep their size.
+    /// Bool and Double: code blocks in replies use `codeFontSize` instead of following Text size.
     case codeCustomSize = "fondation.mobile.codeCustomSize"
     case codeFontSize = "fondation.mobile.codeFontSize"
-    /// Bool, former iOS-only key: Word break now writes `SharedPrefs.wordWrap`, read by the diff panel.
-    case wordBreak = "fondation.mobile.wordBreak"
-    /// "show-all" | "hide-successful" | "hide-all" | "zen": the timeline has no tool-call filter.
+
+    /// "show-all" | "hide-successful" | "hide-all" | "zen": tool rows the thread timeline keeps (`MobileToolCalls`).
     case toolCalls = "fondation.mobile.toolCalls"
+    /// Former iOS-only key of Word break, read once by `migrate`: Word break writes `SharedPrefs.wordWrap`,
+    /// read by the diff panel and the code blocks of replies.
+    case wordBreak = "fondation.mobile.wordBreak"
+
+    // Controls hidden until the app can apply them (see `hiddenControls`).
     /// Bool and "icon" | "icon-name": chat rows have one height rule and an icon-only provider mark.
     case rowSameHeight = "fondation.mobile.rowSameHeight"
     case providerStyle = "fondation.mobile.providerStyle"
@@ -52,16 +55,25 @@ public enum MobilePref: String, CaseIterable, Sendable {
     /// Settings whose control is hidden because the app has no feature to apply them yet. The stored
     /// value is kept, so showing the control again later restores the user's choice.
     public static let hiddenControls: Set<MobilePref> = [
-        .language, .projectGrouping, .font, .monoFont, .renderMath, .codeCustomSize, .codeFontSize,
-        .wordBreak, .toolCalls, .rowSameHeight, .providerStyle,
+        .language, .projectGrouping, .rowSameHeight, .providerStyle,
     ]
 
     /// Keys only read by `migrate`, never by a screen.
-    public static let migrationOnly: Set<MobilePref> = [.legacyUsageShowUsed]
+    public static let migrationOnly: Set<MobilePref> = [.legacyUsageShowUsed, .wordBreak]
 
     public static let defaultColorScheme = "dark"
     public static let defaultBaseFontSize = 16.0
     public static let baseFontSizeRange: ClosedRange<Double> = 11...22
+    public static let defaultCodeFontSize = 13.0
+    public static let codeFontSizeRange: ClosedRange<Double> = 8...20
+    /// Font choices (`font`): system variants, nothing to bundle.
+    public static let fonts: [(id: String, label: String, detail: String)] = [
+        ("system", "System", "SF Pro"), ("rounded", "Rounded", "SF Pro Rounded"), ("serif", "Serif", "New York"),
+    ]
+    /// Monospace choices (`monoFont`), both shipped with iOS.
+    public static let monoFonts: [(id: String, label: String, detail: String)] = [
+        ("system", "System", "SF Mono"), ("menlo", "Menlo", "Menlo"),
+    ]
 
     /// Moves values saved under former keys to their current key, once. Never overwrites a value
     /// already saved under the current key.
@@ -70,6 +82,23 @@ public enum MobilePref: String, CaseIterable, Sendable {
             d.set(old, forKey: usageShowUsed.key)
         }
         d.removeObject(forKey: legacyUsageShowUsed.key)
+        if d.object(forKey: SharedPrefs.wordWrap) == nil, let old = d.object(forKey: wordBreak.key) as? Bool {
+            d.set(old, forKey: SharedPrefs.wordWrap)
+        }
+        d.removeObject(forKey: wordBreak.key)
+        // Fonts offered before any was bundled: back to the system font.
+        if let f = d.string(forKey: font.key), !fonts.contains(where: { $0.id == f }) { d.set("system", forKey: font.key) }
+        if let f = d.string(forKey: monoFont.key), !monoFonts.contains(where: { $0.id == f }) { d.set("system", forKey: monoFont.key) }
+    }
+
+    /// Reply text style for the stored Font, Monospace font, Code font size and Render math.
+    public static func textStyle(font: String, monoFont: String, codeCustomSize: Bool, codeFontSize: Double,
+                                 renderMath: Bool) -> MarkdownTextStyle {
+        let size = min(max(codeFontSize, codeFontSizeRange.lowerBound), codeFontSizeRange.upperBound)
+        return MarkdownTextStyle(design: MarkdownTextStyle.Design(rawValue: font) ?? .system,
+                                 monoName: monoFont == "menlo" ? "Menlo" : nil,
+                                 codeSize: codeCustomSize ? CGFloat(size) : nil,
+                                 renderMath: renderMath)
     }
 
     /// Scheme for a stored Color scheme: nil follows the device (System). An unknown value is dark,

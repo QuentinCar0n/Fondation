@@ -44,17 +44,19 @@ enum MarkdownInlineAttributedIOS {
         return c
     }()
 
-    @MainActor static func cached(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false) -> NSAttributedString {
+    @MainActor static func cached(_ s: String, size: CGFloat, weight: UIFont.Weight = .regular, muted: Bool = false,
+                                  style: MarkdownTextStyle = .standard) -> NSAttributedString {
         let v = s.contains("model:") ? MarkdownModelLabels.shared.version : 0
         let sv = s.contains("$") ? MarkdownSkillReferences.version : 0 // [threads-B2] liens de skill
-        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(v)|\(sv)|\(s)" as NSString
+        let key = "ios\(size)|\(weight.rawValue)|\(muted)|\(v)|\(sv)|\(style.cacheKey)|\(s)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        let a = make(s, size: size, weight: weight, muted: muted)
+        let a = make(s, size: size, weight: weight, muted: muted, style: style)
         cache.setObject(a, forKey: key)
         return a
     }
 
-    static func make(_ s: String, size: CGFloat, weight: UIFont.Weight, muted: Bool) -> NSAttributedString {
+    static func make(_ s: String, size: CGFloat, weight: UIFont.Weight, muted: Bool,
+                     style: MarkdownTextStyle = .standard) -> NSAttributedString {
         let parsed = (try? AttributedString(
             markdown: s,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
@@ -62,19 +64,19 @@ enum MarkdownInlineAttributedIOS {
         let out = NSMutableAttributedString()
         let para = NSMutableParagraphStyle()
         para.lineSpacing = size * 0.43
-        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        let base = style.uiFont(size: size, weight: weight)
         let color: UIColor = muted ? .secondaryLabel : textColor
         for run in parsed.runs {
             let piece = String(parsed[run.range].characters)
             var attrs: [NSAttributedString.Key: Any] = [.font: base, .foregroundColor: color, .paragraphStyle: para]
             if let intent = run.inlinePresentationIntent {
                 var font = base
-                if intent.contains(.stronglyEmphasized) { font = UIFont.systemFont(ofSize: size, weight: .semibold) }
+                if intent.contains(.stronglyEmphasized) { font = style.uiFont(size: size, weight: .semibold) }
                 if intent.contains(.emphasized), let d = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
                     font = UIFont(descriptor: d, size: size)
                 }
                 if intent.contains(.code) {
-                    font = UIFont.monospacedSystemFont(ofSize: size - 1.5, weight: .regular)
+                    font = style.uiMonoFont(size: size - 1.5)
                     attrs[.backgroundColor] = codeBg
                     attrs[.foregroundColor] = codeFg
                 }

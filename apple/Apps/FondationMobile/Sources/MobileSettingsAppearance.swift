@@ -22,16 +22,21 @@ struct MobileAppearanceSettings: View {
     @AppStorage(MobilePref.usageShowUsed.key) private var showUsed = false
     /// Read by the diff panel (DiffInspectorView), shared with the Mac setting.
     @AppStorage(SharedPrefs.wordWrap) private var wordWrap = SharedPrefs.wordWrapDefault
+    // Read at the root (MobileTextStyle.swift): the app's text, the replies and their code.
+    @AppStorage(MobilePref.font.key) private var font = "system"
+    @AppStorage(MobilePref.monoFont.key) private var monoFont = "system"
+    @AppStorage(MobilePref.renderMath.key) private var renderMath = true
+    @AppStorage(MobilePref.codeCustomSize.key) private var codeCustom = false
+    @AppStorage(MobilePref.codeFontSize.key) private var codeSize = MobilePref.defaultCodeFontSize
+    /// Read by the thread timeline (TimelineBlock.cached, MobileToolCalls).
+    @AppStorage(MobilePref.toolCalls.key) private var toolCalls = MobileToolCalls.defaultValue
     @UIModeSetting private var uiMode
 
     /// Palettes d'accent : source unique `AccentPalette.all` (FondationKit), la même que sur le Mac.
     /// Les anciens identifiants (fondation, chat, grove, ocean, ember, iris) restent valides par alias.
     static let themes: [AccentPalette] = AccentPalette.all
 
-    // Hidden until the app can apply them (values kept in UserDefaults): Font and Monospace font (not bundled),
-    // Render math (formulas show as TeX text), Code font size (code blocks keep their size), and Tool
-    // calls in chat (the timeline has no tool-call filter). Word break now drives the diff panel's
-    // wrapping (SharedPrefs.wordWrap).
+    // Word break drives the diff panel's wrapping and the code blocks of replies (SharedPrefs.wordWrap).
     var body: some View {
         MSPage(spacing: 21) {
             MobileThemePicker(store: store)
@@ -67,6 +72,17 @@ struct MobileAppearanceSettings: View {
                 MSSeparator()
                 MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
                             step: 1, valueLabel: "\(Int(baseFontSize)) pt")
+                if uiMode == .advanced {
+                    MSSeparator(icon: true)
+                    MSMenuRow(icon: "textformat", label: "Font", options: MobilePref.fonts.map { ($0.id, $0.label, $0.detail) },
+                              selection: $font)
+                    MSSeparator(icon: true)
+                    MSMenuRow(icon: "chevron.left.forwardslash.chevron.right", label: "Monospace font",
+                              options: MobilePref.monoFonts.map { ($0.id, $0.label, $0.detail) }, selection: $monoFont)
+                    MSSwitch(icon: "x.squareroot", label: "Render math",
+                             hint: "Show TeX formulas in replies, such as $x^2$ or \\[x^2\\], as math symbols.",
+                             isOn: $renderMath, separated: true)
+                }
             }
             if uiMode == .advanced {
                 MSSection("Terminal", footer: "Pinch the terminal to change it there too.") {
@@ -76,8 +92,23 @@ struct MobileAppearanceSettings: View {
                                 range: MobileTerminalPrefs.minSize...MobileTerminalPrefs.maxSize, step: MobileTerminalPrefs.step,
                                 valueLabel: String(format: "%.1f pt", terminalSize))
                 }
-                MSSection("Diffs") {
-                    MSSwitch(icon: "text.word.spacing", label: "Word break", hint: "Wrap long lines in diffs by default.", isOn: $wordWrap)
+                MSSection("Code & Diffs", footer: "Code blocks in replies and diffs.") {
+                    MSCodePreview(lines: ["function formatUser(user) {", "  return user.name.trim();", "}"],
+                                  size: codeCustom ? codeSize : MobilePref.defaultCodeFontSize, numbered: true)
+                    MSSeparator()
+                    MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Custom font size",
+                             hint: "Off, code follows Text size.", isOn: $codeCustom)
+                    if codeCustom {
+                        MSSeparator(icon: true)
+                        MSSliderRow(icon: "textformat.size", label: "Font size", value: $codeSize,
+                                    range: MobilePref.codeFontSizeRange, step: 1, valueLabel: "\(Int(codeSize)) pt")
+                    }
+                    MSSwitch(icon: "text.word.spacing", label: "Word break", hint: "Wrap long lines in diffs by default.",
+                             isOn: $wordWrap, separated: true)
+                }
+                MSSection("Tool calls in chat", footer: "Approvals, questions and errors always show.",
+                          info: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
+                    MSChoiceGroup(options: MobileToolCalls.options.map { ($0.id, $0.label, nil) }, selection: toolCalls) { toolCalls = $0 }
                 }
                 MSSection {
                     MSSwitch(icon: "chart.bar", label: "Show usage consumed", hint: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)

@@ -87,6 +87,7 @@ struct FondationMobileApp: App {
             .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
             .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
             .environment(\.timelineReplyScale, CGFloat(MobilePref.replyScale(baseFontSize: baseFontSize)))
+            .mobileTextStyle() // Font, Monospace font, Code font size, Render math (MobileTextStyle.swift)
             // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
             .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
                 AnyView(MobileProviderLogo(provider: driver, size: size))

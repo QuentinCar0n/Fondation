@@ -39,17 +39,20 @@ enum TimelineBlock: Identifiable {
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
         /// (LinkRequest "Declined", approval decision) changes it without touching the last item.
         let maxUpdated: Int64
+        /// Settings > Appearance > Tool calls in chat (`MobilePref.toolCalls`).
+        let toolCalls: String
     }
 
     @MainActor
     static func cached(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
         let key = MemoKey(count: items.count, firstId: items.first?.id, lastId: items.last?.id,
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
-                          running: workingRunId, hideRunning: TimelinePlanRows.hidesRunningWork, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) })
+                          running: workingRunId, hideRunning: TimelinePlanRows.hidesRunningWork, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
+                          toolCalls: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key) ?? MobileToolCalls.defaultValue)
         if key == memoKey { return memoValue }
         // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
-        // nothing changes in a thread without them.
-        let folded = BotProactiveTimeline.fold(items)
+        // nothing changes in a thread without them. Then the tool calls the setting hides leave.
+        let folded = BotProactiveTimeline.fold(MobileToolCalls.visible(items, stored: key.toolCalls, workingRunId: workingRunId))
         let v = build(folded.items, workingRunId: workingRunId, hideRunning: key.hideRunning)
         memoKey = key
         memoValue = v

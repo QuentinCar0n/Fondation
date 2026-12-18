@@ -13,6 +13,8 @@ struct MarkdownBlockParser {
     private var topNumber = 0, nestedNumber = 0
     private var quote: [String] = [], quoteNested = false
     private var math: [String]? = nil
+    /// Closing delimiter of the open math block: `$$` or `\]`.
+    private var mathClose = "$$"
     private var code: [String]? = nil
     private var codeLang = ""
     private var table: [String] = []
@@ -68,19 +70,20 @@ struct MarkdownBlockParser {
             return
         }
         if code != nil { code!.append(raw); return }
-        // [threads-A] Bloc mathématique `$$ … $$` (une ligne ou plusieurs).
+        // [threads-A] Bloc mathématique `$$ … $$` ou `\[ … \]` (une ligne ou plusieurs).
         if math != nil {
-            if line.hasSuffix("$$") {
+            if line.hasSuffix(mathClose) {
                 let last = String(line.dropLast(2)).trimmingCharacters(in: .whitespaces)
                 if !last.isEmpty { math!.append(last) }
                 blocks.append(.math(math!.joined(separator: " "))); math = nil
             } else { math!.append(line) }
             return
         }
-        if line.hasPrefix("$$") {
+        if line.hasPrefix("$$") || line.hasPrefix("\\[") {
             flushPara(); flushLists(); flushTable()
+            mathClose = line.hasPrefix("$$") ? "$$" : "\\]"
             let rest = String(line.dropFirst(2))
-            if rest.hasSuffix("$$"), rest.count >= 2 {
+            if rest.hasSuffix(mathClose), rest.count >= 2 {
                 blocks.append(.math(String(rest.dropLast(2)).trimmingCharacters(in: .whitespaces)))
             } else {
                 math = rest.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [rest.trimmingCharacters(in: .whitespaces)]

@@ -104,7 +104,7 @@ fn threads(
 ) -> Result<std::collections::HashMap<String, ThreadSummary>, ApiError> {
     rt.store
         .load_orchestrator_state()
-        .map(|s| s.threads.into_iter().collect())
+        .map(|s| s.threads.clone())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 

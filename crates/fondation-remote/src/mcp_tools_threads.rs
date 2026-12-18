@@ -99,7 +99,7 @@ fn caller_arg(args: &Value) -> Option<&str> {
     )
 }
 
-fn load_state(rt: &FondationRuntime) -> Result<OrchestratorState, String> {
+fn load_state(rt: &FondationRuntime) -> Result<Arc<OrchestratorState>, String> {
     rt.store
         .load_orchestrator_state()
         .map_err(|e| e.to_string())
@@ -358,7 +358,7 @@ async fn background_wait(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Val
     let timeout = wait_timeout(args);
     let any = str_arg(args, &["wait_for", "mode"]) == Some("any");
     let started = Instant::now();
-    let ids = wait_targets(&load_state(rt)?, args)?;
+    let ids = wait_targets(&*load_state(rt)?, args)?;
     let (state, status) = loop {
         let state = load_state(rt)?;
         let runs: Vec<&RunState> = ids

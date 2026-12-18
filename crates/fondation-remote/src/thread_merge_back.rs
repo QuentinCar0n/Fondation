@@ -103,7 +103,9 @@ pub fn run_transcript(items: &[TurnItem], run_id: &str) -> Option<String> {
     Some(body)
 }
 
-fn threads(rt: &FondationRuntime) -> Result<fondation_orchestrator::OrchestratorState, ApiError> {
+fn threads(
+    rt: &FondationRuntime,
+) -> Result<Arc<fondation_orchestrator::OrchestratorState>, ApiError> {
     rt.store
         .load_orchestrator_state()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))

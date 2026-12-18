@@ -182,7 +182,7 @@ impl FondationStore {
 /// thread's queue and its `queued_turns` are read back from SQLite; on any read error the cache
 /// is dropped and rebuilt on the next load.
 pub(crate) fn refresh_queue_cache(
-    cache: &mut Option<OrchestratorState>,
+    cache: &mut Option<Arc<OrchestratorState>>,
     conn: &Connection,
     thread_id: &str,
 ) {
@@ -206,6 +206,7 @@ pub(crate) fn refresh_queue_cache(
     };
     match read() {
         Ok((queued, thread)) => {
+            let st = Arc::make_mut(st);
             if queued.is_empty() {
                 st.queued_turns.remove(thread_id);
             } else {

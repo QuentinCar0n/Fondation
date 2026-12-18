@@ -2102,6 +2102,9 @@ pub struct DiagnosticsReport {
     pub open_terminals: usize,
     pub active_schedules: usize,
     pub uptime_secs: u64,
+    /// Stored rows the daemon skipped because it could not decode them (0 when healthy).
+    #[serde(default)]
+    pub undecodable_rows: u64,
 }
 
 // ── Diff & Terminal Grid Types ──

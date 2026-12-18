@@ -23,7 +23,6 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
     public let idleRssKb: UInt64
     public let routes: [String]
     public let tailscaleIp: String?
-    public let quicPort: UInt16?
     /// Fonctions optionnelles annoncées par le démon (T3 `environment.capabilities`), ex. "triage".
     public var capabilities: [String]? = nil
     /// Extensions installées, chacune avec sa version. Absent chez un démon plus ancien.
@@ -39,7 +38,6 @@ public struct EnvironmentDescriptor: Codable, Sendable, Equatable {
         case idleRssKb = "idle_rss_kb"
         case routes
         case tailscaleIp = "tailscale_ip"
-        case quicPort = "quic_port"
     }
 
     public var rssMegabytes: String {
@@ -953,8 +951,6 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     public var translucentSidebar: Bool
     public var defaultProviderInstanceId: String
     public var defaultRuntimeMode: String
-    public var enableQuicTransport: Bool
-    public var quicPort: UInt16
 
     enum CodingKeys: String, CodingKey {
         case keepAwakeWhileWorking = "keep_awake_while_working"
@@ -968,8 +964,6 @@ public struct ServerSettings: Codable, Sendable, Equatable {
         case translucentSidebar = "translucent_sidebar"
         case defaultProviderInstanceId = "default_provider_instance_id"
         case defaultRuntimeMode = "default_runtime_mode"
-        case enableQuicTransport = "enable_quic_transport"
-        case quicPort = "quic_port"
     }
 }
 

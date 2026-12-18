@@ -28,7 +28,7 @@ It works with Claude Code, Codex, and any ACP agent such as OpenCode or Gemini. 
 - **Every agent in one place.** Claude Code (resume, thinking and tools), the Codex app server and the ACP registry. Sub-agents, workflows, plans to approve, queued turns, rollback to checkpoints and hand-off between providers.
 - **Native apps.** SwiftUI on macOS (multi-window, command palette, diff, files, terminal, pull requests, browser and simulator surfaces) and on iOS and iPadOS (one-tap approvals, QR pairing).
 - **Remote ready.** One app drives several daemons: your laptop, a desktop at home or a server on your tailnet. Pairing links carry exactly the permissions you choose.
-- **Local first.** WebSocket push and QUIC. Everything stays on your machines, no account required, nothing sent to a Fondation server.
+- **Local first.** WebSocket push over your network. Everything stays on your machines, no account required. Fondation Connect is optional: it relays an end-to-end encrypted link when you are away.
 - **Agent tools over MCP.** 16 toolkits (threads, projects, worktrees, pull requests, issues, previews, devices, workflows and more) exposed to the agents through `/mcp`.
 - **Signed updates.** The macOS app updates with Sparkle and `fondationd` with `fondationd update`. Both check an Ed25519 signature and a SHA-256 checksum.
 
@@ -71,7 +71,7 @@ Fondation needs one agent that is installed and signed in. For example, install 
 
 ```
             macOS app (SwiftUI)        iOS / iPadOS app (SwiftUI)        CLI
-                   |  HTTP + WebSocket (JSON / binary), QUIC               |
+                   |  HTTP + WebSocket (JSON / binary)                     |
                    +--------------------------+----------------------------+
                                               |
                                    fondationd (Rust, tokio + axum)
@@ -88,7 +88,7 @@ Fondation needs one agent that is installed and signed in. For example, install 
 | `crates/fondation-store` | SQLite event store, settings, search |
 | `crates/fondation-providers` | Agent adapters |
 | `crates/fondation-git`, `fondation-pty`, `fondation-mcp`, `fondation-browser` | Git, terminals, MCP toolkits, browser previews |
-| `crates/fondation-remote` | HTTP, WebSocket, QUIC server and runtime |
+| `crates/fondation-remote` | HTTP and WebSocket server, Fondation Connect and runtime |
 | `crates/fondation-update` | Signed release manifests, GitHub Releases channels, atomic self-update |
 | `apple/Packages/FondationKit` | Shared Swift client, models and views |
 | `apple/Apps/FondationMac`, `apple/Apps/FondationMobile` | macOS and iOS apps (XcodeGen) |

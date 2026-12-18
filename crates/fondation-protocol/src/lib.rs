@@ -409,10 +409,6 @@ pub struct ServerSettings {
     pub default_provider_instance_id: String,
     #[serde(default)]
     pub default_runtime_mode: RuntimeMode,
-    #[serde(default)]
-    pub enable_quic_transport: bool,
-    #[serde(default = "default_quic_port")]
-    pub quic_port: u16,
     /// T3 `settings.enablePreviewTunnel`: clients may open this machine's localhost pages
     /// (Local preview). Off: they only show "<env> doesn't share its localhost".
     #[serde(default = "default_true")]
@@ -434,9 +430,6 @@ fn default_theme() -> String {
 fn default_provider() -> String {
     "claude-default".into()
 }
-fn default_quic_port() -> u16 {
-    7434
-}
 
 impl Default for ServerSettings {
     fn default() -> Self {
@@ -452,8 +445,6 @@ impl Default for ServerSettings {
             translucent_sidebar: true,
             default_provider_instance_id: "claude-default".into(),
             default_runtime_mode: RuntimeMode::Auto,
-            enable_quic_transport: true,
-            quic_port: 7434,
             enable_preview_tunnel: true,
         }
     }

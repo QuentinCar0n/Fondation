@@ -206,7 +206,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .worktrees: ["Worktree location", "Start from remote", "Branch naming", "Branch prefix", "Delete merged worktrees", "Delete inactive worktrees"]
         case .environments: ["Computers", "Add computer", "Map", "List", "Add environment", "Machines"]
         case .connect: ["Fondation Connect", "Enable Fondation Connect", "Sign in", "Relay online", "Require approval for new Fondation Connect devices", "Fondation Connect devices", "Approve", "Revoke", "Machines waiting to join", "Add machine", "Registered servers", "Deregister", "Passkey", "GitHub", "Apple"]
-        case .sharing: ["Network access", "MCP URL", "Preview tunnel", "Authorized clients", "Create link", "Pairing", "QR"]
+        case .sharing: ["MCP URL", "Preview tunnel", "Authorized clients", "Create link", "Pairing", "QR"]
         case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
         case .about: ["Version", "Mobile app", "Paired devices", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
@@ -505,7 +505,7 @@ struct T3SettingsView: View {
         } message: {
             // T3 liste les réglages modifiés ; « New thread mode » quand le Workspace par défaut n'est plus « Current checkout ».
             let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New thread mode"] : [])
-            Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning, keep awake and network access for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
+            Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning and keep awake for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
         }
         .task {
             #if DEBUG
@@ -849,8 +849,7 @@ struct T3SettingsView: View {
     {"keep_awake_while_working":true,"stream_reasoning":true,"auto_capture_checkpoints":true,
      "require_device_approval":false,"worktree_cleanup_after_days":14,"preferred_editor":"cursor",
      "max_runtime_mode_ceiling":null,"theme":"system","translucent_sidebar":true,
-     "default_provider_instance_id":"claude-default","default_runtime_mode":"auto",
-     "enable_quic_transport":true,"quic_port":7434}
+     "default_provider_instance_id":"claude-default","default_runtime_mode":"auto"}
     """
 }
 

@@ -345,8 +345,12 @@ struct MarkdownTableBlock: View {
             #endif
             .accessibilityElement(children: .contain)
             .accessibilityChildren {
-                ForEach(Array(MarkdownBlocksView.tableRowLabels(header: header, rows: rows).enumerated()), id: \.offset) { _, label in
-                    Text(label)
+                // Stacked rows that keep their full text: one line each, laid out in the table's
+                // width, read as clipped text (XCUITest audit, E2E G3).
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(MarkdownBlocksView.tableRowLabels(header: header, rows: rows).enumerated()), id: \.offset) { _, label in
+                        Text(label).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
     }

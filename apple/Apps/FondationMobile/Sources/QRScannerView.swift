@@ -35,6 +35,7 @@ struct QRScannerSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("fd.pair.manualField") // E2E contract
                     Button("Appairer maintenant") {
                         onScanned(manualURI)
                         dismiss()
@@ -42,6 +43,7 @@ struct QRScannerSheet: View {
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
                     .disabled(!manualURI.hasPrefix("fondation://pair?"))
+                    .accessibilityIdentifier("fd.pair.manualSubmit") // E2E contract
                 }
                 .padding(.horizontal)
 

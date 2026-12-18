@@ -274,6 +274,7 @@ struct MobileThreadB1NoProjectsCard: View {
                     .padding(.horizontal, 20).frame(height: 44).background(T3M.fg, in: Capsule())
             }
             .buttonStyle(.plain).padding(.top, 4)
+            .accessibilityIdentifier("fd.empty.addProject") // E2E contract
             if canStartScratch {
                 Button(action: onScratch) {
                     Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)

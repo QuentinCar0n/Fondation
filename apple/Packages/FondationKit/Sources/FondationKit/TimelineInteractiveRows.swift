@@ -134,6 +134,7 @@ public struct TimelineApprovalRow: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Approval needed")
+        .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
     }
 
     private var botResolvedRow: some View {
@@ -150,6 +151,17 @@ public struct TimelineApprovalRow: View {
         .padding(.leading, 26)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .e2eMarker("fd.approval.decision", value: decisionValue)
+    }
+
+    /// E2E bench (scripts/e2e-user/CONTRACT.md): the daemon's decision string.
+    private var decisionValue: String {
+        switch item.kind.decision {
+        case .approveOnce: "approve_once"
+        case .approveSession: "approve_session"
+        case .deny: "decline"
+        case nil: ""
+        }
     }
 
     private var detail: String { item.kind.command ?? item.kind.title ?? kindLabel.label }
@@ -213,6 +225,7 @@ public struct TimelineApprovalRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(k.label)
+        .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
     }
 
     private var resolvedRow: some View {
@@ -233,6 +246,7 @@ public struct TimelineApprovalRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .e2eMarker("fd.approval.decision", value: decisionValue)
     }
 }
 
@@ -267,6 +281,7 @@ public struct TimelineApprovalActions: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("fd.approval.decline")
             Button { respond("once", nil) } label: {
                 Text("Approve").font(.system(size: 12, weight: .medium))
                     .padding(.horizontal, 10).frame(height: 26)
@@ -276,6 +291,7 @@ public struct TimelineApprovalActions: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("fd.approval.approve")
             Menu {
                 Button("Cancel") { respond("deny", "Cancelled by the user") }
                 Button("Always allow this session") { respond("session", nil) }

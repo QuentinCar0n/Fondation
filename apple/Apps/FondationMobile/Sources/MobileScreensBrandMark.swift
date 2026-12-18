@@ -117,9 +117,12 @@ struct MobileNewChatHero: View {
     var body: some View {
         VStack(spacing: keyboardUp ? 8 : 14) {
             // Marque actuelle (wordmark deux tons), petite comme le logo de Claude, qui respire.
-            FondationWordmark(size: 22)
+            MobileWordmarkImage(size: 22)
                 .scaleEffect(keyboardUp ? 0.8 : (breathe ? 1.02 : 0.99))
                 .frame(height: keyboardUp ? 22 : 30)
+                // Decoration: the greeting below is the screen's text. Exposed, the breathing scale drew
+                // the name past its element, which the XCUITest audit reports as clipped text (E2E G3).
+                .accessibilityHidden(true)
             Text(greeting)
                 .font(.scaled(keyboardUp ? 22 : 27, weight: .regular, design: .serif))
                 .kerning(-0.4)
@@ -132,6 +135,11 @@ struct MobileNewChatHero: View {
                 .accessibilityAddTraits(.isHeader)
         }
         .background { glow }
+        // One element, the greeting: the breathing wordmark stayed in the tree now and then even
+        // hidden (decorative), and the XCUITest audit read it as clipped text (E2E G3).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(greeting)
+        .accessibilityAddTraits(.isHeader)
         // Optical centre: a touch above the geometric middle of the free space.
         .padding(.bottom, keyboardUp ? 0 : 28)
         .opacity(appeared || still ? 1 : 0)
@@ -265,5 +273,35 @@ enum MobileProjectMenuIcon {
         let k = min(r.width / s.width, r.height / s.height)
         let w = s.width * k, h = s.height * k
         return CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
+    }
+}
+
+/// The wordmark drawn once as a decorative image. As live text under the breathing scale, XCUITest
+/// kept exposing it (even hidden, even inside an ignored element) and its audit read it as clipped
+/// text (E2E G3). An image has no text to clip; the look is the same.
+struct MobileWordmarkImage: View {
+    let size: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if let cg = Self.image(size: size, scheme: scheme, scale: displayScale) {
+            Image(decorative: cg, scale: displayScale)
+        } else {
+            FondationWordmark(size: size, decorative: true)
+        }
+    }
+
+    @MainActor private static var cache: [String: CGImage] = [:]
+
+    @MainActor private static func image(size: CGFloat, scheme: ColorScheme, scale: CGFloat) -> CGImage? {
+        // The accent follows the active theme: part of the key, so a theme change redraws.
+        let key = "\(size)-\(scheme)-\(scale)-\(T3.accent(scheme))-\(T3.textStrong(scheme))"
+        if let hit = cache[key] { return hit }
+        let renderer = ImageRenderer(content: FondationWordmark(size: size).environment(\.colorScheme, scheme))
+        renderer.scale = scale
+        guard let cg = renderer.cgImage else { return nil }
+        cache[key] = cg
+        return cg
     }
 }

@@ -1,0 +1,491 @@
+import Foundation
+import Network
+import XCTest
+
+// E2E user bench, iOS command server (scripts/e2e-user/CONTRACT.md, section 2).
+//
+// `CommandServer/testCommandServer` launches the app, then serves HTTP/1.1 on
+// 127.0.0.1:${E2E_COMMAND_PORT:-47931} (the simulator shares the Mac's loopback):
+//   GET  /health -> {"ok":true}
+//   POST /cmd    -> one JSON command, answer {"ok":bool,"ms":int,"value":...,"error":"..."}
+// The network side runs on its own queue and only parses requests; every command runs on the
+// main thread, in arrival order, from the test method's loop (XCUITest APIs are main-thread only).
+
+// MARK: - Queue between the listener and the test method
+
+/// One parsed `/cmd` request and the way to answer it.
+struct PendingCommand: Sendable {
+    let body: Data
+    let reply: @Sendable (Data) -> Void
+}
+
+/// Commands waiting for the main thread. Filled by the listener queue, drained by the test loop.
+final class CommandInbox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [PendingCommand] = []
+
+    func push(_ c: PendingCommand) {
+        lock.lock(); items.append(c); lock.unlock()
+    }
+
+    func popAll() -> [PendingCommand] {
+        lock.lock(); defer { lock.unlock() }
+        let out = items
+        items.removeAll()
+        return out
+    }
+}
+
+// MARK: - HTTP/1.1 server (Network.framework)
+
+/// Minimal HTTP server: one request per connection (`Connection: close`), Content-Length bodies.
+final class CommandHTTPServer: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "e2e.command-server")
+    private let inbox: CommandInbox
+    private var listener: NWListener?
+    /// Set once the listener is ready (or failed), read from the main thread.
+    private let stateLock = NSLock()
+    private var _ready = false
+    private var _failure: String?
+
+    init(inbox: CommandInbox) { self.inbox = inbox }
+
+    var ready: Bool { stateLock.lock(); defer { stateLock.unlock() }; return _ready }
+    var failure: String? { stateLock.lock(); defer { stateLock.unlock() }; return _failure }
+
+    func start(port: UInt16) throws {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        let l = try NWListener(using: params)
+        l.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.stateLock.lock(); self._ready = true; self.stateLock.unlock()
+            case .failed(let e):
+                self.stateLock.lock(); self._failure = "\(e)"; self.stateLock.unlock()
+            default: break
+            }
+        }
+        l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        l.start(queue: queue)
+        listener = l
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private func accept(_ conn: NWConnection) {
+        conn.start(queue: queue)
+        receive(conn, buffer: Data())
+    }
+
+    private func receive(_ conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            var buf = buffer
+            if let data { buf.append(data) }
+            if let req = Self.parse(buf) {
+                self.handle(req, conn: conn)
+            } else if isComplete || error != nil {
+                conn.cancel()
+            } else {
+                self.receive(conn, buffer: buf)
+            }
+        }
+    }
+
+    struct Request { let method: String; let path: String; let body: Data }
+
+    /// A full request (headers and Content-Length body), or nil when more bytes are needed.
+    static func parse(_ buf: Data) -> Request? {
+        let sep = Data("\r\n\r\n".utf8)
+        guard let r = buf.range(of: sep) else { return nil }
+        let head = String(decoding: buf[buf.startIndex..<r.lowerBound], as: UTF8.self)
+        let lines = head.components(separatedBy: "\r\n")
+        let first = lines.first?.split(separator: " ").map(String.init) ?? []
+        guard first.count >= 2 else { return Request(method: "", path: "", body: Data()) }
+        var length = 0
+        for line in lines.dropFirst() {
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, parts[0].lowercased() == "content-length" { length = Int(parts[1]) ?? 0 }
+        }
+        let bodyStart = r.upperBound
+        guard buf.count - (bodyStart - buf.startIndex) >= length else { return nil }
+        let body = buf[bodyStart..<(bodyStart + length)]
+        let path = first[1].split(separator: "?").first.map(String.init) ?? first[1]
+        return Request(method: first[0].uppercased(), path: path, body: Data(body))
+    }
+
+    private func handle(_ req: Request, conn: NWConnection) {
+        let reply: @Sendable (Data) -> Void = { body in Self.send(conn, status: "200 OK", body: body) }
+        switch (req.method, req.path) {
+        case ("GET", "/health"):
+            reply(Data(#"{"ok":true}"#.utf8))
+        case ("POST", "/cmd"):
+            inbox.push(PendingCommand(body: req.body, reply: reply))
+        default:
+            Self.send(conn, status: "404 Not Found", body: Data(#"{"ok":false,"error":"not found"}"#.utf8))
+        }
+    }
+
+    static func send(_ conn: NWConnection, status: String, body: Data) {
+        var head = "HTTP/1.1 \(status)\r\n"
+        head += "Content-Type: application/json\r\n"
+        head += "Content-Length: \(body.count)\r\n"
+        head += "Connection: close\r\n\r\n"
+        var out = Data(head.utf8)
+        out.append(body)
+        conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+    }
+}
+
+// MARK: - Test
+
+final class CommandServer: XCTestCase {
+    private enum CommandError: Error { case failed(String) }
+    /// `audit` found issues: the answer carries them in `value`.
+    private struct AuditFailure: Error, @unchecked Sendable { let issues: [[String: Any]] }
+
+    private static func auditTypeName(_ t: XCUIAccessibilityAuditType) -> String {
+        let names: [(XCUIAccessibilityAuditType, String)] = [
+            (.contrast, "contrast"), (.elementDetection, "elementDetection"), (.hitRegion, "hitRegion"),
+            (.sufficientElementDescription, "sufficientElementDescription"), (.dynamicType, "dynamicType"),
+            (.textClipped, "textClipped"), (.trait, "trait"),
+        ]
+        return names.first { t.contains($0.0) }?.1 ?? "rawValue:\(t.rawValue)"
+    }
+
+    @MainActor private var app: XCUIApplication!
+    @MainActor private var baseArguments: [String] = []
+    @MainActor private var baseEnvironment: [String: String] = [:]
+    @MainActor private var quitRequested = false
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = true
+    }
+
+    @MainActor
+    func testCommandServer() throws {
+        let env = ProcessInfo.processInfo.environment
+        let port = UInt16(env["E2E_COMMAND_PORT"] ?? "") ?? 47931
+        let session = TimeInterval(env["E2E_SESSION_SECONDS"] ?? "") ?? 3600
+
+        // First-run promos (widgets onboarding) cover the screen and are not under test here.
+        var args: [String] = ["-fondation.mobile.widgets.onboardingSeen", "YES", "-FONDATION_WHATS_NEW", "0"]
+        var appEnv: [String: String] = [:]
+        if let url = env["E2E_DAEMON_URL"], !url.isEmpty {
+            args += ["-FONDATION_DAEMON_URL", url]
+            appEnv["FONDATION_DAEMON_URL"] = url
+        }
+        if let file = env["E2E_DAEMON_TOKEN_FILE"], !file.isEmpty {
+            args += ["-FONDATION_DAEMON_TOKEN_FILE", file]
+            appEnv["FONDATION_DAEMON_TOKEN_FILE"] = file
+        }
+        if let raw = env["E2E_APP_ARGS"], let data = raw.data(using: .utf8),
+           let extra = try? JSONSerialization.jsonObject(with: data) as? [String] {
+            args += extra
+        }
+        baseArguments = args
+        baseEnvironment = appEnv
+
+        app = XCUIApplication()
+        app.launchArguments = args
+        app.launchEnvironment = appEnv
+        app.launch()
+
+        let inbox = CommandInbox()
+        let server = CommandHTTPServer(inbox: inbox)
+        try server.start(port: port)
+        defer { server.stop() }
+        print("e2e command server: 127.0.0.1:\(port), session \(Int(session)) s")
+
+        let deadline = Date().addingTimeInterval(session)
+        while !quitRequested && Date() < deadline {
+            if let f = server.failure {
+                print("e2e command server: listener failed: \(f)")
+                break
+            }
+            for c in inbox.popAll() {
+                c.reply(run(c.body))
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        print("e2e command server: stopped")
+    }
+
+    // MARK: Dispatch
+
+    /// Runs one command and returns the JSON answer. Errors are answers (`ok:false`), never test failures.
+    @MainActor
+    private func run(_ body: Data) -> Data {
+        let start = Date()
+        var ok = true
+        var value: Any = NSNull()
+        var error: String?
+        do {
+            guard let cmd = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let op = cmd["op"] as? String else { throw CommandError.failed("bad command: expected a JSON object with \"op\"") }
+            value = try execute(op, cmd)
+        } catch CommandError.failed(let msg) {
+            ok = false; error = msg
+        } catch let a as AuditFailure {
+            ok = false; value = a.issues; error = "\(a.issues.count) issues"
+        } catch let e {
+            ok = false; error = "\(e)"
+        }
+        var out: [String: Any] = ["ok": ok, "ms": Int(Date().timeIntervalSince(start) * 1000), "value": value]
+        if let error { out["error"] = error }
+        return (try? JSONSerialization.data(withJSONObject: out)) ?? Data(#"{"ok":false,"error":"encode"}"#.utf8)
+    }
+
+    @MainActor
+    private func execute(_ op: String, _ cmd: [String: Any]) throws -> Any {
+        let timeout = (cmd["timeout_ms"] as? Double).map { $0 / 1000 } ?? 5
+        switch op {
+        case "tap":
+            let (_, el) = try target(cmd)
+            // Never `isHittable` or `el.tap()`: on an element that vanishes meanwhile (a card resolved
+            // by the other device) they raise an XCTest failure that ends the whole session.
+            var snap: XCUIElementSnapshot?
+            // On screen and still: a frame read during an appear animation (a card sliding in) sent
+            // the tap beside the button. Two reads 120 ms apart must agree.
+            guard waitUntil(timeout, {
+                guard let first = Self.snapshot(el), Self.onScreen(first, self.app) else { snap = nil; return false }
+                Thread.sleep(forTimeInterval: 0.12)
+                guard let second = Self.snapshot(el), second.frame == first.frame else { snap = nil; return false }
+                snap = second
+                return true
+            }) else {
+                guard let s = snap ?? Self.snapshot(el) else { throw CommandError.failed("not found: \(describe(cmd))") }
+                // Exists but off screen or clipped: tap its centre anyway.
+                tapCentre(s.frame)
+                return "coordinate"
+            }
+            if let s = snap { tapCentre(s.frame) }
+            return NSNull()
+
+        case "type":
+            let (_, el) = try target(cmd)
+            let text = cmd["text"] as? String ?? ""
+            guard waitUntil(timeout, { el.exists }) else { throw CommandError.failed("not found: \(describe(cmd))") }
+            guard let typeSnap = Self.snapshot(el) else { throw CommandError.failed("not found: \(describe(cmd))") }
+            tapCentre(typeSnap.frame)
+            let typeTarget: XCUIElement = [.textField, .textView, .searchField, .secureTextField].contains(el.elementType) ? el : app
+            if cmd["clear"] as? Bool == true, let current = el.value as? String, !current.isEmpty,
+               current != el.placeholderValue {
+                typeTarget.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+            }
+            if !text.isEmpty { typeTarget.typeText(text) }
+            return NSNull()
+
+        case "key":
+            switch cmd["key"] as? String {
+            case "return": app.typeText(XCUIKeyboardKey.return.rawValue)
+            case "delete": app.typeText(XCUIKeyboardKey.delete.rawValue)
+            case let k: throw CommandError.failed("unknown key: \(k ?? "nil")")
+            }
+            return NSNull()
+
+        case "swipe":
+            var el: XCUIElement = app
+            if cmd["id"] != nil || cmd["label"] != nil {
+                let (_, found) = try target(cmd)
+                guard waitUntil(timeout, { found.exists }) else { throw CommandError.failed("not found: \(describe(cmd))") }
+                el = found
+            }
+            switch cmd["direction"] as? String {
+            case "up": el.swipeUp()
+            case "down": el.swipeDown()
+            case "left": el.swipeLeft()
+            case "right": el.swipeRight()
+            case let d: throw CommandError.failed("unknown direction: \(d ?? "nil")")
+            }
+            return NSNull()
+
+        case "wait":
+            let (_, el) = try target(cmd)
+            if cmd["gone"] as? Bool == true {
+                guard waitUntil(timeout, { !el.exists }) else { throw CommandError.failed("still present: \(describe(cmd))") }
+            } else {
+                guard waitUntil(timeout, { el.exists }) else { throw CommandError.failed("timeout: \(describe(cmd))") }
+            }
+            return NSNull()
+
+        case "query":
+            let (query, el) = try target(cmd)
+            guard el.exists, let snap = Self.snapshot(el) else {
+                return ["exists": false, "count": query.count, "hittable": false, "label": NSNull(), "value": NSNull(), "frame": NSNull()] as [String: Any]
+            }
+            let f = snap.frame
+            return [
+                "exists": true,
+                "count": query.count,
+                "hittable": Self.onScreen(snap, app),
+                "label": snap.label,
+                "value": stringValue(snap.value),
+                "frame": ["x": f.origin.x, "y": f.origin.y, "width": f.size.width, "height": f.size.height],
+            ] as [String: Any]
+
+        case "tree":
+            return app.debugDescription
+
+        case "screenshot":
+            let shot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = cmd["name"] as? String ?? "screenshot"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            return shot.pngRepresentation.base64EncodedString()
+
+        case "background":
+            XCUIDevice.shared.press(.home)
+            return NSNull()
+
+        case "foreground":
+            app.activate()
+            return NSNull()
+
+        case "terminate":
+            app.terminate()
+            return NSNull()
+
+        case "launch":
+            let extra = cmd["args"] as? [String] ?? []
+            let env = cmd["env"] as? [String: String] ?? [:]
+            app.terminate()
+            app.launchArguments = baseArguments + extra
+            app.launchEnvironment = baseEnvironment.merging(env) { _, new in new }
+            app.launch()
+            return NSNull()
+
+        case "openURL":
+            guard let raw = cmd["url"] as? String, let url = URL(string: raw) else { throw CommandError.failed("bad url") }
+            XCUIDevice.shared.system.open(url)
+            return NSNull()
+
+        case "quit":
+            quitRequested = true
+            return NSNull()
+
+        case "rotate":
+            // G5: device orientation ("portrait", "landscape", "landscapeRight", "upsideDown").
+            let o = cmd["orientation"] as? String ?? "portrait"
+            XCUIDevice.shared.orientation = switch o {
+            case "landscape", "landscapeLeft": .landscapeLeft
+            case "landscapeRight": .landscapeRight
+            case "upsideDown": .portraitUpsideDown
+            default: .portrait
+            }
+            return NSNull()
+
+        case "notification":
+            // C5: a local notification whose text contains `text`, on the Lock Screen or as a
+            // banner; tapping it opens the app on the thread.
+            let text = cmd["text"] as? String ?? ""
+            let timeout = (cmd["timeout_ms"] as? Double ?? 10_000) / 1000
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let match = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            if !match.waitForExistence(timeout: timeout) {
+                // Banner gone already: open Notification Center and look there.
+                let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
+                start.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+                guard match.waitForExistence(timeout: 3) else { throw CommandError.failed("no notification containing \(text)") }
+            }
+            match.tap()
+            _ = app.wait(for: .runningForeground, timeout: 5)
+            return NSNull()
+
+        case "audit":
+            // G3: accessibility audit of the current screen. Issues are collected (handler returns true,
+            // so none fails the test) and the answer is ok:false when there is at least one.
+            var issues: [[String: Any]] = []
+            try app.performAccessibilityAudit { issue in
+                let el = issue.element
+                let name = el.map { !$0.identifier.isEmpty ? $0.identifier : $0.label } ?? ""
+                issues.append(["type": Self.auditTypeName(issue.auditType), "element": name,
+                               "description": issue.compactDescription])
+                return true
+            }
+            if !issues.isEmpty { throw AuditFailure(issues: issues) }
+            return [[String: Any]]()
+
+        default:
+            throw CommandError.failed("unknown op: \(op)")
+        }
+    }
+
+    // MARK: Helpers
+
+    /// `id` (accessibility identifier) or `label`, and `index` (default 0).
+    @MainActor
+    private func target(_ cmd: [String: Any]) throws -> (XCUIElementQuery, XCUIElement) {
+        let all = app.descendants(matching: .any)
+        let query: XCUIElementQuery
+        if let id = cmd["id"] as? String {
+            // An id ending in "." is a prefix: "fd.sidebar.thread." counts every thread row.
+            query = id.hasSuffix(".") ? all.matching(NSPredicate(format: "identifier BEGINSWITH %@", id))
+                                      : all.matching(identifier: id)
+        } else if let label = cmd["label"] as? String {
+            // Visible text: a message's label holds the whole paragraph, so "contains".
+            query = all.matching(NSPredicate(format: "label == %@ OR label CONTAINS[c] %@", label, label))
+        } else {
+            throw CommandError.failed("missing id or label")
+        }
+        let index = cmd["index"] as? Int ?? 0
+        return (query, query.element(boundBy: index))
+    }
+
+    @MainActor
+    private func describe(_ cmd: [String: Any]) -> String {
+        if let id = cmd["id"] as? String { return "id=\(id)" }
+        if let label = cmd["label"] as? String { return "label=\(label)" }
+        return "?"
+    }
+
+    private func stringValue(_ v: Any?) -> Any {
+        switch v {
+        case nil: return NSNull()
+        case let s as String: return s
+        case let n as NSNumber: return n.stringValue
+        case let other?: return "\(other)"
+        }
+    }
+
+    /// Polls `condition` while pumping the main run loop, until it holds or `timeout` seconds pass.
+    /// The element's snapshot, or nil when it is gone: a thrown error, never an XCTest failure.
+    @MainActor
+    private static func snapshot(_ el: XCUIElement) -> XCUIElementSnapshot? {
+        guard el.exists else { return nil }
+        return try? el.snapshot()
+    }
+
+    /// Enabled, with a frame, and inside the app window.
+    @MainActor
+    private static func onScreen(_ s: XCUIElementSnapshot, _ app: XCUIApplication) -> Bool {
+        guard s.isEnabled, !s.frame.isEmpty, s.frame.width > 0, s.frame.height > 0 else { return false }
+        let window = (try? app.windows.firstMatch.snapshot().frame) ?? .infinite
+        return window.contains(CGPoint(x: s.frame.midX, y: s.frame.midY))
+    }
+
+    /// Taps a screen point from the app's origin, without resolving the element again.
+    @MainActor
+    private func tapCentre(_ frame: CGRect) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
+
+    @MainActor
+    private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while true {
+            if condition() { return true }
+            if Date() >= end { return false }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+    }
+}

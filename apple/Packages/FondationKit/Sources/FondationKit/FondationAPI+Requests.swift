@@ -51,7 +51,7 @@ public extension FondationStoreViewModel {
             if take { PreviewStreamRouter.open?(tab) }
             return
         }
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
     }
 
     /// [ios-threads] Réponse attendue d'une carte : nil si le démon l'accepte, sinon son message
@@ -74,7 +74,7 @@ public extension FondationStoreViewModel {
             await respond(to: action, threadId: tid)
             return nil
         }
-        await loadThread(tid, includeDiff: false)
+        await loadThread(tid, includeDiff: false, select: false)
         if (200..<300).contains(code) { return nil }
         return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }

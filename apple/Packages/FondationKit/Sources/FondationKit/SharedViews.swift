@@ -410,16 +410,23 @@ public struct TurnItemRow: View {
     private var sharedBody: some View {
         switch item.kind.type {
         case "user_message":
+            // E2E bench ids (scripts/e2e-user/CONTRACT.md): one element per message, value = item id.
             TimelineUserMessageRow(item: item, callbacks: callbacks)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.message.user", value: item.id)
 
         case "assistant_message":
             TimelineAssistantMessageRow(item: item, callbacks: callbacks)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.message.assistant", value: item.id)
 
         case "reasoning":
             TimelineReasoningRow(item: item, inProgress: item.runId == workingRunId && item.kind.durationMs == nil)
 
         case "proposed_plan":
             ProposedPlanCard(item: item, callbacks: callbacks)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("fd.plan.card")
 
         case "todo_list":
             // Calm plan card, the same on Mac and iOS (FondationTimelineStyle.swift).
@@ -739,6 +746,8 @@ public struct TurnItemRow: View {
         case "error":
             // Compact failure row, same on Mac and iOS (TimelineFailureRow.swift).
             TimelineFailureItemRow(item: item)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.error.card", value: item.kind.code ?? "")
 
         default:
             EmptyView()
@@ -1145,8 +1154,9 @@ private struct AssistantMessageActions: View {
                 // T3 iOS ThreadFeed.tsx : ReadAloudButton après Fork.
                 ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
                 if item.createdAtMs > 0 {
+                    // Secondary, not tertiary: 12 pt tertiary failed the contrast audit (E2E G3).
                     Text(date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 12)).foregroundStyle(.tertiary).padding(.leading, 6)
+                        .font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 6)
                 }
             }
             .padding(.leading, -8)

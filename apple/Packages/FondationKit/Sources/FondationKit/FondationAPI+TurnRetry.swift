@@ -25,7 +25,7 @@ public extension FondationStoreViewModel {
               let http = resp as? HTTPURLResponse else { return .refused }
         let outcome = Self.retryOutcome(status: http.statusCode)
         if outcome == .started {
-            if threadId == sideChatThreadId { await loadSideChat(threadId) } else { await loadThread(threadId, includeDiff: false) }
+            if threadId == sideChatThreadId { await loadSideChat(threadId) } else { await loadThread(threadId, includeDiff: false, select: false) }
         }
         return outcome
     }

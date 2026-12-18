@@ -396,7 +396,7 @@ struct MobileAddEnvironmentSheet: View {
                     Text(linkedLabel.map { "Create a pairing code on \($0), in its Settings → Sharing & access or with `fondationd pair`, and enter it here." }
                          ?? "For machines on your local network or tailnet. The machine keeps its own provider credentials.")
                         .font(.scaled(13)).foregroundStyle(T3M.muted)
-                    if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger)}
+                    if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger).accessibilityIdentifier("fd.pair.error") } // E2E contract
                     // [w4] T3 ConnectionsNewRouteScreen : sans compte, « Sign in to Fondation Connect » et sa promesse.
                     if !AccountStore.shared.isSignedIn {
                         VStack(spacing: 8) {

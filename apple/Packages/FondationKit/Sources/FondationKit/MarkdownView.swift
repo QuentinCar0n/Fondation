@@ -76,7 +76,7 @@ public struct MarkdownView: View {
         }
     }
 
-    static func parse(_ text: String) -> [Block] {
+    nonisolated static func parse(_ text: String) -> [Block] {
         var parser = MarkdownBlockParser()
         for raw in text.components(separatedBy: "\n") { parser.feed(raw) }
         return parser.finish()
@@ -236,9 +236,17 @@ public struct MarkdownView: View {
         // Le contenu est une vue `Equatable` (texte + taille) : quand le parent se redessine
         // (chrono d'un tour, token streamé ailleurs), SwiftUI ne réévalue plus les messages
         // inchangés.
-        return MarkdownBlocksView(source: source, fontSize: fontSize)
-            .equatable()
-            .environment(\.openURL, links.action)
+        return Group {
+            // A message of several hundred KB parsed and laid out on the main actor froze the app:
+            // it shows as plain text first, formatted on demand (parsed off the main actor).
+            if MarkdownLargeText.showsPlain(source) {
+                MarkdownLargeTextView(source: source, fontSize: fontSize)
+            } else {
+                MarkdownBlocksView(source: source, fontSize: fontSize)
+                    .equatable()
+            }
+        }
+        .environment(\.openURL, links.action)
     }
 }
 
@@ -549,11 +557,13 @@ struct MarkdownBlockView: View, Equatable {
             HStack(alignment: .top, spacing: 10) {
                 if nested { RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.18)).frame(width: 3) }
                 RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.25)).frame(width: 3)
-                    .accessibilityElement()
-                    .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
+                    .accessibilityHidden(true)
                 selectable(text, size: fontSize, muted: false)
                     .opacity(0.85)
             }
+            // The whole quote carries the name: a 3 pt bar of its own was too small a target (E2E G3).
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(nested ? "Nested blockquote" : "Blockquote")
             .fixedSize(horizontal: false, vertical: true)
         case .math(let tex):
             // [threads-A] T3 : formule lue « Math: {speech} » (source TeX).
@@ -653,7 +663,11 @@ struct MarkdownCodeBlock: View {
             HStack(spacing: 10) {
                 Text(language.isEmpty ? "text" : language)
                     .font(.system(size: 10.5, design: .monospaced))
+                    #if os(iOS)
+                    .foregroundStyle(.secondary) // tertiary failed the contrast audit at 10.5 pt (E2E G3)
+                    #else
                     .foregroundStyle(.tertiary)
+                    #endif
                 Spacer()
                 if let runInTerminal, MarkdownShellLanguage.isShell(language) {
                     Button { runInTerminal(code) } label: {
@@ -669,8 +683,10 @@ struct MarkdownCodeBlock: View {
                 } label: {
                     Image(systemName: wrap ? "text.alignleft" : "arrow.turn.down.left")
                         .font(.system(size: 11))
+                        .codeHeaderHitArea()
                 }
                 .buttonStyle(.plain)
+                .codeHeaderHitAreaLayout()
                 .foregroundStyle(.secondary)
                 .help(wrap ? "Disable line wrap" : "Wrap lines")
                 .accessibilityLabel(wrap ? "Disable line wrap" : "Wrap lines")
@@ -684,8 +700,10 @@ struct MarkdownCodeBlock: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 11))
+                        .codeHeaderHitArea()
                 }
                 .buttonStyle(.plain)
+                .codeHeaderHitAreaLayout()
                 .foregroundStyle(copied ? FondationPalette.doneGreen : Color.secondary)
                 .help(copied ? "Copied" : "Copy code")
                 .accessibilityLabel("Copy code")
@@ -722,5 +740,25 @@ struct MarkdownCodeBlock: View {
         .background(scheme == .dark ? Color(white: 0.06) : Color(white: 0.96))
         .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Color.primary.opacity(0.1), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+/// iOS: the small code header buttons get a 44 pt hit area (XCUITest audit, E2E G3) without
+/// changing the header's layout: the label is padded, the button takes the padding back.
+private extension View {
+    @ViewBuilder func codeHeaderHitArea() -> some View {
+        #if os(iOS)
+        self.padding(16).contentShape(Rectangle())
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder func codeHeaderHitAreaLayout() -> some View {
+        #if os(iOS)
+        self.padding(-16)
+        #else
+        self
+        #endif
     }
 }

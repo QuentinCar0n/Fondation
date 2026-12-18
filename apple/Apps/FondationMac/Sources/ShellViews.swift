@@ -16,7 +16,25 @@ struct ReconnectLine: View {
         StatusCapsule(tone: .progress, title: "\(machine) is reconnecting…", actionTitle: "Retry", action: onRetry)
             .help(detail ?? "")
             .accessibilityLabel("\(machine) is reconnecting")
+            .accessibilityIdentifier("fd.connection.banner")
             .frame(maxWidth: .infinity)
+    }
+}
+
+/// E2E bench (scripts/e2e-user/CONTRACT.md): run state of the open thread as an accessibility
+/// element with no pixels (the visible indicator only exists while a run works).
+struct E2EThreadStatusMarker: View {
+    let kind: String
+
+    var body: some View {
+        // A Text, not Color.clear: SwiftUI on macOS drops accessibilityValue on a shape (AXUnknown,
+        // no AXValue); a static text exposes its string as AXValue.
+        Text(kind)
+            .font(.system(size: 1))
+            .foregroundStyle(.clear)
+            .frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("fd.thread.status")
     }
 }
 
@@ -701,6 +719,7 @@ struct SidebarHealthFooter: View {
                     SidebarStatusAction(title: "Retry") { store.reconnect(to: store.baseURL) }
                 }
                 .help(store.lastError.map { "\($0). Click Retry." } ?? "The server does not answer")
+                .accessibilityIdentifier("fd.connection.banner")
             }
         case .memory:
             Menu {

@@ -124,8 +124,11 @@ struct MobileApprovalCard: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Approval needed")
+        let resolved = item.kind.decision != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            // Answered (here or on another device): the decision replaces the request header, and
+            // neither the "no longer available" notice nor the buttons apply any more.
+            Text(resolved ? BotApprovalText.decisionLabel(item.kind.decision) : "Approval needed")
                 .font(.system(size: 11, weight: .bold))
                 .textCase(.uppercase)
                 .tracking(1.1)
@@ -155,15 +158,17 @@ struct MobileApprovalCard: View {
                 BotApprovalPreview(path: path, target: item.kind.previewTarget, maxHeight: 260)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !live { MobileRequestGoneNotice() }
-            if let reqId = item.kind.requestId {
+            if !live && !resolved { MobileRequestGoneNotice() }
+            if !resolved, let reqId = item.kind.requestId {
                 VStack(spacing: 8) {
                     MT3Button(label: "Allow once", tone: .primary, disabled: responding || !live || !canOperate) { respond(reqId, "once") }
+                        .accessibilityIdentifier("fd.approval.approve") // E2E contract
                     MT3Button(label: "Allow session", tone: .secondary, disabled: responding || !live || !canOperate) { respond(reqId, "session") }
                     MT3Button(label: "Decline", tone: .danger, disabled: responding || !live || !canOperate) { respond(reqId, "deny") }
+                        .accessibilityIdentifier("fd.approval.decline") // E2E contract
                 }
             }
-            if !canOperate { // [threads-B2] T3 !canOperateThread
+            if !canOperate && !resolved { // [threads-B2] T3 !canOperateThread
                 Text("This connection cannot respond to approvals.")
                     .font(.system(size: 12))
                     .foregroundStyle(MT3.secondaryFg(scheme))
@@ -171,6 +176,20 @@ struct MobileApprovalCard: View {
         }
         .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
         .mt3Card()
+        // E2E contract (scripts/e2e-user/CONTRACT.md): pending card, or the resolved decision once answered.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(item.kind.decision == nil ? "fd.approval.card" : "fd.approval.decision")
+        .accessibilityValue(item.kind.decision == nil ? (item.kind.requestId ?? "") : Self.decisionValue(item.kind.decision))
+    }
+
+    /// E2E contract: the daemon's decision string.
+    static func decisionValue(_ d: ApprovalDecisionValue?) -> String {
+        switch d {
+        case .approveOnce: "approve_once"
+        case .approveSession: "approve_session"
+        case .deny: "decline"
+        case nil: ""
+        }
     }
 
     private func respond(_ reqId: String, _ mode: String) {
@@ -319,6 +338,9 @@ struct MobileUserInputCard: View {
         }
         .modifier(MT3RespondingUnlock(responding: $responding, requestId: item.kind.requestId, store: store))
         .mt3Card()
+        // E2E contract: pending question card.
+        .accessibilityElement(children: .contain)
+        .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
     }
 
     private func optionRow(_ opt: String) -> some View {
@@ -401,6 +423,8 @@ struct MobileProposedPlanCard: View {
             }
         }
         .mt3Card()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.plan.card") // E2E contract
         .padding(.bottom, 12)
         .alert("Save plan to workspace", isPresented: $prompting) {
             TextField("plan.md", text: $path)

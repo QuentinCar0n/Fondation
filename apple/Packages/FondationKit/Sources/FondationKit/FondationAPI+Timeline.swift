@@ -96,7 +96,7 @@ public extension FondationStoreViewModel {
                 totalItems: page.totalItems - min(page.totalItems, result?.removedItems ?? 0)
             )
         }
-        await loadThread(request.threadId, includeDiff: result?.reverted == true)
+        await loadThread(request.threadId, includeDiff: result?.reverted == true, select: false)
         return result
     }
 

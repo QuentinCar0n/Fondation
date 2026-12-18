@@ -159,7 +159,7 @@ extension FondationStoreViewModel {
     /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours.
     public func sendQueuedTurnNow(threadId: String, runId: String) async -> Bool {
         let ok = await queueCall(queueURL(threadId, "/\(runId)/send-now"), method: "POST")
-        if ok { await loadThread(threadId, includeDiff: false) }
+        if ok { await loadThread(threadId, includeDiff: false, select: false) }
         return ok
     }
 
@@ -173,7 +173,7 @@ extension FondationStoreViewModel {
             return text.isEmpty ? "Try again." : text
         }
         await refreshShell()
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
         return nil
     }
 }

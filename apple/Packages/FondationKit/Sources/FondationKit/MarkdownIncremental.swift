@@ -274,6 +274,11 @@ final class MarkdownStreamingParses {
 
     func removeAll() { parses.removeAll() }
 
+    /// Whether a parse of a streamed reply can finish `text` cheaply (the reply streamed here).
+    func covers(_ text: String) -> Bool {
+        parses.contains { $0.source == text || $0.extends(text) }
+    }
+
     /// Complete leading blocks of streaming `text` (`MarkdownIncrementalParse.stableCount`), 0 when unknown.
     func stableCount(for text: String) -> Int {
         parses.last { $0.source == text }?.stableCount ?? 0

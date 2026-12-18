@@ -27,6 +27,9 @@ struct MobileUserInputFormCard: View {
             collapsedBar
         } else {
             card
+                // E2E contract (scripts/e2e-user/CONTRACT.md): pending question card.
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
         }
     }
 

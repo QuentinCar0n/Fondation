@@ -97,8 +97,10 @@ struct MobileDraftContextRow: View {
             Text(title).font(.scaled(13, weight: .medium)).lineLimit(1).fixedSize()
             if chevron { Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold)) }
         }
-        .foregroundStyle(T3M.muted)
-        .padding(.horizontal, 8).frame(height: 30)
+        // fg at 70 % and a height that follows the text: muted nearly failed the contrast audit and
+        // the fixed 30 pt height clipped the scaled text (XCUITest audit, E2E G3).
+        .foregroundStyle(T3M.fg.opacity(0.7))
+        .padding(.horizontal, 8).frame(minHeight: 30)
         .contentShape(Rectangle())
     }
 }

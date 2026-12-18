@@ -326,6 +326,7 @@ struct NoProjectsHero: View {
                     .buttonStyle(.plain)
                     .onHover { hoverAdd = $0 }
                     .accessibilityLabel("Add project")
+                    .accessibilityIdentifier("fd.empty.addProject")
                     Button(action: onStartWithout) {
                         Label("Start without a project", systemImage: "square.dashed")
                             .font(.system(size: 14, weight: .medium))

@@ -18,6 +18,14 @@ struct MobilePendingTask: Codable, Identifiable, Equatable {
     var useWorktree: Bool?
     var baseBranch: String?
     var updatedAtMs: Int64
+    /// Kept across tries (D4): the same thread id and keys every time, so a create or a send whose
+    /// answer was lost is not run twice by the daemon (a new id per try made a new thread each time).
+    var threadId: String?
+    var createKey: String?
+    var runId: String?
+    var sendKey: String?
+    /// The thread exists on the host: only the message is left to send.
+    var created: Bool?
     var id: String { key }
 
     /// Première ligne non vide du texte (T3 pendingTask.title).
@@ -95,23 +103,72 @@ final class MobilePendingTasks {
         persist()
     }
 
-    /// Envoie la boîte d'envoi : chaque tâche crée son fil puis envoie le message ; un refus la garde.
-    func flush(store: FondationStoreViewModel) async {
-        guard store.isConnected, !flushing else { return }
+    /// The ids of a queued task, made once and saved before the first try.
+    private func ensureIds(_ key: String) -> MobilePendingTask? {
+        guard let i = tasks.firstIndex(where: { $0.key == key }) else { return nil }
+        if tasks[i].threadId == nil || tasks[i].createKey == nil || tasks[i].runId == nil || tasks[i].sendKey == nil {
+            tasks[i].threadId = tasks[i].threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"
+            tasks[i].createKey = tasks[i].createKey ?? MobileThreadOutbox.newIdempotencyKey()
+            tasks[i].runId = tasks[i].runId ?? MobileThreadOutbox.newRunId()
+            tasks[i].sendKey = tasks[i].sendKey ?? MobileThreadOutbox.newIdempotencyKey()
+            persist()
+        }
+        return tasks[i]
+    }
+
+    private func markCreated(_ key: String) {
+        guard let i = tasks.firstIndex(where: { $0.key == key }) else { return }
+        tasks[i].created = true
+        persist()
+    }
+
+    /// Envoie la boîte d'envoi : chaque tâche crée son fil puis envoie le message. A task leaves only
+    /// once its message got a 2xx (D4), or was refused for good (its text goes to the thread's
+    /// composer). Returns true when a task waits for another try (no answer, host busy).
+    @discardableResult
+    func flush(store: FondationStoreViewModel) async -> Bool {
+        guard store.isConnected, !flushing else { return false }
         let queued = tasks.filter { $0.kind == .queued }
-        guard !queued.isEmpty else { return }
+        guard !queued.isEmpty else { return false }
         flushing = true
         defer { flushing = false }
-        for task in queued {
-            guard let pid = task.projectId ?? store.shell?.projects.first?.id else { continue }
-            let tid = await store.createThread(projectId: pid, title: String(task.title.prefix(60)), provider: task.provider ?? "claude-default",
-                                               modelId: task.model, runtimeMode: task.runtimeMode ?? "auto",
-                                               useWorktree: task.useWorktree ?? false, baseBranch: task.baseBranch)
-            if store.createThreadFailure != nil || tid.isEmpty { continue }
-            await store.sendTurn(text: task.text, threadId: tid, runtimeMode: task.runtimeMode ?? "auto")
-            remove(task.key)
+        var waiting = false
+        for queuedTask in queued {
+            guard store.isConnected else { waiting = true; break }
+            guard let pid = queuedTask.projectId ?? store.shell?.projects.first?.id,
+                  let task = ensureIds(queuedTask.key), let tid = task.threadId else { continue } // deleted meanwhile
+            if task.created != true {
+                // In the background: sending the outbox never opens the new threads.
+                _ = await store.createThread(projectId: pid, title: String(task.title.prefix(60)), provider: task.provider ?? "claude-default",
+                                             modelId: task.model, runtimeMode: task.runtimeMode ?? "auto",
+                                             useWorktree: task.useWorktree ?? false, baseBranch: task.baseBranch,
+                                             threadId: tid, idempotencyKey: task.createKey, select: false)
+                switch OutboxSendOutcome.of(status: store.lastCreateThreadStatus) {
+                case .retryLater: waiting = true; continue
+                case .refused: continue // kept in the list ("Sends on reconnect"), the user can delete it
+                case .sent: markCreated(task.key)
+                }
+            }
+            await store.sendTurn(text: task.text, threadId: tid, runtimeMode: task.runtimeMode ?? "auto",
+                                 runId: task.runId, idempotencyKey: task.sendKey)
+            switch OutboxSendOutcome.of(status: store.lastSendTurnStatus) {
+            case .retryLater: waiting = true
+            case .refused:
+                MobileThreadOutbox.shared.rejected[tid] = (task.text, store.sendTurnFailure ?? "An error occurred.")
+                remove(task.key)
+            case .sent: remove(task.key)
+            }
         }
         await store.refreshShell()
+        return waiting
+    }
+
+    /// Flushes now, then every `MobileThreadOutbox.retryEvery` s while a task waits for another try (D10).
+    func keepFlushing(store: FondationStoreViewModel) async {
+        while !Task.isCancelled {
+            guard await flush(store: store) else { return }
+            try? await Task.sleep(for: .seconds(MobileThreadOutbox.retryEvery))
+        }
     }
 }
 

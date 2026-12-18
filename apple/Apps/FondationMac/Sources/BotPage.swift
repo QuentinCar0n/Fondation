@@ -217,8 +217,7 @@ struct MacBotApprovalItem: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
             .help("Go: Return. Not now: Esc.")
-            .accessibilityIdentifier("fd.approval.card")
-            .accessibilityValue(reqId)
+            .e2eMarker("fd.approval.card", value: reqId)
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 trace
@@ -256,8 +255,7 @@ struct MacBotApprovalItem: View {
         .font(.system(size: 12))
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("fd.approval.decision")
-        .accessibilityValue(decisionValue)
+        .e2eMarker("fd.approval.decision", value: decisionValue)
     }
 
     /// E2E bench (scripts/e2e-user/CONTRACT.md): the daemon's decision string.

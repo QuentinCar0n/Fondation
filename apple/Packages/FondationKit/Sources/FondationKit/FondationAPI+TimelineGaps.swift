@@ -69,7 +69,7 @@ public extension FondationStoreViewModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         _ = try? await session.data(for: req)
-        await loadThread(threadId, includeDiff: false)
+        await loadThread(threadId, includeDiff: false, select: false)
     }
 }
 

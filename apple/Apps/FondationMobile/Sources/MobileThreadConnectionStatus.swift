@@ -106,6 +106,9 @@ private struct MobileThreadConnectionStatusBody: View {
             }
             .animation(.spring(duration: 0.4, bounce: 0.12), value: stuck)
         }
+        // E2E contract (scripts/e2e-user/CONTRACT.md): reconnecting / offline banner.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.connection.banner")
     }
 
     private var machine: String { store.environmentLabel }

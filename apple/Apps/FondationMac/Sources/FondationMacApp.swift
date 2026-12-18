@@ -2423,6 +2423,7 @@ struct FondationMacRootView: View {
         return v
             .environment(\.colorScheme, scheme)
             .environment(\.appFonts, appFonts)
+            .environment(\.markdownTextStyle, appFonts.markdownStyle)
             .tint(T3.accent(scheme))
             .environment(\.timelineContext, TimelineContext(page: page))
             .environment(\.timelineBotApprovalItem, page == nil ? nil : botApprovalItem)

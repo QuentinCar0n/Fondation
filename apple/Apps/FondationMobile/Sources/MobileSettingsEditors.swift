@@ -7,108 +7,23 @@ import FondationKit
 
 // MARK: - Thread rows
 
-/// Disposition des éléments d'une ligne de thread, gardée sur l'appareil (JSON).
-struct MSRowLayoutModel: Codable, Equatable {
-    var top: [String]
-    var middle: [String]
-    var bottom: [String]
-    var hidden: [String]
-
-    static let standard = MSRowLayoutModel(top: ["projectIcon", "title", "time"], middle: [],
-                                           bottom: ["environment", "spacer-1", "pullRequest", "provider"],
-                                           hidden: ["projectName", "branch", "subagents", "issues"])
-
-    static let labels: [String: String] = [
-        "projectIcon": "Project icon", "title": "Thread title", "time": "Time and status", "environment": "Environment",
-        "pullRequest": "Pull request", "provider": "Provider", "projectName": "Project name", "branch": "Branch and worktree",
-        "subagents": "Running subagents", "issues": "Linked issues",
-    ]
-    static func label(_ id: String) -> String { id.hasPrefix("spacer") ? "Spacer" : (labels[id] ?? id) }
-
-    subscript(lane: String) -> [String] {
-        get { lane == "top" ? top : lane == "middle" ? middle : lane == "bottom" ? bottom : hidden }
-        set {
-            switch lane {
-            case "top": top = newValue
-            case "middle": middle = newValue
-            case "bottom": bottom = newValue
-            default: hidden = newValue
-            }
-        }
-    }
-
-    func lane(of id: String) -> String? { ["top", "middle", "bottom", "hidden"].first { self[$0].contains(id) } }
-
-    mutating func move(_ id: String, to lane: String, at index: Int? = nil) {
-        guard let from = self.lane(of: id) else { return }
-        self[from].removeAll { $0 == id }
-        // Les espaces ne vont pas dans Hidden : les y déposer les retire.
-        if lane == "hidden" && id.hasPrefix("spacer") { return }
-        var l = self[lane]
-        l.insert(id, at: min(index ?? l.count, l.count))
-        self[lane] = l
-    }
-
-    mutating func shift(_ id: String, by d: Int) {
-        guard let lane = lane(of: id), var l = Optional(self[lane]), let i = l.firstIndex(of: id), l.indices.contains(i + d) else { return }
-        l.swapAt(i, i + d)
-        self[lane] = l
-    }
-
-    /// Items the chat rows draw (MobileListRow, MobileChatRow) and that a switch can hide. The editor's
-    /// other items (environment, branch, project name, subagents, issues) and the lines they sit on have
-    /// no place in the real rows yet, so they are not offered.
-    static let rowItems: [(id: String, label: String)] = [
-        ("projectIcon", "Project icon"), ("time", "Time"), ("pullRequest", "Pull request"), ("provider", "Provider"),
-    ]
-
-    static func decode(_ raw: String) -> MSRowLayoutModel {
-        (try? JSONDecoder().decode(MSRowLayoutModel.self, from: Data(raw.utf8))) ?? .standard
-    }
-
-    func shows(_ id: String) -> Bool { !hidden.contains(id) }
-
-    /// Shows `id` back on its standard line, or hides it.
-    mutating func setShown(_ id: String, _ on: Bool) {
-        if on {
-            guard hidden.contains(id) else { return }
-            let lane = ["top", "middle", "bottom"].first { Self.standard[$0].contains(id) } ?? "bottom"
-            move(id, to: lane)
-        } else {
-            move(id, to: "hidden")
-        }
-    }
-
-    /// What the chat rows actually draw: the standard places, without the hidden items.
-    var effective: MSRowLayoutModel {
-        MSRowLayoutModel(top: ["projectIcon", "title", "time"].filter(shows), middle: [],
-                         bottom: ["spacer-1"] + ["pullRequest", "provider"].filter(shows),
-                         hidden: Self.labels.keys.filter { !["title"].contains($0) && !shows($0) }.sorted())
-    }
-
-    mutating func addSpacer() {
-        let n = (([top, middle, bottom].flatMap { $0 }.compactMap { Int($0.replacingOccurrences(of: "spacer-", with: "")) }).max() ?? 0) + 1
-        bottom.append("spacer-\(n)")
-    }
-}
-
 struct MobileThreadRowsSettings: View {
-    /// Read by the chat rows (MobileThreadRowShows): its hidden items are not drawn.
+    /// Read by the chat rows (MobileThreadRowLanes.swift).
     @AppStorage(MobilePref.threadRowLayout.key) private var layoutRaw = ""
+    @AppStorage(MobilePref.rowSameHeight.key) private var sameHeight = false
+    @AppStorage(MobilePref.providerStyle.key) private var providerStyle = "icon"
     @AppStorage(MobilePref.titleForm.key) private var titleForm = "truncate"
     @State private var seed = 0
+    @State private var several = false
 
-    private var layout: MSRowLayoutModel { MSRowLayoutModel.decode(layoutRaw) }
+    private var layout: ThreadRowLayout { MobileThreadRowShows.layout(layoutRaw) }
 
-    private func edit(_ f: (inout MSRowLayoutModel) -> Void) {
+    private func edit(_ f: (inout ThreadRowLayout) -> Void) {
         var l = layout
         f(&l)
-        layoutRaw = String(data: (try? JSONEncoder().encode(l)) ?? Data(), encoding: .utf8) ?? ""
+        layoutRaw = l.encoded
     }
 
-    // The drag-and-drop line editor, "Row height", "Icon and name" and the environment, branch,
-    // project name, subagents and issues items are hidden: the real rows have one fixed arrangement.
-    // Stored layouts are kept; only their hidden items apply.
     var body: some View {
         let l = layout
         MSPage(spacing: 21) {
@@ -121,45 +36,31 @@ struct MobileThreadRowsSettings: View {
                     }
                     .accessibilityLabel("Randomize")
                 }
+                Picker("Environments", selection: $several) {
+                    Text("One environment").tag(false)
+                    Text("Multiple environments").tag(true)
+                }
+                .pickerStyle(.segmented)
                 // Aperçu T3 : lignes posées sur le fond, sans carte.
                 VStack(spacing: 0) {
                     ForEach(Array(MSPreviewThread.samples(seed: seed).prefix(3).enumerated()), id: \.offset) { i, t in
                         if i > 0 { MSSeparator().padding(.leading, 14) }
-                        MSPreviewRow(thread: t, layout: l.effective, several: false, sameHeight: false, providerName: false,
+                        MSPreviewRow(thread: t, layout: l, several: several, sameHeight: sameHeight, providerName: providerStyle == "icon-name",
                                      titleLines: titleForm == "truncate" ? 1 : 2)
                     }
                 }
             }
-            MSSection("Show in rows", footer: "Project icon shows when chats are not grouped by project. A thread's status shows even with the time hidden.") {
-                ForEach(Array(MSRowLayoutModel.rowItems.enumerated()), id: \.element.id) { i, item in
-                    MSSwitch(label: item.label, isOn: Binding(get: { l.shows(item.id) }, set: { on in edit { $0.setShown(item.id, on) } }),
-                             separated: i > 0)
-                }
-            }
-            MSSection("Thread title") {
-                MSChoiceGroup(options: [("truncate", "One line", nil), ("wrap", "Wrap to two lines", nil)], selection: titleForm) { titleForm = $0 }
-            }
-            MSTextButton(label: "Reset to default", disabled: MSRowLayoutModel.rowItems.allSatisfy { l.shows($0.id) } && titleForm == "truncate",
+            MSThreadRowsEditor(layout: l, edit: edit, sameHeight: $sameHeight, providerStyle: $providerStyle, titleForm: $titleForm)
+            MSTextButton(label: "Reset to default", disabled: l == .standard && !sameHeight && providerStyle == "icon" && titleForm == "truncate",
                          fullWidth: true) {
-                edit { $0 = .standard }
+                layoutRaw = ""
+                sameHeight = false
+                providerStyle = "icon"
                 titleForm = "truncate"
             }
             .background(T3M.groupedCard, in: Capsule())
             W4SwipeActionsSection() // [w4] T3 « Swipe actions », lu par la liste des fils
         }
-    }
-}
-
-/// What the chat rows draw, from Settings > Thread rows. Decoded once per stored value.
-@MainActor
-enum MobileThreadRowShows {
-    private static var cache: (raw: String, layout: MSRowLayoutModel)?
-
-    static func layout(_ raw: String) -> MSRowLayoutModel {
-        if let c = cache, c.raw == raw { return c.layout }
-        let l = MSRowLayoutModel.decode(raw)
-        cache = (raw, l)
-        return l
     }
 }
 
@@ -486,7 +387,7 @@ struct MobileProjectOverview: View {
     private func loadRepos() async {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/projects/\(project.id)/repositories"))
         req.timeoutInterval = 15
-        if let (d, _) = try? await URLSession.shared.data(for: req), let list = try? JSONDecoder().decode([MSProjectRepo].self, from: d) { repos = list; reposLoaded = true }
+        if let (d, _) = try? await DaemonClient.shared.data(for: req), let list = try? JSONDecoder().decode([MSProjectRepo].self, from: d) { repos = list; reposLoaded = true }
         if let d = await store.fetchKV(trackedKey), let list = try? JSONDecoder().decode([String].self, from: d) { tracked = list }
     }
 

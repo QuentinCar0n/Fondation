@@ -19,6 +19,8 @@ public struct AppFonts: Hashable, Sendable {
     public var promptSize: CGFloat?
     public var terminalFamily = ""
     public var terminalSize: CGFloat?
+    /// "Render math" (Mac default on): TeX in replies drawn as Unicode math.
+    public var renderMath = true
 
     public init() {}
 
@@ -30,6 +32,7 @@ public struct AppFonts: Hashable, Sendable {
     public static let promptSizeKey = "pref.appearance.promptFontSize"
     public static let terminalFamilyKey = "pref.appearance.terminalFontFamily"
     public static let terminalSizeKey = "pref.appearance.terminalFontSize"
+    public static let renderMathKey = "pref.appearance.renderMath"
 
     /// The settings saved on this device.
     public static func load(_ d: UserDefaults = .standard) -> AppFonts {
@@ -43,7 +46,13 @@ public struct AppFonts: Hashable, Sendable {
         f.promptSize = size(promptSizeKey)
         f.terminalFamily = d.string(forKey: terminalFamilyKey) ?? ""
         f.terminalSize = size(terminalSizeKey)
+        f.renderMath = d.object(forKey: renderMathKey) as? Bool ?? true
         return f
+    }
+
+    /// Style of Markdown replies: the monospace family and code size for code, and math.
+    public var markdownStyle: MarkdownTextStyle {
+        MarkdownTextStyle(monoName: monoFamily.isEmpty ? nil : monoFamily, codeSize: codeSize, renderMath: renderMath)
     }
 
     /// Factor of message and reply text.

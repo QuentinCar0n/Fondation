@@ -141,6 +141,12 @@ struct MobileListRowData: Identifiable, Equatable {
     var rowHeight: CGFloat?
     /// [threads-A] Issues liées (T3 thread.issues) : pastille « Open issue #7 ».
     var issues: [MobileThreadIssueLinks.Link] = []
+    /// Settings > Thread rows items, filled by `MobileThreadRowLanes.fill`.
+    var branch: String?
+    var worktree = false
+    var environment: String?
+    var subagents = 0
+    var lines = ThreadRowLines(top: [], below: [])
     var id: String { thread.id }
 
     var accessibilityLabel: String {

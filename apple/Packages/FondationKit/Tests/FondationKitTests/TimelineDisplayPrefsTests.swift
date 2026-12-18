@@ -254,3 +254,15 @@ struct AppFontsTests {
         #expect(BrowserDefaults.zoom(Self.defaults("BrowserDefaultsTests.z2", [BrowserDefaults.zoomKey: ".25"])) == 0.3)
     }
 }
+
+@Suite struct AppFontsMarkdownStyleTests {
+    @Test func mathIsOnUntilTurnedOff() {
+        let d = UserDefaults(suiteName: "AppFontsMarkdownStyleTests")!
+        d.removePersistentDomain(forName: "AppFontsMarkdownStyleTests")
+        #expect(AppFonts.load(d).markdownStyle == MarkdownTextStyle(renderMath: true))
+        d.set(false, forKey: AppFonts.renderMathKey)
+        d.set("Menlo", forKey: AppFonts.monoFamilyKey)
+        d.set(15, forKey: AppFonts.codeSizeKey)
+        #expect(AppFonts.load(d).markdownStyle == MarkdownTextStyle(monoName: "Menlo", codeSize: 15, renderMath: false))
+    }
+}

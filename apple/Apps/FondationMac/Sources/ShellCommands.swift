@@ -173,6 +173,8 @@ final class ShellKeyRouter {
 
 /// Menus de l'app (barre de menus macOS), libellés T3. Les raccourcis T3 passent par `ShellKeyRouter`
 /// (ils suivent Settings › Keybindings) ; seuls ⌘, et ⌘Q restent des équivalents de menu natifs.
+/// [menus] Design review NAV-3: "Chat" as the UI says, Find in Edit, Health in Go, Model and
+/// Autonomy in Chat, Welcome and Keyboard Shortcuts in Help. The Bots menu is `BotsCommands`.
 struct FondationCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     private func post(_ c: String) { NotificationCenter.default.post(name: .fondationCommand, object: c) }
@@ -184,9 +186,9 @@ struct FondationCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Thread" + glyph("chat.new")) { post("chat.new") }
-            Button("New Local Thread" + glyph("chat.newLocal")) { post("chat.newLocal") }
-            Button("New Thread Without Project" + glyph("chat.newWithoutProject")) { post("chat.newWithoutProject") }
+            Button("New Chat" + glyph("chat.new")) { post("chat.new") }
+            Button("New Chat Without Project" + glyph("chat.newWithoutProject")) { post("chat.newWithoutProject") }
+            Button("New Local Chat" + glyph("chat.newLocal")) { post("chat.newLocal") }
             Divider()
             Button("Add Project…") { post("addProject") }
             Button("New Bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
@@ -198,6 +200,9 @@ struct FondationCommands: Commands {
             // T3 : maintenir ⌘Q ou appuyer deux fois pour quitter.
             Button("Quit Fondation") { QuitGuard.shared.request() }.keyboardShortcut("q", modifiers: .command)
         }
+        CommandGroup(after: .textEditing) {
+            Button("Find in Chat" + glyph("chat.find")) { post("chat.find") }
+        }
         CommandMenu("Go") {
             Button("Command Palette" + glyph("commandPalette.toggle")) { post("commandPalette.toggle") }
             Button("Go to File" + glyph("filePicker.toggle")) { post("filePicker.toggle") }
@@ -205,41 +210,59 @@ struct FondationCommands: Commands {
             Divider()
             Button("Back" + glyph("navigation.back")) { post("navigation.back") }
             Button("Forward" + glyph("navigation.forward")) { post("navigation.forward") }
-            Button("Previous Thread" + glyph("thread.previous")) { post("thread.previous") }
-            Button("Next Thread" + glyph("thread.next")) { post("thread.next") }
+            Button("Previous Chat" + glyph("thread.previous")) { post("thread.previous") }
+            Button("Next Chat" + glyph("thread.next")) { post("thread.next") }
             Divider()
             Button("Pull Requests") { post("pullRequests") }
             Button("Issues") { post("issues") }
             Button("Usage" + glyph("usage.open")) { post("usage.open") }
-            Button("Welcome") { post("welcome") }
+            Button("Health") { post("health") }
         }
-        CommandMenu("Thread") {
+        CommandMenu("Chat") {
+            Button("Stop") { post("thread.stop") }
+            Divider()
+            Button("Model…" + glyph("modelPicker.toggle")) { post("modelPicker.toggle") }
+            Menu("Autonomy") {
+                ForEach(PermissionMode.allCases) { m in
+                    Button(m.title) { post("permission:" + m.rawValue) }
+                }
+            }
+            Divider()
             Button("Pin / Unpin" + glyph("thread.pin")) { post("thread.pin") }
             Button("Settle" + glyph("thread.settle")) { post("thread.settle") }
-            Button("Archive" + glyph("thread.archive")) { post("thread.archive") }
             Button("Rename…") { post("rename") }
             Button("Regenerate Title") { post("thread.regenerateTitle") }
-            Button("Find in Thread" + glyph("chat.find")) { post("chat.find") }
-            Button("Copy Link or Thread" + glyph("thread.copyReference")) { post("thread.copyReference") }
+            Button("Archive" + glyph("thread.archive")) { post("thread.archive") }
+            Divider()
+            Button("Copy Link" + glyph("thread.copyReference")) { post("thread.copyReference") }
             Button("Undo" + glyph("thread.undo")) { post("thread.undo") }
-            Button("Stop") { post("thread.stop") }
         }
         CommandGroup(after: .sidebar) {
             Button("Toggle Sidebar" + glyph("sidebar.toggle")) { post("sidebar.toggle") }
             Button("Toggle Right Panel" + glyph("rightPanel.toggle")) { post("rightPanel.toggle") }
             Button("Maximize Right Panel" + glyph("rightPanel.toggleMaximized")) { post("rightPanel.toggleMaximized") }
-            Button("Toggle Thread Details" + glyph("threadPanel.toggle")) { post("threadPanel.toggle") }
-            Button("Toggle Terminal" + glyph("terminal.toggle")) { post("terminal.toggle") }
-            Button("Toggle Diff" + glyph("diff.toggle")) { post("diff.toggle") }
-            Button("Toggle Preview" + glyph("preview.toggle")) { post("preview.toggle") }
+            Button("Toggle Chat Details" + glyph("threadPanel.toggle")) { post("threadPanel.toggle") }
+            Divider()
+            Button("Changes" + glyph("diff.toggle")) { post("diff.toggle") }
+            Button("Terminal" + glyph("terminal.toggle")) { post("terminal.toggle") }
+            Button("Preview" + glyph("preview.toggle")) { post("preview.toggle") }
             Button("Reopen Closed Tab" + glyph("view.reopenClosed")) { post("view.reopenClosed") }
             Divider()
-            Button("Change Theme" + glyph("theme.select")) { post("theme.select") }
+            Button("Theme…" + glyph("theme.select")) { post("theme.select") }
             Button("Cycle Appearance" + glyph("appearance.cycle")) { post("appearance.cycle") }
             Button("Theme Editor" + glyph("themeEditor.toggle")) { post("themeEditor.toggle") }
             Divider()
             Button("Focus Next Workspace Area" + glyph("workspace.focusNext")) { post("workspace.focusNext") }
             Button("Focus Previous Workspace Area" + glyph("workspace.focusPrevious")) { post("workspace.focusPrevious") }
+        }
+        CommandGroup(replacing: .help) {
+            // Launch support (MacHelpSupport.swift): help topics, problem report, contact.
+            Button("Fondation Help") { post("help.open") }
+            Button("Keyboard Shortcuts") { post("keybindingsSettings") }
+            Button("Welcome") { post("welcome") }
+            Divider()
+            Button("Report a Problem…") { post("help.report") }
+            Button("Contact Support") { post("help.contact") }
         }
     }
 }

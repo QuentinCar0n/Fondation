@@ -16,6 +16,8 @@ struct PaletteEntry: Identifiable {
     var bold: String? = nil
     var description: String? = nil
     var icon: T3IconName = .zap
+    /// SF Symbol drawn in place of `icon` (design review CORE-3 iconography).
+    var symbol: String? = nil
     /// Entrée de projet : son icône (FondationKit ProjectIconView) remplace `icon`.
     var project: (id: String, name: String)? = nil
     /// Raccourci (glyphes) aligné à droite.
@@ -204,6 +206,9 @@ struct CommandPaletteView: View {
             HStack(spacing: 8) {
                 if let p = e.project {
                     ProjectIconView(projectId: p.id, name: p.name, size: 16)
+                } else if let symbol = e.symbol {
+                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                        .frame(width: 16, height: 16)
                 } else {
                     T3Icon(name: e.icon, size: 16, color: T3.fgMuted(scheme))
                 }

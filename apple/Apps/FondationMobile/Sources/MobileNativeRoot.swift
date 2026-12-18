@@ -515,31 +515,31 @@ struct MobileEmbeddedChrome: ViewModifier {
     var titleLoading = false
     /// E2E contract: run state kind of the open thread (`fd.thread.status` value).
     var runStateKind = ""
+    /// [menus] iPhone "…" menu (design review NAV-6): Rename / Pin / Share, Model, Autonomy on top,
+    /// Copy Link, Archive, Delete at the bottom (MobileThreadMenu.swift). nil on a draft.
+    var menuTop: AnyView? = nil
+    var menuBottom: AnyView? = nil
     /// [ios-threads] DraftThreadHeader.tsx : sur un brouillon, terminal et Git demandent un fil enregistré.
     @State private var draftNeedsThread = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     @ViewBuilder private var terminalItems: some View {
         Button(action: { if isDraft { draftNeedsThread = true } else { onTerminal() } }) {
-            Label { Text("Open new terminal"); Text("Start another shell for this thread") } icon: { Image(systemName: "plus") }
+            Label { Text("New terminal"); Text("Start another shell for this chat") } icon: { Image(systemName: "terminal") }
         }
-        Button {} label: {
-            Label { Text("No project scripts"); Text("This project has no saved scripts yet") } icon: { Image(systemName: "play") }
-        }
-        .disabled(true)
     }
 
     @ViewBuilder private var gitMenuItems: some View {
         if let gitItems { gitItems } else {
             if !branch.isEmpty {
                 Button(action: onGit) {
-                    Label { Text(branch); Text("Repository worktrees") } icon: {
+                    Label { Text(branch); Text("Switch branch or worktree") } icon: {
                         Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
                     }
                 }
             }
             Button(action: onGit) {
-                Label { Text("Review changes"); Text("Turn diffs and worktree changes") } icon: { Image(systemName: "text.bubble") }
+                Label { Text("Review changes"); Text("See what the agent changed") } icon: { Image(systemName: "text.bubble") }
             }
             Button(action: onGit) { Label("More", systemImage: "ellipsis") }
         }
@@ -582,11 +582,16 @@ struct MobileEmbeddedChrome: ViewModifier {
                             // so the title keeps the width.
                             ToolbarItem(placement: .topBarTrailing) {
                                 Menu {
-                                    Button(action: onFiles) {
-                                        Label(filesActive ? "Close files" : "Files", systemImage: filesActive ? "folder.fill" : "folder")
+                                    if let menuTop { Section { menuTop } }
+                                    Section {
+                                        Button(action: onFiles) {
+                                            Label(filesActive ? "Close files" : "Files", systemImage: filesActive ? "folder.fill" : "folder")
+                                        }
+                                        terminalItems
                                     }
-                                    Section("Terminal") { terminalItems }
+                                    // Inline, not a submenu: E2E D1 taps "Review changes" right after the menu.
                                     Section("Git") { gitMenuItems }
+                                    if let menuBottom { Section { menuBottom } }
                                 } label: {
                                     // An image, not Text(Image): as text, the symbol was exposed as a clipped "More"
                                     // (XCUITest audit, E2E G3).
@@ -596,7 +601,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                                 }
                                     .accessibilityLabel("Thread actions")
                                     .accessibilityIdentifier("fd.thread.menu") // E2E contract
-                                    .accessibilityHint("Files, terminal and Git")
+                                    .accessibilityHint("Rename, pin, share, model, files, terminal, Git, archive and delete")
                             }
                         }
                         // iPhone : nouveau chat depuis un fil (retour sur l'accueil, style app Claude).

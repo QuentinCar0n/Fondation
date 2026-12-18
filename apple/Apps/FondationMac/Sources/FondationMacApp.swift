@@ -137,6 +137,7 @@ struct FondationMacApp: App {
         .defaultSize(width: 1871, height: 1113)
         .commands {
             FondationCommands()
+            BotsCommands(store: store) // [menus] Bots menu (BotsMenus.swift)
             CheckForUpdatesCommand()
         }
 
@@ -3579,49 +3580,19 @@ struct FondationMacRootView: View {
                                     kind: .action { Task { await store.createProject(name: name, rootPath: path) } })
             })]
         }
-        let t = store.selectedThread
-        let proj = draftProject
-        var actions: [PaletteEntry] = []
-        if let p = proj {
-            actions.append(.init(id: "new", title: "New thread in", bold: p.name, icon: .newThread, shortcut: shortcutGlyph("chat.new"),
-                                 kind: .action { startDraft(projectId: p.id) }))
-        }
-        actions.append(.init(id: "newin", title: "New thread in...", icon: .newThread, kind: .submenu { newThreadInSections }))
-        actions.append(.init(id: "newwithout", title: "New thread without a project", icon: .newThread, shortcut: shortcutGlyph("chat.newWithoutProject"),
-                             terms: ["new thread", "no project", "without project", "none", "chat"], kind: .action { startDraftWithoutProject() }))
-        actions.append(.init(id: "triage", title: "Triage an issue", description: "An agent investigates a Fondation problem and helps file an issue", icon: .issues,
-                             kind: .action { startDraft(); cx.triage = true }))
-        if t != nil {
-            actions.append(.init(id: "find", title: "Find in current thread", icon: .search, shortcut: shortcutGlyph("chat.find"), kind: .action { showFind = true }))
-        }
-        actions.append(.init(id: "gotofile", title: "Go to file", icon: .files, shortcut: shortcutGlyph("filePicker.toggle"), keepOpen: true,
-                             kind: .action { pickerFromPalette = true; showFilePicker = true }))
-        actions.append(.init(id: "searchcontents", title: "Search project contents", icon: .search, shortcut: shortcutGlyph("projectSearch.toggle"), keepOpen: true,
-                             kind: .action { pickerFromPalette = true; showProjectSearch = true }))
-        actions.append(.init(id: "newproject", title: "New project", icon: .folder, keepOpen: true, kind: .action { addSource = .newProject; showAddProject = true }))
-        actions.append(.init(id: "add", title: "Add project", icon: .folder, keepOpen: true, kind: .action { addSource = nil; showAddProject = true }))
-        actions.append(.init(id: "prs", title: "Open pull requests", icon: .pullRequests, kind: .action { page = .pullRequests }))
-        actions.append(.init(id: "issues", title: "Open issues", icon: .issues, kind: .action { page = .issues }))
-        actions.append(.init(id: "health", title: "Open Health", icon: .usage, kind: .action { page = .health }))
-        if UserDefaults.standard.bool(forKey: "pref.labs.workflows") {
-            actions.append(.init(id: "workflows", title: "Open workflows", icon: .issues, kind: .action { page = .workflows }))
-        }
-        actions.append(.init(id: "mcp", title: "Use Fondation in another app (MCP)", icon: .link, kind: .action { showUseInAnotherApp = true }))
-        actions.append(.init(id: "usage", title: "Open usage", icon: .usage, shortcut: shortcutGlyph("usage.open"), kind: .action { page = .usage }))
-        actions.append(.init(id: "settings", title: "Open settings", icon: .settings, shortcut: "⌘,", kind: .action { openSettings() }))
-        if let p = store.activeProject {
-            let pinned = sb.isProjectPinned(p.id)
-            actions.append(.init(id: "pinproject", title: pinned ? "Unpin project" : "Pin project", bold: p.name, icon: .star, kind: .action { sb.toggleProjectPin(p.id) }))
-            actions.append(.init(id: "projectsettings", title: "Project settings", icon: .settings, kind: .action { openSettings(.projects) }))
-        }
-        actions.append(.init(id: "theme", title: "Change theme", icon: .star, shortcut: shortcutGlyph("theme.select"), kind: .submenu { themeSections }))
-        actions.append(.init(id: "appearance", title: "Change appearance", icon: .zap, shortcut: shortcutGlyph("appearance.cycle"), kind: .submenu { appearanceSections }))
-        // Simple interface: advanced commands (Issues, triage, Workflows, MCP) appear only in advanced mode.
-        if !UIMode.isAdvanced { actions.removeAll { PaletteEntry.advancedActionIds.contains($0.id) } }
-
-        var out: [PaletteSection] = []
-        let a = actions.filter { $0.matches(query) }
-        if !a.isEmpty { out.append(PaletteSection(label: "Actions", items: a)) }
+        // [menus] Design review NAV-4: Suggested, Create, Go to, Bots, View (PaletteGroups.swift), then Projects and Chats.
+        let ctx = PaletteGroupsContext(
+            draftProject: draftProject.map { ($0.id, $0.name) },
+            activeProject: store.activeProject.map { ($0.id, $0.name, sb.isProjectPinned($0.id)) },
+            hasThread: store.selectedThread != nil, workflows: UserDefaults.standard.bool(forKey: "pref.labs.workflows"),
+            glyph: { shortcutGlyph($0) }, newChatIn: { startDraft(projectId: $0) }, newChatInSections: { newThreadInSections },
+            newChatWithoutProject: { startDraftWithoutProject() }, newBot: { BotsRouter.shared.request(.newBot, openWindow: openWindow) },
+            newProject: { addSource = .newProject; showAddProject = true }, addProject: { addSource = nil; showAddProject = true },
+            triage: { startDraft(); cx.triage = true }, find: { showFind = true },
+            goToFile: { pickerFromPalette = true; showFilePicker = true }, searchContents: { pickerFromPalette = true; showProjectSearch = true },
+            open: { page = $0 }, settings: { openSettings($0) }, mcp: { showUseInAnotherApp = true },
+            themes: { themeSections }, appearances: { appearanceSections }, toggleProjectPin: { sb.toggleProjectPin($0) }, openBot: { openBot($0) })
+        var out = PaletteGroups.sections(ctx, store: store, query: query)
         let projects = sidebarProjects.map { p in
             PaletteEntry(id: "project:" + p.id, title: p.name, description: (p.id == draftProject?.id ? "Current · " : "") + "Local · " + p.rootPath,
                          icon: .folder, project: (p.id, p.name), terms: [p.rootPath], kind: .action { startDraft(projectId: p.id) })
@@ -3636,7 +3607,7 @@ struct FondationMacRootView: View {
                 PaletteEntry(id: "thread:" + th.id, title: th.title, icon: .messages, badge: names[th.projectId], terms: full.contains(th.id) ? [query] : [],
                              kind: .action { open(th) })
             }
-        if !threads.isEmpty { out.append(PaletteSection(label: query.isEmpty ? "Recent Threads" : "Threads", items: Array(threads))) }
+        if !threads.isEmpty { out.append(PaletteSection(label: query.isEmpty ? "Recent Chats" : "Chats", items: Array(threads))) }
         // T3 : les fils archivés restent trouvables, avec le badge « Archived ».
         if !query.isEmpty {
             let archived = store.archivedThreads
@@ -3646,7 +3617,7 @@ struct FondationMacRootView: View {
                     PaletteEntry(id: "archived:" + th.id, title: th.title, description: names[th.projectId], icon: .messages, badge: "Archived",
                                  terms: [query], kind: .action { open(th) })
                 }
-            if !archived.isEmpty { out.append(PaletteSection(label: "Archived Threads", items: Array(archived))) }
+            if !archived.isEmpty { out.append(PaletteSection(label: "Archived Chats", items: Array(archived))) }
         }
         if !query.isEmpty {
             let settings = PaletteSettingsIndex.entries.map { e in
@@ -4030,14 +4001,18 @@ struct FondationMacRootView: View {
         let base = store.baseURL
         let root = store.shell?.projects.first(where: { $0.id == thread.projectId })?.rootPath
         var items: [SMItem] = []
+        // [menus] Same text as Chat > Copy Link (`thread.copyReference`).
+        items.append(SMItem(title: "Link", icon: "link") {
+            if shellCopy("[\(thread.title)](fondation://thread/\(thread.id))", what: "thread reference") { ToastCenter.shared.show(.success, "Copied thread reference") }
+        })
         // T3 useThreadActionMenu "copy-path" : sans chemin, toast « Path unavailable ».
         items.append(SMItem(title: "Path", icon: "folder") {
             if let path = thread.worktreePath ?? root { _ = shellCopy(path, what: "path") }
             else { ToastCenter.shared.show(.error, "Path unavailable", description: "This thread does not have a workspace path to copy.") }
         })
         if let b = thread.branch, !b.isEmpty { items.append(SMItem(title: "Branch", icon: "arrow.triangle.branch") { _ = shellCopy(b, what: "branch") }) }
-        items.append(SMItem(title: "Thread", icon: "message") { Task { _ = shellCopy(await SidebarAPI.transcript(base, thread.id), what: "thread") } })
-        items.append(SMItem(title: "Thread ID", icon: "number") { _ = shellCopy(thread.id, what: "thread ID") })
+        items.append(SMItem(title: "Transcript", icon: "message") { Task { _ = shellCopy(await SidebarAPI.transcript(base, thread.id), what: "thread") } })
+        items.append(SMItem(title: "Chat ID", icon: "number") { _ = shellCopy(thread.id, what: "thread ID") })
         return items
     }
 
@@ -4051,26 +4026,38 @@ struct FondationMacRootView: View {
         return [SMItem(title: "Add to group", children: existingGroups.map { name in SMItem(title: name) { setGroup([thread.id], name) } } + [newGroup])]
     }
 
+    // [menus] Design review NAV-2: grouped menus, macOS title case, no "thread" in the words (the UI
+    // says "chat"). Groups: find; state; name and place; elsewhere; copy and advanced; archive, delete.
+
+    private func renameAction(_ thread: ThreadSummary) {
+        if store.selectedThreadId == thread.id && hoveredThreadId != thread.id { renameText = thread.title; headerRenaming = true } else { startRename(thread) }
+    }
+
+    private func findSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        guard store.selectedThreadId == thread.id else { return [] }
+        return [SMItem(title: "Find in Chat", icon: "text.magnifyingglass", shortcut: shortcutGlyph("chat.find")) { showFind = true }]
+    }
+
+    private func pinSMItem(_ thread: ThreadSummary, separator: Bool) -> SMItem {
+        SMItem(title: thread.pinned == true ? "Unpin" : "Pin", icon: thread.pinned == true ? "pin.slash" : "pin",
+               shortcut: shortcutGlyph("thread.pin"), separatorBefore: separator) { setPinned([thread.id], thread.pinned != true) }
+    }
+
+    private func snoozeSMItem(_ thread: ThreadSummary) -> SMItem {
+        if isSnoozed(thread) { return SMItem(title: "Wake", icon: "clock") { wake(thread.id) } }
+        return SMItem(title: "Snooze", icon: "clock", enabled: !thread.runState.isWorking, children: snoozeSMItems([thread.id]))
+    }
+
     /// Menu T3 d'un thread (`buildSidebarThreadMenuItems`), commun à la ligne et au titre de l'en-tête.
     /// Menu of a bot's home thread: no Settle, Archive, Delete, Move, Continue, Turn into project
     /// or project entries. The thread belongs to the bot and goes away only with it.
     private func botHomeSMItems(_ thread: ThreadSummary) -> [SMItem] {
         let running = thread.runState.isWorking
-        var items: [SMItem] = []
-        if store.selectedThreadId == thread.id {
-            items.append(SMItem(title: "Find in thread", icon: "text.magnifyingglass", shortcut: shortcutGlyph("chat.find")) { showFind = true })
-        }
-        items.append(SMItem(title: thread.pinned == true ? "Unpin thread" : "Pin thread", icon: thread.pinned == true ? "pin.slash" : "pin",
-                            shortcut: shortcutGlyph("thread.pin")) { setPinned([thread.id], thread.pinned != true) })
-        if isSnoozed(thread) {
-            items.append(SMItem(title: "Wake thread", icon: "clock") { wake(thread.id) })
-        } else {
-            items.append(SMItem(title: "Snooze", icon: "clock", enabled: !running, children: snoozeSMItems([thread.id])))
-        }
-        items.append(SMItem(title: "Rename thread", icon: "pencil", separatorBefore: true) {
-            if store.selectedThreadId == thread.id && hoveredThreadId != thread.id { renameText = thread.title; headerRenaming = true } else { startRename(thread) }
-        })
-        if !running { items.append(SMItem(title: "Mark unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
+        var items = findSMItems(thread)
+        items.append(pinSMItem(thread, separator: true))
+        if !running { items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
+        items.append(snoozeSMItem(thread))
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
         items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
         return items
     }
@@ -4078,63 +4065,64 @@ struct FondationMacRootView: View {
     private func threadSMItems(_ thread: ThreadSummary) -> [SMItem] {
         if isBotHomeThread(thread.id) { return botHomeSMItems(thread) }
         if !advancedUI { return simpleThreadSMItems(thread) }
-        let snoozed = isSnoozed(thread)
         let running = thread.runState.isWorking
-        var items: [SMItem] = []
-        if store.selectedThreadId == thread.id {
-            items.append(SMItem(title: "Find in thread", icon: "text.magnifyingglass", shortcut: shortcutGlyph("chat.find")) { showFind = true })
-        }
-        if let b = thread.branch, !b.isEmpty, b != "main" {
-            items.append(SMItem(title: "New thread on \(b)", icon: "plus.bubble") { startDraft(projectId: thread.projectId) })
-        }
-        items.append(SMItem(title: thread.pinned == true ? "Unpin thread" : "Pin thread", icon: thread.pinned == true ? "pin.slash" : "pin",
-                            shortcut: shortcutGlyph("thread.pin")) { setPinned([thread.id], thread.pinned != true) })
-        items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle thread" : "Settle thread", icon: "checkmark.circle",
+        var items = findSMItems(thread)
+        // State.
+        items.append(pinSMItem(thread, separator: true))
+        if !running { items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
+        items.append(snoozeSMItem(thread))
+        items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle" : "Settle", icon: "checkmark.circle",
                             shortcut: shortcutGlyph("thread.settle")) {
             if thread.settledAtMs != nil { Task { await store.settleThread(thread.id, settled: false) } } else { settle([thread.id]) }
         })
-        if snoozed {
-            items.append(SMItem(title: "Wake thread", icon: "clock") { wake(thread.id) })
-        } else {
-            items.append(SMItem(title: "Snooze", icon: "clock", enabled: !running, children: snoozeSMItems([thread.id])))
-        }
-        items.append(SMItem(title: "Rename thread", icon: "pencil", separatorBefore: true) {
-            if store.selectedThreadId == thread.id && hoveredThreadId != thread.id { renameText = thread.title; headerRenaming = true } else { startRename(thread) }
-        })
+        // Name and place.
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
         let regen = sb.regenerating.contains(thread.id)
-        items.append(SMItem(title: regen ? "Regenerating…" : "Regenerate title", icon: "arrow.clockwise", enabled: !regen) { regenerateTitles([thread.id]) })
-        if !running { items.append(SMItem(title: "Mark unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
-        items.append(SMItem(title: "Move to project…", icon: "folder", enabled: !running) { moveThread = thread })
-        items.append(SMItem(title: "Continue on another machine…", icon: "laptopcomputer.and.arrow.down") { continueThread = thread })
-        if guestLinksOn { // T3 canShareWithGuest : seulement avec Labs > Guest links
-            items.append(SMItem(title: "Share with guest…", icon: "person.badge.plus") { guestShareThread = thread })
-        }
-        let pname = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
-        let pscope = store.shell?.projects.contains(where: { $0.id == thread.projectId }) == true ? thread.projectId : "none"
-        items.append(SMItem(title: sb.scope == pscope ? "Show all projects" : "Filter by \(pname)", icon: "line.3.horizontal.decrease") {
-            sb.scope = sb.scope == pscope ? "all" : pscope
-        })
-        if let wt = thread.worktreePath, !wt.isEmpty, !(store.shell?.projects.contains { $0.rootPath == wt } ?? false) {
-            items.append(SMItem(title: "Turn into project", icon: "folder.badge.plus", enabled: !running) { turnIntoProject(thread) })
-        }
+        items.append(SMItem(title: regen ? "Regenerating…" : "Regenerate Title", icon: "arrow.clockwise", enabled: !regen) { regenerateTitles([thread.id]) })
+        items.append(SMItem(title: "Move to Project…", icon: "folder", enabled: !running) { moveThread = thread })
         items.append(SMItem(title: "Organize", icon: "square.stack", children: groupSMItems(thread)))
+        // Elsewhere.
+        items.append(SMItem(title: "Continue on Another Machine…", icon: "laptopcomputer.and.arrow.down", separatorBefore: true) { continueThread = thread })
+        if guestLinksOn { // T3 canShareWithGuest : seulement avec Labs > Guest links
+            items.append(SMItem(title: "Share with Guest…", icon: "person.badge.plus") { guestShareThread = thread })
+        }
+        if let wt = thread.worktreePath, !wt.isEmpty, !(store.shell?.projects.contains { $0.rootPath == wt } ?? false) {
+            items.append(SMItem(title: "Turn into Project", icon: "folder.badge.plus", enabled: !running) { turnIntoProject(thread) })
+        }
+        if let b = thread.branch, !b.isEmpty, b != "main" {
+            items.append(SMItem(title: "New Chat on \(b)", icon: "square.and.pencil") { startDraft(projectId: thread.projectId) })
+        }
+        // Copy and advanced.
+        items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
+        items.append(SMItem(title: "Advanced", icon: "gearshape", children: advancedSMItems(thread)))
+        // Archive, delete.
+        items.append(SMItem(title: "Archive", icon: "archivebox", enabled: !running, separatorBefore: true,
+                            confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })
+        items.append(SMItem(title: confirmDelete ? "Delete…" : "Delete", icon: "trash", destructive: true) { requestDelete([thread.id]) })
+        return items
+    }
+
+    /// "Advanced" submenu: auto-settle, backup, project filter and settings.
+    private func advancedSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        var items: [SMItem] = []
         let never = thread.autoSettleDisabledAtMs != nil
-        items.append(SMItem(title: "Auto-settle behavior", icon: "timer", children: [
-            SMItem(title: "Follow settings", checked: !never) { Task { await store.setThreadAutoSettle(thread.id, disabled: false) } },
+        items.append(SMItem(title: "Auto-settle", icon: "timer", children: [
+            SMItem(title: "Follow Settings", checked: !never) { Task { await store.setThreadAutoSettle(thread.id, disabled: false) } },
             SMItem(title: "Never", checked: never) { Task { await store.setThreadAutoSettle(thread.id, disabled: true) } },
         ]))
         // Fondation : sauvegarde des conversations (Réglages > Memory).
         let memory = ConversationMemoryModel.shared
         if memory.status == nil { Task { await memory.load(store.baseURL) } }
         let excluded = memory.isThreadExcluded(thread.id)
-        items.append(SMItem(title: excluded ? "Include in backup" : "Exclude from backup", icon: excluded ? "externaldrive.badge.plus" : "externaldrive.badge.xmark") {
+        items.append(SMItem(title: excluded ? "Include in Backup" : "Exclude from Backup", icon: excluded ? "externaldrive.badge.plus" : "externaldrive.badge.xmark") {
             Task { await memory.setThreadExcluded(thread.id, !excluded) }
         })
-        items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
-        items.append(SMItem(title: "Project settings", icon: "gearshape") { openSettings(.projects) })
-        items.append(SMItem(title: "Archive thread", icon: "archivebox", enabled: !running, separatorBefore: true,
-                            confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })
-        items.append(SMItem(title: confirmDelete ? "Delete…" : "Delete", icon: "trash", destructive: true) { requestDelete([thread.id]) })
+        let pname = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
+        let pscope = store.shell?.projects.contains(where: { $0.id == thread.projectId }) == true ? thread.projectId : "none"
+        items.append(SMItem(title: sb.scope == pscope ? "Show All Projects" : "Filter by \(pname)", icon: "line.3.horizontal.decrease", separatorBefore: true) {
+            sb.scope = sb.scope == pscope ? "all" : pscope
+        })
+        items.append(SMItem(title: "Project Settings", icon: "gearshape") { openSettings(.projects) })
         return items
     }
 
@@ -4142,15 +4130,9 @@ struct FondationMacRootView: View {
     /// Settle, Snooze, Move, Fork, Organize, Copy and the rest stay in the advanced menu above.
     private func simpleThreadSMItems(_ thread: ThreadSummary) -> [SMItem] {
         let running = thread.runState.isWorking
-        var items: [SMItem] = []
-        if store.selectedThreadId == thread.id {
-            items.append(SMItem(title: "Find in chat", icon: "text.magnifyingglass", shortcut: shortcutGlyph("chat.find")) { showFind = true })
-        }
-        items.append(SMItem(title: thread.pinned == true ? "Unpin" : "Pin", icon: thread.pinned == true ? "pin.slash" : "pin",
-                            shortcut: shortcutGlyph("thread.pin")) { setPinned([thread.id], thread.pinned != true) })
-        items.append(SMItem(title: "Rename", icon: "pencil") {
-            if store.selectedThreadId == thread.id && hoveredThreadId != thread.id { renameText = thread.title; headerRenaming = true } else { startRename(thread) }
-        })
+        var items = findSMItems(thread)
+        items.append(pinSMItem(thread, separator: true))
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
         items.append(SMItem(title: "Archive", icon: "archivebox", enabled: !running, separatorBefore: true,
                             confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })
         items.append(SMItem(title: confirmDelete ? "Delete…" : "Delete", icon: "trash", destructive: true) { requestDelete([thread.id]) })
@@ -4167,9 +4149,9 @@ struct FondationMacRootView: View {
             SMItem(title: anyPinned ? "Unpin (\(n))" : "Pin (\(n))") { setPinned(ids, !anyPinned) },
             SMItem(title: "Snooze (\(n))", children: snoozeSMItems(ids)),
             SMItem(title: "Settle (\(n))") { settle(ids) },
-            SMItem(title: "Mark unread (\(n))") { ids.forEach { snoozes.markUnread($0) } },
-            SMItem(title: "Regenerate titles (\(n))") { regenerateTitles(ids) },
-            SMItem(title: "Add to group", children: existingGroups.map { g in SMItem(title: g) { setGroup(ids, g) } } + [newGroup]),
+            SMItem(title: "Mark as Unread (\(n))") { ids.forEach { snoozes.markUnread($0) } },
+            SMItem(title: "Regenerate Titles (\(n))") { regenerateTitles(ids) },
+            SMItem(title: "Add to Group", children: existingGroups.map { g in SMItem(title: g) { setGroup(ids, g) } } + [newGroup]),
             SMItem(title: "Delete (\(n))…", destructive: true, separatorBefore: true) { requestDelete(ids) },
         ]
     }
@@ -4550,6 +4532,10 @@ struct FondationMacRootView: View {
         case "sharingSettings": openSettings(.sharing)
         case "devicesSettings": openSettings(.devices)
         case "scheduledSettings": openSettings(.scheduled)
+        case "keybindingsSettings": openSettings(.keybindings) // [menus] Help > Keyboard Shortcuts
+        // [menus] Chat > Autonomy: the composer's permission mode for the next send.
+        case let c where c.hasPrefix("permission:"):
+            if let m = PermissionMode(rawValue: String(c.dropFirst("permission:".count))) { selectedMode = m.rawValue }
         case let c where c.hasPrefix("draftIn:"): startDraft(projectId: String(c.dropFirst(8)))
         default: break
         }

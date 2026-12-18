@@ -317,7 +317,12 @@ struct MobileShellView: View {
                                        working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
                                        minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil),
                                        titleLoading: embeddedThreadId != nil,
-                                       runStateKind: store.selectedThread?.runState.kind ?? ""))
+                                       runStateKind: store.selectedThread?.runState.kind ?? "",
+                                       menuTop: embeddedThreadId.map { tid in AnyView(MobileThreadMenuTop(
+                                           store: store, threadId: tid, modelName: selectedModelOption?.shortLabel ?? modelLabel.name,
+                                           onModel: { showModelPicker = true }, permission: $permission)) },
+                                       menuBottom: embeddedThreadId.map { tid in AnyView(MobileThreadMenuBottom(store: store, threadId: tid)) }))
+        .modifier(MobileThreadMenuDialogs(store: store, threadId: embeddedThreadId)) // [menus] rename and delete from the "…" menu
         .modifier(MobileThreadGitSheets(store: store, onReview: openReview))
         // [ios-screens] Lien localhost d'un message : aperçu WKWebView (useOpenLocalPreview.ts).
         .environment(\.openURL, OpenURLAction { url in

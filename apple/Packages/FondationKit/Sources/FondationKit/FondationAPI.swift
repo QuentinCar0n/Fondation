@@ -135,6 +135,8 @@ public final class FondationStoreViewModel {
     var fetchedScopes: (base: String, scopes: Set<String>)?
     /// A pairing link that failed, or "this device was removed" after a 401 to its token.
     public internal(set) var pairingNotice: String?
+    /// The code the Mac shows while it asks to approve this device ("Require approval for new devices").
+    public internal(set) var pairingApprovalCode: String?
     /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
     /// démon ne répond plus : l'interface doit alors montrer l'état T3 (bandeau, Retry now,
     /// Environment unavailable) et non cet état comme s'il était joignable.
@@ -837,8 +839,12 @@ public final class FondationStoreViewModel {
     // ── Core Shell & Thread Operations ──
 
     public func refreshShell() async {
+        let base = baseURL
         do {
-            let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/shell"))
+            let (data, resp) = try await session.data(from: base.appendingPathComponent("api/shell"))
+            // The environment was switched meanwhile (another paired Mac): the answer of the one
+            // left is neither shown nor written to the new one's shell cache.
+            guard base == baseURL else { return }
             guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if clientTokenRefused(status: code) { return } // the Mac removed this device
@@ -865,7 +871,7 @@ public final class FondationStoreViewModel {
             }
             self.didAutoSelect = true
         } catch {
-            shellRefreshFailed(FondationErrorText.describe(error))
+            if base == baseURL { shellRefreshFailed(FondationErrorText.describe(error)) }
         }
     }
 
@@ -884,8 +890,9 @@ public final class FondationStoreViewModel {
     nonisolated static func shellFailureMeansOffline(streamLive: Bool) -> Bool { !streamLive }
 
     public func refreshSettledThreads() async {
-        if let (data, _) = try? await session.data(from: baseURL.appendingPathComponent("api/shell/archived")),
-           let list = try? JSONDecoder().decode([ThreadSummary].self, from: data) {
+        let base = baseURL
+        if let (data, _) = try? await session.data(from: base.appendingPathComponent("api/shell/archived")),
+           base == baseURL, let list = try? JSONDecoder().decode([ThreadSummary].self, from: data) {
             settledLoaded = true
             if settledThreads != list { settledThreads = list }
         }

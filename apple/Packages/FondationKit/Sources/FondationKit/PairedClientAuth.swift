@@ -51,8 +51,28 @@ public protocol ClientTokenStorage: Sendable {
 /// Generic passwords of the Fondation vault (`KeychainVault`'s service).
 public struct KeychainClientTokenStorage: ClientTokenStorage {
     public init() {}
-    public func load(_ account: String) -> String? { KeychainVault.load(key: account) }
-    public func save(_ account: String, _ value: String) { KeychainVault.save(key: account, value: value) }
+
+    public func load(_ account: String) -> String? {
+        if let value = KeychainVault.load(key: account) { return value }
+        #if targetEnvironment(simulator)
+        return UserDefaults.standard.string(forKey: Self.simulatorKey(account))
+        #else
+        return nil
+        #endif
+    }
+
+    public func save(_ account: String, _ value: String) {
+        KeychainVault.save(key: account, value: value)
+        #if targetEnvironment(simulator)
+        // An unsigned simulator build (the E2E bench builds with CODE_SIGNING_ALLOWED=NO) has no
+        // keychain entitlement: the write fails with errSecMissingEntitlement and the token would
+        // be lost at the next launch. Only there, the token goes to the app's defaults instead.
+        if KeychainVault.load(key: account) == nil {
+            UserDefaults.standard.set(value, forKey: Self.simulatorKey(account))
+        }
+        #endif
+    }
+
     public func delete(_ account: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -60,7 +80,14 @@ public struct KeychainClientTokenStorage: ClientTokenStorage {
             kSecAttrAccount as String: account,
         ]
         SecItemDelete(query as CFDictionary)
+        #if targetEnvironment(simulator)
+        UserDefaults.standard.removeObject(forKey: Self.simulatorKey(account))
+        #endif
     }
+
+    #if targetEnvironment(simulator)
+    private static func simulatorKey(_ account: String) -> String { "fondation.simulator.\(account)" }
+    #endif
 }
 
 /// Tests and previews.
@@ -159,6 +186,8 @@ public enum PairingExchange {
         case unsupported
         /// Unreachable, or an answer that is not understood.
         case failed(String)
+        /// The Mac asks to approve this device first: call again with this request id.
+        case pending(requestId: String, code: String)
     }
 
     struct Answer: Decodable {
@@ -168,12 +197,19 @@ public enum PairingExchange {
         let scopes: [String]
     }
 
-    public static func request(for link: PairingLink) -> URLRequest {
+    struct Pending: Decodable {
+        let request_id: String
+        let verification_code: String
+    }
+
+    public static func request(for link: PairingLink, requestId: String? = nil) -> URLRequest {
         var req = URLRequest(url: link.endpoint.appendingPathComponent("api/pair/exchange"))
         req.httpMethod = "POST"
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["secret": link.secret])
+        var body = ["secret": link.secret]
+        if let requestId { body["request_id"] = requestId }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         return req
     }
 
@@ -185,6 +221,11 @@ public enum PairingExchange {
                 return .failure(.failed("The Mac sent an answer this app does not understand."))
             }
             return .success(.init(token: a.token, clientId: a.client_id, label: a.label, scopes: a.scopes))
+        case 202:
+            guard let p = try? JSONDecoder().decode(Pending.self, from: data) else {
+                return .failure(.failed("The Mac sent an answer this app does not understand."))
+            }
+            return .failure(.pending(requestId: p.request_id, code: p.verification_code))
         case 404, 405:
             return .failure(.unsupported)
         case 401, 403:
@@ -196,14 +237,31 @@ public enum PairingExchange {
     }
 
     /// Sends the exchange on a session without any stored header (a stale token must not ride along).
-    public static func exchange(_ link: PairingLink,
+    public static func exchange(_ link: PairingLink, requestId: String? = nil,
                                 perform: (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession(configuration: .ephemeral).data(for: $0) })
         async -> Result<PairedClientTokens.Entry, Failure> {
         do {
-            let (data, resp) = try await perform(request(for: link))
+            let (data, resp) = try await perform(request(for: link, requestId: requestId))
             return outcome(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data)
         } catch {
             return .failure(.failed(FondationErrorText.describe(error)))
+        }
+    }
+
+    /// `exchange`, waiting while the Mac asks to approve this device: `onPending` gets the code to
+    /// show, and the exchange is asked again every `interval` until the Mac answers (the daemon
+    /// ends the wait: 403 denied, 401 expired after 5 minutes).
+    public static func redeem(_ link: PairingLink, interval: Duration = .seconds(2),
+                              onPending: @Sendable (String) async -> Void = { _ in },
+                              perform: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await URLSession(configuration: .ephemeral).data(for: $0) })
+        async -> Result<PairedClientTokens.Entry, Failure> {
+        var requestId: String?
+        while true {
+            let result = await exchange(link, requestId: requestId, perform: perform)
+            guard case .failure(.pending(let id, let code)) = result else { return result }
+            if requestId == nil { await onPending(code) }
+            requestId = id
+            do { try await Task.sleep(for: interval) } catch { return .failure(.failed("Pairing was cancelled.")) }
         }
     }
 }

@@ -121,7 +121,7 @@ struct TimelineFailureRowTests {
         k["provider_instance_id"] = "claude-augura"
         let row = TimelineFailureRow(item: item("e1", 2, k), providerName: "Claude Augura", modelId: "claude-opus-5-5",
                                      repeatCount: 3)
-        #expect(row.title == "Claude Augura couldn't respond")
+        #expect(row.title == "Sign in to Claude Augura")
         #expect(row.reason == "Not signed in for the account in ~/.claude-augura.")
         #expect(row.details.contains("Exit code: 1"))
         #expect(row.details.contains("Happened 3 times in a row."))

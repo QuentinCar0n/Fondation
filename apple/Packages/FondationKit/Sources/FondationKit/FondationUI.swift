@@ -18,7 +18,9 @@ import SwiftUI
 //   FEmptyState("No chats", systemImage:,      Empty screen or list. Body: ContentUnavailableView, one
 //               message:, action: ("New chat", { }))   optional bordered action.
 //   FInlineError("Couldn't load", detail:,     One line with a warning mark. The detail opens on demand,
-//                retry: { })                   Retry is optional.
+//                retry: { })                   Retry is optional (small prominent button).
+//   FInlineError(HumanErrors.describe(...),    Title, one-line cause, Retry, "Details" with the raw text
+//                retry: { })                   and Copy (FErrorParts.swift).
 //   FSectionHeader("Appearance", footer:)      Group title in sentence case, .secondary, 13 pt Mac / 15 pt iOS,
 //                                              optional one-line footer under it.
 //   view.fGroupBackground(fill:)               Rounded group behind settings rows (System Settings look).
@@ -188,19 +190,34 @@ public struct FEmptyState: View {
 // MARK: - Inline error
 
 /// Error on one line: warning mark, message, an optional detail opened on demand, optional Retry.
+/// With a `HumanError`: title, one-line cause, Retry button and "Details" ([THR-2]).
 public struct FInlineError: View {
     let message: String
+    let cause: String?
     let detail: String?
     let retry: (() -> Void)?
 
     public init(_ message: String, detail: String? = nil, retry: (() -> Void)? = nil) {
         self.message = message
+        self.cause = nil
         self.detail = detail
         self.retry = retry
     }
 
+    /// Title, cause and raw details of a daemon error (`HumanErrors.describe`).
+    public init(_ error: HumanError, retry: (() -> Void)? = nil) {
+        self.message = error.title
+        self.cause = error.cause
+        self.detail = error.details
+        self.retry = retry
+    }
+
     public var body: some View {
-        FInlineErrorBody(message: message, detail: detail, retry: retry)
+        if let cause {
+            FErrorBlock(title: message, cause: cause, details: detail, retry: retry)
+        } else {
+            FInlineErrorBody(message: message, detail: detail, retry: retry)
+        }
     }
 }
 
@@ -239,17 +256,12 @@ private struct FInlineErrorBody: View {
                 }
                 Spacer(minLength: 4)
                 if let retry {
-                    Button("Retry", action: retry)
-                        .buttonStyle(.borderless)
+                    FErrorRetryButton(action: retry)
                         .accessibilityLabel("Retry now")
                 }
             }
             if open, let detail {
-                Text(detail)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                FErrorDetailsBox(detail)
                     .transition(.opacity)
             }
         }

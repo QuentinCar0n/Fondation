@@ -1,0 +1,10 @@
+id: E6
+title: Deux daemons, fils des deux machines dans une liste
+persona: P5
+lane: [nightly]
+mode: pairing
+devices: [ios]
+steps:
+  - daemon: { second_daemon: { offset: 10, seed: true }, as: other }
+  - note: "Appairer le second daemon demande l'appairage réel (voie nocturne)."
+  - ios: { visible: "fd.sidebar.thread.${seed.markdown}", timeout_ms: 10000 }

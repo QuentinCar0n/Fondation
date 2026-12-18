@@ -1,0 +1,13 @@
+id: C6
+title: Approbation d'un sous-agent dans le fil parent
+persona: P5
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "C6 parent" } }
+  - daemon: { create_thread: { title: "C6 child", mode: "supervised" }, as: child }
+  - daemon: { dispatch: { type: "update_thread", thread_id: "${child}", title: null, provider_instance_id: null, model_id: null, runtime_mode: null, interaction_mode: null, pinned: null, group_name: null } }
+  - daemon: { send: "/approve child", thread: "${child}" }
+  - daemon: { get: "/api/threads/${thread}/child-approvals", as: childApprovals }
+  - mac: { tap: "fd.sidebar.thread.${child}" }
+  - both: { visible: "fd.approval.card", timeout_ms: 5000, optional: true }
+  - note: "Le lien parent-enfant d'un vrai sous-agent n'existe qu'avec un fournisseur réel (voie nocturne, Claude)."

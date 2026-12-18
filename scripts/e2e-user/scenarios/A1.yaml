@@ -1,0 +1,14 @@
+id: A1
+title: Premier lancement Mac sur un daemon vide
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { second_daemon: { offset: 10 }, as: empty }
+  - mac: { launch: true, env: { FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.empty.addProject", timeout_ms: 10000 }
+  - mac: { count: "fd.error.card", equals: 0 }
+  - mac: { count: "fd.sidebar.thread.", equals: 0 }
+  - mac: { screenshot: "A1-empty" }
+teardown:
+  - mac: { launch: true, env: {} }

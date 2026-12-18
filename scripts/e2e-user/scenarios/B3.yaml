@@ -1,0 +1,25 @@
+id: B3
+title: Double tap sur Envoyer (Mac et iPhone)
+persona: P4
+lane: [quick, nightly]
+steps:
+  - daemon: { create_thread: { title: "B3 double send" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { type: "fd.composer.field", text: "once from mac" }
+  - race:
+      - mac: { press: "fd.composer.send" }
+      - mac: { press: "fd.composer.send", optional: true }
+        delay_ms: 30
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - ios: { type: "fd.composer.field", text: "once from ios" }
+  - race:
+      - ios: { tap: "fd.composer.send" }
+      - ios: { tap: "fd.composer.send", timeout_ms: 300, optional: true }
+        delay_ms: 30
+  - wait: { daemon: "count(items where kind=='user_message') >= 2 && run.state == 'completed'", timeout_ms: 10000 }
+checks:
+  - check: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='once from mac') == 1", blocking: true }
+  - check: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='once from ios') == 1", blocking: true }
+  - both: { count: "fd.message.user", equals: 2 }

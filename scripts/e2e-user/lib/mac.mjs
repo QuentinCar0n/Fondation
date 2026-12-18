@@ -1,0 +1,141 @@
+// Mac driver: a copy of the Debug app (bundle com.ultra.fondation.mac.e2e) launched on the
+// throwaway daemon, driven through `mac-ax serve` (one long-lived process, JSON lines).
+
+import { spawn, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { sleep, waitFor } from "./daemon.mjs";
+
+export function findApp(productsDir) {
+  if (!fs.existsSync(productsDir)) return null;
+  const app = fs.readdirSync(productsDir).find((f) => f.endsWith(".app"));
+  return app ? path.join(productsDir, app) : null;
+}
+
+export function appExecutable(appPath) {
+  const plist = path.join(appPath, "Contents/Info.plist");
+  const exe = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleExecutable", plist], { encoding: "utf8" }).trim();
+  const bundleId = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier", plist], { encoding: "utf8" }).trim();
+  return { exe: path.join(appPath, "Contents/MacOS", exe), bundleId };
+}
+
+export class MacDriver {
+  constructor({ appPath, axBin, daemon, log, env = {} }) {
+    this.appPath = appPath;
+    this.axBin = axBin;
+    this.daemon = daemon;
+    this.logPath = log;
+    this.env = env;
+    this.app = null;
+    this.ax = null;
+    this.pending = [];
+  }
+
+  async launch() {
+    const { exe, bundleId } = appExecutable(this.appPath);
+    if (bundleId !== "com.ultra.fondation.mac.e2e") throw new Error(`refusing to drive ${bundleId}: the bench only drives com.ultra.fondation.mac.e2e`);
+    const fd = fs.openSync(this.logPath, "a");
+    this.app = spawn(exe, [], {
+      env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
+      stdio: ["ignore", fd, fd], detached: true,
+    });
+    this.app.unref();
+    this.pid = this.app.pid;
+    this.ax = spawn(this.axBin, [String(this.pid), "serve"], { stdio: ["pipe", "pipe", "inherit"] });
+    const rl = readline.createInterface({ input: this.ax.stdout });
+    rl.on("line", (l) => {
+      const p = this.pending.shift();
+      if (!p) return;
+      try { p.ok(JSON.parse(l)); } catch { p.ok({ ok: false, error: `bad line ${l}` }); }
+    });
+    // The window is up when the composer or the empty state shows.
+    const up = await waitFor(async () => {
+      const r = await this.cmd("count", "fd.");
+      return r.ok && Number(r.value) > 0;
+    }, 30_000, 500);
+    if (!up) throw new Error("Mac app: no fd.* element after 30 s (Accessibility permission for the terminal? ids missing?)");
+    // Same window on every run: top-left, wide enough for an expanded composer and the inspector.
+    await this.cmd("move", 0, 30);
+    await this.cmd("resize", process.env.E2E_MAC_WIDTH ?? 1600, process.env.E2E_MAC_HEIGHT ?? 1000);
+    await sleep(500);
+  }
+
+  /// One mac-ax command. A target that starts with "fd." is matched by exact identifier.
+  cmd(name, ...args) {
+    const a = args.map((x, i) => (i === 0 && typeof x === "string" && /^fd\.[\w.\-]+$/.test(x) && !x.endsWith(".") ? `=${x}` : String(x)));
+    return new Promise((ok) => {
+      this.pending.push({ ok });
+      this.ax.stdin.write(JSON.stringify({ cmd: name, args: a }) + "\n");
+    });
+  }
+
+  // Normalized actions used by the runner. Each returns { ok, value?, error? }.
+  /// Actions wait for their target first (a row the daemon just created takes a moment to show).
+  async ready(target, ms = 5000) {
+    if (typeof target !== "string") return { ok: true };
+    return this.cmd("wait", target, ms);
+  }
+  async press(target, nth = 0) {
+    const w = await this.ready(target);
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    return this.cmd("press", target, nth);
+  }
+  async tap(target) {
+    const wr = await this.ready(target);
+    if (!wr.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    const f = await this.cmd("frame", target);
+    if (!f.ok) return f;
+    const [x, y, w, h] = String(f.value).split(/\s+/).map(Number);
+    return this.cmd("click", Math.round(x + w / 2), Math.round(y + h / 2));
+  }
+  async type(target, text) { await this.ready(target); return text.length > 400 ? this.cmd("setvalue", target, text) : this.cmd("type", target, text); }
+  key(combo) { return this.cmd("key", combo); }
+  wait(target, ms) { return this.cmd("wait", target, ms); }
+  gone(target, ms) { return this.cmd("gone", target, ms); }
+  value(target) { return this.cmd("value", target); }
+  async count(target) { const r = await this.cmd("count", target); return r.ok ? Number(r.value) : 0; }
+  esc() { return this.cmd("key", "esc"); }
+
+  async choose(target, option) {
+    let r = await this.press(target);
+    if (!r.ok) return r;
+    await sleep(300);
+    r = await this.cmd("press", option);
+    return r;
+  }
+
+  async screenshot(file) {
+    const w = await this.cmd("windowid");
+    try {
+      execFileSync("screencapture", ["-x", "-o", ...(w.ok ? [`-l${w.value}`] : []), file]);
+      return { ok: true, value: file };
+    } catch (e) { return { ok: false, error: String(e.message) }; }
+  }
+
+  async tree() { return this.cmd("dump", 40); }
+
+  startVideo(file) {
+    const w = execFileSync(this.axBin, [String(this.pid), "windowid"], { encoding: "utf8" }).trim();
+    this.video = spawn("screencapture", ["-v", "-x", `-l${w}`, file], { stdio: ["pipe", "ignore", "ignore"] });
+  }
+  async stopVideo() {
+    if (!this.video) return;
+    this.video.stdin.write("q");
+    this.video.kill("SIGINT");
+    this.video = null;
+    await sleep(500);
+  }
+
+  alive() { try { process.kill(this.pid, 0); return true; } catch { return false; } }
+
+  async quit() {
+    await this.stopVideo();
+    try { this.ax?.stdin.end(); this.ax?.kill(); } catch { /* gone */ }
+    if (this.pid) {
+      try { process.kill(this.pid, "SIGTERM"); } catch { /* gone */ }
+      await waitFor(() => !this.alive(), 10_000, 100);
+      if (this.alive()) try { process.kill(this.pid, "SIGKILL"); } catch { /* gone */ }
+    }
+  }
+}

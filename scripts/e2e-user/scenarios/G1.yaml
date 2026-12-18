@@ -1,0 +1,15 @@
+id: G1
+title: Dynamic Type de L à AX5
+persona: P6
+lane: [nightly]
+devices: [ios]
+steps:
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
+  - simulator: { content_size: "large" }
+  - ios: { screenshot: "G1-L" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
+  - ios: { screenshot: "G1-AX5" }
+  - audit: true
+teardown:
+  - simulator: { content_size: "large" }

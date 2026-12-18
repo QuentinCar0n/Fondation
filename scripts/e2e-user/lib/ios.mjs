@@ -1,0 +1,181 @@
+// iOS driver: the XCUITest command server (apple/Apps/FondationMobile/UITests/CommandServer.swift)
+// running in the simulator "iPhone" (never a new simulator) or on a real iPhone.
+
+import { spawn, execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { sleep, waitFor } from "./daemon.mjs";
+
+export const SIMULATOR = "iPhone";
+export const IOS_BUNDLE = "com.ultra.fondation.mobile.e2e";
+
+const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8" });
+
+export function simulatorState() {
+  const list = JSON.parse(simctl("list", "devices", "-j"));
+  for (const devs of Object.values(list.devices)) {
+    const d = devs.find((x) => x.name === SIMULATOR && x.isAvailable);
+    if (d) return d;
+  }
+  return null;
+}
+
+export class IOSDriver {
+  constructor({ project, scheme, derivedData, daemon, daemonUrl = null, log, port = 47931, device = null, commandHost = "127.0.0.1", appArgs = [] }) {
+    this.project = project;
+    this.scheme = scheme;
+    this.derivedData = derivedData;
+    this.daemon = daemon;
+    this.daemonUrl = daemonUrl;
+    this.logPath = log;
+    this.port = port;
+    this.device = device; // real iPhone UDID, else the simulator
+    this.commandHost = commandHost;
+    this.appArgs = appArgs;
+    this.base = `http://${commandHost}:${port}`;
+    this.runner = null;
+  }
+
+  get destination() { return this.device ? `id=${this.device}` : `platform=iOS Simulator,name=${SIMULATOR}`; }
+
+  async boot() {
+    if (this.device) return;
+    const d = simulatorState();
+    if (!d) throw new Error(`no simulator named "${SIMULATOR}" (the bench never creates one)`);
+    if (d.state === "Shutting Down") { for (let i = 0; i < 60 && simulatorState()?.state === "Shutting Down"; i++) await new Promise((r) => setTimeout(r, 500)); }
+    if (simulatorState()?.state !== "Booted") {
+      // A previous run's shutdown may still be finishing: "Unable to boot device in current state: Booted" is fine.
+      try { simctl("boot", SIMULATOR); } catch (e) { if (!/current state: Booted/.test(String(e.stderr ?? e.message))) throw e; }
+    }
+    simctl("bootstatus", SIMULATOR, "-b");
+    this.udid = d.udid;
+  }
+
+  /// Fresh start: uninstall the e2e app (never `simctl erase` while booted).
+  resetApp() {
+    if (this.device) return;
+    try { simctl("uninstall", SIMULATOR, IOS_BUNDLE); } catch { /* not installed */ }
+  }
+
+  /// The app's connection diagnostics (relay-tunnel.log: stream drops, pings, reconnects), simulator only.
+  appLog() {
+    if (this.device) return null;
+    try {
+      const dir = simctl("get_app_container", SIMULATOR, IOS_BUNDLE, "data").trim();
+      return fs.readFileSync(`${dir}/Library/Caches/relay-tunnel.log`, "utf8");
+    } catch { return null; }
+  }
+  setAppearance(mode) { if (!this.device) simctl("ui", SIMULATOR, "appearance", mode); }
+  setContentSize(size) { if (!this.device) simctl("ui", SIMULATOR, "content_size", size); }
+
+  /// Starts the command server (xcodebuild test-without-building in the background).
+  async start({ direct = true, extraArgs = [] } = {}) {
+    this.startOpts = { direct, extraArgs };
+    const env = {
+      ...process.env,
+      TEST_RUNNER_E2E_COMMAND_PORT: String(this.port),
+      TEST_RUNNER_E2E_SESSION_SECONDS: process.env.E2E_SESSION_SECONDS ?? "5400",
+      TEST_RUNNER_E2E_APP_ARGS: JSON.stringify([...this.appArgs, ...extraArgs]),
+    };
+    if (direct) {
+      env.TEST_RUNNER_E2E_DAEMON_URL = this.daemonUrl ?? this.daemon.base;
+      env.TEST_RUNNER_E2E_DAEMON_TOKEN_FILE = this.daemon.tokenFile;
+    }
+    const fd = fs.openSync(this.logPath, "a");
+    this.runner = spawn("xcodebuild", [
+      "test-without-building", "-project", this.project, "-scheme", this.scheme,
+      "-destination", this.destination, "-derivedDataPath", this.derivedData,
+      "-only-testing:FondationMobileUITests/CommandServer/testCommandServer",
+      "E2E_BUNDLE_SUFFIX=.e2e",
+    ], { env, stdio: ["ignore", fd, fd] });
+    let exited = null;
+    this.runner.on("exit", (c) => { exited = c; });
+    const up = await waitFor(async () => exited !== null ? "exited" : (await this.health()) ? "up" : null, 240_000, 500);
+    if (up !== "up") throw new Error(`iOS command server did not start (xcodebuild exit ${exited}), see ${this.logPath}`);
+    // The app is launched by the server; wait for its first fd.* element.
+    await waitFor(async () => (await this.cmd({ op: "query", id: "fd.composer.field" })).value?.exists
+      || (await this.cmd({ op: "query", label: "Fondation" })).value?.exists, 20_000, 500);
+  }
+
+  /// The command server answers, or is started again. Something outside the bench sometimes ends
+  /// the runner with SIGTERM (xcresult: "Test crashed with signal term"); without this every later
+  /// iOS step fails with "fetch failed". Returns true when it had to restart.
+  async ensureUp() {
+    if (this.device || await this.health()) return false;
+    try { this.runner?.kill("SIGTERM"); } catch { /* gone */ }
+    await sleep(1000);
+    await this.start(this.startOpts ?? {});
+    return true;
+  }
+
+  async health() {
+    try { const r = await fetch(`${this.base}/health`); return r.ok; } catch { return false; }
+  }
+
+  async cmd(c) {
+    try {
+      const r = await fetch(`${this.base}/cmd`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c) });
+      return await r.json();
+    } catch (e) { return { ok: false, error: `command server: ${e.message}` }; }
+  }
+
+  // Normalized actions (same names as MacDriver).
+  press(target) { return this.tap(target); }
+  tap(target, timeout_ms = 5000) { return this.cmd({ op: "tap", ...sel(target), timeout_ms }); }
+  type(target, text, clear = false) { return this.cmd({ op: "type", ...sel(target), text, clear }); }
+  key(k) { return this.cmd({ op: "key", key: k === "cmd+return" ? "return" : k }); }
+  async wait(target, ms) { return this.cmd({ op: "wait", ...sel(target), timeout_ms: ms }); }
+  async gone(target, ms) { return this.cmd({ op: "wait", ...sel(target), timeout_ms: ms, gone: true }); }
+  async value(target) { const r = await this.cmd({ op: "query", ...sel(target) }); return { ...r, value: r.value?.value ?? r.value?.label }; }
+  async count(target) { const r = await this.cmd({ op: "query", ...sel(target) }); return r.value?.count ?? 0; }
+  swipe(target, direction) { return this.cmd({ op: "swipe", ...(target ? sel(target) : {}), direction }); }
+  background() { return this.cmd({ op: "background" }); }
+  foreground() { return this.cmd({ op: "foreground" }); }
+  terminate() { return this.cmd({ op: "terminate" }); }
+  launch(args = [], env = {}) { return this.cmd({ op: "launch", args, env }); }
+  openURL(url) {
+    if (!this.device) { try { simctl("openurl", SIMULATOR, url); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } }
+    return this.cmd({ op: "openURL", url });
+  }
+  async choose(target, option) {
+    const r = await this.tap(target);
+    if (!r.ok) return r;
+    await sleep(300);
+    return this.tap(option.startsWith("fd.") ? option : { label: option });
+  }
+  async tree() { return this.cmd({ op: "tree" }); }
+
+  async screenshot(file) {
+    if (!this.device) {
+      try { simctl("io", SIMULATOR, "screenshot", file); return { ok: true, value: file }; } catch (e) { return { ok: false, error: e.message }; }
+    }
+    const r = await this.cmd({ op: "screenshot" });
+    if (r.ok) fs.writeFileSync(file, Buffer.from(r.value, "base64"));
+    return { ok: r.ok, value: file };
+  }
+
+  startVideo(file) {
+    if (this.device) return;
+    this.video = spawn("xcrun", ["simctl", "io", SIMULATOR, "recordVideo", "--force", file], { stdio: "ignore" });
+  }
+  async stopVideo() {
+    if (!this.video) return;
+    this.video.kill("SIGINT");
+    this.video = null;
+    await sleep(1500);
+  }
+
+  async quit() {
+    await this.stopVideo();
+    await this.cmd({ op: "quit" });
+    await sleep(500);
+    try { this.runner?.kill("SIGTERM"); } catch { /* gone */ }
+    if (!this.device) { try { simctl("shutdown", SIMULATOR); } catch { /* already off */ } }
+  }
+}
+
+function sel(target) {
+  if (typeof target === "object") return target;
+  // "#Name" targets a non-fd identifier (system ids such as BackButton).
+  if (target.startsWith("#")) return { id: target.slice(1) };
+  return target.startsWith("fd.") ? { id: target } : { label: target };
+}

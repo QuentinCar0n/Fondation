@@ -4,23 +4,23 @@ import SwiftUI
 
 // [bots] Design v4 settings of a bot on the Mac: a sheet over its thread, opened from the header's
 // gear or the bot's face. The first page holds the face and the name (renamed in place), the engine
-// under it, "Can use" (allowed apps and folders), "Checks in" (proactive) and "More". More holds
-// everything else: Pause or Resume, Engine, Approvals, Workspace, Channels, Limits, Team (and the
-// team room), Persona, Memory, Scheduled tasks, Today, Screen, Journal, Stop all bots and Delete
-// bot. Every setting of the former profile page is here. Monochrome: no colored icons.
+// under it, then titled sections with a value on every row (BotSettingsSections.swift, design
+// review BOT-2): What it can do, When it speaks first, Who it is, Where it lives, then Stop all
+// bots and Delete bot. No "More" drawer. Pause and Resume sit in the page header (BotPauseButton).
+// Today, Screen and Journal are live surfaces of the page, in its inspector (BotInspector.swift).
+// The sheet grows with its content up to 720 pt, then scrolls. Monochrome: no colored icons.
 
 /// Pages pushed inside the sheet.
 enum BotSheetDest: Hashable {
-    case access, proactive, more, engine, approvals, workspace, channels, limits, team, persona, memory, schedules
+    case access, proactive, engine, approvals, workspace, channels, limits, team, persona, memory, schedules
     case today, screen, journal
 
     var title: String {
         switch self {
         case .access: "Can use"
         case .proactive: "Checks in"
-        case .more: "More"
         case .engine: "Engine"
-        case .approvals: "Approvals"
+        case .approvals: "Autonomy"
         case .workspace: "Workspace"
         case .channels: "Channels"
         case .limits: "Limits"
@@ -44,15 +44,16 @@ enum BotSheetDest: Hashable {
         }
     }
 
-    /// Launch setting for proofs: `FONDATION_BOT_PAGE=more|access|approvals|...`.
+    /// Launch setting for proofs: `FONDATION_BOT_PAGE=access|approvals|...` (`more`: the first page).
     static func launch(_ raw: String) -> [BotSheetDest]? {
         let all: [String: BotSheetDest] = [
-            "access": .access, "proactive": .proactive, "more": .more, "engine": .engine, "approvals": .approvals,
+            "access": .access, "proactive": .proactive, "engine": .engine, "approvals": .approvals,
             "workspace": .workspace, "channels": .channels, "limits": .limits, "team": .team, "persona": .persona,
             "memory": .memory, "schedules": .schedules, "today": .today, "screen": .screen, "journal": .journal,
         ]
+        if raw == "more" { return [] }
         guard let d = all[raw] else { return nil }
-        return d == .more || d == .access || d == .proactive ? [d] : [.more, d]
+        return [d]
     }
 }
 
@@ -62,14 +63,18 @@ struct BotSettingsSheet: View {
     /// Page to open on (a launch tab), else the first page.
     let start: BotSheetDest?
     let close: () -> Void
-    /// The bot was deleted from More: the sheet closes and so does the bot's page.
+    /// The bot was deleted from its settings: the sheet closes and so does the bot's page.
     var onDeleted: () -> Void = {}
     @State private var path: [BotSheetDest] = []
     @State private var proactive = BotProactiveStore.shared
     @State private var name = ""
     @State private var busy = false
+    /// Height of the first page's content: the sheet fits it, up to `maxHeight`.
+    @State private var rootHeight: CGFloat = 560
     @FocusState private var naming: Bool
     @Environment(\.colorScheme) private var scheme
+
+    static let maxHeight: CGFloat = 720
 
     private var bot: Bot? { store.bots.first { $0.id == botId } }
 
@@ -91,8 +96,7 @@ struct BotSettingsSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: path.isEmpty ? nil : .infinity, alignment: .top)
         }
-        .frame(width: 560, height: path.isEmpty ? nil : 640)
-        .fixedSize(horizontal: false, vertical: path.isEmpty)
+        .frame(width: 560, height: path.isEmpty ? min(rootHeight + 49, Self.maxHeight) : Self.maxHeight)
         .background(T3.canvas(scheme))
         .environment(\.botQuietFooters, true)
         .background {
@@ -100,7 +104,7 @@ struct BotSettingsSheet: View {
             Button("") { back() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
         }
         .onAppear {
-            if let start { path = start == .today || start == .screen || start == .journal ? [.more, start] : [start] }
+            if let start { path = [start] }
             if let raw = ProcessInfo.processInfo.environment["FONDATION_BOT_PAGE"], !Self.launchPageApplied,
                let p = BotSheetDest.launch(raw) {
                 Self.launchPageApplied = true
@@ -163,39 +167,36 @@ struct BotSettingsSheet: View {
     // MARK: First page
 
     private func root(_ bot: Bot) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                BotAvatar(bot: bot, size: 52)
-                VStack(alignment: .leading, spacing: 2) {
-                    TextField("Name", text: $name)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(T3.fg(scheme))
-                        .focused($naming)
-                        .onSubmit { naming = false }
-                        .accessibilityLabel("Name")
-                        .help("Click to rename")
-                    Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    BotAvatar(bot: bot, size: 52)
+                    VStack(alignment: .leading, spacing: 2) {
+                        TextField("Name", text: $name)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(T3.fg(scheme))
+                            .focused($naming)
+                            .onSubmit { naming = false }
+                            .accessibilityLabel("Name")
+                            .help("Click to rename")
+                        Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                    }
                 }
+                .padding(.horizontal, 2)
+                if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
+                    BotIssueCard(issue: issue, busy: busy, primary: store.botsStopped ? {
+                        Task { busy = true; await store.resumeAllBots(); busy = false }
+                    } : nil)
+                }
+                BotSettingsSections(store: store, bot: bot, checksIn: checkSummary(bot), open: push,
+                                    deleted: { close(); onDeleted() })
             }
-            .padding(.horizontal, 2)
-            if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
-                BotIssueCard(issue: issue, busy: busy, primary: store.botsStopped ? {
-                    Task { busy = true; await store.resumeAllBots(); busy = false }
-                } : nil)
-            }
-            BotRowGroup {
-                BotSheetRow(title: "Can use", value: Self.appsSummary(bot)) { push(.access) }
-                BotSheetRow(title: "Checks in", value: checkSummary(bot)) { push(.proactive) }
-            }
-            BotRowGroup {
-                BotSheetRow(title: "More", value: "Pause, engine, approvals") { push(.more) }
-                    .accessibilityIdentifier("fd.bot.settings.more")
-            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 22)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rootHeight = $0 }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 22)
     }
 
     /// "Mail, TextEdit, Notes", "2 folders", "Mail · 1 folder", or "Nothing yet".
@@ -246,7 +247,6 @@ struct BotSettingsSheet: View {
         switch d {
         case .access: BotAccessPage(store: store, bot: bot)
         case .proactive: BotFormPage { BotProactiveSettingsSection(store: store, bot: bot) }
-        case .more: BotMorePage(store: store, bot: bot, open: push, deleted: { close(); onDeleted() })
         case .engine: BotSettingsTab(store: store, bot: bot, onDeleted: {}, parts: [.engine])
         case .approvals: BotSettingsTab(store: store, bot: bot, onDeleted: {}, parts: [.modeChoices, .approvals])
         case .workspace: BotSettingsTab(store: store, bot: bot, onDeleted: {}, parts: [.workspace])
@@ -259,117 +259,6 @@ struct BotSettingsSheet: View {
         case .today: BotTodayTab(store: store, bot: bot, openConversation: close, openSettings: { path = [.proactive] })
         case .screen: BotScreenTab(store: store, bot: bot)
         case .journal: BotJournalTab(store: store, bot: bot)
-        }
-    }
-}
-
-// MARK: - More
-
-/// Everything that is not on the sheet's first page, in plain rows. No colored icons.
-struct BotMorePage: View {
-    @Bindable var store: FondationStoreViewModel
-    let bot: Bot
-    let open: (BotSheetDest) -> Void
-    let deleted: () -> Void
-    @State private var busy = false
-    @State private var confirmDelete = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                BotRowGroup { control }
-                BotRowGroup {
-                    BotSheetRow(title: "Engine", value: BotSettingsSheet.engineLabel(bot, store: store)) { open(.engine) }
-                    BotSheetRow(title: "Approvals", subtitle: BotMode.sentence(bot.mode), value: nil) { open(.approvals) }
-                    BotSheetRow(title: "Workspace", value: bot.workspace.kind == "vm" ? "Virtual Mac" : "This Mac") { open(.workspace) }
-                    BotSheetRow(title: "Channels", value: nil) { open(.channels) }
-                    BotSheetRow(title: "Limits", value: nil) { open(.limits) }
-                    BotSheetRow(title: "Team", value: nil) { open(.team) }
-                }
-                BotRowGroup {
-                    BotSheetRow(title: "Persona", value: nil) { open(.persona) }
-                    BotSheetRow(title: "Memory", value: nil) { open(.memory) }
-                    BotSheetRow(title: "Scheduled tasks", value: nil) { open(.schedules) }
-                }
-                BotRowGroup {
-                    BotSheetRow(title: "Today", value: nil) { open(.today) }
-                    BotSheetRow(title: "Screen", value: nil) { open(.screen) }
-                    BotSheetRow(title: "Journal", value: nil) { open(.journal) }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    BotRowGroup {
-                        if store.botsStopped {
-                            BotSheetAction(title: "Resume all bots", busy: busy) {
-                                run("Could not resume the bots") { await store.resumeAllBots(); return nil }
-                            }
-                        } else {
-                            BotSheetAction(title: "Stop all bots", busy: busy) {
-                                run("Could not stop the bots") { await store.stopAllBots() ? nil : "The Mac did not confirm. Try again." }
-                            }
-                        }
-                    }
-                    footer(store.botsStopped ? "None of your bots acts until you resume them." : "Stops every bot at once, mid-turn.")
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    BotRowGroup {
-                        BotSheetAction(title: "Delete bot", destructive: true) { confirmDelete = true }
-                    }
-                    footer("Its queue is dropped and its conversation is archived, not deleted.")
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
-        }
-        .confirmationDialog("Delete \(bot.name)?", isPresented: $confirmDelete) {
-            Button("Delete bot", role: .destructive) { delete() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The bot stops at once. Its queue is dropped and its conversation is archived.")
-        }
-    }
-
-    private func footer(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 12)
-    }
-
-    /// Pause, Resume or Try again.
-    @ViewBuilder
-    private var control: some View {
-        switch bot.status {
-        case .paused, .stopped:
-            BotSheetAction(title: "Resume", busy: busy, disabled: store.botsStopped) {
-                run("Could not resume the bot") { await store.resumeBot(bot.id) }
-            }
-            .help(store.botsStopped ? "All bots are stopped: resume them first" : "Let the bot work again")
-        case .blocked:
-            BotSheetAction(title: "Try again", busy: busy, disabled: store.botsStopped) {
-                run("Could not start the bot again") { await store.resumeBot(bot.id) }
-            }
-        default:
-            BotSheetAction(title: "Pause", busy: busy) {
-                run("Could not pause the bot") { await store.pauseBot(bot.id) }
-            }
-            .help("Stop the bot after its current action, until you resume it")
-        }
-    }
-
-    private func run(_ failure: String, _ action: @escaping () async -> String?) {
-        busy = true
-        Task {
-            if let msg = await action() { BotSettingsTab.toastError(failure, msg) }
-            busy = false
-        }
-    }
-
-    private func delete() {
-        Task {
-            if let msg = await store.deleteBot(bot.id) {
-                BotSettingsTab.toastError("Could not delete the bot", msg)
-            } else {
-                BotSettingsWriter.forget(bot.id)
-                deleted()
-            }
         }
     }
 }

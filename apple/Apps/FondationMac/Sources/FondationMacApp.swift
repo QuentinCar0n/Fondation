@@ -267,6 +267,8 @@ struct FondationMacRootView: View {
     @AppStorage(Pref.chatWidth) private var chatWidth = "comfortable"
     /// Settings > Chat > "Tool calls in chat": read by TimelineBlockCache; part of the rows key so a change redraws.
     @AppStorage(Pref.toolCallsInChat) private var toolCallsInChat = ToolCallsInChat.showAll.rawValue
+    @AppStorage(Pref.composerContext) private var composerContext = false
+    @AppStorage(Pref.panelAnimationMs) private var panelAnimationMs = 0
     @AppStorage(Pref.defaultModel) private var prefDefaultModel = ""
     @AppStorage(Pref.defaultEffort) private var prefDefaultEffort = "medium"
     @AppStorage(Pref.defaultWorkspace) private var prefDefaultWorkspace = "local"
@@ -452,8 +454,11 @@ struct FondationMacRootView: View {
                     .frame(width: rightMaximized ? nil : rightWidth)
                     .frame(maxWidth: rightMaximized ? .infinity : rightWidth)
                     .background(T3.canvas(scheme).ignoresSafeArea())
+                    .transition(.move(edge: .trailing))
             }
         }
+        .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showSidebar)
+        .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showRightPanel)
         .ignoresSafeArea()
         .t3PopoverHost()
         .blur(radius: showAddProject || showSearchSheet ? 2 : 0)
@@ -2113,7 +2118,12 @@ struct FondationMacRootView: View {
                                         .frame(width: width)
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.bottom, 20)
+                                        .padding(.bottom, composerContext && store.selectedThread != nil ? 0 : 20)
+                                    if composerContext, let thread = store.selectedThread {
+                                        ComposerContextRow(thread: thread)
+                                            .frame(width: width).padding(.leading, left)
+                                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                                    }
                                 }
                                 .background(alignment: .bottom) {
                                     // Fondu court, sous le composer seulement : au-dessus, le fil reste visible à

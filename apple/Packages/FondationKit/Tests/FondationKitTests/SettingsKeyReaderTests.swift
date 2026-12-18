@@ -41,14 +41,10 @@ struct SettingsKeyReaderTests {
     /// Keys whose row is hidden with `.unwiredSetting(_:)` until a consumer exists (value kept).
     static let hidden: [String: String] = [
         "contrast": "theme colors take no contrast factor",
-        "glassOpacity": "fixed materials",
         "htmlPreviewWidth": "no inline HTML preview in chats",
-        "effortDisplay": "no bars style for the effort",
         "renderMath": "no LaTeX typesetting",
         "uiFontFamily": "views set the system font themselves; a family needs each view to take AppFonts",
-        "panelAnimationMs": "fixed panel animations",
         "envIdentification": "no Dev or Nightly artwork",
-        "composerContext": "the composer does not read it",
         "richTextComposer": "no Markdown editor in the composer",
         "micOrder": "dictation records from the system input",
         "silenceFiltering": "transcription does not read it",

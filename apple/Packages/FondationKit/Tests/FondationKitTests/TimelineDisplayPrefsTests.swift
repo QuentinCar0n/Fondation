@@ -202,3 +202,21 @@ struct AppFontsTests {
         #expect(g.terminal.family == "Courier" && g.terminal.size == 12)
     }
 }
+
+@Suite struct GlassOpacityTests {
+    @Test func defaultKeepsSystemGlass() {
+        #expect(GlassOpacity.style(GlassOpacity.standard) == .regular)
+        #expect(GlassOpacity.style(60) == .regular)
+    }
+
+    @Test func lowValuesUseClearGlass() {
+        #expect(GlassOpacity.style(40) == .clear)
+        #expect(GlassOpacity.style(59) == .clear)
+    }
+
+    @Test func highValuesAddABacking() {
+        #expect(GlassOpacity.style(90) == .backed(0.45))
+        #expect(GlassOpacity.style(100) == .backed(0.9))
+        #expect(GlassOpacity.style(150) == .backed(0.9))
+    }
+}

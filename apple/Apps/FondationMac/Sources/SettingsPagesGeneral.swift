@@ -265,7 +265,6 @@ struct AppearanceSettingsPage: View {
             SRow("Glass opacity", "Higher values make menus, dialogs, and the composer more solid.") {
                 slider($glassOpacity, 40...100, "Glass opacity")
             }
-            .unwiredSetting("Menus, dialogs and the composer use fixed materials.")
             SRow("Chat width", "Set how wide messages and the composer can grow on large screens.") {
                 SPicker(value: $chatWidth, options: [("compact", "Compact"), ("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "Chat width")
             }
@@ -292,7 +291,6 @@ struct AppearanceSettingsPage: View {
             SRow("Effort display", "Show reasoning effort in the composer as its name, such as High, or as bars.") {
                 SPicker(value: $effortDisplay, options: [("label", "Word (default)"), ("bars", "Bars")], width: 160, label: "Effort display")
             }
-            .unwiredSetting("The model chip shows the effort as a word only; there is no bars style yet.")
             SRow("Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#) {
                 SSwitch(isOn: $renderMath, label: "Render math")
             }
@@ -310,7 +308,6 @@ struct AppearanceSettingsPage: View {
                             .frame(width: 92)
                     }
                 }
-                .unwiredSetting("Panel animations use fixed durations.")
                 SRow("Environment identification", "Show Dev or Nightly artwork in the sidebar header.") {
                     SPicker(value: $envIdentification, options: [("artwork", "Artwork"), ("nightly-artwork", "Nightly artwork"), ("dev-artwork", "Dev artwork"), ("pill", "Version pill"), ("none", "None")], width: 110, label: "Environment identification")
                 }
@@ -319,7 +316,6 @@ struct AppearanceSettingsPage: View {
                     SSwitch(isOn: $composerContext, label: "Keep composer context visible in active threads")
                 }
                 .titleExtra { resetIcon(composerContext != false, label: "Reset composer context to default") { composerContext = false } }
-                .unwiredSetting("The composer does not read this choice yet.")
                 SRow("Translucent sidebar", "Use macOS vibrancy behind the left sidebar.") {
                     SSwitch(isOn: store.serverBinding(\.translucentSidebar, fallback: true), label: "Translucent sidebar")
                 }

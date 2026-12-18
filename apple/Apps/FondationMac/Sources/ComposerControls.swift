@@ -1099,6 +1099,7 @@ struct ModelPickerLabel: View {
     var style: ModelChipLabelStyle = .full
     /// Effort pour le point du style Icon only.
     var effortLevel: ReasoningEffort = .defaultEffort
+    @AppStorage(Pref.effortDisplay) private var effortDisplay = "label"
     @State private var hover = false
 
     var body: some View {
@@ -1115,7 +1116,9 @@ struct ModelPickerLabel: View {
                     Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
                     // Effort en libellé secondaire discret, l'éclair seulement en Fast.
                     if !effort.isEmpty && style == .full {
-                        Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                        if effortDisplay == "bars" { ModelEffortBars(effort: effortLevel) } else {
+                            Text(effort).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme).opacity(0.85))
+                        }
                     }
                     if fast { T3Icon(name: .zap, size: 11, color: T3.fgMuted(scheme)) }
                 }

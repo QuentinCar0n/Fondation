@@ -61,7 +61,7 @@ struct BotDesignV4Tests {
 
     @Test func tintIsStableAndSpread() {
         #expect(BotTint.allCases.count == 8)
-        #expect(BotTint.allCases.map(\.name) == ["sage", "slate", "sand", "clay", "mist", "plum", "stone", "ink"])
+        #expect(BotTint.allCases.map(\.name) == ["clay", "sand", "moss", "pine", "teal", "slate", "plum", "rose"])
         #expect(BotTint.of(botId: "bot_1") == BotTint.of(botId: "bot_1"))
         let tints = Set((0..<64).map { BotTint.of(botId: "bot_\($0)") })
         #expect(tints.count >= 6)

@@ -191,8 +191,10 @@ types dropped), plus `{"type":"keyframe"}`, `{"type":"rate","fps","bitrate","sca
 
 ## 8. Client behaviour
 
-- **Entry points.** iPhone and iPad: a "Mac" row at the top of the Devices screen (shown when
-  the daemon answers `/api/desktop/status` with `enabled`). Mac: Settings section "Remote
+- **Entry points.** iPhone and iPad, never inside a project or a thread (shown when the daemon
+  answers `/api/desktop/status` with `enabled`): a display button in the top bar of the thread
+  list opens the full screen view in one tap, and a "Connect to <Mac>" row heads the Computers
+  screen with the helper and permission state. Mac: Settings section "Remote
   desktop" with the switch, ask on connect, permission status (with buttons that open System
   Settings), the active sessions and Stop all.
 - **View.** Full screen, aspect fit, `AVSampleBufferDisplayLayer`. Pinch zooms and pans the view

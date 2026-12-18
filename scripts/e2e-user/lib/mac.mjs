@@ -87,7 +87,20 @@ export class MacDriver {
     const f = await this.cmd("frame", target);
     if (!f.ok) return f;
     const [x, y, w, h] = String(f.value).split(/\s+/).map(Number);
-    return this.cmd("click", Math.round(x + w / 2), Math.round(y + h / 2));
+    const [cx, cy] = [Math.round(x + w / 2), Math.round(y + h / 2)];
+    const r = await this.cmd("click", cx, cy);
+    if (!r.ok) return r;
+    // The click goes to a point, not to the element: a list that reorders between the frame read
+    // and the click (another thread's late update moves its row up) sends it to another row, and
+    // the next steps then act on the wrong thread. Say so here instead of failing later.
+    const g = await this.cmd("frame", target);
+    if (g.ok) {
+      const [x2, y2, w2, h2] = String(g.value).split(/\s+/).map(Number);
+      if (!(cx >= x2 && cx <= x2 + w2 && cy >= y2 && cy <= y2 + h2)) {
+        return { ok: false, error: `${target} moved during the click (frame ${f.value} then ${g.value}): the click at ${cx},${cy} hit another element` };
+      }
+    }
+    return r;
   }
   async type(target, text) { await this.ready(target); return text.length > 400 ? this.cmd("setvalue", target, text) : this.cmd("type", target, text); }
   key(combo) { return this.cmd("key", combo); }

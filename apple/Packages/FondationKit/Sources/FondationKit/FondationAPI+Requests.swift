@@ -89,7 +89,7 @@ public extension FondationStoreViewModel {
 
     /// "Suggest next prompt" (T3) : texte fantôme du composer vide après une réponse, accepté par Tab.
     func promptSuggestion(threadId: String) async -> PromptSuggestion? {
-        guard let (data, resp) = try? await URLSession.shared.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/prompt-suggestion")),
+        guard let (data, resp) = try? await DaemonClient.shared.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/prompt-suggestion")),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(PromptSuggestion?.self, from: data) ?? nil
     }

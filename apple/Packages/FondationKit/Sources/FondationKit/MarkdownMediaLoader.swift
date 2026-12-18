@@ -232,7 +232,7 @@ public actor MarkdownImageLoader {
             var req = URLRequest(url: host.metaURL(path: path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             let data: Data, resp: URLResponse
-            do { (data, resp) = try await session.data(for: req) } catch let e as URLError where e.code == .cancelled {
+            do { (data, resp) = try await DaemonClient.shared.data(for: req, via: session) } catch let e as URLError where e.code == .cancelled {
                 throw CancellationError()
             } catch { throw MarkdownMediaError.from(error) }
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -346,7 +346,7 @@ public actor MarkdownImageLoader {
             return cached.data
         }
         let bytes: URLSession.AsyncBytes, resp: URLResponse
-        do { (bytes, resp) = try await session.bytes(for: req) } catch let e as URLError where e.code == .cancelled {
+        do { (bytes, resp) = try await DaemonClient.shared.bytes(for: req, via: session) } catch let e as URLError where e.code == .cancelled {
             throw CancellationError()
         } catch { throw MarkdownMediaError.from(error) }
         let http = resp as? HTTPURLResponse
@@ -408,7 +408,7 @@ public actor MarkdownImageLoader {
         var body: [String: String] = ["path": path]
         if let t = host.threadId { body["thread"] = t }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
+        guard let (_, resp) = try? await DaemonClient.shared.data(for: req) else { return false }
         return (resp as? HTTPURLResponse)?.statusCode == 200
     }
 }

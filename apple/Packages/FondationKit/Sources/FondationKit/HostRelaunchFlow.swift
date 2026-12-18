@@ -65,7 +65,7 @@ public protocol HostRelaunchTransport: Sendable {
 public struct URLSessionHostRelaunchTransport: HostRelaunchTransport {
     public init() {}
     public func send(_ request: URLRequest) async throws -> (Int, Data) {
-        let (data, resp) = try await URLSession.shared.data(for: request)
+        let (data, resp) = try await DaemonClient.shared.data(for: request)
         return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
     }
 }

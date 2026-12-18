@@ -58,7 +58,7 @@ public final class ManagedPolicyModel {
         let url = baseURL ?? FondationStoreViewModel.defaultBaseURL
         if !force, let t = loadedAt, Date().timeIntervalSince(t) < 10 { return }
         loadedAt = Date()
-        guard let (d, r) = try? await URLSession.shared.data(from: url.appendingPathComponent("api/policy")) else { return }
+        guard let (d, r) = try? await DaemonClient.shared.data(from: url.appendingPathComponent("api/policy")) else { return }
         let code = (r as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 || code == 503 else { return }
         summary = try? JSONDecoder().decode(ManagedPolicySummary.self, from: d)

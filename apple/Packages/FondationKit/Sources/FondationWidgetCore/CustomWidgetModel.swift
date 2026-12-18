@@ -1,3 +1,4 @@
+import FondationHTTP
 import Foundation
 
 // Custom widgets ("Make your own widgets"): the model of a widget written in Fondation widget spec v1
@@ -457,7 +458,7 @@ public struct CustomWidgetClient: Sendable {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             let obj = try? JSONDecoder().decode([String: JSONValue].self, from: data)

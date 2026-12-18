@@ -118,13 +118,12 @@ extension FondationStoreViewModel {
         guard let url = comps?.url else { return (0, Data()) }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 60
+        req.timeoutInterval = 90
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return (0, Data()) }
-        return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
+        return await DaemonClient.shared.statusAndData(for: req)
     }
 
     private static func message(_ data: Data, fallback: String) -> String {

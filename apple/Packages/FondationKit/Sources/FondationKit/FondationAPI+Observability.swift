@@ -165,7 +165,7 @@ public extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        guard let (d, resp) = try? await URLSession.shared.data(for: req),
+        guard let (d, resp) = try? await DaemonClient.shared.data(for: req),
               let http = resp as? HTTPURLResponse else { return nil }
         return (d, http.statusCode)
     }

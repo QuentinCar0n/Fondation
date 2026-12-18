@@ -188,7 +188,7 @@ extension FondationStoreViewModel {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        let (data, resp) = try await reviewGuideSession.data(for: req)
+        let (data, resp) = try await DaemonClient.shared.data(for: req, via: reviewGuideSession)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let msg = String(data: data, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "HTTP \(status)"

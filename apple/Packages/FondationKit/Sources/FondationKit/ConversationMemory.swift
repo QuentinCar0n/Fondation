@@ -161,7 +161,7 @@ public final class ConversationMemoryModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else {
             error = "The server could not be reached."
             return
         }
@@ -176,13 +176,13 @@ public final class ConversationMemoryModel {
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Any]? = nil) async -> T? {
         guard let base = baseURL else { return nil }
-        var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 60)
+        var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: 90)
         req.httpMethod = method
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
 

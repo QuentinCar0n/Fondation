@@ -145,7 +145,7 @@ public final class DeviceVideoStream {
 
     private func connect() {
         guard !stopped else { return }
-        let t = session.webSocketTask(with: url)
+        let t = DaemonClient.shared.webSocketTask(with: url, via: session)
         t.maximumMessageSize = 8 << 20
         task = t
         state = .connecting

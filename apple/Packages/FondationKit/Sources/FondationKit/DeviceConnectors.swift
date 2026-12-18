@@ -690,7 +690,7 @@ public final class DeviceConnectorService {
         var req = URLRequest(url: url)
         req.timeoutInterval = 40
         do {
-            let (data, resp) = try await pollSession.data(for: req)
+            let (data, resp) = try await DaemonClient.shared.data(for: req, via: pollSession)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 404 { return .unregistered }
             guard code == 200, let dto = try? JSONDecoder().decode(PollDTO.self, from: data) else { return .failed }
@@ -876,10 +876,10 @@ public final class DeviceConnectorService {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await DaemonClient.shared.data(for: req)
             return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch {
-            return (0, Data())
+            return (0, DaemonClient.errorBody(error))
         }
     }
 

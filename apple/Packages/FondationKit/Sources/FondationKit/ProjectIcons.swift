@@ -121,7 +121,7 @@ public final class ProjectIconStore {
         let requestedBase = base
         Task { @MainActor in
             defer { inFlight.remove(id) }
-            let result = try? await session.data(for: req)
+            let result = try? await DaemonClient.shared.data(for: req, via: session)
             guard requestedBase.absoluteString == self.base?.absoluteString else { return }
             guard let (data, resp) = result, let http = resp as? HTTPURLResponse else {
                 // Démon injoignable : on garde ce qu'on a, sans le marquer absent.

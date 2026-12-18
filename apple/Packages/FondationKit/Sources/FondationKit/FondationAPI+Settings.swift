@@ -75,7 +75,7 @@ public struct ProviderInstanceConfig: Codable, Identifiable, Sendable, Equatable
 /// Appels REST utilisés par la fenêtre Settings (providers, MCP, schedules, peers, kv).
 @MainActor
 public extension FondationStoreViewModel {
-    private var settingsSession: URLSession { URLSession.shared }
+    private var settingsSession: URLSession { DaemonClient.shared.session }
 
     private func settingsRequest(_ path: String, method: String, body: Data? = nil) async -> (Int, Data) {
         var req = URLRequest(url: baseURL.appendingPathComponent(path))

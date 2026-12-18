@@ -239,7 +239,7 @@ struct MobileLinkRequestSheet: View {
         .task {
             if address.isEmpty, let url { address = url }
             guard let base = store?.baseURL,
-                  let (d, _) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/peers")),
+                  let (d, _) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/peers")),
                   let list = try? JSONDecoder().decode([PeerLink].self, from: d) else { return }
             peers = list.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) }
         }

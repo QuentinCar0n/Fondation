@@ -41,8 +41,13 @@ public struct LocalDaemonRegistration: Sendable, Equatable {
 /// A client token this device got by pairing with a daemon (`PairedClientTokens`) wins over the
 /// API token for that exact endpoint, on any host: the daemon then grants the pairing link's
 /// scopes only, loopback included.
-public final class LocalDaemonAuth: @unchecked Sendable {
-    public static let shared = LocalDaemonAuth()
+public final class LocalDaemonAuth: DaemonRequestAuthorizer, @unchecked Sendable {
+    /// Also the credential source of `DaemonClient.shared` (installed at first use).
+    public static let shared: LocalDaemonAuth = {
+        let auth = LocalDaemonAuth()
+        DaemonClient.shared.setAuthorizer(auth)
+        return auth
+    }()
     public static let tokenFileName = "api-token"
     /// Client tokens of paired daemons, by endpoint.
     public let clientTokens: PairedClientTokens
@@ -92,6 +97,12 @@ public final class LocalDaemonAuth: @unchecked Sendable {
         return readLocked()
     }
 
+    /// `DaemonRequestAuthorizer`: a 401 from the local daemon reads its token again and allows one
+    /// retry when one was read; a 401 to a client token is final.
+    public func retryAfterUnauthorized(_ url: URL) -> Bool {
+        clientTokens.token(for: url) == nil && Self.isLoopback(url) && reload() && headerValue(for: url) != nil
+    }
+
     /// Sends `request` with the token when it goes to the local daemon. A 401 from that daemon
     /// reads the token again and retries once; the second answer is returned as it is. A 401 to a
     /// client token is returned at once: the Mac removed this device (see `clientTokenRefused`).
@@ -102,8 +113,7 @@ public final class LocalDaemonAuth: @unchecked Sendable {
         authorize(&req)
         let first = try await perform(req)
         guard (first.1 as? HTTPURLResponse)?.statusCode == 401,
-              let url = request.url, clientTokens.token(for: url) == nil,
-              Self.isLoopback(url), reload(), headerValue(for: url) != nil else { return first }
+              let url = request.url, retryAfterUnauthorized(url) else { return first }
         var again = request
         authorize(&again)
         return try await perform(again)

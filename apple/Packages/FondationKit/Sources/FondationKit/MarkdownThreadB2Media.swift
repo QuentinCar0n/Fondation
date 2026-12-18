@@ -197,7 +197,7 @@ struct MarkdownAudioPreview: View {
         }
         var req = URLRequest(url: url)
         req.httpMethod = "HEAD"
-        guard let (_, r) = try? await URLSession.shared.data(for: req), let h = r as? HTTPURLResponse,
+        guard let (_, r) = try? await DaemonClient.shared.data(for: req), let h = r as? HTTPURLResponse,
               h.statusCode == 200, h.expectedContentLength > 0 else { return nil }
         return h.expectedContentLength
     }

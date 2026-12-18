@@ -82,7 +82,7 @@ public final class GitHubAppModel {
 
     public func loadGuide() async {
         guard let base = baseURL,
-              let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent("api/github-app/guide")),
+              let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/github-app/guide")),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return }
         guide = String(data: d, encoding: .utf8)
     }
@@ -94,7 +94,7 @@ public final class GitHubAppModel {
         defer { starting = false }
         var req = URLRequest(url: base.appendingPathComponent("api/github-app/sign-in"), timeoutInterval: 30)
         req.httpMethod = "POST"
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else {
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else {
             alert = ("Could not start the sign-in", "The server could not be reached.")
             return
         }
@@ -117,7 +117,7 @@ public final class GitHubAppModel {
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.httpBody = Data(#"{"timeoutSecs":25}"#.utf8)
-                guard let (d, r) = try? await URLSession.shared.data(for: req) else {
+                guard let (d, r) = try? await DaemonClient.shared.data(for: req) else {
                     try? await Task.sleep(for: .seconds(2))
                     continue
                 }
@@ -154,7 +154,7 @@ public final class GitHubAppModel {
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["clientId": clientId, "slug": slug, "appName": appName])
-        guard let (d, r) = try? await URLSession.shared.data(for: req) else { return "The server could not be reached." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "The server could not be reached." }
         if (r as? HTTPURLResponse)?.statusCode == 200, let s = try? JSONDecoder().decode(GitHubAppStatus.self, from: d) {
             status = s
             return nil
@@ -173,7 +173,7 @@ public final class GitHubAppModel {
 
     private func get<T: Decodable>(_ path: String) async -> T? {
         guard let base = baseURL,
-              let (d, r) = try? await URLSession.shared.data(from: base.appendingPathComponent(path)),
+              let (d, r) = try? await DaemonClient.shared.data(from: base.appendingPathComponent(path)),
               (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
@@ -182,7 +182,7 @@ public final class GitHubAppModel {
         guard let base = baseURL else { return nil }
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = "POST"
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(T.self, from: d)
     }
 }

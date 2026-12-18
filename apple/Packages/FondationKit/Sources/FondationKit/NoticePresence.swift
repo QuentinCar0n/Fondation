@@ -114,7 +114,7 @@ public final class NoticePresenceSync {
         var body: [String: Any] = ["platform": platform, "active": state.active]
         if let v = state.viewing { body["viewing_thread_id"] = v }
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let snap = try? JSONDecoder().decode(NoticePresenceSnapshot.self, from: data) else { return }
         apply(snap)
@@ -126,7 +126,7 @@ public final class NoticePresenceSync {
         guard let base = baseURL() else { return }
         var req = URLRequest(url: base.appendingPathComponent("api/notifications/presence"))
         req.timeoutInterval = 3
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let snap = try? JSONDecoder().decode(NoticePresenceSnapshot.self, from: data) else { return }
         apply(snap)
@@ -151,6 +151,6 @@ public final class NoticePresenceSync {
         req.timeoutInterval = 5
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["thread_id": thread, "device_id": deviceId])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await DaemonClient.shared.data(for: req)
     }
 }

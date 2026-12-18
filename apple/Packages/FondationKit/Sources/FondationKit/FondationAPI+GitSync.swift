@@ -25,14 +25,14 @@ extension FondationStoreViewModel {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
         let result: Result<GitPullSummary, MergeConflictError>
-        if let (data, resp) = try? await URLSession.shared.data(for: req) {
+        if let (data, resp) = try? await DaemonClient.shared.data(for: req) {
             if (resp as? HTTPURLResponse)?.statusCode == 200, let s = try? JSONDecoder().decode(GitPullSummary.self, from: data) {
                 result = .success(s)
             } else {
                 result = .failure(MergeConflictError(message: String(data: data, encoding: .utf8) ?? "Pull failed"))
             }
         } else {
-            result = .failure(MergeConflictError(message: "Pull failed"))
+            result = .failure(MergeConflictError(message: "Pull failed: could not reach the server."))
         }
         await refreshGit(projectId: projectId)
         return result
@@ -45,8 +45,8 @@ extension FondationStoreViewModel {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return (0, "") }
-        return ((resp as? HTTPURLResponse)?.statusCode ?? 0, String(data: data, encoding: .utf8) ?? "")
+        let (code, data) = await DaemonClient.shared.statusAndData(for: req)
+        return (code, code == 0 ? DaemonClient.errorText(data) ?? "" : String(data: data, encoding: .utf8) ?? "")
     }
 
     /// Change de branche ; renvoie le message de git si le daemon refuse (T3 « Failed to switch ref. »).

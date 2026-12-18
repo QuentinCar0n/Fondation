@@ -81,7 +81,7 @@ public extension FondationStoreViewModel {
             "ordinal": request.ordinal,
             "revert_files": request.mode == .revertFiles
         ])
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode)
         else { return nil }
         let result = try? JSONDecoder().decode(EditFromHereResult.self, from: data)

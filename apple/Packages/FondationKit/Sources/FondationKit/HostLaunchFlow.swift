@@ -87,7 +87,7 @@ public final class HostLaunchFlow {
         var req = URLRequest(url: base.appendingPathComponent("api/host/app/open"))
         req.httpMethod = "POST"
         req.timeoutInterval = 15
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else {
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req) else {
             step = .failed("The Mac did not answer.")
             return
         }
@@ -112,7 +112,7 @@ public final class HostLaunchFlow {
     private static func status(_ base: URL) async -> (app: Bool, keep: Bool)? {
         var req = URLRequest(url: base.appendingPathComponent("api/host/app"))
         req.timeoutInterval = 8
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (obj["app_running"] as? Bool ?? false, obj["keep_reachable"] as? Bool ?? false)

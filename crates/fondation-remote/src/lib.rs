@@ -419,6 +419,7 @@ impl FondationRuntime {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(PROTOCOL_VERSION),
+            min_protocol_version: fondation_protocol::MIN_PROTOCOL_VERSION,
             daemon_version: self_update::CURRENT_VERSION.into(),
             idle_rss_kb: current_rss_kb(),
             routes,
@@ -3502,8 +3503,16 @@ async fn api_get_settings(
 
 async fn api_put_settings(
     State(rt): State<Arc<FondationRuntime>>,
-    Json(s): Json<ServerSettings>,
+    Json(patch): Json<Value>,
 ) -> Result<Json<ServerSettings>, (StatusCode, String)> {
+    // An app of another version sends only the keys it knows: the others keep their value.
+    let stored = rt
+        .store
+        .get_settings()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let s = stored
+        .with_patch(patch)
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     rt.store
         .save_settings(&s, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

@@ -80,6 +80,7 @@ struct FondationMacApp: App {
         // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
         WindowGroup("Fondation", id: BotsRouter.mainWindowId) {
             FondationMacRootView(store: store, supervisor: supervisor, voice: voice)
+                .protocolCompatibilityBanner(store) // other device too old or too new (FondationKit WireCompatibility.swift)
                 .modifier(AppFontsRoot()) // Settings > Appearance: text size and fonts (AppFontsRoot.swift)
                 .frame(minWidth: 1120, minHeight: 700)
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation

@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 mod device_approval;
+mod lenient;
+mod settings_patch;
 mod wire;
 pub use device_approval::DeviceApproval;
+pub use lenient::lenient_scopes;
 #[cfg(test)]
 use wire::FLAG_ZSTD;
 pub use wire::{MIN_PROTOCOL_VERSION, WireError, negotiate_protocol};
@@ -587,6 +590,10 @@ pub struct EnvironmentDescriptor {
     pub arch: String,
     pub always_on: bool,
     pub protocol_version: u16,
+    /// Oldest client protocol this daemon accepts ([`MIN_PROTOCOL_VERSION`]). An app whose own
+    /// protocol is below it asks the user to update the app. Absent from older daemons: read as 1.
+    #[serde(default = "default_min_protocol_version")]
+    pub min_protocol_version: u16,
     pub daemon_version: String,
     pub idle_rss_kb: u64,
     pub routes: Vec<String>,
@@ -601,6 +608,10 @@ pub struct EnvironmentDescriptor {
     /// form, and an older peer that sends no list reads as none.
     #[serde(default)]
     pub extensions: Vec<ExtensionDescriptor>,
+}
+
+fn default_min_protocol_version() -> u16 {
+    1
 }
 
 /// One installed extension announced in [`EnvironmentDescriptor::extensions`].
@@ -2202,6 +2213,7 @@ pub enum FramePayload {
     },
     Welcome {
         environment: EnvironmentDescriptor,
+        #[serde(deserialize_with = "lenient_scopes")]
         granted_scopes: Vec<AuthScope>,
     },
     Dispatch {

@@ -32,6 +32,8 @@ const LAST_USED_FLUSH_MS: i64 = 60_000;
 struct ClientRecord {
     id: String,
     label: String,
+    /// Lenient: after a rollback, a scope only the newer daemon knew is dropped, not the file.
+    #[serde(deserialize_with = "fondation_protocol::lenient_scopes")]
     scopes: Vec<AuthScope>,
     /// SHA-256 of the token, lowercase hex.
     token_sha256: String,

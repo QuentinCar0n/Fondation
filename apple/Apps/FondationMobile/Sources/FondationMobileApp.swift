@@ -84,6 +84,7 @@ struct FondationMobileApp: App {
             }
             // [notices] One place for requests: banner at the top, inbox sheet (FondationKit).
             .overlay { NoticeSurfaceHost() }
+            .protocolCompatibilityBanner(store) // other device too old or too new (FondationKit WireCompatibility.swift)
             .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
             .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
             .environment(\.timelineReplyScale, CGFloat(MobilePref.replyScale(baseFontSize: baseFontSize)))

@@ -9,4 +9,5 @@ steps:
   - ios: { screenshot: "G2-light" }
   - simulator: { appearance: "dark" }
   - ios: { screenshot: "G2-dark" }
-  - audit: true
+  # Fixed point sizes are tracked debt (spec, section 11), as in G3: this audit is about contrast.
+  - audit: { screen: "screen", debt: [dynamicType] }

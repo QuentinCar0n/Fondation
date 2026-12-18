@@ -216,6 +216,9 @@ func typeText(_ text: String) {
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)
             units.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
+            // No modifier: a nil source can carry the state of the previous combo (cmd+n, then the
+            // "k" of "keyboard" read as cmd+k opened the palette in G4).
+            e?.flags = []
             e?.post(tap: .cghidEventTap)
             usleep(8_000)
         }

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 mod wire;
 #[cfg(test)]
 use wire::FLAG_ZSTD;
-pub use wire::WireError;
+pub use wire::{MIN_PROTOCOL_VERSION, WireError, negotiate_protocol};
 #[cfg(test)]
 mod compat_tests;
 

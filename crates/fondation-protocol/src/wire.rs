@@ -1,8 +1,33 @@
-//! Binary wire codec (named msgpack, zstd above a threshold).
+//! Binary wire codec (named msgpack, zstd above a threshold) and protocol negotiation.
 
 use thiserror::Error;
 
-use crate::WireFrame;
+use crate::{PROTOCOL_VERSION, WireFrame};
+
+/// Oldest client protocol a `Hello` may carry. Raise it only with a change that drops support
+/// for the older shape; a client below it gets `protocol_too_old`.
+pub const MIN_PROTOCOL_VERSION: u16 = 1;
+
+/// Outcome of a `Hello`: the version both sides speak, or the error frame to send back.
+pub fn negotiate_protocol(client: u16) -> Result<u16, (&'static str, String)> {
+    if client < MIN_PROTOCOL_VERSION {
+        return Err((
+            "protocol_too_old",
+            format!(
+                "This app speaks protocol {client}; the Mac accepts {MIN_PROTOCOL_VERSION} to {PROTOCOL_VERSION}. Update the app."
+            ),
+        ));
+    }
+    if client > PROTOCOL_VERSION {
+        return Err((
+            "protocol_too_new",
+            format!(
+                "This app speaks protocol {client}; the Mac accepts {MIN_PROTOCOL_VERSION} to {PROTOCOL_VERSION}. Update Fondation on the Mac."
+            ),
+        ));
+    }
+    Ok(client)
+}
 
 const ZSTD_THRESHOLD_BYTES: usize = 512;
 pub(crate) const FLAG_ZSTD: u8 = 0x01;

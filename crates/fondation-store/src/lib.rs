@@ -1,5 +1,6 @@
 mod bot_team;
 pub mod bots;
+pub mod migrations;
 pub mod queue_ops;
 pub mod thread_archive;
 pub mod usage;
@@ -11,6 +12,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use fondation_orchestrator::{Decision, OrchestratorState};
@@ -43,15 +45,30 @@ pub enum StoreError {
     Search(#[from] tantivy::TantivyError),
     #[error("thread not found: {0}")]
     ThreadNotFound(String),
+    #[error(
+        "the database was written by a newer version of fondationd (schema {found}, this build \
+         supports up to {supported}); update fondationd, or restore a backup made by this version"
+    )]
+    NewerSchema { found: u32, supported: u32 },
 }
 
-const SCHEMA_SQL: &str = r#"
-PRAGMA auto_vacuum = INCREMENTAL;
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
+/// Stored rows skipped since the process started because this binary could not decode them
+/// (written by a newer build, then a rollback, or damaged). Shown in the diagnostics: zero in
+/// a healthy store. Counts reads, so one bad row read twice counts twice.
+static UNDECODABLE_ROWS: AtomicU64 = AtomicU64::new(0);
 
+/// See [`UNDECODABLE_ROWS`].
+pub fn undecodable_rows_skipped() -> u64 {
+    UNDECODABLE_ROWS.load(Ordering::Relaxed)
+}
+
+fn note_undecodable() {
+    UNDECODABLE_ROWS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Core tables of schema version 1 (see [`migrations`]). Frozen: a schema change is a new
+/// numbered migration, never an edit here.
+const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     thread_id TEXT,
@@ -476,11 +493,7 @@ impl FondationStore {
         fs::create_dir_all(data_dir)?;
         let db_path = data_dir.join("state.sqlite");
         let mut conn = Connection::open(&db_path)?;
-        conn.execute_batch(SCHEMA_SQL)?;
-        migrate_events_item_id(&conn)?;
-        thread_archive::migrate(&conn)?;
-        automations::migrate(&conn)?;
-        usage_ledger::migrate(&conn)?;
+        migrations::apply(&mut conn)?;
         // The backfill never blocks the daemon start (a full disk, a corrupt payload): its
         // transaction rolls back, the marker stays unwritten and the next start tries again.
         match usage_ledger::backfill_once(&mut conn, usage::now_epoch_ms()) {
@@ -488,8 +501,6 @@ impl FondationStore {
             Ok(rows) => tracing::info!(rows, "usage_ledger_backfilled"),
             Err(e) => tracing::warn!(error = %e, "usage_ledger_backfill_failed"),
         }
-        bots::migrate(&conn)?;
-        conn.execute_batch(bot_team::SQL)?;
         let search = Arc::new(Mutex::new(SearchEngine::open(
             &data_dir.join("search_index"),
         )?));
@@ -609,6 +620,7 @@ impl FondationStore {
                 let item: TurnItem = match rmp_serde::from_slice(&blob) {
                     Ok(item) => item,
                     Err(e) => {
+                        note_undecodable();
                         tracing::warn!(item_id = %item_id, error = %e, "turn_item_undecodable_skipped");
                         continue;
                     }
@@ -658,6 +670,7 @@ impl FondationStore {
                 match rmp_serde::from_slice::<QueuedTurn>(&blob) {
                     Ok(q) => state.queued_turns.entry(tid).or_default().push(q),
                     Err(e) => {
+                        note_undecodable();
                         tracing::warn!(thread_id = %tid, error = %e, "queued_turn_undecodable_skipped")
                     }
                 }
@@ -2007,7 +2020,7 @@ impl FondationStore {
             "SELECT payload FROM proj_turn_items WHERE thread_id = ?1 ORDER BY ordinal DESC",
         )?;
         for row in stmt.query_map(params![thread_id], |r| r.get::<_, Vec<u8>>(0))? {
-            let Ok(item) = rmp_serde::from_slice::<TurnItem>(&row?) else {
+            let Some(item) = decode_row::<TurnItem>("proj_turn_items", &row?) else {
                 continue;
             };
             if let TurnItemKind::UserMessage {
@@ -2348,6 +2361,7 @@ pub(crate) fn decode_row<T: serde::de::DeserializeOwned>(
     match rmp_serde::from_slice(blob) {
         Ok(v) => Some(v),
         Err(e) => {
+            note_undecodable();
             tracing::warn!(table, error = %e, "store_row_undecodable_skipped");
             None
         }
@@ -2362,6 +2376,7 @@ pub(crate) fn decode_json_row<T: serde::de::DeserializeOwned>(
     match serde_json::from_str(json) {
         Ok(v) => Some(v),
         Err(e) => {
+            note_undecodable();
             tracing::warn!(table, error = %e, "store_row_undecodable_skipped");
             None
         }
@@ -2399,6 +2414,7 @@ fn decode_page_item(thread_id: &str, blob: &[u8]) -> Option<TurnItem> {
     match rmp_serde::from_slice(blob) {
         Ok(item) => Some(item),
         Err(e) => {
+            note_undecodable();
             tracing::warn!(thread_id, error = %e, "turn_item_undecodable_skipped");
             None
         }

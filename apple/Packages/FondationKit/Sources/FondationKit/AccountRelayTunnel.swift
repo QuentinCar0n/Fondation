@@ -162,7 +162,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
         cfg.waitsForConnectivity = false
         self.session = URLSession(configuration: cfg)
         if let d = UserDefaults.standard.data(forKey: Self.directKey(target.hostID)) {
-            directInfo = try? JSONDecoder().decode(DirectInfo.self, from: d)
+            directInfo = FondationLog.attempt(.persistence, "relay.direct_info.read") { try JSONDecoder().decode(DirectInfo.self, from: d) }
         }
     }
 
@@ -227,7 +227,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
             // it for 28 min). Binding the same port again is cheap and keeps open streams.
             let silent = Date().timeIntervalSince(self.lastRx)
             if self.listener == nil || silent > Self.rebindListenerAfterSilence {
-                try? self.bindListener(fallbackToAnyPort: false)
+                FondationLog.attempt(.network, "relay.listener.rebind_on_resume") { try self.bindListener(fallbackToAnyPort: false) }
             }
             switch self.phase {
             case .online:
@@ -357,7 +357,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     private func scheduleListenerRebind() {
         q.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, !self.stopped, self.listener == nil else { return }
-            try? self.bindListener(fallbackToAnyPort: false)
+            FondationLog.attempt(.network, "relay.listener.rebind") { try self.bindListener(fallbackToAnyPort: false) }
         }
     }
 
@@ -552,7 +552,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
                 let info = DirectInfo(port: p, addrs: addrs)
                 if info != self.directInfo {
                     self.directInfo = info
-                    if let data = try? JSONEncoder().encode(info) {
+                    if let data = FondationLog.attempt(.persistence, "relay.direct_info.write", { try JSONEncoder().encode(info) }) {
                         UserDefaults.standard.set(data, forKey: Self.directKey(self.target.hostID))
                     }
                 }
@@ -948,7 +948,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     }
 
     private func onCipher(_ d: Data, _ gen: Int) {
-        guard var r = receive, let plain = try? r.decrypt(d) else {
+        guard var r = receive,
+              let plain = FondationLog.attempt(.network, "relay.decrypt", { try r.decrypt(d) }) else {
             drop(gen, "The secure channel closed.")
             return
         }
@@ -995,7 +996,8 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     }
 
     private func seal(_ plain: Data) {
-        guard var s = send, let link, let c = try? s.encrypt(plain) else { return }
+        guard var s = send, let link,
+              let c = FondationLog.attempt(.network, "relay.encrypt", { try s.encrypt(plain) }) else { return }
         send = s
         bytesOut += c.count
         let gen = generation

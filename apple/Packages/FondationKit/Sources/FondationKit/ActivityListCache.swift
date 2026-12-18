@@ -36,8 +36,10 @@ public enum ActivityListCache {
         let url = fileURL(base: base, kind: kind, state: state, limit: limit)
         // Écriture hors du fil principal : la liste vient d'être rendue, rien n'attend ce fichier.
         DispatchQueue.global(qos: .utility).async {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            FondationLog.attempt(.persistence, "activity_list_cache.write") {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: url, options: .atomic)
+            }
         }
     }
 

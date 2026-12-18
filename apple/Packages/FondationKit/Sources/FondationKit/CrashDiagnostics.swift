@@ -4,8 +4,9 @@ import Foundation
 #endif
 
 /// One crash of this app, as the system reported it (MetricKit `MXCrashDiagnostic`, or on macOS
-/// the app's own `.ips` report). Kept on this device only: nothing is uploaded. Settings >
-/// Data & storage > Diagnostics lists them and copies a report for the user to share.
+/// the app's own `.ips` report). Kept on this device, redacted; uploaded only when the user turned
+/// on "Share crash reports" (DiagnosticsSharing). Settings > Diagnostics lists them, copies a
+/// report and exports a diagnostics zip (DiagnosticsExport).
 public struct CrashDiagnosticRecord: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let timestamp: Date
@@ -274,8 +275,10 @@ public enum CrashDiagnosticsLog {
 }
 
 #if canImport(MetricKit)
-/// Subscribes to MetricKit and stores every crash diagnostic it delivers (CrashDiagnosticsLog).
-/// Start it once at launch: MetricKit delivers past crashes on the next launch.
+/// Subscribes to MetricKit and stores what it delivers: crashes (CrashDiagnosticsLog), hangs,
+/// CPU and disk-write exceptions and daily metrics (DiagnosticEventsLog), all redacted. Then
+/// uploads them when the user opted in (DiagnosticsSharing). Start it once at launch: MetricKit
+/// delivers past diagnostics on the next launch.
 public final class CrashDiagnosticsCollector: NSObject, MXMetricManagerSubscriber, @unchecked Sendable {
     public static let shared = CrashDiagnosticsCollector()
     private let lock = NSLock()
@@ -289,27 +292,59 @@ public final class CrashDiagnosticsCollector: NSObject, MXMetricManagerSubscribe
         guard first else { return }
         MXMetricManager.shared.add(self)
         store(MXMetricManager.shared.pastDiagnosticPayloads)
+        storeMetrics(MXMetricManager.shared.pastPayloads)
+        DiagnosticsSharing.uploadSoon()
     }
 
     public func didReceive(_ payloads: [MXDiagnosticPayload]) {
         store(payloads)
+        DiagnosticsSharing.uploadSoon()
+    }
+
+    public func didReceive(_ payloads: [MXMetricPayload]) {
+        storeMetrics(payloads)
+        DiagnosticsSharing.uploadSoon()
     }
 
     private func store(_ payloads: [MXDiagnosticPayload]) {
         // Converted here (payloads are not Sendable), written off the calling thread.
         var records: [CrashDiagnosticRecord] = []
+        var events: [DiagnosticEventRecord] = []
         for p in payloads {
+            let at = p.timeStampEnd
             for c in p.crashDiagnostics ?? [] {
-                if let r = CrashDiagnosticsLog.record(fromDiagnosticJSON: c.jsonRepresentation(), timestamp: p.timeStampEnd) {
-                    records.append(r)
+                if let r = CrashDiagnosticsLog.record(fromDiagnosticJSON: c.jsonRepresentation(), timestamp: at) {
+                    records.append(r.redacted())
                 }
             }
+            for h in p.hangDiagnostics ?? [] {
+                if let r = DiagnosticEventsLog.record(kind: .hang, json: h.jsonRepresentation(), timestamp: at) { events.append(r) }
+            }
+            for c in p.cpuExceptionDiagnostics ?? [] {
+                if let r = DiagnosticEventsLog.record(kind: .cpuException, json: c.jsonRepresentation(), timestamp: at) { events.append(r) }
+            }
+            for d in p.diskWriteExceptionDiagnostics ?? [] {
+                if let r = DiagnosticEventsLog.record(kind: .diskWriteException, json: d.jsonRepresentation(), timestamp: at) { events.append(r) }
+            }
         }
-        guard !records.isEmpty else { return }
-        let found = records
+        save(records, events)
+    }
+
+    private func storeMetrics(_ payloads: [MXMetricPayload]) {
+        let events = payloads.compactMap {
+            DiagnosticEventsLog.record(kind: .dailyMetrics, json: $0.jsonRepresentation(), timestamp: $0.timeStampEnd)
+        }
+        save([], events)
+    }
+
+    private func save(_ records: [CrashDiagnosticRecord], _ events: [DiagnosticEventRecord]) {
+        guard !records.isEmpty || !events.isEmpty else { return }
         CrashDiagnosticsLog.queue.async {
-            if CrashDiagnosticsLog.save(found) > 0 {
+            if CrashDiagnosticsLog.save(records) > 0 {
                 DispatchQueue.main.async { NotificationCenter.default.post(name: CrashDiagnosticsLog.changed, object: nil) }
+            }
+            if DiagnosticEventsLog.save(events) > 0 {
+                DispatchQueue.main.async { NotificationCenter.default.post(name: DiagnosticEventsLog.changed, object: nil) }
             }
         }
     }

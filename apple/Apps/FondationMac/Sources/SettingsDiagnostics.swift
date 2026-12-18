@@ -27,7 +27,7 @@ struct DiagnosticsPanels: View {
             case "history": ResourceHistoryPanel(store: store)
             case "traces": ScrollView { TraceDiagnosticsPanel(store: store).padding(.trailing, 8) }.frame(height: 560)
             case "otel": OpenTelemetryExportPanel(store: store)
-            case "crashes": CrashReportsPanel()
+            case "crashes": VStack(alignment: .leading, spacing: 12) { DiagnosticsSharingControls(store: store); CrashReportsPanel() }
             default: LiveProcessesPanel(store: store)
             }
         }
@@ -293,8 +293,9 @@ struct ResourceHistoryPanel: View {
 }
 
 /// Crashes of this app on this Mac: MetricKit diagnostics kept locally (CrashDiagnosticsCollector)
-/// and the app's own reports in ~/Library/Logs/DiagnosticReports. Nothing is uploaded: "Copy report"
-/// puts a plain-text report on the clipboard for the user to read and share.
+/// and the app's own reports in ~/Library/Logs/DiagnosticReports. Uploaded only when "Share crash
+/// reports" is on (DiagnosticsSharingControls); "Copy report" puts a plain-text report on the
+/// clipboard for the user to read and share.
 struct CrashReportsPanel: View {
     @Environment(\.colorScheme) private var scheme
     @State private var records: [CrashDiagnosticRecord]?
@@ -303,7 +304,7 @@ struct CrashReportsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SMuted("Kept on this Mac only. Never includes your messages or files.")
+                SMuted("Kept on this Mac unless Share crash reports is on. Never includes your messages or files.")
                 Spacer()
                 SButton(copied ? "Copied" : "Copy report", systemImage: copied ? "checkmark" : "doc.on.doc") {
                     SettingsShell.copy(CrashDiagnosticsLog.report(records ?? []))

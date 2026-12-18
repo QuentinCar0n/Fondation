@@ -46,8 +46,10 @@ public enum ForgeListDiskCache {
     public static func save(_ key: String, _ data: Data) {
         guard let dir else { return }
         queue.async {
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? data.write(to: dir.appendingPathComponent(fileName(key)), options: .atomic)
+            FondationLog.attempt(.persistence, "forge_list_cache.write") {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try data.write(to: dir.appendingPathComponent(fileName(key)), options: .atomic)
+            }
         }
     }
 }

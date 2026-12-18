@@ -633,6 +633,7 @@ public final class FondationStoreViewModel {
                 // pong queued behind it): the stream is alive, do not cut it.
                 if Self.streamAliveDespiteLatePong(bytesBefore: before, bytesNow: self.wsBytesReceived) { continue }
                 Self.diagnostic?("[store] stream did not answer a ping within \(Int(Self.streamPingTimeout)) s: reopening")
+                FondationLog.notice(.network, "ws.ping_timeout")
                 task.cancel(with: .abnormalClosure, reason: nil)
                 return
             }
@@ -669,7 +670,10 @@ public final class FondationStoreViewModel {
                     Self.diagnostic?("[store] \(message)")
                     NSLog("[FondationStore] %@", message)
                 }
-                if !Task.isCancelled { streamDropped() }
+                if !Task.isCancelled {
+                    FondationLog.failure(.network, "ws.receive", error)
+                    streamDropped()
+                }
                 break
             }
         }
@@ -814,7 +818,9 @@ public final class FondationStoreViewModel {
                                     "payload": ["frame": "stream_resync", "item_id": itemId]]
         guard let data = try? JSONSerialization.data(withJSONObject: frame),
               let text = String(data: data, encoding: .utf8) else { return }
-        task.send(.string(text)) { _ in }
+        task.send(.string(text)) { error in
+            if let error { FondationLog.failure(.network, "ws.stream_resync.send", error) }
+        }
     }
 
     /// Publishes buffered command output after `CommandOutputBuffer.flushInterval`; chunks that

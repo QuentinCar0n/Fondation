@@ -59,5 +59,8 @@
 	<array>
 		<string>com.ultra.fondation.mobile.notify-refresh</string>
 	</array>
+	<!-- "Share crash reports" endpoint (docs/release/crash-reports.md). Empty: sharing off. -->
+	<key>FondationDiagnosticsUploadURL</key>
+	<string>$(FONDATION_DIAGNOSTICS_UPLOAD_URL)</string>
 </dict>
 </plist>

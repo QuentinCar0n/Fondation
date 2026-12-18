@@ -26,7 +26,8 @@ extension FondationStoreViewModel {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if clientTokenRefused(status: status) { return }
         struct Answer: Decodable { let scopes: [String] }
-        guard status == 200, base == baseURL, let a = try? JSONDecoder().decode(Answer.self, from: data) else { return }
+        guard status == 200, base == baseURL,
+              let a = FondationLog.attempt(.pairing, "scopes.decode", { try JSONDecoder().decode(Answer.self, from: data) }) else { return }
         fetchedScopes = (base.absoluteString, Set(a.scopes))
     }
 
@@ -130,7 +131,7 @@ extension FondationStoreViewModel {
         guard let (data, resp) = try? await daemonData(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         struct Answer: Decodable { let clients: [PairedClient] }
-        return (try? JSONDecoder().decode(Answer.self, from: data))?.clients
+        return FondationLog.attempt(.pairing, "paired_clients.decode") { try JSONDecoder().decode(Answer.self, from: data) }?.clients
     }
 
     /// Revokes a paired device: its next request is refused and it must pair again.
@@ -138,6 +139,8 @@ extension FondationStoreViewModel {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/pair/clients").appendingPathComponent(id))
         req.httpMethod = "DELETE"
         guard let (_, resp) = try? await daemonData(for: req) else { return false }
-        return (resp as? HTTPURLResponse)?.statusCode == 200
+        let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+        if !ok { FondationLog.problem(.pairing, "paired_clients.revoke", "HTTP \(DaemonClient.status(resp))") }
+        return ok
     }
 }

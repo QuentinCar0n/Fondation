@@ -1022,6 +1022,11 @@ pub fn observability_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/observability/settings", put(api_put_settings))
         .route("/api/observability/check", post(api_check))
         .route("/api/diagnostics/traces", get(api_traces))
+        // Panics and log tails, redacted, for the apps' "Export diagnostics" (OPS2).
+        .route(
+            "/api/diagnostics/export",
+            get(crate::panic_guard::store::api_export),
+        )
         .with_state(rt)
 }
 

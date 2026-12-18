@@ -27,9 +27,15 @@ final class MSPush {
     var showTitles: Bool { UserDefaults.standard.bool(forKey: Self.titlesKey) }
 
     private var last: PushRegistration? {
-        get { UserDefaults.standard.data(forKey: Self.lastKey).flatMap { try? JSONDecoder().decode(PushRegistration.self, from: $0) } }
+        get {
+            UserDefaults.standard.data(forKey: Self.lastKey).flatMap { d in
+                FondationLog.attempt(.persistence, "push.last_registration.read") { try JSONDecoder().decode(PushRegistration.self, from: d) }
+            }
+        }
         set {
-            if let newValue, let d = try? JSONEncoder().encode(newValue) { UserDefaults.standard.set(d, forKey: Self.lastKey) }
+            if let newValue, let d = FondationLog.attempt(.persistence, "push.last_registration.write", { try JSONEncoder().encode(newValue) }) {
+                UserDefaults.standard.set(d, forKey: Self.lastKey)
+            }
             else { UserDefaults.standard.removeObject(forKey: Self.lastKey) }
         }
     }
@@ -65,6 +71,7 @@ final class MSPush {
 
     func didFail(_ error: Error) {
         AccountRelayTunnel.appendDiagnostic("[push] no APNs token: \(FondationErrorText.describe(error))")
+        FondationLog.failure(.notifications, "push.apns_register", error)
     }
 
     /// Brings the service up to date: register, rotate, refresh daily, or remove the token.

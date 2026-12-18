@@ -6,6 +6,9 @@ import UIKit
 /// la même interface que VoiceOver. Rien n'est écrit sans le réglage.
 enum MobileScreensA11yDump {
     @MainActor static func scheduleIfRequested() {
+        #if !DEBUG
+        return // Test probe: never in a Release build (audit OPS3).
+        #endif
         let delay = UserDefaults.standard.double(forKey: "FONDATION_A11Y_DUMP")
         MobileScreensA11yPerform.scheduleIfRequested() // [ios-screens] actions nommées (Debug)
         // [ios-screens] Réglage de test : FONDATION_HIDDEN_TABS_SEED écrit une préférence "Navigation tabs" enregistrée

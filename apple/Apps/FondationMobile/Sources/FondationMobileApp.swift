@@ -224,7 +224,7 @@ struct FondationMobileRootView: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Fermer") { showInspectorSheet = false }
+                            Button("Close") { showInspectorSheet = false }
                         }
                     }
             }

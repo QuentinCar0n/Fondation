@@ -8,6 +8,9 @@ enum MobileThreadA11yDump {
     /// `all`: every accessibility element (label, traits, hint), not only the ones with a hint.
     private static var all = false
     static func startIfRequested() {
+        #if !DEBUG
+        return // Test probe: never in a Release build (audit OPS3).
+        #endif
         let mode = UserDefaults.standard.string(forKey: "FONDATION_A11Y_HINT_DUMP")
         guard mode == "1" || mode == "all" else { return }
         all = mode == "all"

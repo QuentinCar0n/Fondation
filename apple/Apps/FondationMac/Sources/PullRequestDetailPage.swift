@@ -408,8 +408,8 @@ struct PullRequestDetailPage: View {
                 if let d = detail {
                     Button { showBreakdown.toggle() } label: {
                         HStack(spacing: 4) {
-                            Text("+\(d.additions)").foregroundStyle(T3.added)
-                            Text("-\(d.deletions)").foregroundStyle(T3.removed)
+                            Text("+\(d.additions)").foregroundStyle(T3.diffAdded)
+                            Text("-\(d.deletions)").foregroundStyle(T3.diffRemoved)
                         }
                         .font(T3.mono)
                     }
@@ -420,8 +420,8 @@ struct PullRequestDetailPage: View {
                 } else {
                     // T3 : la répartition par fichier arrive avec le détail.
                     HStack(spacing: 4) {
-                        Text("+\(item.pr.additions)").foregroundStyle(T3.added)
-                        Text("-\(item.pr.deletions)").foregroundStyle(T3.removed)
+                        Text("+\(item.pr.additions)").foregroundStyle(T3.diffAdded)
+                        Text("-\(item.pr.deletions)").foregroundStyle(T3.diffRemoved)
                     }
                     .font(T3.mono)
                     .help("Loading breakdown")
@@ -1029,8 +1029,8 @@ struct PullRequestDetailPage: View {
                                             Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
                                             Text((f.path as NSString).lastPathComponent).font(T3.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                             Spacer(minLength: 4)
-                                            Text("+\(f.additions)").foregroundStyle(T3.added)
-                                            Text("-\(f.deletions)").foregroundStyle(T3.removed)
+                                            Text("+\(f.additions)").foregroundStyle(T3.diffAdded)
+                                            Text("-\(f.deletions)").foregroundStyle(T3.diffRemoved)
                                         }
                                         .font(.system(size: 11, design: .monospaced))
                                         .contentShape(Rectangle())
@@ -1704,8 +1704,8 @@ struct PullRequestDetailPage: View {
                 HStack(spacing: 6) {
                     Text(f.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Text("+\(f.additions)").foregroundStyle(T3.added)
-                    Text("-\(f.deletions)").foregroundStyle(T3.removed)
+                    Text("+\(f.additions)").foregroundStyle(T3.diffAdded)
+                    Text("-\(f.deletions)").foregroundStyle(T3.diffRemoved)
                 }
                 .font(.system(size: 11, design: .monospaced))
             }

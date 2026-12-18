@@ -497,10 +497,10 @@ public struct TurnItemRow: View {
                         Spacer()
                         Text("+\(item.kind.added ?? 0)")
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(FondationPalette.doneGreen)
+                            .foregroundStyle(T3.diffAdded)
                         Text("-\(item.kind.removed ?? 0)")
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(FondationPalette.diffRed)
+                            .foregroundStyle(T3.diffRemoved)
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
@@ -520,8 +520,8 @@ public struct TurnItemRow: View {
                         }
                         HStack(spacing: 8) {
                             HStack(spacing: 4) {
-                                Text("+\(item.kind.added ?? 0)").foregroundStyle(FondationPalette.doneGreen)
-                                Text("-\(item.kind.removed ?? 0)").foregroundStyle(FondationPalette.diffRed)
+                                Text("+\(item.kind.added ?? 0)").foregroundStyle(T3.diffAdded)
+                                Text("-\(item.kind.removed ?? 0)").foregroundStyle(T3.diffRemoved)
                             }
                             .font(.system(size: 11.5, design: .monospaced))
                             if let p = item.kind.path {
@@ -652,10 +652,10 @@ public struct TurnItemRow: View {
                 Spacer()
                 Text("+\(item.kind.added ?? 0)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(FondationPalette.doneGreen)
+                    .foregroundStyle(T3.diffAdded)
                 Text("-\(item.kind.removed ?? 0)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(FondationPalette.diffRed)
+                    .foregroundStyle(T3.diffRemoved)
                 if let cpId = item.kind.checkpointId, item.kind.gitRef != "none" {
                     Button("Rollback") {
                         callbacks.onRollbackCheckpoint(cpId)
@@ -1069,6 +1069,13 @@ struct TimelineAssistantMessageRow: View {
     /// Perf: a streaming reply reads its newest chunk from `TimelineLiveStream` (only this row updates).
     private var text: String { streaming ? TimelineLiveStream.shared.text(for: item) : (item.kind.text ?? "") }
     private var streaming: Bool { item.kind.streaming == true }
+    /// Mac "Response streaming": a streaming reply shows its finished paragraphs, or nothing until the turn ends.
+    private var shownText: String {
+        #if os(macOS)
+        if streaming { return ResponseStreaming(stored: UserDefaults.standard.string(forKey: ResponseStreaming.key)).visibleText(text) }
+        #endif
+        return text
+    }
     @Environment(\.timelineMobileActions) private var mobile
     @Environment(\.timelineLatestAssistantId) private var latestId
     #if os(iOS)
@@ -1090,7 +1097,7 @@ struct TimelineAssistantMessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: mobile ? 10 : 6) {
-            MarkdownView(text, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
+            MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
             if streaming {
                 if !mobile { ProgressView().controlSize(.mini) }
             } else if !text.isEmpty && showsActions {

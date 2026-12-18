@@ -59,8 +59,8 @@ struct DiffStat: View {
     let removed: UInt32
     var body: some View {
         HStack(spacing: 8) {
-            Text("+\(added)").foregroundStyle(T3.added)
-            Text("-\(removed)").foregroundStyle(T3.removed)
+            Text("+\(added)").foregroundStyle(T3.diffAdded)
+            Text("-\(removed)").foregroundStyle(T3.diffRemoved)
         }
         .font(.system(size: 11.5, design: .monospaced))
     }
@@ -665,8 +665,8 @@ public struct DiffInspectorView: View {
 
     private func lineBackground(_ kind: String?) -> Color {
         switch kind {
-        case "add": T3.added.opacity(0.12)
-        case "del": T3.removed.opacity(0.12)
+        case "add": T3.diffAdded.opacity(0.12)
+        case "del": T3.diffRemoved.opacity(0.12)
         default: .clear
         }
     }
@@ -788,7 +788,7 @@ public struct DiffInspectorView: View {
                 .foregroundStyle(T3.textDim(scheme))
             Text(line.kind == "add" ? "+" : (line.kind == "del" ? "-" : " "))
                 .frame(width: 18)
-                .foregroundStyle(line.kind == "add" ? T3.added : (line.kind == "del" ? T3.removed : T3.textDim(scheme)))
+                .foregroundStyle(line.kind == "add" ? T3.diffAdded : (line.kind == "del" ? T3.diffRemoved : T3.textDim(scheme)))
             codeText(line.content)
             Spacer(minLength: 0)
         }

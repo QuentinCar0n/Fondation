@@ -272,8 +272,8 @@ struct PullRequestGuideTab: View {
                                     }
                                     Spacer(minLength: 4)
                                     if let df = diff?.first(where: { $0.path == f.path }) {
-                                        Text("+\(df.added)").font(.system(size: 11)).foregroundStyle(T3.added)
-                                        Text("-\(df.removed)").font(.system(size: 11)).foregroundStyle(T3.removed)
+                                        Text("+\(df.added)").font(.system(size: 11)).foregroundStyle(T3.diffAdded)
+                                        Text("-\(df.removed)").font(.system(size: 11)).foregroundStyle(T3.diffRemoved)
                                     }
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -448,7 +448,7 @@ struct GuideExcerptView: View {
     private func row(_ r: ReviewGuideExcerptRow) -> some View {
         let line = excerpt.side == "new" ? r.newLine : r.oldLine
         let marks = line.flatMap { markers[$0] } ?? []
-        let tint: Color = r.kind == "add" ? T3.added : (r.kind == "del" ? T3.removed : .clear)
+        let tint: Color = r.kind == "add" ? T3.diffAdded : (r.kind == "del" ? T3.diffRemoved : .clear)
         return HStack(spacing: 0) {
             Text(r.oldLine.map(String.init) ?? "").frame(width: 36, alignment: .trailing)
             Text(r.newLine.map(String.init) ?? "").frame(width: 36, alignment: .trailing)

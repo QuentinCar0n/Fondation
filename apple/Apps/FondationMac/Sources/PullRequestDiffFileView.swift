@@ -40,8 +40,8 @@ struct PrDiffFileView: View {
                     Text(file.path).font(.system(size: 12, weight: .medium, design: .monospaced)).lineLimit(1)
                     Text(file.status).font(.system(size: 10.5)).foregroundStyle(T3.textDim(scheme))
                     Spacer()
-                    Text("+\(file.added)").foregroundStyle(T3.added)
-                    Text("-\(file.removed)").foregroundStyle(T3.removed)
+                    Text("+\(file.added)").foregroundStyle(T3.diffAdded)
+                    Text("-\(file.removed)").foregroundStyle(T3.diffRemoved)
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(AU.fg(scheme))
@@ -132,8 +132,8 @@ struct PrDiffFileView: View {
 
     private func style(_ l: DiffLine) -> (Color, String) {
         switch l.kind {
-        case "added", "add", "addition": (T3.added.opacity(0.13), "+")
-        case "removed", "remove", "deletion", "del": (T3.removed.opacity(0.13), "-")
+        case "added", "add", "addition": (T3.diffAdded.opacity(0.13), "+")
+        case "removed", "remove", "deletion", "del": (T3.diffRemoved.opacity(0.13), "-")
         default: (.clear, " ")
         }
     }

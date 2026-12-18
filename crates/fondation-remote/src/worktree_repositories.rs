@@ -25,6 +25,9 @@ use serde::{Deserialize, Serialize};
 use crate::FondationRuntime;
 use crate::project_repositories::{ProjectRepository, discover};
 
+mod ensure;
+pub(crate) mod settings;
+
 /// Présélection T3 : au plus 8 dépôts sont cochés d'office.
 pub const AUTO_SELECT_LIMIT: usize = 8;
 
@@ -147,32 +150,17 @@ pub fn plan(
     out
 }
 
-/// Vrai si `rev` désigne un commit du dépôt.
-fn has_rev(repo: &Path, rev: &str) -> bool {
-    fondation_git::git_command(repo)
-        .args(["rev-parse", "--verify", "--quiet"])
-        .arg(format!("{rev}^{{commit}}"))
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
 /// Branche de départ dans ce dépôt : `base` s'il l'a (locale, sinon `origin/<base>`), sinon HEAD.
-pub fn base_for(repo: &Path, base: Option<&str>) -> Option<String> {
-    let b = base?.trim();
-    if b.is_empty() {
-        return None;
-    }
-    if has_rev(repo, b) {
-        return Some(b.to_string());
-    }
-    let remote = format!("origin/{b}");
-    has_rev(repo, &remote).then_some(remote)
+/// Avec « Start from remote », la branche distante suivie passe d'abord (`settings::start_point`).
+pub fn base_for(repo: &Path, base: Option<&str>, from_remote: bool) -> Option<String> {
+    settings::start_point(repo, base, from_remote)
 }
 
 /// Crée les worktrees du thread et renvoie le dossier à lier au thread. Échoue si aucun worktree
 /// n'a pu être créé ; un dépôt imbriqué en échec (dossier déjà occupé, par exemple un sous-module
-/// suivi par la racine) est sauté et journalisé.
+/// suivi par la racine) est sauté et journalisé. Tests only: the daemon passes "Start from
+/// remote" through `create_thread_worktrees_from`.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn create_thread_worktrees(
     git: &GitService,
@@ -183,6 +171,32 @@ pub fn create_thread_worktrees(
     base: Option<&str>,
     chosen: Option<&[String]>,
     submodules: &str,
+) -> Result<PathBuf, GitError> {
+    create_thread_worktrees_from(
+        git,
+        worktrees_root,
+        project_root,
+        thread_id,
+        branch,
+        base,
+        chosen,
+        submodules,
+        false,
+    )
+}
+
+/// `create_thread_worktrees`, starting from the remote branch with `from_remote`.
+#[allow(clippy::too_many_arguments)]
+pub fn create_thread_worktrees_from(
+    git: &GitService,
+    worktrees_root: &Path,
+    project_root: &Path,
+    thread_id: &str,
+    branch: &str,
+    base: Option<&str>,
+    chosen: Option<&[String]>,
+    submodules: &str,
+    from_remote: bool,
 ) -> Result<PathBuf, GitError> {
     let repos = discover(project_root);
     let planned = plan(worktrees_root, project_root, thread_id, &repos, chosen);
@@ -205,7 +219,7 @@ pub fn create_thread_worktrees(
             }
             let _ = std::fs::remove_dir(&p.worktree_path);
         }
-        let start = base_for(&p.repository_path, base);
+        let start = base_for(&p.repository_path, base, from_remote);
         match git.create_worktree(
             &p.repository_path,
             &p.worktree_path,
@@ -235,7 +249,13 @@ pub fn create_thread_worktrees(
 
 impl FondationRuntime {
     /// Dossier des worktrees de threads de ce daemon (`<données>/worktrees`).
+    /// Folder of new worktrees: "Worktree location" when set, else the daemon's own folder.
     pub fn worktrees_root(&self) -> PathBuf {
+        settings::configured_location(&self.store).unwrap_or_else(|| self.default_worktrees_root())
+    }
+
+    /// The daemon's own worktrees folder, where worktrees made before a location was set live.
+    pub fn default_worktrees_root(&self) -> PathBuf {
         worktrees_root(self.store.data_dir())
     }
 
@@ -473,10 +493,13 @@ mod tests {
         let b = tmp.path().join("b");
         init_repo(&a, Some("develop"));
         init_repo(&b, None);
-        assert_eq!(base_for(&a, Some("develop")).as_deref(), Some("develop"));
-        assert_eq!(base_for(&b, Some("develop")), None);
-        assert_eq!(base_for(&a, Some("  ")), None);
-        assert_eq!(base_for(&a, None), None);
+        assert_eq!(
+            base_for(&a, Some("develop"), false).as_deref(),
+            Some("develop")
+        );
+        assert_eq!(base_for(&b, Some("develop"), false), None);
+        assert_eq!(base_for(&a, Some("  "), false), None);
+        assert_eq!(base_for(&a, None, false), None);
 
         let root = tmp.path().join("p");
         init_repo(&root.join("a"), Some("develop"));

@@ -263,6 +263,8 @@ struct FondationMacRootView: View {
     @AppStorage(ManualProjectOrder.key) private var manualProjectOrder = ""
     @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
     @AppStorage(Pref.chatWidth) private var chatWidth = "comfortable"
+    /// Settings > Chat > "Tool calls in chat": read by TimelineBlockCache; part of the rows key so a change redraws.
+    @AppStorage(Pref.toolCallsInChat) private var toolCallsInChat = ToolCallsInChat.showAll.rawValue
     @AppStorage(Pref.defaultModel) private var prefDefaultModel = ""
     @AppStorage(Pref.defaultEffort) private var prefDefaultEffort = "medium"
     @AppStorage(Pref.defaultWorkspace) private var prefDefaultWorkspace = "local"
@@ -620,6 +622,8 @@ struct FondationMacRootView: View {
                 if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : path) } }
             }, openDiff: { showRightPanel = true; open(.diff) }, openBrowser: { showRightPanel = true; open(.browser) })
         }
+        // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
+        .modifier(ProactivePanelOpener(store: store) { open($0) })
         .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
@@ -2449,6 +2453,7 @@ struct FondationMacRootView: View {
         key.combine(self.page == .bot ? selectedBotId : nil)
         key.combine(TimelineDebug.workingRunId(page))
         key.combine(store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+        key.combine(toolCallsInChat)
         model.contextKey = key.finalize()
 
         if page.hasEarlier, let gap = page.gapBeforeOrdinal {

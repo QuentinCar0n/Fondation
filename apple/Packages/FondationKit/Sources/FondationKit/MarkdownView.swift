@@ -224,6 +224,8 @@ public struct MarkdownView: View {
                 open(path)
                 return .handled
             }
+            // Mac: a pull request link opens the app's pull request page (PullRequestLinks).
+            if PullRequestLinks.openInApp(url) { return .handled }
             return MarkdownView.isAllowedLink(url) ? .systemAction : .discarded
         }
     }

@@ -643,7 +643,6 @@ struct ChatSettingsPage: View {
             }
             .titleExtra { SResetIcon(toolCalls != "showAll", label: "Reset tool calls in chat to default") { toolCalls = "showAll" } }
         }
-        .unwiredSetting("The timeline shows every tool call; there is no filter yet.")
         SSection("Screen reader") {
             SRow("Screen reader announcements", "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
                 SPicker(value: $srAnnouncements, options: [("off", "Off"), ("status", "Status only"), ("statusAndMessages", "Status and messages"), ("everything", "Everything")], width: 192, label: "Screen reader announcements")
@@ -687,7 +686,6 @@ struct DiffsSettingsPage: View {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
                         dots: colors == "blue-orange" ? [T3.hex(0xF97316), T3.hex(0x3B82F6)] : [T3.hex(0xEF4444), T3.hex(0x22C55E)])
             }
-            .unwiredSetting("Diffs use the fixed T3.added and T3.removed colors, which error text shares.")
         }
         SSection("Pull requests") {
             SRow("Open pull requests and changes panels proactively", "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.") {
@@ -697,7 +695,6 @@ struct DiffsSettingsPage: View {
                 SSwitch(isOn: $openInApp, label: "Open pull requests in Fondation")
             }
         }
-        .unwiredSetting("Panels never open on their own, and pull request links follow Open links in.")
     }
 }
 

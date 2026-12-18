@@ -1328,7 +1328,7 @@ struct PullRequestsPage: View {
             ActivityTiming.mark("pull-requests", "first_row", source: "network", rows: r.items.count)
             ActivityTiming.mark("pull-requests", "full_list", source: "network", rows: r.items.count)
             if selected == nil, let n = ActivityRoute.take(.pullRequest) ?? ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_OPEN"].flatMap(UInt64.init) {
-                selected = result?.items.first { $0.pr.number == n }
+                selected = result?.items.first { $0.pr.number == n && ActivityRoute.linkMatches(n, $0.pr.url) }
             }
         } catch {
             // Requête annulée par un changement de filtre : la suivante prend le relais.
@@ -1433,8 +1433,8 @@ struct PullRequestActivityRow: View {
 
     private var diffStat: some View {
         HStack(spacing: 4) {
-            Text("+\(item.pr.additions)").foregroundStyle(T3.added.opacity(0.85))
-            Text("−\(item.pr.deletions)").foregroundStyle(T3.removed.opacity(0.85))
+            Text("+\(item.pr.additions)").foregroundStyle(T3.diffAdded.opacity(0.85))
+            Text("−\(item.pr.deletions)").foregroundStyle(T3.diffRemoved.opacity(0.85))
         }
         .font(.system(size: 11, design: .monospaced))
         .fixedSize()
@@ -2857,9 +2857,9 @@ enum ActivityRoute {
         guard !installed else { return }
         installed = true
         NotificationCenter.default.addObserver(forName: PullRequestsSurfaceView.openActivityNotification, object: nil, queue: .main) { n in
-            guard let kind = n.userInfo?["kind"] as? String, let num = n.userInfo?["number"] as? UInt64 else { return }
+            guard let kind = n.userInfo?["kind"] as? String, let num = n.userInfo?["number"] as? UInt64 else { return }; let url = n.userInfo?["url"] as? String
             MainActor.assumeIsolated {
-                ActivityRoute.open(kind == "pr" ? .pullRequest : .issue, num)
+                ActivityRoute.open(kind == "pr" ? .pullRequest : .issue, num); ActivityRoute.noteLink(num, url) // PullRequestLinkRoute.swift
                 NotificationCenter.default.post(name: .fondationCommand, object: kind == "pr" ? "pullRequests" : "issues")
             }
         }

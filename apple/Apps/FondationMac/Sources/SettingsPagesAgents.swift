@@ -211,7 +211,6 @@ struct ThreadsSettingsPage: View {
                 SRow("Response streaming", responseStreaming == "turn" ? "Text appears once the agent finishes its turn." : "Each paragraph or code block appears as soon as it is complete.") {
                     SPicker(value: $responseStreaming, options: [("turn", "Wait for the full response"), ("paragraph", "Show finished paragraphs")], width: 224, label: "Response streaming")
                 }
-                .unwiredSetting("The timeline streams every response the same way.")
             }
         }
         }

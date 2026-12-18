@@ -54,8 +54,8 @@ public struct TimelineWorkSummary: View {
                 HStack(spacing: 4) {
                     Image(systemName: "doc")
                     Text("\(stats.files)")
-                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
-                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(T3.diffAdded.opacity(0.9)) }
+                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(T3.diffRemoved.opacity(0.9)) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")

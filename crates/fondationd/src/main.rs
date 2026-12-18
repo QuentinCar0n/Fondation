@@ -299,6 +299,19 @@ fn lock_data_dir_or_exit(data_dir: &Path) -> Arc<data_dir_lock::DataDirLock> {
     }
 }
 
+/// Socket address for `--host` and `--port`. `"{host}:{port}"` did not parse for an IPv6
+/// address (`::1:3773`) and the daemon panicked; brackets are accepted too.
+fn bind_addr(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let ip: std::net::IpAddr = match bare {
+        "localhost" => std::net::Ipv4Addr::LOCALHOST.into(),
+        h => h.parse().map_err(|_| {
+            format!("--host {host:?} is not an IP address (example: 127.0.0.1 or ::1)")
+        })?,
+    };
+    Ok(SocketAddr::new(ip, port))
+}
+
 /// Writes `daemon.json` once our own listener answers `/api/health` with this daemon's identity
 /// (`serve_http` binds inside, so the bound listener is observed from outside). Checking the
 /// identity keeps another process that holds the port from being published as ours.
@@ -658,8 +671,13 @@ async fn async_main() {
                     // daemon in a loop and the apps only see "cannot connect".
                     tracing::error!(error = %reason, "store_open_failed");
                     eprintln!("fondationd: {reason}");
-                    let addr: SocketAddr =
-                        format!("{bind_host}:{port}").parse().expect("valid addr");
+                    let addr = match bind_addr(&bind_host, port) {
+                        Ok(addr) => addr,
+                        Err(e) => {
+                            eprintln!("fondationd: {e}");
+                            std::process::exit(2);
+                        }
+                    };
                     tokio::select! {
                         served = fondation_remote::store_unavailable::serve(addr, reason) => {
                             if let Err(e) = served {
@@ -714,7 +732,13 @@ async fn async_main() {
             if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
                 fondation_remote::usage_summary::spawn_prewarm(Arc::clone(&rt.store), home);
             }
-            let addr: SocketAddr = format!("{bind_host}:{port}").parse().expect("valid addr");
+            let addr = match bind_addr(&bind_host, port) {
+                Ok(addr) => addr,
+                Err(e) => {
+                    eprintln!("fondationd: {e}");
+                    std::process::exit(2);
+                }
+            };
             let lock = data_dir_lock.expect("server mode holds the data directory lock");
             spawn_sidecar_writer(
                 Arc::clone(&lock),
@@ -980,5 +1004,30 @@ async fn async_main() {
         } => {
             std::process::exit(bench::run(threads, idle_secs, budgets.as_deref()).await);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bind_addr;
+
+    #[test]
+    fn bind_addr_accepts_ipv4_ipv6_and_localhost() {
+        assert_eq!(
+            bind_addr("127.0.0.1", 3773).unwrap().to_string(),
+            "127.0.0.1:3773"
+        );
+        assert_eq!(bind_addr("0.0.0.0", 1).unwrap().to_string(), "0.0.0.0:1");
+        assert_eq!(bind_addr("::1", 3773).unwrap().to_string(), "[::1]:3773");
+        assert_eq!(bind_addr("[::]", 3773).unwrap().to_string(), "[::]:3773");
+        assert_eq!(
+            bind_addr("localhost", 80).unwrap().to_string(),
+            "127.0.0.1:80"
+        );
+        assert!(
+            bind_addr("my-mac.local", 80)
+                .unwrap_err()
+                .contains("not an IP address")
+        );
     }
 }

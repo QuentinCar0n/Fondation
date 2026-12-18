@@ -5,6 +5,7 @@
 //! daemon process are listed or signalled, like T3's "Live Processes" panel.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -138,47 +139,71 @@ pub struct ResourceSample {
 
 struct Sampler {
     samples: Mutex<VecDeque<ResourceSample>>,
+    /// Last `GET /api/resources`, in ms.
+    last_read_ms: AtomicI64,
+    running: AtomicBool,
 }
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(5);
 const RETAIN: usize = 720; // one hour at 5 s
+/// The sampler stops this long after the last read (T3: "samples only while diagnostics is
+/// open"). Before, it ran `ps` every 5 s until the daemon exited.
+const IDLE_STOP_MS: i64 = 120_000;
 
-fn sampler() -> &'static Arc<Sampler> {
-    static S: OnceLock<Arc<Sampler>> = OnceLock::new();
-    S.get_or_init(|| {
-        let s = Arc::new(Sampler {
-            samples: Mutex::new(VecDeque::new()),
-        });
-        let weak = Arc::downgrade(&s);
-        // Samples only once diagnostics has asked for history (T3: "samples only while diagnostics is open").
-        tokio::spawn(async move {
-            while let Some(s) = weak.upgrade() {
-                let root = std::process::id();
-                let rows = ps_snapshot();
-                let own = rows.iter().find(|r| r.pid == root).cloned();
-                let kids = descendants(&rows, root);
-                let cpu =
-                    kids.iter().map(|r| r.cpu).sum::<f64>() + own.as_ref().map_or(0.0, |r| r.cpu);
-                let rss = kids.iter().map(|r| r.rss_kb).sum::<u64>()
-                    + own.as_ref().map_or(0, |r| r.rss_kb);
-                {
-                    let mut q = s.samples.lock();
-                    q.push_back(ResourceSample {
-                        t_ms: now_ms(),
-                        cpu,
-                        rss_kb: rss,
-                        processes: kids.len() + 1,
-                    });
-                    while q.len() > RETAIN {
-                        q.pop_front();
-                    }
-                }
-                drop(s);
-                tokio::time::sleep(SAMPLE_EVERY).await;
-            }
-        });
-        s
+fn sampler() -> &'static Sampler {
+    static S: OnceLock<Sampler> = OnceLock::new();
+    S.get_or_init(|| Sampler {
+        samples: Mutex::new(VecDeque::new()),
+        last_read_ms: AtomicI64::new(0),
+        running: AtomicBool::new(false),
     })
+}
+
+/// Notes a read and starts the sampling loop if it is not running.
+fn sampler_read() -> &'static Sampler {
+    let s = sampler();
+    s.last_read_ms.store(now_ms(), Ordering::Relaxed);
+    if !s.running.swap(true, Ordering::AcqRel) {
+        tokio::spawn(sample_while_read(s));
+    }
+    s
+}
+
+fn sampler_idle(s: &Sampler) -> bool {
+    now_ms() - s.last_read_ms.load(Ordering::Relaxed) > IDLE_STOP_MS
+}
+
+async fn sample_while_read(s: &'static Sampler) {
+    loop {
+        if sampler_idle(s) {
+            s.running.store(false, Ordering::Release);
+            // A read that landed meanwhile saw `running` still set: take the loop back.
+            if sampler_idle(s) || s.running.swap(true, Ordering::AcqRel) {
+                return;
+            }
+        }
+        let root = std::process::id();
+        let rows = tokio::task::spawn_blocking(ps_snapshot)
+            .await
+            .unwrap_or_default();
+        let own = rows.iter().find(|r| r.pid == root).cloned();
+        let kids = descendants(&rows, root);
+        let cpu = kids.iter().map(|r| r.cpu).sum::<f64>() + own.as_ref().map_or(0.0, |r| r.cpu);
+        let rss = kids.iter().map(|r| r.rss_kb).sum::<u64>() + own.as_ref().map_or(0, |r| r.rss_kb);
+        {
+            let mut q = s.samples.lock();
+            q.push_back(ResourceSample {
+                t_ms: now_ms(),
+                cpu,
+                rss_kb: rss,
+                processes: kids.len() + 1,
+            });
+            while q.len() > RETAIN {
+                q.pop_front();
+            }
+        }
+        tokio::time::sleep(SAMPLE_EVERY).await;
+    }
 }
 
 async fn api_processes() -> Json<Value> {
@@ -238,7 +263,7 @@ struct HistoryQuery {
 }
 
 async fn api_resources(Query(q): Query<HistoryQuery>) -> Json<Value> {
-    let s = sampler();
+    let s = sampler_read();
     let window = q.window_secs.unwrap_or(900).clamp(60, 3600);
     let since = now_ms() - (window as i64) * 1000;
     let samples: Vec<ResourceSample> = s

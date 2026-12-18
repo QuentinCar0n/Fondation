@@ -396,7 +396,9 @@ pub fn spawn_ticker(rt: Arc<FondationRuntime>) {
     handle.spawn(async move {
         let mut every = tokio::time::interval(period);
         loop {
-            every.tick().await;
+            if rt.until_shutdown(every.tick()).await.is_none() {
+                break;
+            }
             let now = crate::now_ms();
             settle_merged_due(&rt, now);
             poll_pull_requests(&rt).await;

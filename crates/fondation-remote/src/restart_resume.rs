@@ -252,6 +252,8 @@ pub async fn graceful_shutdown(rt: &Arc<FondationRuntime>, drain: Duration) -> S
     let interrupted = {
         let _guard = rt.dispatch_lock.lock();
         rt.lifecycle.set(FROZEN);
+        // Background loops (schedulers, tickers) stop starting new work.
+        rt.shutdown.cancel();
         rt.store
             .load_orchestrator_state()
             .map(|st| in_flight(&st, crate::now_ms()))

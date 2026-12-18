@@ -162,8 +162,12 @@ pub struct TicketStore {
 impl TicketStore {
     pub fn mint(&self, session_id: String, scopes: Vec<AuthScope>, ttl_secs: u64) -> String {
         let ticket = format!("tkt_{}", uuid::Uuid::new_v4().simple());
-        let exp = now_secs() + ttl_secs;
-        self.tickets.lock().insert(
+        let now = now_secs();
+        let exp = now + ttl_secs;
+        let mut map = self.tickets.lock();
+        // Tickets never redeemed stayed in memory for the life of the daemon.
+        map.retain(|_, t| t.expires_at_secs >= now);
+        map.insert(
             ticket.clone(),
             WsTicketSession {
                 session_id,
@@ -364,5 +368,22 @@ mod tests {
         let t = ts.mint("s1".into(), vec![AuthScope::OrchestrationRead], 60);
         assert_eq!(ts.redeem(&t).unwrap().session_id, "s1");
         assert!(ts.redeem(&t).is_err());
+    }
+
+    #[test]
+    fn mint_purges_expired_tickets() {
+        let store = TicketStore::default();
+        store.tickets.lock().insert(
+            "tkt_old".into(),
+            WsTicketSession {
+                session_id: "s".into(),
+                scopes: vec![],
+                expires_at_secs: 1,
+            },
+        );
+        let fresh = store.mint("s".into(), vec![], 60);
+        let map = store.tickets.lock();
+        assert!(!map.contains_key("tkt_old"));
+        assert!(map.contains_key(&fresh));
     }
 }

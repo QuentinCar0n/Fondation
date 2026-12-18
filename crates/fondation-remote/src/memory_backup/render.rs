@@ -33,6 +33,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{TimeZone, Utc};
 use fondation_protocol::{ApprovalDecision, ThreadSummary, TurnItem, TurnItemKind};
+use fondation_store::FondationStore;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -633,6 +634,26 @@ pub fn index_md(metas: &[ThreadMeta]) -> String {
         }
     }
     md
+}
+
+/// Every item of a thread, oldest first (pages of 200).
+pub fn load_items(store: &FondationStore, thread_id: &str) -> Vec<TurnItem> {
+    let mut all: Vec<TurnItem> = Vec::new();
+    let mut before = None;
+    loop {
+        let Ok(page) = store.get_thread_page(thread_id, before, 200) else {
+            break;
+        };
+        let first = page.items.first().map(|i| i.ordinal);
+        let mut items = page.items;
+        items.append(&mut all);
+        all = items;
+        if !page.has_earlier || first.is_none() || first == before {
+            break;
+        }
+        before = first;
+    }
+    all
 }
 
 #[cfg(test)]

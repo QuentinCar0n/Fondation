@@ -732,6 +732,11 @@ struct MobileShellView: View {
         return VStack(spacing: 0) {
             Spacer(minLength: 16)
             MobileNewChatHero()
+            // Mac status before typing (design review, cold open): "<Mac> · Connected", or the
+            // app's one connection capsule / card. Its only place on this screen.
+            MobileConnectionPresenceView(store: store, context: .home)
+                .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
+                .frame(width: colWidth).padding(.top, 2)
             if let reason = creationFailure { // [threads-B] T3 ThreadCreationFailedCard
                 MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
                 .frame(width: colWidth).padding(.top, 12)
@@ -748,9 +753,9 @@ struct MobileShellView: View {
                     .frame(width: colWidth).padding(.top, 8)
             }
             Spacer(minLength: 16)
-            // Connection capsules rise in and fade out with the phase (StatusCapsule transition).
-            systemBanners.frame(width: colWidth).padding(.bottom, 8)
-                .animation(.spring(duration: 0.35, bounce: 0.12), value: MobileConnectionPhase.of(store))
+            errorBanner.frame(width: colWidth).padding(.bottom, 8)
+            // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
+            MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 10)
             HStack(spacing: 6) {
                 MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
                                          onPick: { b1PickProject($0) })
@@ -1466,17 +1471,14 @@ struct MobileShellView: View {
             Task {
                 if fresh { await store.startFreshSession(threadId: tid) }
                 else { await MobileThreadB1ComposerState.shared.compactFirstIfNeeded(store, threadId: tid) } // [threads-B1]
-                await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider,
-                                     modelId: send.model, runtimeMode: mode, effort: opts.effort, thinking: opts.thinking,
-                                     fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects, runId: rid, idempotencyKey: key)
-                if store.lastSendTurnStatus == 0 && files.isEmpty { // [threads-B1] l'hôte n'a pas répondu
-                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode,
-                                                      runId: rid, idempotencyKey: key)
-                    return
-                }
-                // [threads-A] T3 outbox restoreRejectedQueuedMessage: a refused message returns to the composer,
-                // with its attachments (also when the host did not answer: files never go to the outbox).
-                if let refusal = store.sendTurnFailure {
+                // Design review IOS-2: the bubble shows "Sending…", then queued (no answer) or
+                // "Not sent · Tap to retry" (MobileThreadB1Outbox.swift).
+                let outcome = await MobileThreadOutbox.shared.send(store: store, threadId: tid, text: text, attachments: files,
+                                                                   provider: send.provider, model: send.model, runtimeMode: mode,
+                                                                   options: opts, runId: rid, idempotencyKey: key)
+                // [threads-A] T3 outbox restoreRejectedQueuedMessage: a message refused for good returns to the
+                // composer with its attachments, and the refusal shows as a decision.
+                if outcome == .refuse, let refusal = store.sendTurnFailure {
                     promptText = text
                     pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
                     sendRefusal = refusal
@@ -1531,15 +1533,12 @@ struct MobileShellView: View {
                 }
                 MobileThreadB1ShareInbox.shared.consume(projectId: pid) // [threads-B1]
                 let rid = MobileThreadOutbox.newRunId(), key = MobileThreadOutbox.newIdempotencyKey()
-                await store.sendTurn(text: text, threadId: tid, attachments: files, provider: send.provider, modelId: send.model,
-                                     runtimeMode: mode,
-                                     effort: opts.effort, thinking: opts.thinking, fastMode: opts.fastMode, agent: opts.agent, selects: opts.selects,
-                                     runId: rid, idempotencyKey: key)
-                // Premier message perdu (tunnel coupé) : même outbox que pour un fil existant, sinon retour au composer.
-                if store.lastSendTurnStatus == 0 && files.isEmpty {
-                    MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode,
-                                                      runId: rid, idempotencyKey: key)
-                } else if let refusal = store.sendTurnFailure {
+                // First message: same states as in a thread (queued when lost, failed with Retry), and
+                // back to the composer only when refused for good.
+                let outcome = await MobileThreadOutbox.shared.send(store: store, threadId: tid, text: text, attachments: files,
+                                                                   provider: send.provider, model: send.model, runtimeMode: mode,
+                                                                   options: opts, runId: rid, idempotencyKey: key)
+                if outcome == .refuse, let refusal = store.sendTurnFailure {
                     promptText = text
                     pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
                     sendRefusal = refusal
@@ -1587,20 +1586,15 @@ struct MobileShellView: View {
 
     @ViewBuilder
     private var systemBanners: some View {
-        let machine = store.environmentLabel
-        // Un état en cache (périmé) n'empêche pas le bandeau : seul un démon qui répond le retire.
-        if MobileConnectionPhase.of(store) == .unavailable && store.hasAttemptedConnection {
-            // [ios-parity2] T3 connectionFloatingStatus « error » : aucun état connu, la connexion a échoué.
-            MobileConnectionFailedPill(machine: machine, error: store.lastError) { store.retryConnectionNow() }
-                .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
-                .accessibilityElement(children: .contain).accessibilityIdentifier("fd.connection.banner") // E2E contract
-        } else if MobileConnectionPhase.of(store) != .connected && store.hasAttemptedConnection {
-            MobileReconnectBanner(machine: machine, detail: store.lastError ?? "") {
-                store.retryConnectionNow()
-            }
+        // The app's one connection status (MobileConnectionPresence.swift): capsule, then card.
+        MobileConnectionPresenceView(store: store, context: .thread)
             .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("fd.connection.banner") // E2E contract
-        } else if store.isConnected, let err = store.lastError, err != dismissedError {
+        errorBanner
+    }
+
+    @ViewBuilder
+    private var errorBanner: some View {
+        if store.isConnected, MobileConnectionPhase.of(store) == .connected, let err = store.lastError, err != dismissedError {
             MobileErrorBanner(message: err, onRetry: { dismissedError = err; Task { await store.retryAfterError() } }) { dismissedError = err }
         }
     }
@@ -2123,13 +2117,17 @@ struct MobileShellView: View {
                                        onRemoveAttachment: { f in queuedEdit?.attachments.removeAll { $0 == f } }) { queuedEdit = nil; promptText = "" }
                     .frame(width: colWidth)
             }
-            MobileThreadOutboxRows(threadId: threadId) { m in // [threads-B1] T3 thread outbox (« Pending »)
-                if MobileThreadOutbox.shared.take(m.id) != nil { promptText = m.text; composerExpanded = true }
+            MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] T3 thread outbox (« Pending »)
+                if MobileThreadOutbox.shared.take(m.id) != nil {
+                    promptText = m.text
+                    pendingAttachments += (m.attachments ?? []).filter { !pendingAttachments.contains($0) }
+                    composerExpanded = true
+                }
             }
             .frame(width: colWidth)
             // Flushed when the connection or the event stream comes back, when a message starts waiting,
             // and every few seconds while one waits (D10).
-            .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)|\(MobileThreadOutbox.shared.messages.isEmpty)") {
+            .task(id: "\(store.isConnected)|\(store.isRealtimeStreaming)|\(MobileThreadOutbox.shared.hasQueued)") {
                 await MobileThreadOutbox.shared.keepFlushing(store: store) {
                     if let r = MobileThreadOutbox.shared.rejected.removeValue(forKey: threadId) { promptText = r.text; sendRefusal = r.reason }
                 }
@@ -2531,27 +2529,5 @@ enum MobileQuoteLocator {
     static func found(_ quote: String, in sources: [String]) -> Bool {
         let q = normalized(quote)
         return !q.isEmpty && sources.contains { normalized($0).contains(q) }
-    }
-}
-
-/// [ios-parity2] T3 floating-working-status connection : « Failed to connect to <env>[: <erreur>] », toucher relance.
-struct MobileConnectionFailedPill: View {
-    let machine: String
-    let error: String?
-    let onRetry: () -> Void
-
-    static func label(machine: String, error: String?) -> String {
-        if let error, !error.isEmpty { return "Failed to connect to \(machine): \(error)" }
-        return "Failed to connect to \(machine)"
-    }
-
-    var body: some View {
-        // Same capsule as the other connection states (StatusCapsule); the reason, when known,
-        // follows the title in muted text and truncates first.
-        StatusCapsule(tone: .failure, title: "Can't connect to \(machine)",
-                      detail: error.flatMap { $0.isEmpty ? nil : $0 }, actionTitle: "Retry", action: onRetry)
-            .accessibilityLabel(Self.label(machine: machine, error: error))
-            .accessibilityHint("Retries the connection")
-            .transition(.statusCapsule)
     }
 }

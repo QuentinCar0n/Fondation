@@ -107,8 +107,7 @@ struct MobileScreensReviewScreen: View {
         ZStack(alignment: .bottom) {
             if MobileConnectionPhase.of(store) != .connected {
                 // T3 ReviewSheet : EnvironmentConnectionNotice tant que l'environnement n'est pas prêt.
-                MobileScreensConnectionNotice(environment: store.environmentLabel, phase: MobileConnectionPhase.of(store),
-                                              error: store.lastError, resource: .review) { store.retryConnectionNow() }
+                MobileScreensConnectionNotice(store: store, resource: .review) { store.retryConnectionNow() }
             } else {
                 content
             }

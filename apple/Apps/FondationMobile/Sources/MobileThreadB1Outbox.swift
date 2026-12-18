@@ -8,6 +8,11 @@ import SwiftUI
 // outbox). It sends as soon as the environment answers again. While a thread holds such a message,
 // "Continue on another machine" says "A message is still waiting to send from this device. Send or
 // discard it first." and refuses the move (ThreadHandoffSheet.tsx outboxWaiting).
+// Every message the user sends into a thread goes through here (design review IOS-2), so each
+// bubble has one visible state, like Messages (MessageSendState, FondationKit): "Sending…" after
+// 0.6 s on a slow network, "Will send when connected" while queued, "Not sent · Tap to retry" in red
+// when the host failed (Retry, Edit, Delete). A delivered message leaves this list and shows in the
+// thread with its time. A refusal for good still goes back to the composer with "Message not sent".
 // Test hook (DEBUG): FONDATION_TEST_OUTBOX_HOLD=1 keeps the outbox from sending.
 
 struct MobileThreadOutboxMessage: Codable, Identifiable, Equatable {
@@ -22,22 +27,48 @@ struct MobileThreadOutboxMessage: Codable, Identifiable, Equatable {
     /// a send went through but its answer was lost (command receipts in fondation-store).
     var runId: String?
     var idempotencyKey: String?
+    /// nil in entries saved before send states: queued.
+    var state: MessageSendState?
+    /// Why the last try failed, for VoiceOver and the bubble's menu.
+    var failure: String?
+    /// Files of a failed send, sent again on Retry.
+    var attachments: [AssetRef]?
+    var effort: String?
+    var thinking: Bool?
+    var fastMode: Bool?
+    var agent: String?
+    var selects: [String: String]?
+
+    var sendState: MessageSendState { state ?? .queued }
 }
+
+/// Turn options kept with a message so a retry sends it the same way.
+typealias MobileOutboxTurnOptions = (effort: String?, thinking: Bool?, fastMode: Bool?, agent: String?, selects: [String: String]?)
 
 @MainActor @Observable
 final class MobileThreadOutbox {
     static let shared = MobileThreadOutbox()
     private(set) var messages: [MobileThreadOutboxMessage] = []
     private(set) var flushing = false
-    /// Message being sent right now (its row says "Sending…").
+    /// Message being sent right now by the queue (its row says "Sending…").
     private(set) var sendingId: String?
+    /// When each direct send started (not saved): "Sending…" shows after `MessageSendState.sendingLabelDelay`.
+    private(set) var sendingSince: [String: Date] = [:]
     /// Text of a message the host refused, per thread: it returns to that thread's composer.
     var rejected: [String: (text: String, reason: String)] = [:]
     private let storeKey = "fondation.mobile.threadOutbox"
 
     init() {
         if let data = UserDefaults.standard.data(forKey: storeKey),
-           let list = try? JSONDecoder().decode([MobileThreadOutboxMessage].self, from: data) { messages = list }
+           let list = try? JSONDecoder().decode([MobileThreadOutboxMessage].self, from: data) {
+            // A send cut by the app quitting: queued again (same run id and key, so it runs once);
+            // with files it waits for Retry.
+            messages = list.map { m in
+                var m = m
+                if m.sendState == .sending { m.state = (m.attachments ?? []).isEmpty ? .queued : .failed }
+                return m
+            }
+        }
     }
 
     private func persist() {
@@ -50,27 +81,87 @@ final class MobileThreadOutbox {
 
     func has(_ threadId: String) -> Bool { messages.contains { $0.threadId == threadId } }
 
+    /// True while a message waits for the connection (the thread screen keeps flushing then).
+    var hasQueued: Bool { messages.contains { $0.sendState == .queued } }
+
     /// `runId` and `idempotencyKey`: those of a send that got no answer, so its retry cannot run twice.
     func enqueue(threadId: String, text: String, provider: String?, model: String?, runtimeMode: String,
                  runId: String? = nil, idempotencyKey: String? = nil) {
-        messages.append(MobileThreadOutboxMessage(id: "msg_\(UUID().uuidString.prefix(12))", threadId: threadId, text: text,
+        messages.append(MobileThreadOutboxMessage(id: Self.newMessageId(), threadId: threadId, text: text,
                                                   createdAtMs: Int64(Date().timeIntervalSince1970 * 1000),
                                                   provider: provider, model: model, runtimeMode: runtimeMode,
                                                   runId: runId ?? Self.newRunId(),
-                                                  idempotencyKey: idempotencyKey ?? Self.newIdempotencyKey()))
+                                                  idempotencyKey: idempotencyKey ?? Self.newIdempotencyKey(),
+                                                  state: .queued))
         persist()
     }
 
     static func newRunId() -> String { "run_\(UUID().uuidString.prefix(8).lowercased())" }
     static func newIdempotencyKey() -> String { "k_\(UUID().uuidString)" }
+    private static func newMessageId() -> String { "msg_\(UUID().uuidString.prefix(12))" }
 
     /// "Edit pending message": the message leaves the outbox; the caller puts its text back in the composer.
     func take(_ id: String) -> MobileThreadOutboxMessage? {
         guard let i = messages.firstIndex(where: { $0.id == id }) else { return nil }
         let m = messages.remove(at: i)
+        sendingSince[id] = nil
         persist()
         return m
     }
+
+    // MARK: Direct send (online)
+
+    /// Sends a message now, with a bubble that shows its state until the host takes it. Returns the
+    /// outcome: `.refuse` means the caller gives the text back and shows the refusal.
+    @discardableResult
+    func send(store: FondationStoreViewModel, threadId: String, text: String, attachments: [AssetRef],
+              provider: String?, model: String?, runtimeMode: String, options: MobileOutboxTurnOptions,
+              runId: String, idempotencyKey: String) async -> MessageSendState.Outcome {
+        let m = MobileThreadOutboxMessage(id: Self.newMessageId(), threadId: threadId, text: text,
+                                          createdAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+                                          provider: provider, model: model, runtimeMode: runtimeMode,
+                                          runId: runId, idempotencyKey: idempotencyKey, state: .sending,
+                                          attachments: attachments.isEmpty ? nil : attachments,
+                                          effort: options.effort, thinking: options.thinking, fastMode: options.fastMode,
+                                          agent: options.agent, selects: options.selects)
+        messages.append(m)
+        persist()
+        return await perform(m, store: store)
+    }
+
+    /// "Retry" on a failed bubble: same run id and key, same options and files.
+    func retry(_ id: String, store: FondationStoreViewModel) async {
+        guard let m = messages.first(where: { $0.id == id }), m.sendState == .failed else { return }
+        await perform(m, store: store)
+    }
+
+    @discardableResult
+    private func perform(_ m: MobileThreadOutboxMessage, store: FondationStoreViewModel) async -> MessageSendState.Outcome {
+        update(m.id) { $0.state = .sending; $0.failure = nil }
+        sendingSince[m.id] = Date()
+        let files = m.attachments ?? []
+        await store.sendTurn(text: m.text, threadId: m.threadId, attachments: files, provider: m.provider, modelId: m.model,
+                             runtimeMode: m.runtimeMode ?? "auto", effort: m.effort, thinking: m.thinking, fastMode: m.fastMode,
+                             agent: m.agent, selects: m.selects, runId: m.runId, idempotencyKey: m.idempotencyKey)
+        sendingSince[m.id] = nil
+        let outcome = MessageSendState.outcome(status: store.lastSendTurnStatus, hasAttachments: !files.isEmpty)
+        if let next = MessageSendState.after(outcome) {
+            update(m.id) { $0.state = next; $0.failure = next == .failed ? store.sendTurnFailure : nil }
+            if next == .failed { Haptics.play(.failure) }
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { messages.removeAll { $0.id == m.id } }
+            persist()
+        }
+        return outcome
+    }
+
+    private func update(_ id: String, _ change: (inout MobileThreadOutboxMessage) -> Void) {
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.easeOut(duration: 0.18)) { change(&messages[i]) }
+        persist()
+    }
+
+    // MARK: Queue (offline)
 
     private static var held: Bool {
         #if DEBUG
@@ -80,17 +171,19 @@ final class MobileThreadOutbox {
         #endif
     }
 
-    /// Sends every waiting message in order once the environment answers.
+    /// Sends every queued message in order once the environment answers. Failed and in-flight
+    /// messages are left alone.
     func flush(store: FondationStoreViewModel) async {
-        guard store.isConnected, !flushing, !messages.isEmpty, !Self.held else { return }
+        guard store.isConnected, !flushing, hasQueued, !Self.held else { return }
         flushing = true
         defer { flushing = false }
-        for m in messages.sorted(by: { $0.createdAtMs < $1.createdAtMs }) {
+        for m in messages.filter({ $0.sendState == .queued }).sorted(by: { $0.createdAtMs < $1.createdAtMs }) {
             guard store.isConnected else { return }
-            guard messages.contains(where: { $0.id == m.id }) else { continue } // canceled meanwhile
+            guard messages.contains(where: { $0.id == m.id && $0.sendState == .queued }) else { continue } // canceled meanwhile
             sendingId = m.id
             await store.sendTurn(text: m.text, threadId: m.threadId, provider: m.provider, modelId: m.model,
-                                 runtimeMode: m.runtimeMode ?? "auto", runId: m.runId, idempotencyKey: m.idempotencyKey)
+                                 runtimeMode: m.runtimeMode ?? "auto", effort: m.effort, thinking: m.thinking, fastMode: m.fastMode,
+                                 agent: m.agent, selects: m.selects, runId: m.runId, idempotencyKey: m.idempotencyKey)
             sendingId = nil
             // Kept until a 2xx (same run id and key on the next try). A refusal for good returns to the
             // thread's composer. `sendTurn` resets its result first, steer included (D5).
@@ -99,7 +192,7 @@ final class MobileThreadOutbox {
             case .refused: rejected[m.threadId] = (m.text, store.sendTurnFailure ?? "An error occurred.")
             case .sent: break
             }
-            messages.removeAll { $0.id == m.id }
+            withAnimation(.easeOut(duration: 0.18)) { messages.removeAll { $0.id == m.id } }
             persist()
         }
     }
@@ -114,65 +207,8 @@ final class MobileThreadOutbox {
         while !Task.isCancelled {
             await flush(store: store)
             afterPass()
-            if messages.isEmpty { return }
+            if !hasQueued { return }
             try? await Task.sleep(for: .seconds(Self.retryEvery))
         }
-    }
-}
-
-/// The thread's waiting messages, as the user's own messages marked "Will send when connected" (cancelable).
-struct MobileThreadOutboxRows: View {
-    let threadId: String
-    let onEdit: (MobileThreadOutboxMessage) -> Void
-    private var outbox = MobileThreadOutbox.shared
-
-    init(threadId: String, onEdit: @escaping (MobileThreadOutboxMessage) -> Void) {
-        self.threadId = threadId
-        self.onEdit = onEdit
-    }
-
-    var body: some View {
-        let list = outbox.messages(for: threadId)
-        if !list.isEmpty {
-            VStack(alignment: .trailing, spacing: 10) {
-                ForEach(list) { m in row(m) }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.bottom, 8)
-        }
-    }
-
-    private func row(_ m: MobileThreadOutboxMessage) -> some View {
-        let sending = outbox.sendingId == m.id
-        return VStack(alignment: .trailing, spacing: 4) {
-            Text(m.text)
-                .font(.scaled(16)).foregroundStyle(T3M.fg)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(T3M.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(T3M.muted.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .opacity(0.76)
-            HStack(spacing: 4) {
-                Image(systemName: sending ? "arrow.up.circle" : "clock")
-                    .font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
-                Text(sending ? "Sending…" : "Will send when connected")
-                    .font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
-                    .contentTransition(.opacity)
-                if !sending {
-                    Button { onEdit(m) } label: {
-                        Image(systemName: "pencil").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit pending message")
-                    Button { withAnimation(MobileMotion.snappy) { _ = outbox.take(m.id) } } label: {
-                        Image(systemName: "xmark.circle").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cancel pending message")
-                }
-            }
-        }
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-        .accessibilityElement(children: .contain)
     }
 }

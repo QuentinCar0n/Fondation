@@ -185,6 +185,12 @@ impl ExtensionRegistry {
         self.hooks.read()
     }
 
+    /// Registers hooks the assembly provides itself (not through an extension), once, before
+    /// the server starts.
+    pub fn add_hooks(&self, f: impl FnOnce(&mut Hooks)) {
+        f(&mut self.hooks.write());
+    }
+
     /// Registers an extension and starts it when enabled.
     pub fn register(&self, ext: Arc<dyn Extension>) -> Result<(), RegistryError> {
         self.insert(ext, false)

@@ -10,6 +10,7 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ### Added
 
+- Several Claude and Codex accounts, chosen per thread, with a limit setting.
 - Release pipeline: GitHub Actions CI (`ci.yml`) and tag-driven releases (`release.yml`) with a
   universal macOS `fondationd`, Linux x86_64 and arm64 builds, a Developer ID signed and
   notarized macOS app in a DMG, SHA-256 checksums and a signed update manifest.

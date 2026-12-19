@@ -6,7 +6,7 @@ import SwiftUI
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general = "General", appearance = "Appearance", chat = "Chat", diffs = "Diffs & pull requests"
     case keybindings = "Keybindings", voice = "Voice", snapshots = "SnapShots"
-    case providers = "Providers", tools = "Tools", threads = "Threads", browser = "Browser", devices = "Devices", scheduled = "Scheduled tasks"
+    case providers = "Providers", accounts = "Accounts", tools = "Tools", threads = "Threads", browser = "Browser", devices = "Devices", scheduled = "Scheduled tasks"
     case projects = "Projects", sourceControl = "Source control & issues", worktrees = "Worktrees"
     case environments = "Environments", connect = "Fondation Connect", sharing = "Sharing & access"
     case maintenance = "Maintenance", labs = "Labs", about = "About", archive = "Archive"
@@ -54,6 +54,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snapshots: "camera"
         case .bots: "desktopcomputer"
         case .providers: "sparkles"
+        case .accounts: "person.2"
         case .tools: "puzzlepiece.extension"
         case .threads: "text.bubble"
         case .browser: "globe"
@@ -78,7 +79,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// Pages ouvertes depuis la carte « Customize Fondation ».
-    var isCustomize: Bool { [.customize, .providers, .tools, .connectors, .memory].contains(self) }
+    var isCustomize: Bool { [.customize, .providers, .accounts, .tools, .connectors, .memory].contains(self) }
 
     /// Icône Lucide de T3 (même tracé que la barre latérale web).
     var icon: String {
@@ -92,6 +93,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snapshots: "snap-shot"
         case .bots: "monitor"
         case .providers: "bot"
+        case .accounts: "users"
         case .tools: "plug"
         case .threads: "messages-square"
         case .browser: "globe"
@@ -127,6 +129,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snapshots: "snap-shot"
         case .bots: "bots"
         case .providers: "providers"
+        case .accounts: "accounts"
         case .tools: "tools"
         case .threads: "threads"
         case .browser: "browser"
@@ -197,6 +200,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .bots: ["New bot", "Computer helper", "Permissions", "Stop shortcut", "Stop all bots", "Never captured", "Journal retention"]
         case .tools: ["MCP servers", "Add server", "Found in your agents", "Show servers from"]
         case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
+        case .accounts: ["Accounts", "Add account", "Sign in", "Instructions", "Memory and history", "MCP servers", "Skills, agents and commands", "Settings and hooks", "When an account reaches its limit"]
         case .threads: ["Add project starts in", "Clone into host folders", "Default model", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
         case .browser: ["Agent browser access", "Browser profiles", "Open links in", "Floating preview", "Search engine", "Recording frame rate", "Key presses", "Mouse presses"]
         case .devices: ["Use devices", "Agents can use devices", "Device sources", "Local simulators", "Remote desktop", "Allow remote control", "Ask on connect"]
@@ -228,6 +232,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .chat: ["Send with"]
         case .voice: ["Dictation shortcut", "Read aloud", "Speech provider"]
         case .providers: ["AI providers", "Sign in", "Install"]
+        case .accounts: ["Accounts", "Add account", "Sign in", "When an account reaches its limit"]
         case .threads: ["Default model", "Model", "Permissions"]
         case .memory: ["Back up now", "Use memory in new threads", "Conversation backup"]
         case .projects: ["Add project", "Pin", "Remove project"]
@@ -322,7 +327,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .account: advanced ? [.connect, .environments, .sharing, .secrets] : [.connect, .environments]
         case .general: advanced ? [.general, .appearance, .chat, .voice, .keybindings] : [.general, .appearance, .chat, .voice]
         case .notifications: [.notifications]
-        case .agents: advanced ? [.customize, .providers, .threads, .tools, .connectors, .memory] : [.providers, .threads, .connectors, .memory]
+        case .agents: advanced ? [.customize, .providers, .accounts, .threads, .tools, .connectors, .memory] : [.providers, .accounts, .threads, .connectors, .memory]
         // Le compte GitHub (Source control) vit dans Projects en mode simple, dans Git en mode avancé.
         case .projects: advanced ? [.projects, .archive] : [.projects, .sourceControl, .archive]
         case .about: advanced ? [.about, .labs] : [.about]
@@ -786,6 +791,7 @@ struct T3SettingsView: View {
         case .snapshots: SnapshotsSettingsPage()
         case .bots: BotsSettingsPage(store: store)
         case .providers: ProvidersSettingsPage(store: store, scopeProject: $scopeProject)
+        case .accounts: AccountsSettingsPage(store: store)
         case .tools: ToolsSettingsPage(store: store, scopeProject: $scopeProject)
         case .threads: ThreadsSettingsPage(store: store, scopeProject: $scopeProject)
         case .browser: BrowserSettingsPage(store: store, scopeProject: $scopeProject)

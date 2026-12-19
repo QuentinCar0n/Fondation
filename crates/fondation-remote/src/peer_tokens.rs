@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, now_ms};
 
-pub const FILE: &str = "peer-tokens.json";
+pub const FILE: &str = fondation_runtime::server::local_guard::PEER_TOKENS_FILE;
 
 static LOCK: Mutex<()> = Mutex::new(());
 

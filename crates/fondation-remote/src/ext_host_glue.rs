@@ -49,6 +49,27 @@ fn caller() -> Caller {
     }
 }
 
+/// What extensions learn about Connect (`fondation_runtime::ConnectInfo`).
+struct RelayConnectInfo(Arc<crate::cloud_relay::CloudState>);
+
+impl fondation_runtime::ConnectInfo for RelayConnectInfo {
+    fn machine_name(&self) -> String {
+        crate::cloud_relay::machine_name()
+    }
+
+    fn device_list_age_ms(&self, now_ms: i64) -> Option<i64> {
+        self.0.device_list_age_ms(now_ms)
+    }
+}
+
+/// Gives extensions (Jumpspace) the Connect machine name and device list age.
+pub(crate) fn register_connect_info(rt: &FondationRuntime) {
+    fondation_runtime::set_connect_info(
+        rt.extensions.host_services(),
+        Arc::new(RelayConnectInfo(crate::cloud_relay::state(rt))),
+    );
+}
+
 pub(crate) fn wire(reg: &ExtensionRegistry) {
     reg.set_policy(|id| policy_of(&managed_policy::current(), id));
     reg.set_caller(caller);

@@ -9,6 +9,7 @@
 mod command_ring;
 pub mod core;
 pub mod ext_host;
+pub mod server;
 pub mod sys;
 
 pub use core::{
@@ -16,7 +17,8 @@ pub use core::{
     TRIAGE_CAPABILITY, ThreadLocation, environment_capabilities,
 };
 pub use ext_host::{
-    CallError, Caller, ExtensionApprovals, ExtensionEntry, ExtensionRegistry, PendingApproval,
-    Policy, ProcessError, ProcessExtension, RegistryError, StoreHost,
+    CallError, Caller, ConnectInfo, ExtensionApprovals, ExtensionEntry, ExtensionRegistry,
+    HostServicesExt, PendingApproval, Policy, ProcessError, ProcessExtension, RegistryError,
+    StoreHost, set_connect_info,
 };
 pub use sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};

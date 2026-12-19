@@ -1400,6 +1400,7 @@ name = "fondation-runtime"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "fondation-auth",
  "fondation-ext-api",
  "fondation-git",
@@ -1408,10 +1409,13 @@ dependencies = [
  "fondation-providers",
  "fondation-pty",
  "fondation-store",
+ "p256",
  "parking_lot 0.12.5",
+ "rand 0.8.8",
  "semver",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

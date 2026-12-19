@@ -1069,7 +1069,8 @@ struct TimelineAssistantMessageRow: View {
     /// Perf: a streaming reply reads its newest chunk from `TimelineLiveStream` (only this row updates).
     private var text: String { streaming ? TimelineLiveStream.shared.text(for: item) : (item.kind.text ?? "") }
     private var streaming: Bool { item.kind.streaming == true }
-    /// Mac "Response streaming": a streaming reply shows its finished paragraphs, or nothing until the turn ends.
+    /// Mac "Response streaming": a streaming reply shows its text live (default), its finished paragraphs,
+    /// or nothing until the turn ends.
     private var shownText: String {
         #if os(macOS)
         if streaming { return ResponseStreaming(stored: UserDefaults.standard.string(forKey: ResponseStreaming.key)).visibleText(text) }

@@ -44,8 +44,18 @@ struct TimelineDisplayPrefsTests {
     @Test func storedValuesFallBackToDefaults() {
         #expect(ToolCallsInChat(stored: nil) == .showAll)
         #expect(ToolCallsInChat(stored: "zen") == .zen)
-        #expect(ResponseStreaming(stored: "bogus") == .paragraph)
+        #expect(ResponseStreaming(stored: nil) == .live)
+        #expect(ResponseStreaming(stored: "bogus") == .live)
+        #expect(ResponseStreaming(stored: "paragraph") == .paragraph)
         #expect(ResponseStreaming(stored: "turn") == .turn)
+    }
+
+    /// The Mac shows a streaming reply as it arrives by default, like the iPhone: a reply that is one long
+    /// paragraph ("Step 1 done. Step 2 done.") showed nothing under the old `paragraph` default.
+    @Test func liveModeShowsStreamedTextAsItArrives() {
+        let oneParagraph = "Step 1 done. Step 2 done. Step 3 do"
+        #expect(ResponseStreaming(stored: nil).visibleText(oneParagraph) == oneParagraph)
+        #expect(ResponseStreaming.paragraph.visibleText(oneParagraph) == "", "paragraph mode still waits for a finished paragraph")
     }
 
     @Test func turnModeShowsNothingWhileStreaming() {

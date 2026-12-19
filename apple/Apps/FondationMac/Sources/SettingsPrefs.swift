@@ -107,7 +107,7 @@ enum Pref {
     static let textGenerationModel = "pref.threads.textGenerationModel" // "instance/model" ou ""
     static let textGenerationEffort = "pref.threads.textGenerationEffort" // "low" | "medium" | "high"
     static let threadTitleInstructions = "pref.threads.titleInstructions" // String
-    static let responseStreaming = "pref.threads.responseStreaming" // "turn" | "paragraph"
+    static let responseStreaming = "pref.threads.responseStreaming" // "live" (default) | "paragraph" | "turn"
 
     // Browser
     static let browserAgentAccess = "pref.browser.agentAccess"

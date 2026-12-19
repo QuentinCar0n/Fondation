@@ -1,0 +1,56 @@
+id: L1
+title: Panneau Device depuis New tab, liste des simulateurs et écran en direct
+persona: P1
+lane: [nightly]
+devices: [mac]
+# The Device tab of the Mac's right panel, end to end: "+" (New tab) lists Device, the tab lists
+# this Mac's simulators, opening one shows its live screen, ⌘W closes the tab and ⌥⌘M opens it
+# again. It opens the simulator named "iPad" when the Mac has one, else "iPhone" (never "iPhone
+# Duo", which another lane may drive). It boots it when it is stopped and then, in teardown,
+# shuts down only a simulator it booted itself. FONDATION_DEVICE_SETUP=0 skips the first-use
+# "Set up devices" guide, so the tab opens on the list.
+steps:
+  - sh: "n=iPad; xcrun simctl list devices | grep -q '^ *iPad (' || n=iPhone; xcrun simctl list devices | grep -q \"^ *$n (.*(Booted)\" || { xcrun simctl bootstatus \"$n\" -b >/dev/null && echo \"$n\" > '${root}/L1-booted'; }; echo $n"
+  - set: { sim: "${sh}" }
+  - mac: { launch: true, env: { FONDATION_DEVICE_SETUP: "0" } }
+  - daemon: { create_thread: { title: "L1 device" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  # ⌥⌘M opens the right panel on the Device tab (the panel may start closed), then "+": a New
+  # tab whose launcher lists Device; choosing it goes back to the Device tab.
+  - mac: { key: "cmd+option+m" }
+  - mac: { visible: "fd.panel.device.view", timeout_ms: 3000 }
+  - mac: { press: "fd.panel.newTab" }
+  - mac: { visible: "fd.panel.tab.new", timeout_ms: 3000 }
+  - mac: { visible: "fd.panel.launcher.mdevice", timeout_ms: 3000 }
+  - sleep: 500
+  - mac: { screenshot: "L1-new-tab" }
+  # Choosing Device replaces the New tab with the Device tab.
+  - mac: { press: "fd.panel.launcher.mdevice" }
+  - mac: { visible: "fd.panel.tab.mdevice", timeout_ms: 3000 }
+  - mac: { gone: "fd.panel.tab.new", timeout_ms: 3000 }
+  - mac: { visible: "fd.panel.device.view", timeout_ms: 3000 }
+  - mac: { visible: "fd.panel.device.list", timeout_ms: 20000 }
+  - mac: { count: "fd.panel.device.error", equals: 0 }
+  - sleep: 500
+  - mac: { screenshot: "L1-device-list" }
+  # Open the simulator: its live screen (H.264 video, or frames until the video is up).
+  # The row's button line is "AXButton||Open <name>|...": the bars keep "Open iPhone" off "Open iPhone Duo".
+  - mac: { press: "|Open ${sim}|" }
+  - mac: { visible: "fd.panel.device.screen", timeout_ms: 30000 }
+  - sleep: 2000
+  - mac: { screenshot: "L1-device-live" }
+  - mac: { press: "fd.panel.device.home", optional: true }
+  - sleep: 1000
+  # Back to the list, then ⌘W closes the tab; ⌥⌘M opens it again (shortcut letter from "mdevice").
+  - mac: { press: "fd.panel.device.back" }
+  - mac: { visible: "fd.panel.device.list", timeout_ms: 5000 }
+  - mac: { key: "cmd+w" }
+  - mac: { gone: "fd.panel.device.view", timeout_ms: 3000 }
+  - mac: { gone: "fd.panel.tab.mdevice", timeout_ms: 3000 }
+  - mac: { key: "cmd+option+m" }
+  - mac: { visible: "fd.panel.device.view", timeout_ms: 3000 }
+  - mac: { key: "cmd+w" }
+  - mac: { gone: "fd.panel.device.view", timeout_ms: 3000 }
+teardown:
+  - sh: "[ -f '${root}/L1-booted' ] && xcrun simctl shutdown \"$(cat '${root}/L1-booted')\"; rm -f '${root}/L1-booted'; true"
+  - mac: { launch: true, env: {} }

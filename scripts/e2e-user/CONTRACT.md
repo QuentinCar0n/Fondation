@@ -72,6 +72,21 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.onboarding.pairIntro.close` | Its Close button | |
 | `fd.pairIntro.scan` | Its "Scan the code on your Mac" button (opens the scanner) | |
 | `fd.pairIntro.address` | Its "Enter an address instead" button | |
+| `fd.panel.newTab` | Mac right panel: "+" button (opens a New tab) | |
+| `fd.panel.tab.new` | Mac right panel: the New tab chip | |
+| `fd.panel.tab.<key>` | Mac right panel: one open tab; `<key>` = `diff`, `files`, `terminal`, `browser`, `pr`, `linked`, `mdevice`, `sidechat`, `agents` | |
+| `fd.panel.launcher` | Mac New tab: the list of surfaces | |
+| `fd.panel.launcher.<key>` | Mac New tab: one surface row (same keys as the tabs) | |
+| `fd.panel.device.view` | Device panel (container) | |
+| `fd.panel.device.list` | Device panel: the simulator list | |
+| `fd.panel.device.row` | Device panel: each simulator row (repeated) | |
+| `fd.panel.device.open` / `fd.panel.device.start` | Open (booted) or Start (stopped) button of a row; its label is "Open <name>" / "Start <name>" | |
+| `fd.panel.device.refresh` | Device panel: Refresh devices | |
+| `fd.panel.device.loading` / `.empty` / `.error` | Device panel: first discovery running, no simulator on this Mac, daemon unreachable | |
+| `fd.panel.device.errorBanner` / `.actionError` | Device panel: short error sentence (list, open device) | |
+| `fd.panel.device.screen` | Open device: the live screen | `Live video` \| `Live frames` |
+| `fd.panel.device.connecting` | Open device: before the first frame | |
+| `fd.panel.device.back` / `.home` | Open device rail: back to the list, Home | |
 
 Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; that is how B3
 checks "one user message" in the UI.

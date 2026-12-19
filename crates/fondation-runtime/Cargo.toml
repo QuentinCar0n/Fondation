@@ -9,8 +9,13 @@ publish.workspace = true
 # registry of `ext_host`. Never depends on bots, automations, usage, browser, stream,
 # jumpspace or jumpspace-policy.
 [dependencies]
+fondation-auth = { path = "../fondation-auth" }
 fondation-ext-api = { path = "../fondation-ext-api" }
+fondation-git = { path = "../fondation-git" }
+fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-protocol = { path = "../fondation-protocol" }
+fondation-providers = { path = "../fondation-providers" }
+fondation-pty = { path = "../fondation-pty" }
 fondation-store = { path = "../fondation-store" }
 axum.workspace = true
 semver = "1"
@@ -23,6 +28,11 @@ tokio-util.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
 
+[features]
+# Honour test-only environment switches in a release build (fondation-remote forwards it).
+test-faults = []
+
 [dev-dependencies]
 tempfile.workspace = true
+toml = "0.8"
 tokio = { workspace = true, features = ["full", "test-util"] }

@@ -357,8 +357,7 @@ impl Daemon {
 
     fn inbox(&self, inbox_id: &str) -> InboxEntry {
         self.rt
-            .bots
-            .get()
+            .bots()
             .unwrap()
             .store
             .get_inbox(inbox_id)
@@ -803,7 +802,7 @@ async fn model_of_another_vendor_is_reported() {
     let bot = d
         .create_native_bot_with(NativeVendor::Anthropic, "claude-opus-5-5", None)
         .await;
-    let store = &d.rt.bots.get().unwrap().store;
+    let store = &d.rt.bots().unwrap().store;
     let mut row = store.get_bot(id(&bot)).unwrap().unwrap();
     row.engine = fondation_bots::BotEngine::Native {
         vendor: NativeVendor::Anthropic,

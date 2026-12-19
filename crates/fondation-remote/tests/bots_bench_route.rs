@@ -204,14 +204,7 @@ async fn absent(expected_var: Option<&str>) {
     // SEC1: without the token a local write stops at the guard.
     let (c, _) = raw(addr, "POST", &path, &[("Host", "127.0.0.1")], &secs).await;
     assert_eq!(c, 401);
-    assert!(
-        rt.bots
-            .get()
-            .unwrap()
-            .supervisor
-            .active_turn(&bot_id)
-            .is_none()
-    );
+    assert!(rt.bots().unwrap().supervisor.active_turn(&bot_id).is_none());
 }
 
 async fn mounted() {
@@ -223,7 +216,7 @@ async fn mounted() {
     let auth = format!("Bearer {token}");
     let path = format!("/api/bots/{bot_id}/bench-turn");
     let secs = json!({ "secs": 1 }).to_string();
-    let sup = rt.bots.get().unwrap().supervisor.clone();
+    let sup = rt.bots().unwrap().supervisor.clone();
 
     // Pair non local (`tailscale serve` : loopback, Host du tailnet) : jeton d'API exigé.
     let (c, _) = raw(addr, "POST", &path, &[("Host", TS_HOST)], &secs).await;

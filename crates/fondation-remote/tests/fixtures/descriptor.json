@@ -1,0 +1,27 @@
+{
+  "always_on": false,
+  "arch": "<arch>",
+  "capabilities": [
+    "triage",
+    "oneTimeSchedules"
+  ],
+  "daemon_version": "<daemon_version>",
+  "environment_id": "<environment_id>",
+  "extensions": [
+    {
+      "builtin": true,
+      "enabled": true,
+      "id": "dev.fondation.automations",
+      "version": "1.0.0"
+    }
+  ],
+  "hostname": "<hostname>",
+  "idle_rss_kb": "<idle_rss_kb>",
+  "min_protocol_version": 1,
+  "name": "<name>",
+  "os": "<os>",
+  "protocol_version": 2,
+  "quic_port": null,
+  "routes": "<routes>",
+  "tailscale_ip": "<tailscale_ip>"
+}

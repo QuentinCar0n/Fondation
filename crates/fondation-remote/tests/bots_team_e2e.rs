@@ -76,7 +76,7 @@ async fn rig() -> Rig {
     let rt = runtime(dir.path());
     let token = local_guard::ensure_token(rt.store.data_dir()).unwrap();
     let _ = bots_glue::install_with(&rt, None, Some(dir.path().join("bots")));
-    let bots = rt.bots.get().expect("installed");
+    let bots = rt.bots().expect("installed");
     for (id, name) in [(A, "Alpha"), (B, "Beta"), (C, "Gamma")] {
         bots.store.create_bot(&bot(id, name)).unwrap();
     }
@@ -145,7 +145,7 @@ impl Rig {
     }
 
     fn team(&self) -> Arc<fondation_bots::team::TeamService> {
-        Arc::clone(&self.rt.bots.get().unwrap().team)
+        Arc::clone(&self.rt.bots().unwrap().team)
     }
 }
 
@@ -348,8 +348,7 @@ async fn finished_turn_report_lands_in_the_room() {
     let room = team.set_room(true, vec![A.into()]).await.unwrap();
     let thread = room.thread_id.unwrap();
     let entry =
-        r.rt.bots
-            .get()
+        r.rt.bots()
             .unwrap()
             .store
             .push_inbox(
@@ -402,8 +401,7 @@ async fn archived_room_thread_disables_the_room() {
     })
     .unwrap();
     let entry =
-        r.rt.bots
-            .get()
+        r.rt.bots()
             .unwrap()
             .store
             .push_inbox(

@@ -26,7 +26,7 @@ pub const TRIAGE_PROMPT_FILE_NAME: &str = "triage-playbook.md";
 /// Command the clients tell the user to run when the app cannot start triage.
 pub const TRIAGE_CLI_COMMAND: &str = "fondationd triage";
 /// Capability name announced in `EnvironmentDescriptor.capabilities`.
-pub const TRIAGE_CAPABILITY: &str = "triage";
+pub use fondation_runtime::TRIAGE_CAPABILITY;
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct TriageClient {

@@ -42,10 +42,7 @@ pub use fondation_update::{
 use crate::FondationRuntime;
 
 /// Version this daemon reports (descriptor, update checks).
-pub const CURRENT_VERSION: &str = match option_env!("FONDATION_BUILD_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
+pub const CURRENT_VERSION: &str = fondation_runtime::DAEMON_VERSION;
 
 const DEFAULT_MANIFEST_URL: Option<&str> = option_env!("FONDATION_UPDATE_MANIFEST_URL");
 

@@ -1,0 +1,97 @@
+//! Process and host facts read without spawning a subprocess, and the wall clock.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs`: ZERO subprocesses (fixes T3 #53901).
+pub fn detect_tailscale_ip_passive() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+        use std::ptr;
+
+        #[repr(C)]
+        struct SockAddr {
+            sa_len: u8,
+            sa_family: u8,
+            sa_data: [u8; 14],
+        }
+        #[repr(C)]
+        struct IfAddrs {
+            ifa_next: *mut IfAddrs,
+            ifa_name: *const i8,
+            ifa_flags: u32,
+            ifa_addr: *const SockAddr,
+            ifa_netmask: *const SockAddr,
+            ifa_dstaddr: *const SockAddr,
+            ifa_data: *mut c_void,
+        }
+        unsafe extern "C" {
+            fn getifaddrs(ifap: *mut *mut IfAddrs) -> i32;
+            fn freeifaddrs(ifa: *mut IfAddrs);
+        }
+
+        let mut head: *mut IfAddrs = ptr::null_mut();
+        if unsafe { getifaddrs(&mut head) } != 0 || head.is_null() {
+            return None;
+        }
+        let mut found = None;
+        let mut cur = head;
+        while !cur.is_null() {
+            let ifa = unsafe { &*cur };
+            if !ifa.ifa_addr.is_null() {
+                let sa = unsafe { &*ifa.ifa_addr };
+                // AF_INET == 2 on macOS; IPv4 address bytes are at sa_data[2..6]
+                if sa.sa_family == 2 {
+                    let a = sa.sa_data[2];
+                    let b = sa.sa_data[3];
+                    let c = sa.sa_data[4];
+                    let d = sa.sa_data[5];
+                    // Tailscale CGNAT range: 100.64.0.0/10
+                    if a == 100 && (b & 0b1100_0000) == 64 {
+                        found = Some(format!("{a}.{b}.{c}.{d}"));
+                        break;
+                    }
+                }
+            }
+            cur = ifa.ifa_next;
+        }
+        unsafe { freeifaddrs(head) };
+        found
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Reads current process RSS in KiB without spawning any subprocess (0% polling overhead).
+pub fn current_rss_kb() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        use std::mem::MaybeUninit;
+        #[repr(C)]
+        struct Rusage {
+            ru_utime: [i64; 2],
+            ru_stime: [i64; 2],
+            ru_maxrss: i64,
+            _pad: [i64; 13],
+        }
+        unsafe extern "C" {
+            fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+        }
+        let mut ru = MaybeUninit::<Rusage>::zeroed();
+        let rc = unsafe { getrusage(0, ru.as_mut_ptr()) };
+        if rc == 0 {
+            let ru = unsafe { ru.assume_init() };
+            return (ru.ru_maxrss.max(0) as u64) / 1024;
+        }
+    }
+    0
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}

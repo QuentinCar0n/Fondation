@@ -1517,7 +1517,7 @@ fn native_bot_pools(
 /// The native bot cards of the daemon's live bots (a deleted bot has no row, so no card). None
 /// before the bots runtime exists.
 fn bot_limit_pools(rt: &FondationRuntime, now_ms: i64) -> Vec<LimitPool> {
-    let Some(bots) = rt.bots.get() else {
+    let Some(bots) = rt.bots() else {
         return Vec::new();
     };
     let list = match bots.store.list_bots() {
@@ -2117,7 +2117,7 @@ mod tests {
         let rt = FondationRuntime::new(id, store, assets, reg, 4321);
         assert!(bot_limit_pools(&rt, NOW).is_empty(), "no bots runtime yet");
         let _router = crate::bots_glue::install_with(&rt, None, Some(dir.path().join("bots")));
-        let bots = rt.bots.get().expect("installed");
+        let bots = rt.bots().expect("installed");
         let mk = |id: &str, engine: BotEngine| Bot {
             id: id.into(),
             name: format!("Bot {id}"),

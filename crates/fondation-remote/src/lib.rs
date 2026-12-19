@@ -20,7 +20,6 @@ pub(crate) mod cloud_direct;
 pub(crate) mod cloud_mux;
 pub(crate) mod cloud_relay;
 pub(crate) mod cloud_webhooks;
-mod command_ring;
 pub(crate) mod composer;
 pub(crate) mod connection_scopes;
 pub(crate) mod desktop;
@@ -138,9 +137,8 @@ mod ws_outbound;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -149,20 +147,19 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use fondation_auth::{AssetStore, HostIdentity, PairingPayload, TicketStore};
-use fondation_git::{GitError, GitService};
+use fondation_auth::{AssetStore, HostIdentity};
+use fondation_git::GitError;
 use fondation_orchestrator::decide;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
-    DiagnosticsReport, DomainEvent, EnvironmentDescriptor, FileContent, FileEntry, FramePayload,
-    GitBranchRef, GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
+    DiagnosticsReport, EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef,
+    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
     OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig,
     ProviderInstanceStatus, PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask,
     SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage,
     TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
-use fondation_pty::PtyManager;
 use fondation_store::FondationStore;
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
@@ -172,6 +169,12 @@ use tokio::sync::{broadcast, mpsc};
 use tracing::{error, info, warn};
 
 use crate::local_guard::keep_auth;
+
+pub(crate) use fondation_runtime::now_ms;
+pub use fondation_runtime::{
+    CommandOutputHub, CoreRuntime, ONE_TIME_SCHEDULES_CAPABILITY, current_rss_kb,
+    detect_tailscale_ip_passive, environment_capabilities,
+};
 
 /// fondationd shutdown: stop the detached `agent-device` daemon of this data dir. Left running,
 /// it keeps the simulator's XCTest runner and the next tool on that simulator gets DEVICE_IN_USE.
@@ -195,8 +198,6 @@ pub fn stop_agent_device_daemon(data_dir: &std::path::Path) {
     }
 }
 
-const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
-
 /// Streaming assistant snapshots (`streaming: true`) are committed at most once per window;
 /// each commit is a SQLite transaction + search-index write + broadcast, so committing every
 /// token caps a turn at ~20 tokens/s and backs up the provider channel. The final
@@ -213,153 +214,29 @@ fn stream_coalesce() -> Duration {
     })
 }
 
-/// In-memory bounded ring buffer for live command output (NEVER stored in SQLite).
-#[derive(Default)]
-pub struct CommandOutputHub {
-    /// Bounded in commands and in total bytes (see `command_ring`).
-    buffers: Mutex<command_ring::CommandRings>,
-    tx: Option<broadcast::Sender<(String, u64, Vec<u8>)>>,
-    /// Output is kept in memory: commands from before this instant have lost theirs.
-    kept_since_ms: i64,
-}
-
-impl CommandOutputHub {
-    pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(512);
-        Self {
-            buffers: Mutex::new(command_ring::CommandRings::default()),
-            tx: Some(tx),
-            kept_since_ms: now_ms(),
-        }
-    }
-
-    /// Whether any output of this command is still held (T3 « Output is no longer available. »).
-    pub fn contains(&self, command_id: &str) -> bool {
-        self.buffers.lock().contains(command_id)
-    }
-
-    /// The command reported an exit code: its output is evicted before that of running ones.
-    pub fn mark_finished(&self, command_id: &str) {
-        self.buffers.lock().mark_finished(command_id, now_ms());
-    }
-
-    pub fn kept_since_ms(&self) -> i64 {
-        self.kept_since_ms
-    }
-
-    pub fn push(&self, command_id: &str, chunk: &[u8]) {
-        let mut rings = self.buffers.lock();
-        let seq = rings.push(command_id, chunk, now_ms()) as u64;
-        if let Some(tx) = &self.tx {
-            let _ = tx.send((command_id.to_string(), seq, chunk.to_vec()));
-        }
-    }
-
-    pub fn snapshot(&self, command_id: &str) -> Vec<u8> {
-        self.buffers.lock().snapshot(command_id)
-    }
-
-    pub fn subscribe(&self) -> broadcast::Receiver<(String, u64, Vec<u8>)> {
-        self.tx
-            .as_ref()
-            .expect("CommandOutputHub initialized")
-            .subscribe()
-    }
-}
-
-/// Where a thread runs and which provider drives it (subset of `ThreadSummary`).
-#[derive(Clone)]
-struct ThreadLocation {
-    project_id: String,
-    worktree_path: Option<String>,
-    provider_instance_id: String,
-}
-
-/// In-memory index of project roots and thread locations. Built once from the store, then
-/// kept exact by applying the `Project*` / `Thread*` events of every dispatch (all project
-/// and thread writes go through `dispatch`). Saves a full `load_orchestrator_state()` scan
-/// (every turn item of every thread, deserialized) on each diff / git / file request.
-#[derive(Default)]
-struct LocationIndex {
-    projects: HashMap<String, String>,
-    threads: HashMap<String, ThreadLocation>,
-}
-
-impl LocationIndex {
-    fn from_state(st: &fondation_orchestrator::OrchestratorState) -> Self {
-        let mut idx = Self::default();
-        for p in st.projects.values() {
-            idx.projects.insert(p.id.clone(), p.root_path.clone());
-        }
-        for t in st.threads.values() {
-            idx.upsert_thread(t);
-        }
-        idx
-    }
-
-    fn upsert_thread(&mut self, t: &ThreadSummary) {
-        self.threads.insert(
-            t.id.clone(),
-            ThreadLocation {
-                project_id: t.project_id.clone(),
-                worktree_path: t.worktree_path.clone(),
-                provider_instance_id: t.provider_instance_id.clone(),
-            },
-        );
-    }
-
-    fn apply(&mut self, ev: &DomainEvent) {
-        match ev {
-            DomainEvent::ProjectUpserted(p) => {
-                self.projects.insert(p.id.clone(), p.root_path.clone());
-            }
-            DomainEvent::ProjectDeleted { project_id } => {
-                self.projects.remove(project_id);
-            }
-            DomainEvent::ThreadUpserted(t) => self.upsert_thread(t),
-            DomainEvent::ThreadDeleted { thread_id } => {
-                self.threads.remove(thread_id);
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Core Fondation Ultra runtime shared by HTTP, Binary WS, JSON WS, Scheduler, and MCP.
+/// The daemon runtime: the core state of `fondation-runtime` ([`CoreRuntime`], reached
+/// through `Deref`: `rt.store`, `rt.descriptor()`...) plus the state of the clusters that
+/// still live in this crate until plan tasks 1.7b and 1.7c move them.
 pub struct FondationRuntime {
-    pub identity: HostIdentity,
-    pub store: Arc<FondationStore>,
-    pub assets: Arc<AssetStore>,
-    pub git: Arc<GitService>,
-    pub pty: Arc<PtyManager>,
-    pub providers: Arc<ProviderRegistry>,
-    pub tickets: Arc<TicketStore>,
-    pub output_hub: Arc<CommandOutputHub>,
-    pub events_tx: broadcast::Sender<(u64, DomainEvent)>,
-    pub preview_tabs: Mutex<Vec<PreviewTabInfo>>,
-    pub http_port: u16,
-    pub started_at: Instant,
-    /// Bots runtime, set once by `bots_glue::install` (from `build_router`).
-    pub bots: std::sync::OnceLock<fondation_bots::BotsRuntime>,
-    /// The bot host behind `bots`, kept typed for the per-turn system notes.
-    bot_host: std::sync::OnceLock<Arc<bots_glue::RuntimeBotHost>>,
+    core: CoreRuntime,
     dispatch_lock: Mutex<()>,
     /// Secrets typed by the user, held in RAM only until the provider request is resolved.
     /// Keyed by request id; the event log only ever sees the `memory:<request_id>` marker.
     secret_vault: Mutex<HashMap<String, String>>,
-    /// Lazily built; `None` until the first lookup.
-    locations: Mutex<Option<LocationIndex>>,
     /// Shutdown stage: a restart drains, then freezes the dispatch path (restart_resume.rs).
     pub lifecycle: restart_resume::Lifecycle,
     /// Launcher and relaunch state of the host routes (host_app.rs).
     pub host_control: host_app::HostControl,
     /// Worktree creations a thread's first turn waits for (turn_effects.rs, B6).
     pub(crate) worktree_gates: turn_effects::WorktreeGates,
-    /// Cancelled at shutdown: the background loops (schedulers, tickers, pruners) end then
-    /// instead of running, and holding the runtime, forever.
-    pub shutdown: tokio_util::sync::CancellationToken,
-    /// Hosted extensions: enabled state, routes, `/api/extensions` (fondation-runtime).
-    pub extensions: Arc<fondation_runtime::ExtensionRegistry>,
+}
+
+impl std::ops::Deref for FondationRuntime {
+    type Target = CoreRuntime;
+
+    fn deref(&self) -> &CoreRuntime {
+        &self.core
+    }
 }
 
 impl FondationRuntime {
@@ -376,112 +253,30 @@ impl FondationRuntime {
         providers: Arc<ProviderRegistry>,
         http_port: u16,
     ) -> Arc<Self> {
-        let _ = store.retire_pending_outbox_on_startup();
+        let core = CoreRuntime::new(identity, store, assets, providers, http_port);
         // Usage ledger, written after each commit (fondation-usage). The one-time backfill
         // runs on its own thread, off the boot path.
-        fondation_usage::UsageListener::install(&store);
-        fondation_usage::listener::spawn_backfill(Arc::clone(&store));
-        // Load persisted custom providers into registry on startup
-        if let Ok(cfgs) = store.list_provider_configs() {
-            for c in cfgs {
-                if c.enabled {
-                    providers.register_from_config(&c);
-                } else {
-                    // A persisted disabled config wins over built-in defaults.
-                    providers.remove(&c.instance_id);
-                }
-            }
-        }
-        let extensions = Arc::new(fondation_runtime::ExtensionRegistry::new(
-            Arc::clone(&store),
-            Arc::new(fondation_runtime::StoreHost::new(Arc::clone(&store))),
-        ));
-        ext_host_glue::wire(&extensions);
-        let (events_tx, _) = broadcast::channel(1024);
+        fondation_usage::UsageListener::install(&core.store);
+        fondation_usage::listener::spawn_backfill(Arc::clone(&core.store));
+        ext_host_glue::wire(&core.extensions);
         Arc::new(Self {
-            identity,
-            store,
-            assets,
-            git: Arc::new(GitService::default()),
-            pty: Arc::new(PtyManager::default()),
-            providers,
-            tickets: Arc::new(TicketStore::default()),
-            output_hub: Arc::new(CommandOutputHub::new()),
-            events_tx,
-            preview_tabs: Mutex::new(Vec::new()),
-            http_port,
-            started_at: Instant::now(),
-            bots: std::sync::OnceLock::new(),
-            bot_host: std::sync::OnceLock::new(),
+            core,
             dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
-            locations: Mutex::new(None),
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
-            shutdown: tokio_util::sync::CancellationToken::new(),
-            extensions,
         })
     }
 
-    /// Waits for `wait`, or returns `None` once the runtime shuts down (`shutdown`).
-    pub(crate) async fn until_shutdown<F: std::future::Future>(
-        &self,
-        wait: F,
-    ) -> Option<F::Output> {
-        tokio::select! {
-            biased;
-            _ = self.shutdown.cancelled() => None,
-            out = wait => Some(out),
-        }
+    /// The bots runtime, once `bots_glue::install` (from `build_router`) published it.
+    pub fn bots(&self) -> Option<Arc<fondation_bots::BotsRuntime>> {
+        self.slots.get::<fondation_bots::BotsRuntime>()
     }
 
-    pub fn descriptor(&self) -> EnvironmentDescriptor {
-        let hostname = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("HOST"))
-            .unwrap_or_else(|_| "Mac".into());
-        let ts_ip = detect_tailscale_ip_passive();
-        let mut routes = vec![
-            format!("ws://127.0.0.1:{}/ws", self.http_port),
-            format!("ws://127.0.0.1:{}/ws-json", self.http_port),
-        ];
-        if let Some(ip) = &ts_ip {
-            routes.push(format!("ws://{ip}:{}/ws", self.http_port));
-        }
-        EnvironmentDescriptor {
-            environment_id: self.identity.environment_id.clone(),
-            name: hostname.clone(),
-            hostname,
-            os: std::env::consts::OS.into(),
-            arch: std::env::consts::ARCH.into(),
-            always_on: false,
-            // Test configuration only: FONDATION_TEST_PROTOCOL_VERSION announces another protocol so a
-            // client can show "Client not supported" (T3 ThreadRouteScreen) without an old build.
-            protocol_version: std::env::var("FONDATION_TEST_PROTOCOL_VERSION")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(PROTOCOL_VERSION),
-            min_protocol_version: fondation_protocol::MIN_PROTOCOL_VERSION,
-            daemon_version: self_update::CURRENT_VERSION.into(),
-            idle_rss_kb: current_rss_kb(),
-            routes,
-            tailscale_ip: ts_ip,
-            // No QUIC listener: the field stays in the descriptor for older clients.
-            quic_port: None,
-            capabilities: environment_capabilities(),
-            extensions: self.extensions.descriptors(),
-        }
-    }
-
-    pub fn pairing_payload(&self, host_ip: &str) -> PairingPayload {
-        PairingPayload {
-            environment_id: self.identity.environment_id.clone(),
-            endpoint: format!("http://{}:{}", host_ip, self.http_port),
-            host_pubkey_b64: self.identity.public_key_b64(),
-            secret: self
-                .tickets
-                .mint("paired-client".into(), AuthScope::ALL.to_vec(), 3600),
-        }
+    /// The bot host behind [`Self::bots`], kept typed for the per-turn system notes.
+    pub(crate) fn bot_host(&self) -> Option<Arc<bots_glue::RuntimeBotHost>> {
+        self.slots.get::<bots_glue::RuntimeBotHost>()
     }
 
     pub fn diagnostics(&self) -> DiagnosticsReport {
@@ -1695,51 +1490,6 @@ impl FondationRuntime {
             }
         );
         let _ = self.report(provider_item_envelope(item), retry).await;
-    }
-
-    /// Runs `f` on the location index, building it from the store if needed. On a miss the
-    /// index is rebuilt once (covers rows written outside `dispatch`, e.g. in tests).
-    fn with_locations<T>(&self, f: impl Fn(&LocationIndex) -> Option<T>) -> Option<T> {
-        let mut guard = self.locations.lock();
-        if let Some(idx) = guard.as_ref()
-            && let Some(v) = f(idx)
-        {
-            return Some(v);
-        }
-        let st = self.store.load_orchestrator_state().ok()?;
-        let idx = guard.insert(LocationIndex::from_state(&st));
-        f(idx)
-    }
-
-    pub fn resolve_thread_cwd(&self, thread_id: &str) -> Option<PathBuf> {
-        self.with_locations(|idx| {
-            let t = idx.threads.get(thread_id)?;
-            if let Some(wt) = &t.worktree_path {
-                return Some(PathBuf::from(wt));
-            }
-            idx.projects.get(&t.project_id).map(PathBuf::from)
-        })
-    }
-
-    /// Root of the project a thread belongs to (not its worktree).
-    pub fn thread_project_root(&self, thread_id: &str) -> Option<PathBuf> {
-        self.with_locations(|idx| {
-            let t = idx.threads.get(thread_id)?;
-            idx.projects.get(&t.project_id).map(PathBuf::from)
-        })
-    }
-
-    pub fn resolve_project_root(&self, project_id: &str) -> Option<PathBuf> {
-        self.with_locations(|idx| idx.projects.get(project_id).map(PathBuf::from))
-    }
-
-    /// Provider instance currently bound to a thread.
-    fn thread_provider(&self, thread_id: &str) -> Option<String> {
-        self.with_locations(|idx| {
-            idx.threads
-                .get(thread_id)
-                .map(|t| t.provider_instance_id.clone())
-        })
     }
 
     /// Next free timeline ordinal of a thread (`MAX(ordinal) + 1`, 2 for an empty thread),
@@ -4117,100 +3867,6 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
     })
 }
 
-/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs`: ZERO subprocesses (fixes T3 #53901).
-pub fn detect_tailscale_ip_passive() -> Option<String> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::ffi::c_void;
-        use std::ptr;
-
-        #[repr(C)]
-        struct SockAddr {
-            sa_len: u8,
-            sa_family: u8,
-            sa_data: [u8; 14],
-        }
-        #[repr(C)]
-        struct IfAddrs {
-            ifa_next: *mut IfAddrs,
-            ifa_name: *const i8,
-            ifa_flags: u32,
-            ifa_addr: *const SockAddr,
-            ifa_netmask: *const SockAddr,
-            ifa_dstaddr: *const SockAddr,
-            ifa_data: *mut c_void,
-        }
-        unsafe extern "C" {
-            fn getifaddrs(ifap: *mut *mut IfAddrs) -> i32;
-            fn freeifaddrs(ifa: *mut IfAddrs);
-        }
-
-        let mut head: *mut IfAddrs = ptr::null_mut();
-        if unsafe { getifaddrs(&mut head) } != 0 || head.is_null() {
-            return None;
-        }
-        let mut found = None;
-        let mut cur = head;
-        while !cur.is_null() {
-            let ifa = unsafe { &*cur };
-            if !ifa.ifa_addr.is_null() {
-                let sa = unsafe { &*ifa.ifa_addr };
-                // AF_INET == 2 on macOS; IPv4 address bytes are at sa_data[2..6]
-                if sa.sa_family == 2 {
-                    let a = sa.sa_data[2];
-                    let b = sa.sa_data[3];
-                    let c = sa.sa_data[4];
-                    let d = sa.sa_data[5];
-                    // Tailscale CGNAT range: 100.64.0.0/10
-                    if a == 100 && (b & 0b1100_0000) == 64 {
-                        found = Some(format!("{a}.{b}.{c}.{d}"));
-                        break;
-                    }
-                }
-            }
-            cur = ifa.ifa_next;
-        }
-        unsafe { freeifaddrs(head) };
-        found
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
-}
-
-/// Reads current process RSS in KiB without spawning any subprocess (0% polling overhead).
-pub fn current_rss_kb() -> u64 {
-    #[cfg(target_os = "macos")]
-    {
-        use std::mem::MaybeUninit;
-        #[repr(C)]
-        struct Rusage {
-            ru_utime: [i64; 2],
-            ru_stime: [i64; 2],
-            ru_maxrss: i64,
-            _pad: [i64; 13],
-        }
-        unsafe extern "C" {
-            fn getrusage(who: i32, usage: *mut Rusage) -> i32;
-        }
-        let mut ru = MaybeUninit::<Rusage>::zeroed();
-        let rc = unsafe { getrusage(0, ru.as_mut_ptr()) };
-        if rc == 0 {
-            let ru = unsafe { ru.assume_init() };
-            return (ru.ru_maxrss.max(0) as u64) / 1024;
-        }
-    }
-    0
-}
-
-pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
-}
-
 /// What `dispatch` does about the thread title once a command is committed
 /// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
 enum TitleHook {
@@ -4253,25 +3909,6 @@ impl TitleHook {
     }
 }
 
-/// Capability announcing one-time scheduled tasks (T3 `capabilities.oneTimeSchedules`).
-pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
-
-/// Optional features announced in the environment descriptor (T3 `environment.capabilities`).
-/// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
-/// client can show the states of an older environment without an old build.
-pub fn environment_capabilities() -> Vec<String> {
-    #[allow(unused_mut)]
-    let mut caps: Vec<String> = vec![
-        triage::TRIAGE_CAPABILITY.into(),
-        ONE_TIME_SCHEDULES_CAPABILITY.into(),
-    ];
-    #[cfg(any(debug_assertions, feature = "test-faults"))]
-    if let Ok(drop) = std::env::var("FONDATION_TEST_DROP_CAPABILITIES") {
-        caps.retain(|c| !drop.split(',').any(|d| d.trim() == c));
-    }
-    caps
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4293,15 +3930,6 @@ mod tests {
         assert_eq!(recv_or_lag(&mut rx).await, Some(Ok(5)));
         drop(tx);
         assert_eq!(recv_or_lag(&mut rx).await, None);
-    }
-
-    #[test]
-    fn command_output_hub_tells_lost_output_from_silence() {
-        let hub = CommandOutputHub::new();
-        assert!(!hub.contains("cmd_1"));
-        hub.push("cmd_1", b"hello");
-        assert!(hub.contains("cmd_1"));
-        assert!(hub.kept_since_ms() > 0 && hub.kept_since_ms() <= now_ms());
     }
 
     #[tokio::test]

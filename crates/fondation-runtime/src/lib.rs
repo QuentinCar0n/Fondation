@@ -1,12 +1,22 @@
 //! The Fondation core runtime.
 //!
-//! For now it holds the extension host ([`ext_host`]): the registry of extensions, their
-//! enabled state, their routes and `/api/extensions`. `FondationRuntime` and the server move
-//! here in later steps of the extension plan; until then `fondation-remote` assembles them.
+//! [`CoreRuntime`] holds the state every part of the daemon shares, and [`ext_host`] the
+//! extension host (registry, enabled state, routes, `/api/extensions`, tier B processes).
+//! The server and the thread lifecycle move here in later steps of the extension plan
+//! (tasks 1.7b, 1.7c); until then `fondation-remote` assembles them around `CoreRuntime`.
+//! This crate never names an extension (`tests/deps.rs`).
 
+mod command_ring;
+pub mod core;
 pub mod ext_host;
+pub mod sys;
 
+pub use core::{
+    CommandOutputHub, CoreRuntime, DAEMON_VERSION, LocationIndex, ONE_TIME_SCHEDULES_CAPABILITY,
+    TRIAGE_CAPABILITY, ThreadLocation, environment_capabilities,
+};
 pub use ext_host::{
     CallError, Caller, ExtensionEntry, ExtensionRegistry, Policy, ProcessError, ProcessExtension,
     RegistryError, StoreHost,
 };
+pub use sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};

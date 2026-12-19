@@ -1311,20 +1311,17 @@ public struct FilesExplorerView: View {
         return ("doc", T3.textMuted(scheme))
     }
 
-    static func isPDF(_ path: String) -> Bool { path.lowercased().hasSuffix(".pdf") }
+    static func isPDF(_ path: String) -> Bool { BuiltinPreviewers.isPDF(path) }
 
-    static func isImage(_ path: String) -> Bool {
-        let ext = (path as NSString).pathExtension.lowercased()
-        return ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff", "ico"].contains(ext)
-    }
+    static func isImage(_ path: String) -> Bool { BuiltinPreviewers.isImage(path) }
 
     enum RichKind { case mermaid, html, csv }
 
     static func richKind(_ path: String) -> RichKind? {
-        switch (path as NSString).pathExtension.lowercased() {
-        case "mmd", "mermaid": return .mermaid
-        case "html", "htm": return .html
-        case "csv", "tsv": return .csv
+        switch BuiltinPreviewers.richId(path) {
+        case BuiltinPreviewers.mermaid: return .mermaid
+        case BuiltinPreviewers.html: return .html
+        case BuiltinPreviewers.csv: return .csv
         default: return nil
         }
     }
@@ -1367,9 +1364,7 @@ public struct FilesExplorerView: View {
         }
     }
 
-    static func isMarkdown(_ path: String) -> Bool {
-        ["md", "markdown", "mdx"].contains((path as NSString).pathExtension.lowercased())
-    }
+    static func isMarkdown(_ path: String) -> Bool { BuiltinPreviewers.isMarkdown(path) }
 
     /// Menu de ligne T3 : Open preview, Copy path, Copy mention, Add to chat, Reveal, Open with.
     @ViewBuilder
@@ -1502,7 +1497,6 @@ public struct FilesExplorerView: View {
 
     @ViewBuilder
     private func filePreview(_ file: FileContent) -> some View {
-        let isImage = Self.isImage(file.path)
         let isMD = Self.isMarkdown(file.path)
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -1604,14 +1598,20 @@ public struct FilesExplorerView: View {
             }
             Rectangle().fill(T3.divider(scheme)).frame(height: 1)
             if showFind && !file.isBinary && !(isMD && renderMarkdown) { findBar }
-            if isImage {
+            // The previewer registry picks the view (FilePreviewer.swift); the built-ins are drawn here.
+            let ref = FileRef(path: file.path, isBinary: file.isBinary, sizeBytes: Int64(file.sizeBytes))
+            let previewer = FilePreviewerRegistry.shared.pick(ref)
+            let chosen = previewer?.id ?? BuiltinPreviewers.source
+            if chosen == BuiltinPreviewers.image {
                 imagePreview(file)
-            } else if Self.isPDF(file.path), let data = imageData {
+            } else if chosen == BuiltinPreviewers.pdf, let data = imageData {
                 PDFPreview(data: data)
-            } else if DocumentPreviewKind.of(file.path) != nil, let data = imageData {
+            } else if chosen == BuiltinPreviewers.document, let data = imageData {
                 DocumentPreview(path: file.path, data: data)
-            } else if file.isBinary, let data = imageData {
+            } else if file.isBinary, let data = imageData, chosen != BuiltinPreviewers.pdf, chosen != BuiltinPreviewers.document {
                 BinaryHexPreview(data: data)
+            } else if let custom = previewer?.makeView(file: ref, mode: renderRich ? .rendered : .source) {
+                custom
             } else if file.isBinary {
                 VStack(spacing: 6) {
                     Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(T3.textMuted(scheme))

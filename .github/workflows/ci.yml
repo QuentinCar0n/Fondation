@@ -92,10 +92,9 @@ jobs:
         env:
           RUST_LOG: "off"
         run: target/release/fondationd bench --threads 1000 --idle-secs 30 --history-threads 200 --history-items 5000 --budgets perf-budgets.toml
-      # Informative until phase 1: fondationd still links fondation-automations and
-      # jumpspace-policy, so --strict would fail (audit ARC1, CI2).
-      - name: Extension crates linked by fondationd (informative in phase 0)
-        run: scripts/check-core-deps.sh
+      # The core crates never link an extension crate (audit ARC1, CI2; plan task 1.10).
+      - name: Core links no extension crate
+        run: scripts/check-core-deps.sh --strict
 
   deps:
     name: Unused dependencies (cargo machete)

@@ -31,6 +31,7 @@ history_page_ms = 1
 history_read_in_write_ms = 25
 
 [core]
-# Extension crates fondationd should not link once phase 1 is done (scripts/check-core-deps.sh).
-# Informative in phase 0. Bots, GitHub and the other frontier features are not extensions.
-extension_crates = ["fondation-automations", "jumpspace-policy"]
+# Crates the core (fondation-runtime, -store, -orchestrator, -protocol) must never link
+# (scripts/check-core-deps.sh --strict, blocking in CI since plan task 1.10). fondationd and
+# fondation-remote assemble the bundled extensions and may link them.
+forbidden_crates = ["fondation-bots", "fondation-automations", "fondation-usage", "fondation-browser", "fondation-stream", "fondation-ext-jumpspace", "jumpspace-policy"]

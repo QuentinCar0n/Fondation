@@ -599,7 +599,7 @@ struct MobileScreensBrowserScreen: View {
         }
         .padding(16)
         .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T3M.muted.opacity(0.25)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T3M.mutedDecor.opacity(0.25)))
         .padding(.horizontal, 12).padding(.top, 16)
         .frame(maxHeight: .infinity, alignment: .top)
     }

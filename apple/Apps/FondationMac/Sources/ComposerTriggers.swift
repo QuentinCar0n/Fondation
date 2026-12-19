@@ -618,7 +618,7 @@ enum ComposerDrawerStyle {
     /// Ligne active : accent blanc 4 %.
     static func highlight(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.04) }
     static func text(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A) }
-    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x737373) }
+    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x636363) }
     /// Retrait latéral du tiroir par rapport au composer (`--chat-composer-drawer-inset`).
     static let inset: CGFloat = 21
     /// Partie glissée sous le composer (`--chat-composer-attachment-overlap` = 1rem + 1px).

@@ -136,7 +136,7 @@ private struct MSLaneView: View {
         let core = HStack(spacing: 5) { chipContent(id) }
             .padding(.horizontal, 12).frame(minWidth: 40, minHeight: 30)
             .background(isSpacer ? Color.clear : T3M.overlay.opacity(0.07), in: Capsule())
-            .overlay(Capsule().strokeBorder(isSpacer ? T3M.muted.opacity(0.5) : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
+            .overlay(Capsule().strokeBorder(isSpacer ? T3M.mutedDecor.opacity(0.5) : .clear, style: StrokeStyle(lineWidth: 1, dash: [3])))
             .onTapGesture { if Self.formIds.contains(id) { onChooseForm(id) } }
             .draggable(id)
             .contextMenu { chipMenu(id, label: label, others: others) }

@@ -42,7 +42,7 @@ struct MobileThreadAPiStatusButton: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Rectangle().fill(T3M.muted.opacity(0.3)).frame(width: 1, height: 16)
+            Rectangle().fill(T3M.mutedDecor.opacity(0.3)).frame(width: 1, height: 16)
             Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
                 Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
                     .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())

@@ -67,8 +67,9 @@ public enum FStatus: String, CaseIterable, Codable, Sendable {
 
     public var isNeedsYou: Bool { self == .needsYou }
 
-    /// The single "Needs you" amber, sRGB hex: darker in light mode so it reads on white.
-    public static let needsYouHexLight: UInt32 = 0xB7791F
+    /// The single "Needs you" amber, sRGB hex: darker in light mode so it reads on white. Light is at
+    /// least 4.5:1 (WCAG AA) on white, cards, grouped cards and glass (5.37 on white, 4.80 on #F2F2F3).
+    public static let needsYouHexLight: UInt32 = 0x9C5B00
     public static let needsYouHexDark: UInt32 = 0xE0A030
 
     // MARK: Wire values

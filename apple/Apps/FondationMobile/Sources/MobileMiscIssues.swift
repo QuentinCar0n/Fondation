@@ -948,7 +948,7 @@ struct MobileIssueDetailScreen: View {
                 }
                 .frame(width: 34, height: 34)
                 .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white : T3M.onPrimary)
-                .background(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? T3M.muted.opacity(0.4) : T3M.primary, in: Circle())
+                .background(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? T3M.mutedDecor.opacity(0.4) : T3M.primary, in: Circle())
             }
             .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || posting)
             .accessibilityLabel(posting ? "Posting comment" : "Post comment")

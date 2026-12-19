@@ -86,7 +86,7 @@ private struct MobileOutboxBubble: View {
             .overlay {
                 if dashed {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(T3M.muted.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .strokeBorder(T3M.mutedDecor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
             }
             .opacity(opacity)

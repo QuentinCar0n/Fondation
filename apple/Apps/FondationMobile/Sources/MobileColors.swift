@@ -21,8 +21,15 @@ enum T3M {
     static var card: Color { tok(\.cardBg, light: 0xFAFAFA, dark: 0x111111) }
     static var groupedCard: Color { tok(\.groupedCard, light: 0xF2F2F3, dark: 0x1A1B1B) }
     static var fg: Color { tok(\.fg, light: 0x0A0A0A, dark: 0xF5F5F5) }
-    static var muted: Color { tok(\.fgMuted, light: 0x6E6E6E, dark: 0x838383) }
-    static var tertiary: Color { tok(\.textDim, light: 0x8F8F8F, dark: 0x818181) }
+    /// Secondary text. At least 4.5:1 (WCAG AA) on screen, card, grouped card, chip, chip strong and
+    /// glass in both schemes (light 5.11 on #E4E4E6, dark 5.36 on #2A2A2A).
+    static var muted: Color { tok(\.fgMuted, light: 0x5E5E5E, dark: 0x9E9E9E) }
+    /// Faint strokes and fills drawn from the muted grey (hairlines, dashed outlines, soft capsules).
+    /// Not for text: it keeps the earlier, quieter grey so outlines do not get heavier.
+    static var mutedDecor: Color { tok(\.fgMuted, light: 0x6E6E6E, dark: 0x838383) }
+    /// Tertiary text (counts, times). At least 4.5:1 on screen, card and grouped card in both schemes,
+    /// one step lighter than `muted`.
+    static var tertiary: Color { tok(\.textDim, light: 0x6B6B6B, dark: 0x8A8A8A) }
     static var border: Color { tok(\.divider, light: 0xE5E5E5, dark: 0x191919) }
     static var borderSubtle: Color { tok(\.divider, 0.7, light: 0xE5E5E5, dark: 0x191919) }
     static var chevron: Color { tok(\.fgMuted, 0.42, light: 0x6E6E6E, dark: 0x818181) }
@@ -55,10 +62,14 @@ enum T3M {
     static var popover: Color { MobileDynamicColor.color(light: 0xFFFFFF, dark: 0x161616) }
     /// Fill of the Stop button behind its red glyph.
     static var dangerSoft: Color { MobileDynamicColor.color(light: 0xFDE8E8, dark: 0x301214) }
-    static var sky: Color { MobileDynamicColor.color(light: 0x0084D1, dark: 0x00BCFF) }      // adaptive-sky-600-400
+    // Light #006DAE (was sky-600 #0084D1, 4.0:1 on white): "Working" text reaches 4.5:1 on screen,
+    // cards, grouped cards and chips.
+    static var sky: Color { MobileDynamicColor.color(light: 0x006DAE, dark: 0x00BCFF) }      // adaptive-sky-700-400
     static var emerald: Color { MobileDynamicColor.color(light: 0x007A55, dark: 0x5EE9B5) }  // adaptive-emerald-700-300
     static var indigo: Color { MobileDynamicColor.color(light: 0x4F39F6, dark: 0xA3B3FF) }   // adaptive-indigo-600-300
-    static var warning: Color { MobileDynamicColor.color(light: 0xC26A00, dark: 0xFFB900) }
+    /// Warning text and marks. Light #9C5B00 (was #C26A00, 3.9:1 on white): 4.5:1 or more on screen,
+    /// cards, grouped cards and glass.
+    static var warning: Color { MobileDynamicColor.color(light: 0x9C5B00, dark: 0xFFB900) }
     static var danger: Color { MobileDynamicColor.color(light: 0xE7000B, dark: 0xFF6467) }
 
     /// A light and a dark value as one colour that follows the scheme.

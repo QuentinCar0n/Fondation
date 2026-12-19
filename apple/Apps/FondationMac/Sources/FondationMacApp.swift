@@ -2106,7 +2106,7 @@ struct FondationMacRootView: View {
                         case .usage: EmptyView()
                         case .workflows: WorkflowsPage(store: store)
                         case .bot: EmptyView() // [bots] The bot's page is its thread (BotPage.swift).
-                        case .automation: AutomationPage(automationId: selectedAutomationId ?? "", tab: $automationTab, onClose: closeAutomation)
+                        case .automation: AutomationMainPage(automationId: selectedAutomationId ?? "", tab: $automationTab, onClose: closeAutomation)
                         case .health: MacHealthPage(store: store, onOpenThread: { t in self.page = nil; open(t) })
                         }
                     }

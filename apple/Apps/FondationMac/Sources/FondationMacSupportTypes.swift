@@ -10,15 +10,40 @@ enum MainPage: String {
     case pullRequests, issues, usage, workflows, health
     case bot
     case automation
-    var title: String {
+
+    /// Registry descriptor (Kit `Extensions/CoreMainPages.swift`, plan task 3.6): id = raw value.
+    var descriptor: MainPageDescriptor {
         switch self {
-        case .pullRequests: return "Pull requests"
-        case .issues: return "Issues"
-        case .usage: return "Usage"
-        case .workflows: return "Workflows"
-        case .bot: return "Bot"
-        case .automation: return "Automations"
-        case .health: return "Health"
+        case .pullRequests: .macPullRequests
+        case .issues: .macIssues
+        case .usage: .macUsage
+        case .workflows: .macWorkflows
+        case .bot: .macBot
+        case .automation: .macAutomation
+        case .health: .macHealth
+        }
+    }
+
+    var title: String { descriptor.title }
+
+    /// Shown now: a core page, or a page whose extension is enabled.
+    @MainActor var isAvailable: Bool {
+        ContributionRegistry.shared.showsMainPage(rawValue, .macos, catalog: .shared)
+    }
+}
+
+/// The Automations main page, or a note while the extension is off (plan task 3.6).
+struct AutomationMainPage: View {
+    let automationId: String
+    @Binding var tab: AutomationTab
+    let onClose: () -> Void
+
+    var body: some View {
+        if MainPage.automation.isAvailable {
+            AutomationPage(automationId: automationId, tab: $tab, onClose: onClose)
+        } else {
+            ContentUnavailableView("Automations is off", systemImage: "clock",
+                                   description: Text("Turn it on in Settings > Extensions."))
         }
     }
 }

@@ -30,7 +30,7 @@ pub fn current_run_id(state: &RunState) -> Option<&str> {
 /// stopped process that exits after the user started a new turn), and a failure report for a run
 /// the user stopped (the CLI exits by signal after Stop: the thread stays Cancelled instead of
 /// showing an error). A completion after Stop still goes through, so the stopped turn's files
-/// are checkpointed. A second failure report for a run that already failed (the turn watchdog
+/// are checkpointed, but the thread stays Cancelled. A second failure report for a run that already failed (the turn watchdog
 /// failed it, then the stopped CLI reports its exit) is stale too: one failure row per run. So is
 /// a failure after the provider completed the run (`AwaitingCheckpoint` or `Completed`): the CLI
 /// exiting badly after its last answer adds no error row to a finished turn.

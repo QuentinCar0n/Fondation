@@ -2100,6 +2100,16 @@ fn decide_inner(
             if is_stale_terminal_report(&thread.run_state, &run_id, false) {
                 return Ok(Decision::new(Some(thread_id)));
             }
+            // The CLI finished the turn the user stopped (it answered the denied card before
+            // the kill landed): its files are checkpointed, but the run stays stopped. Going
+            // back to `AwaitingCheckpoint` would undo the Stop and refuse the next message
+            // until the capture reports.
+            if matches!(&thread.run_state, RunState::Cancelled { run_id: r } if *r == run_id) {
+                let mut d = Decision::new(Some(thread_id.clone()));
+                d.effects
+                    .push(OutboxEffect::CaptureCheckpoint { thread_id, run_id });
+                return Ok(d);
+            }
             let started = match thread.run_state {
                 RunState::Running { started_at_ms, .. }
                 | RunState::Starting { started_at_ms, .. }
@@ -5351,6 +5361,41 @@ mod tests {
             !d.effects
                 .iter()
                 .any(|e| matches!(e, OutboxEffect::DrainTurnQueue { .. }))
+        );
+    }
+
+    /// Stop on a permission card denies it; the CLI may still answer the deny and complete the
+    /// turn before it is killed. That late completion checkpoints the files but keeps the run
+    /// stopped: the thread never goes back to `AwaitingCheckpoint`, so the next message is taken.
+    #[test]
+    fn completion_after_stop_keeps_the_run_stopped_and_takes_the_next_message() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, open_req("r1", 3, approval_kind("a1")), 1010);
+        run(&mut s, cancel(), 1100);
+        let d = run(&mut s, completed("r1"), 1110);
+        assert!(matches!(state_of(&s), RunState::Cancelled { run_id } if run_id == "r1"));
+        assert!(d.effects.iter().any(
+            |e| matches!(e, OutboxEffect::CaptureCheckpoint { run_id, .. } if run_id == "r1")
+        ));
+        // The next message, sent before the capture reports, starts its turn.
+        send_and_start(&mut s, "r2", 1120);
+        assert!(matches!(state_of(&s), RunState::Running { run_id, .. } if run_id == "r2"));
+        // The late capture of r1 changes nothing on r2.
+        run(&mut s, captured("r1"), 1130);
+        assert!(matches!(state_of(&s), RunState::Running { run_id, .. } if run_id == "r2"));
+
+        // Capture before the next message: the checkpoint row is kept, the run stays stopped.
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, cancel(), 1100);
+        run(&mut s, completed("r1"), 1110);
+        let d = run(&mut s, captured("r1"), 1120);
+        assert!(matches!(state_of(&s), RunState::Cancelled { run_id } if run_id == "r1"));
+        assert!(
+            upserted(&d)
+                .iter()
+                .any(|k| matches!(k, TurnItemKind::Checkpoint { .. }))
         );
     }
 

@@ -99,6 +99,16 @@ struct MobileUsageLimitCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(message(reset: reset, passed: passed, auto: auto))
                     .font(.scaled(14)).foregroundStyle(amber)
+                ForEach(continueOptions) { a in
+                    link("Continue with \(a.label)") {
+                        do {
+                            try await store.continueThread(threadId: thread.id, accountId: a.id)
+                            await store.refreshShell()
+                        } catch { self.error = "Could not continue with \(a.label)." }
+                    }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("fd.limit.continueWith.\(a.id)")
+                }
                 if reset != nil {
                     HStack(spacing: 16) {
                         link(auto ? "Cancel auto-resume" : passed ? "Resume now" : "Resume at reset") {
@@ -132,6 +142,12 @@ struct MobileUsageLimitCard: View {
         .padding(12)
         .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(amber.opacity(0.25), lineWidth: 1))
+    }
+
+    /// Other accounts of the thread's provider, unless the limit setting is "Wait".
+    private var continueOptions: [ProviderAccount] {
+        guard ContinueOptions.showsOffers(limitAction: store.settings?.limitAction ?? "offer") else { return [] }
+        return ContinueOptions.accounts(threadInstance: thread.providerInstanceId, accounts: store.providerAccounts, now: Date())
     }
 
     private func message(reset: Int64?, passed: Bool, auto: Bool) -> String {

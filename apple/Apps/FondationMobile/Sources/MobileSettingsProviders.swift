@@ -71,6 +71,9 @@ struct MobileSettingsProviders: View {
                     offRow(c, separated: i > 0 || !store.providers.isEmpty)
                 }
             }
+            if store.isConnected && loaded && !store.providerAccounts.isEmpty {
+                MobileAccountsSection(store: store)
+            }
             if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
                 MSSection("Claude accounts", footer: "Uses a config folder already signed in on \(host).") {
                     ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in

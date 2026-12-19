@@ -327,6 +327,7 @@ struct FondationMacRootView: View {
     /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
     @State private var useFolderAction: ((String) -> Void)?
     @State private var showWelcome = false
+    @State private var welcomeGate = SetupGuideLaunchGate() // cached guess, then the live shell settles it
     @State private var backStack: [String] = []
     @State private var forwardStack: [String] = []
     @State private var pendingDelete: ThreadSummary?
@@ -622,7 +623,7 @@ struct FondationMacRootView: View {
             if let id = n.object as? String { showSettings = false; store.selectedThreadId = id }
         }
         .onReceive(NotificationCenter.default.publisher(for: T3SettingsView.openWelcomeNotification)) { _ in
-            showSettings = false; showWelcome = true
+            showSettings = false; showWelcome = true; welcomeGate.settle()
         }
         .onAppear {
             if !prefDefaultModel.isEmpty, modelId == nil { modelId = prefDefaultModel }
@@ -673,7 +674,7 @@ struct FondationMacRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fondationBotDeleted)) { n in
             if page == .bot, selectedBotId == n.object as? String { closeBot() }
         }
-        .onChange(of: store.isConnected) { _, _ in applyLaunchStateIfNeeded() }
+        .onChange(of: store.isConnected) { _, _ in applyLaunchStateIfNeeded(); settleWelcomeGuide() }
         .onChange(of: store.shell?.activeThreads) { _, threads in
             let working = threads?.contains(where: { $0.runState.isWorking }) ?? false
             supervisor.updateKeepAwake(isWorking: working, enabled: store.settings?.keepAwakeWhileWorking ?? true)
@@ -682,6 +683,13 @@ struct FondationMacRootView: View {
     }
 
     /// Permet de figer un état d'écran pour les captures de parité (FONDATION_THREAD, FONDATION_SURFACE, FONDATION_ENV_CARD).
+    /// First live shell from the daemon: it decides the guide, not the cache (SetupGuideLaunchGate).
+    private func settleWelcomeGuide() {
+        guard !onboarded, store.isConnected, !store.shellIsStale,
+              let show = welcomeGate.live(hasProjects: !(store.shell?.projects.isEmpty ?? true)) else { return }
+        showWelcome = show
+    }
+
     private func applyLaunchStateIfNeeded() {
         guard !didApplyLaunchState, store.shell != nil else { return }
         didApplyLaunchState = true
@@ -708,7 +716,8 @@ struct FondationMacRootView: View {
         }
         if env["FONDATION_FLAT"] == "1" { flatOverride = true }
         // First-run guide: shown until finished or skipped, resumed after a quit half way (FondationKit SetupProgress.swift).
-        if env["FONDATION_WELCOME"] == "1" || (!onboarded && SetupGuideFlags.shouldShowAtLaunch(hasProjects: !(store.shell?.projects.isEmpty ?? true))) { showWelcome = true }
+        if env["FONDATION_WELCOME"] == "1" { showWelcome = true; welcomeGate.settle() }
+        else if !onboarded { showWelcome = welcomeGate.initial(cachedHasProjects: store.shell.map { !$0.projects.isEmpty }); settleWelcomeGuide() }
         if let pg = env["FONDATION_PAGE"] {
             page = MainPage(rawValue: pg)
             // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
@@ -3988,7 +3997,7 @@ struct FondationMacRootView: View {
         case "rename": guard let t else { return false }; headerRenaming = true; renameText = t.title
         case "pullRequests": page = .pullRequests
         case "issues": page = .issues
-        case "welcome": showWelcome = true
+        case "welcome": showWelcome = true; welcomeGate.settle()
         case "addProject": showAddProject = true
         case "settings": openSettings()
         default: return false
@@ -4535,7 +4544,7 @@ struct FondationMacRootView: View {
         case "closeTab": _ = closeActivePanelTab()
         case "reopenTab": reopenClosedTab()
         case "rename": if let t = store.selectedThread { startRename(t) }
-        case "welcome": showWelcome = true
+        case "welcome": showWelcome = true; welcomeGate.settle()
         case "help.open", "help.report", "help.contact": MacSupportCenter.shared.handle(cmd, store: store) // MacHelpSupport.swift
         case "pin": if let t = store.selectedThread { setPinned([t.id], t.pinned != true) }
         case "settle": if let t = store.selectedThread, !isBotHomeThread(t.id) { settle([t.id]) }

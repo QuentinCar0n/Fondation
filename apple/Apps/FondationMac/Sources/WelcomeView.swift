@@ -195,10 +195,17 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Welcome to Fondation").foregroundStyle(OnbColor.strong(scheme))
                 .font(.system(size: 24, weight: OnbColor.semibold)).tracking(-0.6)
-            Text("Three steps and you're ready to chat with your agents.")
+            Text("A few steps and you're ready to chat with your agents.")
                 .font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
         }
         .padding(.bottom, 32)
+    }
+
+    /// The checklist's project step is the current one, so its row carries "Choose folder…".
+    private var checklistOffersFolder: Bool {
+        let facts = SetupFacts(serviceRunning: store.isConnected, agentsReady: core.filter(isReady).count,
+                               projectCount: store.shell?.projects.count ?? 0, pairedDevices: 0, threadCount: 0)
+        return SetupProgress(facts: facts, skipped: SetupGuideFlags.skipped()).current == .project
     }
 
     /// Step 3 of the simple welcome: pick a folder (Clone and import stay in Add project).
@@ -563,7 +570,8 @@ struct WelcomeView: View {
         HStack(alignment: .top, spacing: 0) {
             sectionLabel(uiMode == .advanced ? "Projects" : "3  Add a project")
             VStack(alignment: .leading, spacing: 0) {
-                if uiMode != .advanced { chooseFolderRow }
+                // One "Choose folder…" on the page: the checklist shows it while the project step is current.
+                if uiMode != .advanced && !checklistOffersFolder { chooseFolderRow }
                 if let discoverError {
                     HStack(spacing: 8) {
                         Text("Could not check projects. \(discoverError)").font(.system(size: 12)).foregroundStyle(T3.stop)

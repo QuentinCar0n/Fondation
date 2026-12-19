@@ -69,6 +69,53 @@ impl CoreRuntime {
             .unwrap_or_else(|| Arc::new(NoExecutor))
     }
 
+    /// Commits projection events that do not go through the orchestrator (a card answered, a
+    /// session forgotten, imported messages) under the dispatch lock, built from the state read
+    /// inside that lock (C7, C14: handlers used to write a thread copy read before the lock, so a
+    /// running thread could be written back as idle, and ordinals chosen outside it could clash).
+    /// `build` returns the events, or none for nothing to do. A key already committed is a no-op.
+    /// Returns whether something was committed; `store_err` maps a store failure.
+    pub fn commit_projection<E>(
+        &self,
+        key: &str,
+        thread_id: &str,
+        build: impl FnOnce(
+            &fondation_orchestrator::OrchestratorState,
+        ) -> Result<Vec<fondation_protocol::DomainEvent>, E>,
+        store_err: impl FnOnce(String) -> E,
+    ) -> Result<bool, E> {
+        let _guard = self.dispatch_lock.lock();
+        if let Ok(Some(_)) = self.store.get_receipt(key) {
+            return Ok(false);
+        }
+        let state = match self.store.load_orchestrator_state() {
+            Ok(st) => st,
+            Err(e) => return Err(store_err(e.to_string())),
+        };
+        let events = build(&state)?;
+        if events.is_empty() {
+            return Ok(false);
+        }
+        let d = fondation_orchestrator::Decision {
+            events,
+            effects: vec![],
+            affected_thread_id: Some(thread_id.to_string()),
+        };
+        let committed = match self.store.commit_decision(key, &d, now_ms()) {
+            Ok((_, committed)) => committed,
+            Err(e) => return Err(store_err(e.to_string())),
+        };
+        if let Some(idx) = self.locations.lock().as_mut() {
+            for (_, ev) in &committed {
+                idx.apply(ev);
+            }
+        }
+        for (seq, ev) in committed {
+            let _ = self.events_tx.send((seq, ev));
+        }
+        Ok(true)
+    }
+
     /// Dispatches a client command (every guard and interceptor applies).
     pub fn dispatch(&self, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
         self.dispatch_command(envelope, false)

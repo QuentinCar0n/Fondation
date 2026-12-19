@@ -1224,10 +1224,12 @@ async fn worktree_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Va
         .ok_or_else(|| format!("thread not found: {tid}"))?;
     match target {
         "local" => {
-            let Json(r) =
-                crate::requests::api_work_locally(State(Arc::clone(rt)), AxumPath(tid.clone()))
-                    .await
-                    .map_err(api_err)?;
+            let Json(r) = crate::requests::api_work_locally(
+                State(Arc::clone(rt.core())),
+                AxumPath(tid.clone()),
+            )
+            .await
+            .map_err(api_err)?;
             Ok(json!({
                 "thread_id": tid,
                 "target": "local",

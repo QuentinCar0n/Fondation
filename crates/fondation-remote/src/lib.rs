@@ -27,6 +27,7 @@ pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
 pub(crate) mod devices;
+pub(crate) mod ext_host_glue;
 pub mod extension_status;
 pub(crate) mod faults;
 pub(crate) mod force_stop;
@@ -355,6 +356,8 @@ pub struct FondationRuntime {
     /// Cancelled at shutdown: the background loops (schedulers, tickers, pruners) end then
     /// instead of running, and holding the runtime, forever.
     pub shutdown: tokio_util::sync::CancellationToken,
+    /// Hosted extensions: enabled state, routes, `/api/extensions` (fondation-runtime).
+    pub extensions: Arc<fondation_runtime::ExtensionRegistry>,
 }
 
 impl FondationRuntime {
@@ -387,6 +390,11 @@ impl FondationRuntime {
                 }
             }
         }
+        let extensions = Arc::new(fondation_runtime::ExtensionRegistry::new(
+            Arc::clone(&store),
+            Arc::new(fondation_runtime::StoreHost::new(Arc::clone(&store))),
+        ));
+        ext_host_glue::wire(&extensions);
         let (events_tx, _) = broadcast::channel(1024);
         Arc::new(Self {
             identity,
@@ -410,6 +418,7 @@ impl FondationRuntime {
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
             shutdown: tokio_util::sync::CancellationToken::new(),
+            extensions,
         })
     }
 
@@ -458,7 +467,7 @@ impl FondationRuntime {
             // No QUIC listener: the field stays in the descriptor for older clients.
             quic_port: None,
             capabilities: environment_capabilities(),
-            extensions: Vec::new(), // No extension is installed yet (phase 2 of the audit).
+            extensions: self.extensions.descriptors(),
         }
     }
 
@@ -1777,6 +1786,9 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
     let media_routes = media::media_router(Arc::clone(&rt));
+    // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
+    let extension_routes = rt.extensions.routes();
+    ext_host_glue::spawn_policy_watch(&rt);
     // `/mcp`: the API token, or an agent's per-thread token (agent_tokens.rs).
     let mcp = Router::new()
         .route("/mcp", post(agent_tokens::mcp_route))
@@ -2055,6 +2067,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(health_routes)
         .merge(media_routes)
         .merge(managed_policy::policy_router())
+        .merge(extension_routes)
         .layer(axum::middleware::from_fn(long_poll::no_store_by_default))
         .layer(axum::middleware::from_fn(managed_policy::enforce))
         .layer(axum::middleware::from_fn(faults::inject_faults))

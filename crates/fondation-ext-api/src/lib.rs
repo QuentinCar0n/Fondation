@@ -6,11 +6,13 @@
 //! fixed order that the core keeps.
 
 pub mod breaker;
+pub mod extension;
 pub mod hooks;
 pub mod manifest;
 pub mod slots;
 
 pub use breaker::{Breaker, Trip};
+pub use extension::{Extension, HostHandle, HostServices};
 pub use hooks::{
     CommandGuard, EventListener, GuardDecision, Hooks, Intercept, KvGuard, MessageInterceptor,
     Namespaces, SessionMcpProvider, TurnCtx, TurnDecoration, TurnDecorator,

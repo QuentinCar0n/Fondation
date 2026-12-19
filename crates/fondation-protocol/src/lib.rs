@@ -625,6 +625,16 @@ fn default_min_protocol_version() -> u16 {
 pub struct ExtensionDescriptor {
     pub id: String,
     pub version: String,
+    /// Whether it is on. An older daemon that sends no flag only listed running extensions.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Ships with the daemon (never removable).
+    #[serde(default)]
+    pub builtin: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

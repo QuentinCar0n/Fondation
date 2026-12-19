@@ -21,8 +21,11 @@ struct BotFormPage<Content: View>: View {
 
 // MARK: - Rows
 
-/// A rounded group of rows with thin dividers aligned on the text, as in System Settings.
+/// A rounded group of rows with thin dividers aligned on the text, as in System Settings. A solid
+/// card of the data visual language (Wave 2): card fill and a 0.5 pt hairline, no translucency.
 struct BotRowGroup<Content: View>: View {
+    /// Where the dividers start: after a row icon (`BotSheetRow` with a glyph) or at the text.
+    var dividerInset: CGFloat = 12
     @ViewBuilder var content: () -> Content
     @Environment(\.colorScheme) private var scheme
 
@@ -32,13 +35,14 @@ struct BotRowGroup<Content: View>: View {
                 ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                     sub
                     if i < subs.count - 1 {
-                        Rectangle().fill(T3.fg(scheme).opacity(0.08)).frame(height: 0.5).padding(.leading, 12)
+                        Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, dividerInset)
                     }
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(scheme == .dark ? 0.05 : 0.035)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.fg(scheme).opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).fill(DataSurface.card(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
     }
 }
 

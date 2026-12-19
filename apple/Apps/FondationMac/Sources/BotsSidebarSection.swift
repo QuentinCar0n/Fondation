@@ -49,7 +49,8 @@ struct BotsSidebarSection: View {
                 .onHover { headerHover = $0 }
                 ForEach(store.bots) { bot in
                     let word = MacBotStatus.word(bot, store: store)
-                    BotSidebarRow(bot: bot, word: word, active: bot.id == activeBotId) { onOpen(bot) }
+                    BotSidebarRow(bot: bot, word: word, active: bot.id == activeBotId,
+                                  doneToday: proactive.feed(bot.id)?.done.count ?? 0) { onOpen(bot) }
                         .contextMenu { botMenu(bot) }
                 }
                 BotSidebarNewRow { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
@@ -129,11 +130,13 @@ struct BotsSidebarSection: View {
 }
 
 /// One bot row: its face (22 pt), its name and its status word. Same hover as the sidebar's
-/// navigation rows.
+/// navigation rows. A resting bot that did something today shows its count instead of "Sleeping"
+/// (Wave 2): a green check and "4 today", in tabular digits.
 struct BotSidebarRow: View {
     let bot: Bot
     let word: BotStatusWord
     let active: Bool
+    var doneToday: Int = 0
     let action: () -> Void
     @State private var hover = false
     @Environment(\.colorScheme) private var scheme
@@ -147,7 +150,17 @@ struct BotSidebarRow: View {
                     .foregroundStyle(active ? T3.fg(scheme) : T3.text(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                MacBotStatusText(word: word, size: 11.5)
+                if word == .sleeping && doneToday > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(DataHue.green.ink(scheme))
+                        Text("\(doneToday) today").font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(T3.textMuted(scheme))
+                    }
+                    .accessibilityHidden(true)
+                } else {
+                    MacBotStatusText(word: word, size: 11.5)
+                }
             }
             .padding(.leading, 6).padding(.trailing, 10)
             .frame(height: 32)
@@ -161,7 +174,8 @@ struct BotSidebarRow: View {
         .onHover { hover = $0 }
         .padding(.horizontal, 10)
         .help("\(bot.name): \(word.label)")
-        .accessibilityLabel("\(bot.name), \(word.label)")
+        .accessibilityLabel(word == .sleeping && doneToday > 0
+                            ? "\(bot.name), \(word.label), \(doneToday) done today" : "\(bot.name), \(word.label)")
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("fd.bots.sidebar.\(bot.id)")
     }

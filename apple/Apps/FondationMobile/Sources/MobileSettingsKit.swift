@@ -57,6 +57,11 @@ struct MSMetrics: Equatable, Sendable {
 
 extension EnvironmentValues {
     @Entry var msMetrics: MSMetrics = .hig
+    /// Fill of the `MSSection` cards; nil keeps the app's grouped card. The bot pages set the solid
+    /// card of the data visual language (MobileBotSurface.swift).
+    @Entry var msCardFill: Color? = nil
+    /// Background of an `MSPage`; nil keeps the app's screen colour.
+    @Entry var msPageFill: Color? = nil
 }
 
 extension View {
@@ -75,6 +80,7 @@ extension View {
 struct MSPage<Content: View>: View {
     var spacing: CGFloat = 10.5
     @ViewBuilder var content: Content
+    @Environment(\.msPageFill) private var pageFill
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
@@ -84,7 +90,7 @@ struct MSPage<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
+        .background((pageFill ?? T3M.screen).ignoresSafeArea())
         .tint(T3M.primary)
         .foregroundStyle(T3M.fg)
     }
@@ -129,6 +135,7 @@ struct MSSection<Content: View, Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
     @Environment(\.msMetrics) private var m
+    @Environment(\.msCardFill) private var cardFill
 
     init(_ title: String? = nil, titleIcon: String? = nil, footer: String? = nil, info: String? = nil,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
@@ -158,7 +165,7 @@ struct MSSection<Content: View, Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.groupedCard)
+                .background(cardFill ?? T3M.groupedCard)
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let footer {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {

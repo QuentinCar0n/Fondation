@@ -97,7 +97,7 @@ struct BotSettingsSheet: View {
             .frame(maxWidth: .infinity, maxHeight: path.isEmpty ? nil : .infinity, alignment: .top)
         }
         .frame(width: 560, height: path.isEmpty ? min(rootHeight + 49, Self.maxHeight) : Self.maxHeight)
-        .background(T3.canvas(scheme))
+        .background(DataSurface.page(scheme))
         .environment(\.botQuietFooters, true)
         .background {
             // Escape goes one page back, then closes.
@@ -307,13 +307,19 @@ struct BotSheetRow: View {
     let title: String
     var subtitle: String? = nil
     let value: String?
+    /// The row's icon in its category colour (Wave 2), nil for a plain row.
+    var glyph: BotSettingsItem? = nil
     let action: () -> Void
     @State private var hover = false
     @Environment(\.colorScheme) private var scheme
 
+    /// Divider inset of a group of rows with icons: past the 22 pt icon and its gap.
+    static let glyphDividerInset: CGFloat = 12 + 22 + 10
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                if let glyph { BotSettingsGlyph(glyph) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 13.5)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
                     if let subtitle {

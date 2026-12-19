@@ -30,7 +30,7 @@ struct MobileBotIssueCard: View {
                     .font(.scaled(17, weight: .semibold))
                     .foregroundStyle(issue.tint)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(issue.tint.opacity(0.14)))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(issue.tint.opacity(0.14)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(issue.title)
@@ -43,7 +43,7 @@ struct MobileBotIssueCard: View {
                     if let detail = issue.detail {
                         Text(detail)
                             .font(.scaled(12.5))
-                            .foregroundStyle(T3M.tertiary)
+                            .foregroundStyle(T3M.muted)
                             .lineLimit(3)
                             .padding(.top, 2)
                     }
@@ -65,7 +65,9 @@ struct MobileBotIssueCard: View {
             .padding(.leading, 52)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(T3M.groupedCard))
+        // A solid card of the data visual language (L8 error state): never a red screen.
+        .background(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).fill(MobileBotSurface.card))
+        .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).strokeBorder(T3M.borderSubtle, lineWidth: 0.5))
         .sheet(isPresented: $showFix) {
             if case .permission(let permission) = issue.kind {
                 MobileBotFixSheet(permission: permission) {

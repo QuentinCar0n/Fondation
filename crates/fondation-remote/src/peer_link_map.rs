@@ -14,7 +14,8 @@
 //! Calls to the linked machine send the token this daemon holds for it (`peer_tokens.rs`). A
 //! link-back carries a credential for the machine to link to: a new client token of this daemon
 //! with the scopes of the chosen access level (a read-only link hands back a read-only token), or
-//! the token this daemon holds for `target`.
+//! with `target`, a token `target` mints at that level on this daemon's request
+//! (`peer_delegation.rs`).
 
 use std::sync::Arc;
 
@@ -41,7 +42,8 @@ pub fn peer_link_map_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/peers/{env_id}/links", get(api_peer_links))
         .route("/api/peers/{env_id}/link-back", post(api_link_back))
         .route("/api/peers/{env_id}/unlink", post(api_unlink))
-        .with_state(rt)
+        .with_state(Arc::clone(&rt))
+        .merge(crate::peer_delegation::router(rt))
 }
 
 /// `{endpoint}/api/peers` of a linked environment, or `None` when the endpoint is not http(s).
@@ -146,9 +148,10 @@ async fn api_link_back(
     Json(body): Json<LinkBackBody>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let peer = find_peer(&rt, &env_id)?;
+    let mut target_peer = None;
     let record = match body.target.as_deref() {
         Some(target) if target != env_id => {
-            let t = find_peer(&rt, target)?;
+            let t = target_peer.insert(find_peer(&rt, target)?);
             link_back_record(
                 &t.environment_id,
                 &t.name,
@@ -178,17 +181,21 @@ async fn api_link_back(
     .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "bad_request", "endpoint or access"))?;
     let url = peer_api_url(&peer.endpoint)
         .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
-    // The credential the other machine uses for the machine it links to: a new client token of
-    // this daemon, limited to the link's access level, or the token this daemon holds for
-    // `target`.
-    let (token, minted) = if record.environment_id == rt.identity.environment_id {
-        let access = record.access.as_deref();
-        let (t, id) = crate::peer_tokens::mint_for_peer(&rt, &peer.name, access)
-            .ok_or_else(|| failure(StatusCode::INTERNAL_SERVER_ERROR, "token", &peer.name))?;
-        (Some(t), Some(id))
-    } else {
-        let token = crate::peer_tokens::get(rt.store.data_dir(), &record.environment_id);
-        (token, None)
+    // The credential the other machine uses for the machine it links to, limited to the link's
+    // access level: a new client token of this daemon, or one `target` mints on request.
+    let access = record.access.as_deref();
+    let (token, minted, delegated) = match &target_peer {
+        None => {
+            let (t, id) = crate::peer_tokens::mint_for_peer(&rt, &peer.name, access)
+                .ok_or_else(|| failure(StatusCode::INTERNAL_SERVER_ERROR, "token", &peer.name))?;
+            (Some(t), Some(id), None)
+        }
+        Some(t) => {
+            let got = crate::peer_delegation::token_for_target(&rt, t, &peer.name, access)
+                .await
+                .map_err(|(status, code, detail)| failure(status, code, &detail))?;
+            (got.token, None, got.minted)
+        }
     };
     let mut payload = serde_json::to_value(&record).unwrap_or_default();
     if let Some(t) = token {
@@ -198,6 +205,9 @@ async fn api_link_back(
     let ok = matches!(&sent, Ok(r) if r.status().is_success());
     if let (false, Some(id)) = (ok, minted.as_deref()) {
         crate::peer_tokens::revoke_minted(&rt, id);
+    }
+    if let (false, Some(id), Some(t)) = (ok, delegated.as_deref(), &target_peer) {
+        crate::peer_delegation::revoke_at(&rt, t, id).await;
     }
     let resp = sent.map_err(|_| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
     let status = resp.status();

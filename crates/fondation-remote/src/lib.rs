@@ -57,6 +57,7 @@ pub mod no_project;
 pub(crate) mod notice_presence;
 pub mod observability;
 pub mod panic_guard;
+pub(crate) mod peer_delegation;
 pub(crate) mod peer_link_agent;
 pub(crate) mod peer_link_map;
 pub(crate) mod peer_threads;

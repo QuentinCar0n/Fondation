@@ -211,7 +211,7 @@ struct NewBotSheet: View {
 
     private var checksInField: some View {
         HStack(alignment: .center, spacing: 12) {
-            TodayTile(symbol: BotProactiveStyle.sparkle, tint: BotProactiveStyle.pink, size: 30)
+            TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Checks in").font(SFont.ui(13, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
                 Text(proactiveOn ? BotProactiveText.summary(proactiveSettings) : "Off. The bot only answers what it receives.")

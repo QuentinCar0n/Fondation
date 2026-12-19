@@ -18,7 +18,7 @@ struct NewBotTemplateCard: View {
                 BotTemplateFace(template, size: 40)
                 Spacer(minLength: 0)
                 if BotProactiveSettings.template(template) != nil {
-                    Text("✦ Proactive").font(SFont.ui(11, .medium)).foregroundStyle(BotProactiveStyle.pink)
+                    Text("✦ Proactive").font(SFont.ui(11, .medium)).foregroundStyle(DataHue.accent.ink(scheme))
                         .help("Checks in and writes first")
                 }
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")

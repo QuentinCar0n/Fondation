@@ -67,9 +67,20 @@ final class PadNavigationModelTests: XCTestCase {
     func test_hidingCurrentTab_fallsBackToChats() {
         let m = PadNavigationModel()
         m.tab = .pullRequests
+        // Issues still on: the shared tab stays, on its Issues list.
         m.applyHiddenTabs("PRs")
+        XCTAssertEqual(m.tab, .pullRequests)
+        m.applyHiddenTabs("PRs,Issues")
         XCTAssertEqual(m.tab, .chats)
         XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: "PRs,Issues"), [.chats, .bots, .usage, .settings])
+        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: ""), [.chats, .bots, .pullRequests, .usage, .settings])
+    }
+
+    func test_issuesOpenTheSharedTab() {
+        let m = PadNavigationModel()
+        m.setTab(.issues, hiddenTabsRaw: "")
+        XCTAssertEqual(m.tab, .pullRequests)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: MobilePullRequestsTab.reviewSectionKey), "issues")
     }
 
     func test_setTab_hiddenTab_fallsBackToChats() {

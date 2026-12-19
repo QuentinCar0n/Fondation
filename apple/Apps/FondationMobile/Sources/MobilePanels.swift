@@ -215,8 +215,8 @@ struct MobileSidebar: View {
     private var footer: some View {
         HStack(spacing: 4) {
             MobileIconButton(icon: .settings, label: "Settings", restColor: T3.hex(0x8B8B8B)) { onPage(.settings) }
-            MobileIconButton(icon: .pullRequests, label: "Pull requests", restColor: T3.hex(0x8B8B8B)) { onPage(.pullRequests) }
-            MobileIconButton(icon: .issues, label: "Issues", restColor: T3.hex(0x8B8B8B)) { onPage(.issues) }
+            // One entry: the page shows pull requests and issues together.
+            MobileIconButton(icon: .pullRequests, label: "Pull requests and issues", restColor: T3.hex(0x8B8B8B)) { onPage(.pullRequests) }
             MobileIconButton(icon: .usage, label: "Usage", restColor: T3.hex(0x8B8B8B)) { onPage(.usage) }
             Spacer()
             Circle()

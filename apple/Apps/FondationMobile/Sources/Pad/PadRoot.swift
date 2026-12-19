@@ -90,11 +90,9 @@ struct PadRoot: View {
                 NavigationStack { MobileBotsList(store: store) }
             }
             if visible.contains(.pullRequests) {
-                // Pile propre à l'écran : pas de NavigationStack autour.
+                // Pile propre à l'écran : pas de NavigationStack autour. Pull requests and Issues
+                // share this tab, with a toggle at the top.
                 Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadTab.pullRequests) { MobilePullRequestsTab(store: store) }
-            }
-            if visible.contains(.issues) {
-                Tab("Issues", systemImage: "exclamationmark.circle", value: PadTab.issues) { PadIssuesTab(store: store) }
             }
             if visible.contains(.usage) {
                 Tab("Usage", systemImage: "chart.bar", value: PadTab.usage) { MobileUsageScreen(store: store) }
@@ -172,19 +170,4 @@ struct PadRoot: View {
         }
     }
     #endif
-}
-
-/// Onglet Issues provisoire : la liste d'issues partagée avec l'onglet PRs, avec sa recherche.
-private struct PadIssuesTab: View {
-    @Bindable var store: FondationStoreViewModel
-    @State private var query = ""
-
-    var body: some View {
-        NavigationStack {
-            MobileIssuesListContent(store: store, query: query)
-                .background(T3M.screen.ignoresSafeArea())
-                .navigationTitle("Issues")
-                .searchable(text: $query)
-        }
-    }
 }

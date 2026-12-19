@@ -34,6 +34,25 @@ public struct BotDayDigest: Equatable, Sendable {
     public let oldestWaitAt: Int64?
     public let spendUsd: Double?
     public let limitUsd: Double?
+    /// Things done on each of the 7 days before today, oldest first.
+    public let history: [Int]
+    /// Runs still planned for today (scheduled tasks, briefings, checks before midnight).
+    public let plannedToday: Int
+
+    /// The usual day (mean of the past week once 3 days had work), nil before.
+    public var usual: Double? { BotDayText.usual(history) }
+
+    /// What is still to do today: waiting for you, running, planned.
+    public var toDo: Int { waitingCount + (running ? 1 : 0) + plannedToday }
+
+    /// The ring's goal: the larger of the usual day and today's plan (done plus still to do).
+    /// A full ring means the goal is reached.
+    public var goal: Double { max(usual ?? 0, Double(doneCount + toDo), 1) }
+
+    /// Share of the goal done, 0...1.
+    public var goalShare: Double { min(Double(doneCount) / goal, 1) }
+
+    public var pace: BotDayText.Pace { BotDayText.pace(done: doneCount, toDo: toDo, usual: usual) }
 
     /// Ring segments as shares of the whole: done, running, waiting. All zero on an empty day.
     public var ring: (done: Double, running: Double, waiting: Double) {
@@ -52,7 +71,7 @@ public struct BotDayDigest: Equatable, Sendable {
     /// - waitingElsewhere: cards waiting in the bot's home thread that the feed does not list (a
     ///   provider's own approval requests); the larger of the two counts is the "Needs you" count.
     public init(feed: BotTodayFeed?, needsYou: [BotNeedsYouItem], status: BotStatus, cost: BotDayCost? = nil,
-                waitingElsewhere: Int = 0, calendar: Calendar = .current) {
+                waitingElsewhere: Int = 0, now: Date = Date(), calendar: Calendar = .current) {
         let done = feed?.done ?? []
         doneCount = done.count
         proactiveCount = done.filter(\.isProactive).count
@@ -70,11 +89,13 @@ public struct BotDayDigest: Equatable, Sendable {
         oldestWaitAt = cards.map(\.openedAt).filter { $0 > 0 }.min()
         spendUsd = cost?.usd
         limitUsd = cost.map(\.limitUsd)
+        history = feed?.history ?? []
 
         var ev: [Event] = done.map { d in
             let kind: Event.Kind = d.kind == "briefing" ? .briefing : (d.kind == "proactive" ? .proactive : .done)
-            return Event(id: "done:\(d.id)", kind: kind, at: d.at, title: d.title.isEmpty ? "Turn" : d.title,
-                         detail: d.source.map { "From \($0.capitalized)" })
+            let title = d.kind == "turn" ? BotDayText.title(d.title) : (d.title.isEmpty ? "Turn" : d.title)
+            return Event(id: "done:\(d.id)", kind: kind, at: d.at, title: title,
+                         detail: BotDayText.source(d.source, kind: d.kind))
         }
         for c in cards where c.openedAt > 0 {
             ev.append(Event(id: "wait:\(c.requestId)", kind: .waiting, at: c.openedAt,
@@ -88,6 +109,10 @@ public struct BotDayDigest: Equatable, Sendable {
             for s in u.schedules { if let at = s.nextRunAt { upcoming.append((at, s.title.isEmpty ? "Scheduled task" : s.title, .schedule, "sched:\(s.id)")) } }
         }
         upcoming.sort { $0.0 < $1.0 }
+        let midnight = calendar.startOfDay(for: now).addingTimeInterval(86_400).timeIntervalSince1970 * 1000
+        let nowMs = now.timeIntervalSince1970 * 1000
+        // The proactive check repeats all day: it is not a planned piece of work.
+        plannedToday = upcoming.filter { $0.2 != .check && Double($0.0) >= nowMs && Double($0.0) < midnight }.count
         nextRunAt = upcoming.first?.0
         nextRunTitle = upcoming.first?.1
         for u in upcoming.prefix(3) { ev.append(Event(id: "next:\(u.3)", kind: u.2, at: u.0, title: u.1, detail: nil)) }
@@ -125,7 +150,7 @@ public struct BotDayDigest: Equatable, Sendable {
             out.append(.init(kind: .proactive, sentence: proactiveCount == 1 ? "Spoke first once" : "Spoke first \(proactiveCount) times"))
         } else if let h = busiestHour, doneCount >= 3, hourly.filter({ $0 > 0 }).count >= 2 {
             // Only when the work spread over several hours: with one active hour it says nothing new.
-            out.append(.init(kind: .busiest, sentence: String(format: "Busiest around %02d:00", h)))
+            out.append(.init(kind: .busiest, sentence: "Busiest around \(BotProactiveText.hour(h))"))
         }
         if let share = budgetShare, share >= 0.8 {
             out.append(.init(kind: .budget, sentence: share >= 1 ? "Reached today's spend cap"

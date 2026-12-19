@@ -445,9 +445,11 @@ public struct BotTodayFeed: Decodable, Equatable, Sendable {
     public var done: [BotDoneItem]
     public var quietChecks: QuietChecks
     public var upcoming: Upcoming
+    /// Things done on each of the 7 days before today, oldest first (empty from an older daemon).
+    public var history: [Int]
 
     public init(botId: String, generatedAt: Int64 = 0, proactive: Proactive = .init(), needsYou: [BotNeedsYouItem] = [],
-                done: [BotDoneItem] = [], quietChecks: QuietChecks = .init(), upcoming: Upcoming = .init()) {
+                done: [BotDoneItem] = [], quietChecks: QuietChecks = .init(), upcoming: Upcoming = .init(), history: [Int] = []) {
         self.botId = botId
         self.generatedAt = generatedAt
         self.proactive = proactive
@@ -455,9 +457,10 @@ public struct BotTodayFeed: Decodable, Equatable, Sendable {
         self.done = done
         self.quietChecks = quietChecks
         self.upcoming = upcoming
+        self.history = history
     }
 
-    enum CodingKeys: String, CodingKey { case botId, generatedAt, proactive, needsYou, done, quietChecks, upcoming }
+    enum CodingKeys: String, CodingKey { case botId, generatedAt, proactive, needsYou, done, quietChecks, upcoming, history }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -468,6 +471,7 @@ public struct BotTodayFeed: Decodable, Equatable, Sendable {
         done = (try? c.decodeIfPresent(LossyArray<BotDoneItem>.self, forKey: .done))?.items ?? []
         quietChecks = (try? c.decodeIfPresent(QuietChecks.self, forKey: .quietChecks)) ?? .init()
         upcoming = (try? c.decodeIfPresent(Upcoming.self, forKey: .upcoming)) ?? .init()
+        history = (try? c.decodeIfPresent([Int].self, forKey: .history)) ?? []
     }
 
     /// Done items without the plain turns: what the bot said on its own.
@@ -505,12 +509,18 @@ public enum BotProactiveText {
         "Proactive · \(nextCheck(feed, now: now))"
     }
 
-    /// "HH:mm" in the local time zone.
-    public static func clock(_ ms: Int64) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "HH:mm"
-        return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+    /// The time of day in the user's own format: "23:00" or "11:00 PM", as the system clock.
+    public static func clock(_ ms: Int64) -> String { clock(ms, locale: .autoupdatingCurrent) }
+
+    public static func clock(_ ms: Int64, locale: Locale) -> String {
+        Date(timeIntervalSince1970: Double(ms) / 1000)
+            .formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+    }
+
+    /// An hour of the day in the user's own format: "10:00" or "10 AM".
+    public static func hour(_ h: Int, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .current) -> String {
+        let d = calendar.date(bySettingHour: h, minute: 0, second: 0, of: Date()) ?? Date()
+        return d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
     }
 
     /// "every 30 min", "every hour", "every 2 hours".

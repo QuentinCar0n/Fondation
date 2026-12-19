@@ -7,90 +7,6 @@ import SwiftUI
 // quiet checks, blue = spend, graphite = what comes next. Amber stays the "Needs you" status only
 // (a word and a dot, never a chart mark).
 
-/// "Today" at a glance: a ring of what got done (and the spend against the cap for a native bot),
-/// then four facts: needs you, now, next run, spend or queue.
-public struct BotGlanceCard: View {
-    let digest: BotDayDigest
-    let showsSpend: Bool
-    let queued: Int
-    let updatedAt: Int64?
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    public init(digest: BotDayDigest, showsSpend: Bool, queued: Int = 0, updatedAt: Int64? = nil) {
-        self.digest = digest
-        self.showsSpend = showsSpend
-        self.queued = queued
-        self.updatedAt = updatedAt
-    }
-
-    public var body: some View {
-        DataCard(title: "Today", symbol: "sun.max.fill", hue: .accent,
-                 // At accessibility sizes the header has no room for both: the title wins.
-                 timestamp: typeSize.isAccessibilitySize ? nil : updatedAt.map { "Updated \(BotProactiveText.clock($0))" }) {
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
-            layout {
-                ring
-                stats.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private var rings: [RingValue] {
-        let handled = Double(digest.doneCount)
-        let all = Double(digest.doneCount + digest.waitingCount + (digest.running ? 1 : 0))
-        var r = [RingValue(label: "Done", value: handled, goal: max(all, 1), hue: .green)]
-        if showsSpend, let spend = digest.spendUsd, let cap = digest.limitUsd, cap > 0 {
-            r.append(RingValue(label: "Spend", value: spend, goal: cap, hue: .blue))
-        }
-        return r
-    }
-
-    private var ring: some View {
-        RingGauge(rings, diameter: typeSize.isAccessibilitySize ? 148 : 116) {
-            VStack(spacing: 0) {
-                Text("\(digest.doneCount)")
-                    .font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
-                    .foregroundStyle(DataSurface.primary(scheme))
-                    .contentTransition(.numericText())
-                    .minimumScaleFactor(0.6).lineLimit(1)
-                Text("done").font(.system(.caption, weight: .semibold))
-                    .foregroundStyle(DataSurface.secondary(scheme))
-            }
-            // The centre has a fixed room inside the ring: cap its type so it never runs over the stroke.
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        }
-        .accessibilityLabel(ringLabel)
-    }
-
-    private var ringLabel: String {
-        var s = "\(digest.doneCount) done today"
-        if showsSpend, let spend = digest.spendUsd, let cap = digest.limitUsd {
-            s += String(format: ", spent %.2f dollars of %.2f", spend, cap)
-        }
-        return s
-    }
-
-    private var stats: some View {
-        let grid = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())]
-        return LazyVGrid(columns: grid, alignment: .leading, spacing: 14) {
-            BotGlanceStat(label: "Needs you", value: "\(digest.waitingCount)",
-                          tone: digest.waitingCount > 0 ? .needsYou : .plain)
-            BotGlanceStat(label: "Now", value: digest.running ? "Working" : "Idle", tone: digest.running ? .live : .plain)
-            BotGlanceStat(label: "Next run", value: digest.nextRunAt.map { BotDayDigest.when($0) } ?? "None",
-                          caption: digest.nextRunAt == nil ? nil : digest.nextRunTitle)
-            if showsSpend {
-                BotGlanceStat(label: "Spend", value: BotDayDigest.usd(digest.spendUsd),
-                              caption: digest.limitUsd.map { String(format: "of %.2f $", $0) })
-            } else {
-                BotGlanceStat(label: "Queue", value: "\(queued)", caption: queued == 1 ? "task waiting" : "tasks waiting")
-            }
-        }
-    }
-}
-
 /// One fact of the glance card: a small label, a rounded number or word, an optional caption.
 public struct BotGlanceStat: View {
     public enum Tone: Sendable { case plain, needsYou, live }
@@ -146,7 +62,7 @@ public struct BotHighlights: View {
         let items = digest.highlightItems(botName: botName, now: now).filter { $0.kind != .waiting }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DataMetrics.gridSpacing, alignment: .top), count: max(1, columns)),
                   alignment: .leading, spacing: DataMetrics.gridSpacing) {
-            ForEach(items) { h in card(h) }
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, h in card(h).botEntrance(i + 1) }
         }
     }
 
@@ -154,8 +70,7 @@ public struct BotHighlights: View {
     private func card(_ h: BotDayDigest.Highlight) -> some View {
         switch h.kind {
         case .done:
-            HighlightCard(title: "Work done", symbol: "checkmark.circle.fill", hue: .green, sentence: h.sentence,
-                          visual: .trend(BotDayViewsMath.activeHours(digest.hourly, now: now), .bars))
+            BotWorkCard(digest: digest, sentence: h.sentence, now: now)
         case .busiest:
             // Sentence only: the hour-by-hour bars already sit on the "Work done" card next to it.
             HighlightCard(title: "Activity", symbol: "chart.bar.fill", hue: .orange, sentence: h.sentence)
@@ -445,4 +360,29 @@ enum BotDayViewsMath {
 
 extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// Cards of a bot's day rise into place once, one after the other (L6: 360 ms entrance, a short
+/// stagger). With Reduce Motion, or in a still, they are simply there.
+struct BotEntrance: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dataStill) private var still
+
+    func body(content: Content) -> some View {
+        let on = shown || reduceMotion || still
+        content
+            .opacity(on ? 1 : 0)
+            .offset(y: on ? 0 : 10)
+            .onAppear {
+                guard !shown, !reduceMotion, !still else { return }
+                withAnimation(.easeOut(duration: 0.36).delay(Double(index) * DataMotion.stagger * 1.6)) { shown = true }
+            }
+    }
+}
+
+public extension View {
+    /// Rises into place on first appear, after `index` earlier cards.
+    func botEntrance(_ index: Int) -> some View { modifier(BotEntrance(index: index)) }
 }

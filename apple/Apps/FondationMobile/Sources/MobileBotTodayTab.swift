@@ -91,25 +91,18 @@ struct MobileBotTodayTab: View {
                 let digest = BotDayDigest(feed: feed, needsYou: items, status: bot.status, cost: cost,
                                           waitingElsewhere: MobileBotsData.waiting(bot, store: store))
                 VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
-                    Group {
-                        if n > 0 {
-                            BotNeedsYouBanner(count: n, sentence: digest.highlightItems(botName: bot.name, now: ctx.date)
-                                .first { $0.kind == .waiting }?.sentence ?? summaryLine(feed, needsYou: n, now: ctx.date))
-                        } else {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("All clear").font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
-                                Text(summaryLine(feed, needsYou: n, now: ctx.date))
-                                    .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
+                    if n > 0 {
+                        BotNeedsYouBanner(count: n, sentence: digest.highlightItems(botName: bot.name, now: ctx.date)
+                            .first { $0.kind == .waiting }?.sentence ?? summaryLine(feed, needsYou: n, now: ctx.date))
+                            .padding(.horizontal, 4)
                     }
-                    .padding(.horizontal, 4)
+                    // The hero card says how the day goes; nothing above it repeats "All clear".
                     BotGlanceCard(digest: digest, showsSpend: bot.engine.isNative, queued: bot.pending ?? 0,
-                                  updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil)
+                                  updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil,
+                                  caption: n > 0 ? nil : summaryLine(feed, needsYou: n, now: ctx.date))
+                        .botEntrance(0)
                     BotHighlights(digest: digest, botName: bot.name, columns: sizeClass == .regular ? 2 : 1, now: ctx.date)
-                    BotDayTimelineCard(digest: digest, now: ctx.date, action: openChat)
+                    BotDayTimelineCard(digest: digest, now: ctx.date, action: openChat).botEntrance(4)
                 }
             }
             // No extra inset: the inset-grouped list already sets the margin, so the cards line up

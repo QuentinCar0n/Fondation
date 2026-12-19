@@ -75,21 +75,18 @@ struct BotTodayTab: View {
             let digest = BotDayDigest(feed: feed, needsYou: items, status: bot.status, cost: cost,
                                       waitingElsewhere: MacBotStatus.homeCards(bot, store: store))
             VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
-                if digest.waitingCount == 0 {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("All clear").font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
-                        Text(feed.proactive.enabled ? "\(bot.name) is keeping watch, \(BotProactiveText.nextCheck(feed, now: ctx.date))"
-                                                    : "\(bot.name) is keeping watch")
-                            .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
+                if digest.waitingCount > 0 {
                     BotNeedsYouBanner(count: digest.waitingCount, sentence: digest.highlightItems(botName: bot.name, now: ctx.date)
                         .first { $0.kind == .waiting }?.sentence)
                 }
+                // The hero card says how the day goes; nothing above it repeats "All clear".
+                let caption = digest.waitingCount > 0 ? nil
+                    : (feed.proactive.enabled ? "\(bot.name) is keeping watch, \(BotProactiveText.nextCheck(feed, now: ctx.date))"
+                                              : "\(bot.name) is keeping watch")
                 let glance = BotGlanceCard(digest: digest, showsSpend: bot.engine.isNative, queued: bot.pending ?? 0,
-                                           updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil)
-                let timeline = BotDayTimelineCard(digest: digest, now: ctx.date, action: openConversation)
+                                           updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil, caption: caption)
+                    .botEntrance(0)
+                let timeline = BotDayTimelineCard(digest: digest, now: ctx.date, action: openConversation).botEntrance(1)
                 if compact {
                     glance
                     timeline

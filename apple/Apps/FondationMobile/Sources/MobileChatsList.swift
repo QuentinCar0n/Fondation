@@ -672,7 +672,7 @@ struct MobileChatsListScreen: View {
                 if !collapsed {
                     rows(showAll ? sections.chats : Array(sections.chats.prefix(preview)), style: .chats)
                     if sections.chats.count > preview {
-                        MobileChatsShowAllRow(label: showAll ? "Show less" : "Show all \(sections.chats.count)", indent: 42) {
+                        MobileChatsShowAllRow(label: showAll ? "Show less" : "Show all \(sections.chats.count)", indent: 20) {
                             withAnimation(MobileMotion.snappy) { folderState.toggleShowAll(key) }
                         }
                         .modifier(MobileChatsListChrome())

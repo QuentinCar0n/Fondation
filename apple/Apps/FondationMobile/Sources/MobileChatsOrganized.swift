@@ -140,7 +140,11 @@ struct MobileChatRow: View, Equatable {
 
     var body: some View {
         let t = data.thread
-        HStack(alignment: .center, spacing: context == .project ? 12 : 10) {
+        // Chats and flat rows hang their status mark in the margin (as Mail's unread dot): the
+        // title starts at 20 pt, the leading edge of the section headers above it, instead of a
+        // third column at 42 pt between the headers (20) and the project chats (56).
+        let hanging = context != .project && !selecting
+        HStack(alignment: .center, spacing: context == .project ? 12 : hanging ? 4 : 10) {
             Group {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -171,7 +175,7 @@ struct MobileChatRow: View, Equatable {
         }
         // FADED_CARD_STYLE: Snoozed and Settled shelves stay at 55 %.
         .opacity(data.shelf == .snoozed || data.shelf == .settled ? 0.55 : 1)
-        .padding(.horizontal, 20)
+        .padding(.leading, hanging ? 4 : 20).padding(.trailing, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: selecting ? nil : data.rowHeight)
         .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : nil)
@@ -248,6 +252,7 @@ struct MobileChatStatusGlyph: View {
     let status: MobileListStatus?
 
     var body: some View {
+        Group {
         switch status?.label {
         case "Working", "Goal", "Setting up":
             ProgressView().controlSize(.mini).tint(T3M.sky)
@@ -258,6 +263,9 @@ struct MobileChatStatusGlyph: View {
         default:
             Color.clear.frame(width: 1, height: 1)
         }
+        }
+        // A fixed slot (12 or 24 pt): the mini spinner would grow past it at accessibility sizes.
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
 

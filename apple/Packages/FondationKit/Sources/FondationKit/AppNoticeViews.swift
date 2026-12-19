@@ -12,12 +12,13 @@ import SwiftUI
 enum AppNoticeStyle {
     static func tint(_ kind: AppNoticeKind, _ scheme: ColorScheme) -> Color {
         switch kind {
-        case .deviceApproval, .pairingRequest, .botApproval: return T3.accent(scheme)
+        case .deviceApproval, .pairingRequest, .botApproval, .extensionApproval: return T3.accent(scheme)
         case .remoteDesktopConsent: return .orange
         case .connection: return .orange
         case .runFinished: return T3.done
         case .runFailed: return T3.removed
         case .info: return T3.fgMuted(scheme)
+        case .extensionStopped: return .orange
         }
     }
 }

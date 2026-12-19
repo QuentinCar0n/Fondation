@@ -30,6 +30,10 @@ public enum AppNoticeKind: String, Codable, CaseIterable, Sendable {
     case connection
     case runFinished, runFailed
     case info
+    /// An extension waits for an OK (it runs outside any thread: ExtensionNotices.swift).
+    case extensionApproval
+    /// An extension was stopped after repeated crashes.
+    case extensionStopped
 
     public var systemImage: String {
         switch self {
@@ -41,6 +45,8 @@ public enum AppNoticeKind: String, Codable, CaseIterable, Sendable {
         case .runFinished: return "checkmark.circle.fill"
         case .runFailed: return "xmark.octagon.fill"
         case .info: return "info.circle.fill"
+        case .extensionApproval: return "puzzlepiece.extension.fill"
+        case .extensionStopped: return "exclamationmark.triangle.fill"
         }
     }
 
@@ -55,6 +61,8 @@ public enum AppNoticeKind: String, Codable, CaseIterable, Sendable {
         case .runFinished: return "Run finished"
         case .runFailed: return "Run failed"
         case .info: return "Information"
+        case .extensionApproval: return "Extension approval"
+        case .extensionStopped: return "Extension stopped"
         }
     }
 
@@ -65,10 +73,11 @@ public enum AppNoticeKind: String, Codable, CaseIterable, Sendable {
     public var standardActions: [AppNoticeAction] {
         switch self {
         case .deviceApproval, .pairingRequest, .botApproval: return [.approve, .deny]
+        case .extensionApproval: return ExtensionNotices.approvalActions
         case .remoteDesktopConsent: return [.allowOnce, .alwaysAllow, .deny]
         case .connection: return [.retry]
         case .runFinished, .runFailed: return [.open]
-        case .info: return []
+        case .info, .extensionStopped: return []
         }
     }
 }

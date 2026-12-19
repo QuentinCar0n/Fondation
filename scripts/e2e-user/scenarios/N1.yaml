@@ -1,0 +1,60 @@
+id: N1
+title: Pull requests and Issues share one section, the toggle switches lists on Mac and iPhone
+persona: P1
+lane: [visual]
+devices: [mac]
+optional_devices: [ios]
+# One sidebar entry on the Mac ("fd.sidebar.activity") opens the last list chosen; the page title
+# is a Pull requests | Issues toggle ("fd.activity.kind"). On iPhone the Pull requests tab has the
+# same toggle in its top bar. Shots in light and dark; the bench workspace may have no GitHub
+# remote, so the lists can be empty states: the oracle is the toggle and the search placeholder.
+# Segments are targeted by identifier: "Issues" alone also matches the sidebar button's label
+# ("Pull requests and issues").
+steps:
+  # Mac, light.
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true, env: { FONDATION_PAGE: "pullRequests" } }
+  - mac: { visible: "fd.activity.kind", timeout_ms: 10000 }
+  # Launch restores the last thread, then applies FONDATION_PAGE again after 2 s: let it settle.
+  - sleep: 3000
+  - mac: { visible: "fd.activity.kind", timeout_ms: 5000 }
+  - mac: { visible: "Search pull requests, or label:bug", timeout_ms: 5000 }
+  - mac: { screenshot: "N1-mac-prs-light" }
+  - mac: { tap: "fd.activity.kind.issues" }
+  - mac: { visible: "Search issues, or label:bug", timeout_ms: 5000 }
+  - mac: { visible: "fd.activity.kind" }
+  - mac: { screenshot: "N1-mac-issues-light" }
+  # The sidebar entry closes the page, then reopens the last list (Issues).
+  - mac: { press: "fd.sidebar.activity" }
+  - sleep: 800
+  - mac: { press: "fd.sidebar.activity" }
+  - mac: { visible: "Search issues, or label:bug", timeout_ms: 5000 }
+  # Mac, dark.
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_PAGE: "issues" } }
+  - mac: { visible: "fd.activity.kind", timeout_ms: 10000 }
+  - sleep: 3000
+  - mac: { visible: "fd.activity.kind", timeout_ms: 5000 }
+  - mac: { screenshot: "N1-mac-issues-dark" }
+  - mac: { tap: "fd.activity.kind.pullRequests" }
+  - mac: { visible: "Search pull requests, or label:bug", timeout_ms: 5000 }
+  - mac: { screenshot: "N1-mac-prs-dark" }
+  # iPhone, light then dark.
+  - simulator: { appearance: "light" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "prs", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.activity.kind", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "N1-ios-prs-light" }
+  - ios: { tap: "fd.activity.kind.issues" }
+  - sleep: 1500
+  - ios: { screenshot: "N1-ios-issues-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "N1-ios-issues-dark" }
+  - ios: { tap: "fd.activity.kind.pullRequests" }
+  - sleep: 1500
+  - ios: { screenshot: "N1-ios-prs-dark" }
+teardown:
+  - simulator: { appearance: "dark" }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: {} }

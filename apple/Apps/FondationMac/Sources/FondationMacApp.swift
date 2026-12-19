@@ -257,6 +257,7 @@ struct FondationMacRootView: View {
     /// Automations, the health dot and the advanced row actions (docs/ui-simplification/PLAN.md, lot 4).
     @UIModeSetting private var uiMode
     private var advancedUI: Bool { uiMode == .advanced }
+    @AppStorage(ActivityKind.lastKey) private var activityKindLast = ActivityKind.pullRequests.rawValue
     @AppStorage(Pref.projectOrder) private var projectOrder = "updated_at"
     @AppStorage(ManualProjectOrder.key) private var manualProjectOrder = ""
     @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
@@ -817,15 +818,14 @@ struct FondationMacRootView: View {
             HStack(spacing: 4) {
                 // T3 : boutons 32 x 32, icônes lucide 16 en 8B8B8B, pas de 36.
                 T3IconButton(icon: .settings, size: 32, help: "Settings (⌘,)", restColor: T3.hex(0x8B8B8B)) { showSettings = true }
-                if navPRs {
-                    T3IconButton(icon: .pullRequests, active: columnPage == .pullRequests, size: 32, help: "Pull requests", restColor: T3.hex(0x8B8B8B)) {
-                        page = columnPage == .pullRequests ? nil : .pullRequests
+                // One entry for Pull requests and Issues: the page's toggle switches between them,
+                // the button reopens the last one chosen (ActivityListChrome.swift).
+                if navPRs || navIssues {
+                    let onActivity = columnPage == .pullRequests || columnPage == .issues
+                    T3IconButton(icon: .pullRequests, active: onActivity, size: 32, help: ActivityKind.navHelp(prs: navPRs, issues: navIssues), restColor: T3.hex(0x8B8B8B)) {
+                        page = onActivity ? nil : MainPage(rawValue: ActivityKind.navTarget(last: activityKindLast, prs: navPRs, issues: navIssues).rawValue)
                     }
-                }
-                if navIssues && advancedUI {
-                    T3IconButton(icon: .issues, active: columnPage == .issues, size: 32, help: "Issues", restColor: T3.hex(0x8B8B8B)) {
-                        page = columnPage == .issues ? nil : .issues
-                    }
+                    .accessibilityIdentifier("fd.sidebar.activity")
                 }
                 if let u = sb.undo {
                     SidebarUndoPill(undo: u) { runUndo() }.transition(.opacity)

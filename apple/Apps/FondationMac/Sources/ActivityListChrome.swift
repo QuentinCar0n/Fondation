@@ -401,3 +401,62 @@ struct ActivityHeaderBar<Title: View, Search: View, Controls: View, Compact: Vie
         .overlay(alignment: .bottom) { Rectangle().fill(AU.hairline(scheme)).frame(height: 1) }
     }
 }
+
+// ── Pull requests | Issues ──
+
+/// One sidebar entry for both lists: the page's title is this toggle. The last chosen list is
+/// remembered (`activity.kind`), so the sidebar button reopens it. A list turned off in
+/// Settings > General > Navigation drops out of the toggle; alone, it shows as a plain title.
+enum ActivityKind: String, CaseIterable {
+    case pullRequests, issues
+
+    static let lastKey = "activity.kind"
+
+    var title: String { self == .pullRequests ? "Pull requests" : "Issues" }
+    var command: String { rawValue }
+
+    /// The list the sidebar button opens: the last one chosen, unless it is turned off.
+    static func navTarget(last: String, prs: Bool, issues: Bool) -> ActivityKind {
+        let k = ActivityKind(rawValue: last) ?? .pullRequests
+        if k == .issues && !issues { return .pullRequests }
+        if k == .pullRequests && !prs { return .issues }
+        return k
+    }
+
+    static func navHelp(prs: Bool, issues: Bool) -> String {
+        prs && issues ? "Pull requests and issues" : prs ? "Pull requests" : "Issues"
+    }
+}
+
+struct ActivityKindToggle: View {
+    let current: ActivityKind
+    @AppStorage(ActivityKind.lastKey) private var last = ActivityKind.pullRequests.rawValue
+    @AppStorage(Pref.navPRs) private var navPRs = true
+    @AppStorage(Pref.navIssues) private var navIssues = true
+
+    private var kinds: [ActivityKind] {
+        let on = ActivityKind.allCases.filter { $0 == .pullRequests ? navPRs : navIssues }
+        return on.contains(current) ? on : [current]
+    }
+
+    var body: some View {
+        Group {
+            // Scrolled pull request list: the compact scope (title and filters) takes the toggle's place.
+            if kinds.count > 1 && !(current == .pullRequests && PullRequestScopeState.shared.compact) {
+                BotSegmentedTabs(kinds.map { BotSegment(id: $0, title: $0.title, identifier: "fd.activity.kind.\($0.rawValue)") }, selection: current) { k in
+                    guard k != current else { return }
+                    last = k.rawValue
+                    // Same path as the menu and the palette: the app swaps the page.
+                    NotificationCenter.default.post(name: .fondationCommand, object: k.command)
+                }
+                .frame(width: 210)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Pull requests or issues")
+                .accessibilityIdentifier("fd.activity.kind")
+            } else {
+                MainPageTitle(title: current.title, isPullRequests: current == .pullRequests)
+            }
+        }
+        .onAppear { last = current.rawValue }
+    }
+}

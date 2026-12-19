@@ -165,8 +165,8 @@ struct MobileChooseProjectScreen: View {
 
 struct MobilePullRequestsTab: View {
     @Bindable var store: FondationStoreViewModel
-    /// Section ouverte : Issues par défaut, puis le dernier choix fait dans le menu du titre
-    /// (`reviewSectionKey`). Réglage de test FONDATION_PR_SECTION=issues|prs : force la section.
+    /// Section ouverte : Pull requests par défaut (the tab's name), puis le dernier choix fait
+    /// avec le toggle (`reviewSectionKey`). Réglage de test FONDATION_PR_SECTION=issues|prs : force la section.
     @State private var showIssuesStored = MobilePullRequestsTab.initialShowsIssues()
     /// Settings > Navigation tabs: "PRs" or "Issues" hidden drops that list from the toggle.
     @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = ""
@@ -179,9 +179,9 @@ struct MobilePullRequestsTab: View {
     static func initialShowsIssues() -> Bool {
         let d = UserDefaults.standard
         let v = d.string(forKey: "FONDATION_PR_SECTION") ?? d.string(forKey: reviewSectionKey)
-        return v != "prs"
+        return v == "issues"
     }
-    /// Choix de l'utilisateur dans le menu : retenu pour la prochaine ouverture.
+    /// Choix de l'utilisateur avec le toggle : retenu pour la prochaine ouverture.
     private var sectionChoice: Binding<Bool> {
         Binding(get: { showIssues }, set: { v in
             showIssuesStored = v
@@ -252,7 +252,8 @@ struct MobilePullRequestsTab: View {
                     // One section for both lists: a visible toggle, like the Mac page
                     // (ActivityKindToggle). The last choice is kept (`reviewSectionKey`).
                     if prsOn && issuesOn {
-                        BotSegmentedTabs([BotSegment(id: false, title: "Pull requests"), BotSegment(id: true, title: "Issues")],
+                        BotSegmentedTabs([BotSegment(id: false, title: "Pull requests", identifier: "fd.activity.kind.pullRequests"),
+                                          BotSegment(id: true, title: "Issues", identifier: "fd.activity.kind.issues")],
                                          selection: showIssues) { sectionChoice.wrappedValue = $0 }
                             .frame(width: 236)
                             .accessibilityElement(children: .contain)

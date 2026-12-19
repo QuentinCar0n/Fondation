@@ -3,6 +3,9 @@ title: Appairage réel depuis Settings > About > Mobile app
 persona: P1
 lane: [nightly]
 mode: pairing
+# A lane without the Mac app (--shard-ios, iPhone Duo) pairs its iPhone too: the mac steps are
+# skipped there, the daemon approves the code.
+optional_devices: [mac]
 steps:
   - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "about", FONDATION_SETTINGS_SHEET: "pairing" } }
   - mac: { visible: "fd.settings.pairing.uri", timeout_ms: 8000 }

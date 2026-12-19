@@ -107,3 +107,131 @@ export async function acquireDirLock(dir, { pollMs = 5000, maxWaitMs = Infinity,
 export function releaseDirLock(dir) {
   try { fs.rmdirSync(dir); return true; } catch { return false; }
 }
+
+// ── Lanes: per-simulator locks, shards, merged report ───────────────────────────────────────
+export const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+/// The lock agents outside the bench take with `until mkdir`: it means the simulator "iPhone"
+/// and the Mac test app (it predates the second lane, and their commands still use it).
+export const LEGACY_E2E_LOCK = "/tmp/fd-agents-e2e.lock";
+/// The agents locks one run takes, in the fixed order every run takes them (so two runs never
+/// wait on each other crosswise): the legacy lock when it drives the Mac app or the simulator
+/// "iPhone", then `/tmp/fd-agents-e2e-mac.lock` for the Mac app, then one lock per simulator
+/// (`/tmp/fd-agents-e2e-<simulator slug>.lock`) or real iPhone. A `--no-mac` lane on "iPhone Duo"
+/// takes only `/tmp/fd-agents-e2e-iphone-duo.lock`.
+export function agentsLockDirs({ mac = true, ios = true, simulator = "iPhone", device = null } = {}) {
+  const dirs = [];
+  if (mac || (ios && !device && simulator === "iPhone")) dirs.push(LEGACY_E2E_LOCK);
+  if (mac) dirs.push("/tmp/fd-agents-e2e-mac.lock");
+  if (ios && device) dirs.push(`/tmp/fd-agents-e2e-device-${slug(device)}.lock`);
+  else if (ios) dirs.push(`/tmp/fd-agents-e2e-${slug(simulator)}.lock`);
+  return dirs;
+}
+/// Ports of lane `index` (0 = the first simulator, the one with the Mac app): the daemon on
+/// base + 30 * index, then +1 iOS command server, +2 explore control server, +3 cut proxy and
+/// +10.. second daemons, so lanes 30 apart never share a port.
+export const lanePort = (base, index) => base + 30 * index;
+
+/// Scenarios that only the first lane (the one with the Mac app) may run whatever their
+/// devices say: E6 pairs a second daemon, H4 measures the Mac at rest for 30 min.
+export const FIRST_LANE_ONLY = new Set(["E6", "H4"]);
+const needsMac = (s) => (s.devices ?? ["mac", "ios"]).includes("mac") && !(s.optional_devices ?? []).includes("mac");
+
+/// Splits the scenarios of a run between simulator lanes. Lane 0 drives the Mac app too: it gets
+/// every scenario that needs the Mac, every pairing variant (mode: pairing) and FIRST_LANE_ONLY,
+/// in their order (A10 needs the unpaired app before A2). The others (iPhone only, daemon only)
+/// are spread by estimated duration: longest first, each to the least loaded lane (lane 0 starts
+/// with its fixed share plus `lane0ExtraMs`, references and explore). `durations` ({ id: ms }),
+/// from earlier runs; an id never measured counts the median of the known ones; with none known
+/// at all every scenario counts 1 (a split by count). In pairing mode every lane that drives the
+/// iPhone runs A2 (real pairing) first; lane 0 keeps it where the file order puts it.
+/// Returns [{ ids, estMs }] per lane, each in the original order.
+export function shardScenarios(scenarios, laneCount, { durations = {}, pairing = false, lane0ExtraMs = 0, a2 = null } = {}) {
+  const known = scenarios.map((s) => durations[s.id]).filter((x) => Number.isFinite(x));
+  const byCount = known.length === 0;
+  const fallback = byCount ? 1 : median(known);
+  const est = (s) => (byCount ? 1 : durations[s.id] ?? fallback);
+  const order = new Map(scenarios.map((s, i) => [s.id, i]));
+  const lanes = Array.from({ length: laneCount }, (_, i) => ({ list: [], load: i === 0 && !byCount ? lane0ExtraMs : 0 }));
+  const movable = [];
+  for (const s of scenarios) {
+    if (s.id === "A2" && pairing) continue; // placed below, in every lane
+    const fixed = needsMac(s) || s.mode === "pairing" || FIRST_LANE_ONLY.has(s.id) || laneCount === 1;
+    if (fixed) { lanes[0].list.push(s); lanes[0].load += est(s); } else movable.push(s);
+  }
+  for (const s of [...movable].sort((x, y) => est(y) - est(x) || order.get(x.id) - order.get(y.id))) {
+    const lane = lanes.reduce((best, l) => (l.load < best.load ? l : best), lanes[0]);
+    lane.list.push(s);
+    lane.load += est(s);
+  }
+  const pair = scenarios.find((s) => s.id === "A2") ?? a2;
+  return lanes.map((l, i) => {
+    let list = l.list.sort((x, y) => order.get(x.id) - order.get(y.id));
+    const drivesIos = list.some((s) => (s.devices ?? ["mac", "ios"]).includes("ios"));
+    if (pairing && pair && (drivesIos || (i === 0 && order.has("A2")))) {
+      if (i === 0) {
+        // Where the file order puts it: after A1, A10 (unpaired app), before A3.
+        const at = list.findIndex((s) => (s.file ?? `${s.id}.yaml`) > (pair.file ?? "A2.yaml"));
+        list = at < 0 ? [...list, pair] : [...list.slice(0, at), pair, ...list.slice(at)];
+      } else list = [pair, ...list];
+      l.load += est(pair);
+    }
+    return { ids: list.map((s) => s.id), estMs: byCount ? null : Math.round(l.load) };
+  });
+}
+
+/// Last known duration (ms) of each scenario: from the newest run that has it. `runs` is a list,
+/// newest first, of { results, journal }: results.json rows (with `ms` since the lanes) or else
+/// the step rows of run.jsonl (scenario, ms), summed per scenario over every attempt.
+export function lastDurations(runs) {
+  const out = {};
+  for (const { results = [], journal = [] } of runs) {
+    const here = {};
+    for (const r of results) if (r?.id && Number.isFinite(r.ms)) here[r.id] = Math.max(here[r.id] ?? 0, r.ms);
+    if (!Object.keys(here).length) {
+      for (const row of journal) if (row?.scenario && row.ok && Number.isFinite(row.ms)) here[row.scenario] = (here[row.scenario] ?? 0) + row.ms;
+    }
+    for (const [id, ms] of Object.entries(here)) if (!(id in out)) out[id] = ms;
+  }
+  return out;
+}
+
+/// One results list from the lanes' results.json: REFS first, then the scenarios in the run's
+/// order (a scenario run by two lanes, A2, keeps one row per lane, lane 0 first), explore rows
+/// last. Each row says its lane (`lane`: simulator name); evidence files are prefixed with the
+/// lane's folder (`dir`) when `isFile(dir, evidence)` says the lane wrote that file.
+export function mergeLaneResults(order, lanes, { isFile = () => false } = {}) {
+  const pos = new Map(order.map((id, i) => [id, i]));
+  const rank = (r) => (r.id === "REFS" ? -1 : r.explore ? Number.MAX_SAFE_INTEGER : pos.get(r.id) ?? order.length);
+  const rows = [];
+  lanes.forEach(({ lane, dir, results }, li) => {
+    for (const r of results ?? []) {
+      const evidence = (r.evidence ?? []).map((e) => (dir && typeof e === "string" && isFile(dir, e) ? `${dir}/${e}` : e));
+      rows.push({ ...r, lane, evidence, _li: li });
+    }
+  });
+  rows.sort((a, b) => rank(a) - rank(b) || a._li - b._li || (a.rep ?? 0) - (b.rep ?? 0));
+  return rows.map(({ _li, ...r }) => r);
+}
+
+// ── Crash reports with two lanes ────────────────────────────────────────────────────────────
+/// Who crashed, from a .ips report: a simulator app (its CoreSimulator device UDID) or a Mac
+/// process (pid and executable path).
+export function crashOwner(text) {
+  // .ips escapes slashes ("CoreSimulator\/Devices\/<udid>"); launchd names say CoreSimulator.SimDevice.<udid>.
+  const sim = text.match(/CoreSimulator(?:\\?\/Devices\\?\/|\.SimDevice\.)([0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27})/);
+  if (sim) return { sim: sim[1].toUpperCase() };
+  const pid = text.match(/"pid"\s*:\s*(\d+)/);
+  const proc = text.match(/"procPath"\s*:\s*"([^"]+)"/);
+  return { pid: pid ? Number(pid[1]) : null, procPath: proc ? proc[1].replace(/\\\//g, "/") : null };
+}
+/// Whether a new crash report is this run's. A simulator crash is the run's only on its own
+/// simulator. A Mac process crash: alone on the machine (`shared` false) every one counts, as
+/// before; next to another lane only the run's own pids (its daemons, its Mac app), its own Mac
+/// build (`macDir`), or, with no pid in the report, the lane that drives the Mac.
+export function crashBelongs(owner, { udid = null, pids = new Set(), mac = false, macDir = null, shared = false } = {}) {
+  if (owner.sim) return !!udid && owner.sim === String(udid).toUpperCase();
+  if (!shared) return true;
+  if (owner.pid != null && pids.has(owner.pid)) return true;
+  if (mac && macDir && owner.procPath?.startsWith(macDir)) return true;
+  return owner.pid == null && mac;
+}

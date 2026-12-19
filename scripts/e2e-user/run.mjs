@@ -15,14 +15,17 @@
 // --direct (nightly lane in Direct mode: the pairing scenarios are skipped),
 // --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices),
 // --sleep-max-ms <n> (or E2E_SLEEP_MAX_MS: caps every sleep step, to try H4 without its 30 min).
-// Two lanes at once: E2E_SIM="iPhone Duo" ... --no-mac --no-build --port 47960 next to a Mac lane.
+// Two lanes at once: --shard-ios "iPhone,iPhone Duo" builds once, then runs the Mac scenarios and
+// part of the iPhone ones on "iPhone", the rest on "iPhone Duo" (port +30), and merges one report.
+// By hand: E2E_SIM="iPhone Duo" ... --no-mac --no-build (port 47960, out <dir>-iphone-duo).
 // --reuse-build: run on apps built before HEAD's latest Swift change (refused otherwise).
-// Builds go to E2E_BUILD_DIR (default /tmp/fd-e2e-build). The run holds /tmp/fd-agents-e2e.lock
-// from start to exit (E2E_LOCK_HELD=1 when the caller already holds it) and its build holds
+// Builds go to E2E_BUILD_DIR (default /tmp/fd-e2e-build). The run holds its agents locks from
+// start to exit: /tmp/fd-agents-e2e.lock (Mac app or "iPhone"; E2E_LOCK_HELD=1 when the caller
+// holds it), /tmp/fd-agents-e2e-mac.lock, /tmp/fd-agents-e2e-<simulator>.lock; its build holds
 // /tmp/fd-agents-build.lock (E2E_BUILD_LOCK_HELD=1 likewise). See CONTRACT.md section 4.
 //
-// Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulator "iPhone" only,
-// everything stopped and removed at the end, one driver per app or simulator (lock files).
+// Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulators "iPhone" and
+// "iPhone Duo" only, everything stopped and removed at the end, one driver per app or simulator.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -33,10 +36,10 @@ import { fileURLToPath } from "node:url";
 import { parseYaml } from "./lib/yaml.mjs";
 import { Daemon, evalOracle, oracleContext, sleep, uid, waitFor } from "./lib/daemon.mjs";
 import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
-import { IOSDriver, SIMULATOR, simulatorState } from "./lib/ios.mjs";
+import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
-import { acquireDirLock, aggregateScores, buildFreshness, releaseDirLock, scoreDrops, settledCapture } from "./lib/bench.mjs";
+import { acquireDirLock, agentsLockDirs, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -54,7 +57,8 @@ const O = {
   persona: opt("persona", null),
   budget: Number(opt("budget", "60")),
   minutes: Number(opt("minutes", "20")),
-  port: Number(opt("port", "47930")),
+  // A second simulator gets its own ports by default, so two hand-started lanes never collide.
+  port: Number(opt("port", String(lanePort(47930, SIMULATOR === "iPhone" ? 0 : 1)))),
   out: opt("out", null),
   device: opt("device", process.env.E2E_IOS_DEVICE ?? null),
   iosHost: opt("ios-host", "127.0.0.1"),
@@ -70,14 +74,29 @@ const O = {
   help: flag("help"),
   reuseBuild: flag("reuse-build"),
   sleepMaxMs: Number(opt("sleep-max-ms", process.env.E2E_SLEEP_MAX_MS ?? "0")) || null,
+  shardIos: opt("shard-ios", null)?.split(",").map((s) => s.trim()).filter(Boolean) ?? null,
+  // Set by --shard-ios on its lanes: only the first one takes references, UI score and explore.
+  noReferences: flag("no-references"),
+  noScore: flag("no-score"),
+  withExplore: flag("with-explore"),
 };
 if (O.help || (!O.lane && !O.only && !O.replay)) {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 25).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 28).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(O.help ? 0 : 64);
 }
 const LANE = O.lane ?? (O.replay ? "replay" : "only");
 if (O.lane === "nightly") { O.pairing = !O.direct; O.references = true; O.score = true; }
-const OUT = path.resolve(REPO, O.out ?? `design/e2e/${today}-${LANE}`);
+if (O.noReferences) O.references = false;
+if (O.noScore) O.score = false;
+if (O.shardIos) {
+  const bad = O.shardIos.filter((n) => !SIMULATORS.includes(n));
+  if (bad.length || O.shardIos.length < 2 || new Set(O.shardIos).size !== O.shardIos.length || O.device || O.noIos || O.replay || LANE === "explore") {
+    console.error(`--shard-ios takes two or more of ${SIMULATORS.join(", ")} (no --device, --no-ios, --replay or explore lane)`);
+    process.exit(64);
+  }
+}
+// A second simulator's own run (by hand) writes next to the first lane's folder, never into it.
+const OUT = path.resolve(REPO, O.out ?? `design/e2e/${today}-${LANE}${!O.noIos && !O.device && SIMULATOR !== "iPhone" ? `-${slug(SIMULATOR)}` : ""}`);
 const SHOTS = path.join(OUT, "shots");
 const VIDEO = path.join(OUT, "video");
 for (const d of [OUT, SHOTS, VIDEO]) fs.mkdirSync(d, { recursive: true });
@@ -93,10 +112,12 @@ const MAC_PROJECT = path.join(REPO, "apple/Apps/FondationMac/FondationMac.xcodep
 const DAEMON_BIN = process.env.E2E_DAEMON_BIN ?? path.join(REPO, "target/debug/fondationd");
 const AX_BIN = path.join(BUILD, "mac-ax");
 // One lock per driven resource, under /tmp so every session sees the same files.
-// The lock every agent takes around simulator and Mac test app use, and the one around builds.
-const AGENTS_E2E_LOCK = "/tmp/fd-agents-e2e.lock";
+// The agents locks around simulator and Mac test app use (lib/bench.mjs agentsLockDirs: the
+// legacy one for the Mac app or "iPhone", one for the Mac app, one per simulator), and the one
+// around builds. A sharded parent drives nothing itself: its lanes take theirs.
+const AGENTS_E2E_LOCKS = O.shardIos ? [] : agentsLockDirs({ mac: !O.noMac, ios: !O.noIos, simulator: SIMULATOR, device: O.device });
 const AGENTS_BUILD_LOCK = "/tmp/fd-agents-build.lock";
-const LOCKS = [!O.noMac && "mac", !O.noIos && !O.device && `sim-${SIMULATOR.replace(/\W+/g, "-")}`, O.device && `device-${O.device}`]
+const LOCKS = O.shardIos ? [] : [!O.noMac && "mac", !O.noIos && !O.device && `sim-${SIMULATOR.replace(/\W+/g, "-")}`, O.device && `device-${O.device}`]
   .filter(Boolean).map((k) => path.join("/tmp", `fd-e2e-user-${k}.lock`));
 
 // ── Journal ─────────────────────────────────────────────────────────────────────────────────
@@ -144,11 +165,11 @@ function heldByAncestor(dir) {
   return false;
 }
 async function takeAgentsLock(dir, skipEnv) {
-  if (process.env[skipEnv] === "1") { say(`${dir}: held by the caller (${skipEnv}=1)`); return; }
+  if (skipEnv && process.env[skipEnv] === "1") { say(`${dir}: held by the caller (${skipEnv}=1)`); return; }
   if (fs.existsSync(dir) && heldByAncestor(dir)) { say(`${dir}: held by the shell that started this run (until mkdir ...), not waiting for it`); return; }
   const r = await acquireDirLock(dir, {
     pollMs: 5000, sleep,
-    onWait: (ms) => say(`waiting for ${dir} (${Math.round(ms / 1000)} s): another agent drives the simulator, the Mac app or a build. If this shell holds it, run with ${skipEnv}=1`),
+    onWait: (ms) => say(`waiting for ${dir} (${Math.round(ms / 1000)} s): another agent drives the simulator, the Mac app or a build.${skipEnv ? ` If this shell holds it, run with ${skipEnv}=1` : ""}`),
   });
   held.add(dir);
   say(`took ${dir}${r.waitedMs > 1000 ? ` after ${Math.round(r.waitedMs / 1000)} s` : ""}`);
@@ -272,7 +293,7 @@ function pickScenarios(all) {
 }
 
 // ── Context ─────────────────────────────────────────────────────────────────────────────────
-const ctx = { extraDaemons: [], benchThreads: new Set(), daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
+const ctx = { extraDaemons: [], benchThreads: new Set(), daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), pids: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
 
 function subst(v, vars) {
   if (typeof v === "string") {
@@ -433,6 +454,7 @@ async function daemonStep(a, vars) {
   if (a.restart) {
     await d.stop(a.restart);
     const ms = await d.start();
+    notePids();
     return { value: ms };
   }
   if (a.find_thread) {
@@ -460,6 +482,7 @@ async function daemonStep(a, vars) {
     const d2 = new Daemon({ bin: DAEMON_BIN, root, port });
     await d2.start();
     ctx.extraDaemons.push(d2);
+    notePids();
     if (a.second_daemon.seed) await seed(d2, root);
     // Links pair at once here; A2 turns the Mac approval back on to test it.
     await d2.setSettings({ device_approval: "never" });
@@ -511,6 +534,7 @@ async function runStep(step, vars, state) {
   const mark = state.lastAction;
   switch (kind) {
     case "mac": case "ios": {
+      if (skipOptional(kind, vars)) return { value: `skipped: no ${kind} driver (optional_devices)` };
       const r = await uiAction(kind, kind === "mac" ? ctx.mac : ctx.ios, a, vars, Date.now());
       if (!isObservation(a)) state.lastAction = Date.now();
       return r;
@@ -518,7 +542,7 @@ async function runStep(step, vars, state) {
     case "both": {
       // Observations measure from the last action (SLA = propagation time); actions run on both.
       const since = isObservation(a) ? mark : Date.now();
-      const rs = await Promise.all(drivers("both").map(([n, d]) => uiAction(n, d, a, vars, since)));
+      const rs = await Promise.all(drivers("both").filter(([n]) => !skipOptional(n, vars)).map(([n, d]) => uiAction(n, d, a, vars, since)));
       if (!isObservation(a)) state.lastAction = Date.now();
       return { value: rs.map((r) => r.ms) };
     }
@@ -670,6 +694,7 @@ async function runStep(step, vars, state) {
     default: throw new StepError(`unknown step kind ${kind}`);
   }
 }
+const skipOptional = (dev, vars) => !!vars.optionalDevices?.has(dev) && !(dev === "mac" ? ctx.mac : ctx.ios);
 const isObservation = (a) => a.visible !== undefined || a.gone !== undefined || a.count !== undefined || a.value !== undefined;
 
 // ── Invariants (spec 6.1), checked after each scenario and during explore ──────────────────────
@@ -681,10 +706,39 @@ function crashReports() {
   }
   return out;
 }
+/// The pids this run started (daemons, Mac app), kept for the crash reports of a shared machine.
+function notePids() {
+  for (const p of [ctx.daemon?.child?.pid, ctx.mac?.pid, ...ctx.extraDaemons.map((d) => d.child?.pid)]) if (p) ctx.pids.add(p);
+}
+/// Another bench run is alive (its pid lock): a crash of a Mac process may then be its own.
+function otherBenchAlive() {
+  try {
+    return fs.readdirSync("/tmp").filter((f) => /^fd-e2e-user-.*\.lock$/.test(f)).some((f) => {
+      const pid = Number(fs.readFileSync(path.join("/tmp", f), "utf8"));
+      if (!pid || pid === process.pid) return false;
+      try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+    });
+  } catch { return false; }
+}
+/// New crash reports that are this run's (lib/bench.mjs crashBelongs): with two lanes, the other
+/// lane's simulator app or daemon is not ours. Reports of the other lane enter the baseline.
+function newCrashes() {
+  notePids();
+  const shared = !!process.env.E2E_SHARD || otherBenchAlive();
+  const mine = [];
+  for (const f of crashReports().filter((x) => !ctx.crashBaseline.has(x))) {
+    ctx.crashBaseline.add(f);
+    let text = "";
+    try { text = fs.readFileSync(f, "utf8"); } catch { /* unreadable: counted as before */ }
+    if (crashBelongs(crashOwner(text), { udid: ctx.ios?.udid ?? null, pids: ctx.pids, mac: !!ctx.mac, macDir: realPath(MAC_DD), shared })) mine.push(f);
+    else journal({ crash_of_other_lane: f });
+  }
+  return mine;
+}
 async function invariants(vars) {
   const problems = [];
-  const crashes = crashReports().filter((f) => !ctx.crashBaseline.has(f));
-  if (crashes.length) { problems.push({ blocking: true, what: "crash", evidence: crashes }); crashes.forEach((c) => ctx.crashBaseline.add(c)); }
+  const crashes = newCrashes();
+  if (crashes.length) problems.push({ blocking: true, what: "crash", evidence: crashes });
   if (ctx.mac && !ctx.mac.alive()) problems.push({ blocking: true, what: "Mac app exited" });
   if (!(await ctx.daemon.health())) problems.push({ blocking: true, what: "daemon down" });
   const tids = new Set([vars.thread, ...(vars.threads ?? [])].filter(Boolean));
@@ -712,7 +766,11 @@ async function invariants(vars) {
 async function runScenario(s, attempt) {
   const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
   const state = { lastAction: Date.now() };
-  const needs = s.devices ?? ["mac", "ios"];
+  // `optional_devices: [mac]`: without that driver its steps are skipped (A2 on a lane without
+  // the Mac app pairs the iPhone and checks the daemon only).
+  const optional = new Set(s.optional_devices ?? []);
+  vars.optionalDevices = optional;
+  const needs = (s.devices ?? ["mac", "ios"]).filter((d) => !(optional.has(d) && !(d === "mac" ? ctx.mac : ctx.ios)));
   for (const dev of needs) {
     if (dev === "mac" && !ctx.mac) return { status: "BLOCKED", reason: "Mac driver off (--no-mac or not started)" };
     if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)" };
@@ -1114,7 +1172,8 @@ async function scoreUI() {
 
 function previousRun(file) {
   const base = path.join(REPO, "design/e2e");
-  const dirs = fs.readdirSync(base).filter((d) => d.endsWith(`-${LANE}`) && path.join(base, d) !== OUT).sort();
+  // Not this run's folder, nor the folder a sharded run writes its lanes into.
+  const dirs = fs.readdirSync(base).filter((d) => d.endsWith(`-${LANE}`) && path.join(base, d) !== OUT && !OUT.startsWith(path.join(base, d) + path.sep)).sort();
   for (const d of dirs.reverse()) {
     const f = path.join(base, d, file);
     if (fs.existsSync(f)) try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { /* skip */ }
@@ -1186,7 +1245,9 @@ function writeReport(results, extra = {}) {
   const count = (st) => results.filter((r) => r.status === st).length;
   const lines = [
     `# E2E utilisateur : voie ${LANE}, ${today}`, "",
-    `Daemon \`${path.relative(REPO, DAEMON_BIN)}\` sur ${O.port}, Mac ${ctx.mac ? "oui" : "non"}, iOS ${ctx.ios ? (O.device ? `iPhone réel ${O.device}` : `simulateur ${SIMULATOR}`) : "non"}, mode ${O.pairing ? "appairage réel" : "Direct"}. Durée ${((Date.now() - t0) / 60000).toFixed(1)} min.`, "",
+    ctx.lanes
+      ? `Voies en parallèle : ${ctx.lanes.map((l) => `simulateur ${l.sim} (daemon sur ${l.port}${l.mac ? ", Mac" : ""}, ${l.count} lignes, ${l.minutes != null ? l.minutes.toFixed(1) : "?"} min, \`${l.dir}/\`)`).join(" ; ")}. Daemon \`${path.relative(REPO, DAEMON_BIN)}\`, mode ${O.pairing ? "appairage réel" : "Direct"}. Durée totale ${((Date.now() - t0) / 60000).toFixed(1)} min.`
+      : `Daemon \`${path.relative(REPO, DAEMON_BIN)}\` sur ${O.port}, Mac ${ctx.mac ? "oui" : "non"}, iOS ${ctx.ios ? (O.device ? `iPhone réel ${O.device}` : `simulateur ${SIMULATOR}`) : "non"}, mode ${O.pairing ? "appairage réel" : "Direct"}. Durée ${((Date.now() - t0) / 60000).toFixed(1)} min.`, "",
     ...buildInfo.map((n) => `- ${n}`), "",
     ...buildNotes.map((n) => `> ${n}\n`),
     `**${count("PASS")} PASS, ${count("FAIL")} FAIL, ${count("FLAKY")} FLAKY, ${count("BLOCKED")} BLOCKED** sur ${results.length}.`, "",
@@ -1207,6 +1268,8 @@ function writeReport(results, extra = {}) {
   lines.push("Fichiers : `run.jsonl`, `perf.json`, `shots/`, `video/`, `daemon.log`.", "");
   fs.writeFileSync(path.join(OUT, "report.md"), lines.join("\n"));
   fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
+  // What the sharded parent merges besides the rows (explore metrics, UI score, propagation).
+  fs.writeFileSync(path.join(OUT, "extra.json"), JSON.stringify({ explore: extra.explore ?? null, ui: extra.ui ?? null, perf: extra.perf ?? null, buildInfo, buildNotes, simulator: ctx.ios && !O.device ? SIMULATOR : null, port: O.port, mac: !!ctx.mac, minutes: (Date.now() - t0) / 60000 }, null, 2));
 }
 const esc = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
 
@@ -1223,14 +1286,20 @@ function flakyHistory(results) {
 
 // ── Main ────────────────────────────────────────────────────────────────────────────────────
 async function main() {
-  // The shared lock first (it can wait for other agents), then the bench's own pid locks.
-  await takeAgentsLock(AGENTS_E2E_LOCK, "E2E_LOCK_HELD");
+  // The shared locks first (they can wait for other agents), always in the same order, then the
+  // bench's own pid locks. E2E_LOCK_HELD=1 says the caller holds the legacy one.
+  for (const dir of AGENTS_E2E_LOCKS) await takeAgentsLock(dir, dir === LEGACY_E2E_LOCK ? "E2E_LOCK_HELD" : null);
   takeLock();
   let stopping = false;
   const bail = async (why, code) => {
     if (stopping) return;
     stopping = true;
     say(`${why}: cleaning up`);
+    // A sharded run stops its lanes first: each one cleans up its own simulator, daemon and locks.
+    if (shardChildren.length) {
+      for (const c of shardChildren) { try { c.kill("SIGTERM"); } catch { /* gone */ } }
+      await Promise.race([Promise.all(shardChildren.map((c) => (c.exitCode !== null || c.signalCode ? null : new Promise((ok) => c.on("exit", ok))))), sleep(90_000)]);
+    }
     try { await stopAll(); } catch (e) { say("cleanup:", e.message); }
     process.exit(code);
   };
@@ -1248,6 +1317,7 @@ async function main() {
     writeReport([{ id: "BUILD", title: "Build", status: "BLOCKED", reason: e.message }]);
     process.exit(2);
   }
+  if (O.shardIos) return sharded();
   const results = [];
   const extra = {};
   try {
@@ -1256,11 +1326,12 @@ async function main() {
     if (ctx.mac) ctx.mac.startVideo(path.join(VIDEO, "mac-run.mov"));
     if (ctx.ios) ctx.ios.startVideo(path.join(VIDEO, "ios-run.mp4"));
     if (O.references) {
+      const refsStarted = Date.now();
       const refs = await references();
       // A reference of the wrong screen is a failure of the run, not a picture to grade.
       results.push(refs.problems.length
-        ? { id: "REFS", title: "Captures de référence", rep: 0, status: "FAIL", reason: `${refs.problems.length} capture(s) sans l'écran attendu`, evidence: refs.problems }
-        : { id: "REFS", title: "Captures de référence", rep: 0, status: "PASS", reason: `${refs.shots.length} captures, écran vérifié avant chacune` });
+        ? { id: "REFS", title: "Captures de référence", rep: 0, status: "FAIL", reason: `${refs.problems.length} capture(s) sans l'écran attendu`, evidence: refs.problems, ms: Date.now() - refsStarted }
+        : { id: "REFS", title: "Captures de référence", rep: 0, status: "PASS", reason: `${refs.shots.length} captures, écran vérifié avant chacune`, ms: Date.now() - refsStarted });
     }
 
     let scenarios;
@@ -1275,6 +1346,7 @@ async function main() {
     for (const s of scenarios) {
       for (let rep = 0; rep < O.repeat; rep++) {
         say(`▶ ${s.id} ${s.title ?? ""}${O.repeat > 1 ? ` (${rep + 1}/${O.repeat})` : ""}`);
+        const started = Date.now();
         let r = await runScenario(s, 1);
         if (r.status === "FAIL" && !r.blocking) {
           say(`  retry ${s.id}: ${r.reason}`);
@@ -1283,20 +1355,22 @@ async function main() {
           else r = r2;
         }
         say(`  ${r.status} ${r.reason ?? ""}`);
-        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, reason: r.reason, evidence: r.evidence });
+        // `ms` (retry included): the next --shard-ios balances its lanes with it.
+        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, reason: r.reason, evidence: r.evidence, ms: Date.now() - started });
         memorySample(s.id);
       }
     }
-    if (LANE === "explore" || (LANE === "nightly" && !O.only)) {
+    if (LANE === "explore" || (LANE === "nightly" && !O.only) || O.withExplore) {
       extra.explore = {};
       const personas = O.persona ? [O.persona] : ["P3", "P4"];
       for (const p of personas) {
         say(`explore ${p}`);
+        const exploreStarted = Date.now();
         const session = await explore(p);
         extra.explore[p] = session.metrics;
         const row = exploreRow(p, session);
         say(`  ${row.status} ${row.reason}`);
-        results.push({ ...row, rep: 0 });
+        results.push({ ...row, rep: 0, ms: Date.now() - exploreStarted });
       }
     }
     if (O.score) extra.ui = await scoreUI();
@@ -1313,6 +1387,101 @@ async function main() {
   }
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))}`);
   const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED")) || extra.ui?.drops?.length;
+  process.exit(bad ? 1 : 0);
+}
+
+// ── Sharded run (--shard-ios): one build, one lane per simulator, one merged report ─────────
+const shardChildren = [];
+/// Last known durations: the newest runs of this lane first (their lanes' folders too).
+function knownDurations() {
+  const base = path.join(REPO, "design/e2e");
+  const runs = [];
+  let dirs = [];
+  try { dirs = fs.readdirSync(base).filter((d) => d.endsWith(`-${LANE}`) || /-(nightly|quick|only)$/.test(d)).sort().reverse(); } catch { return {}; }
+  // This lane's runs first, then the other lanes (a quick run measured C1 as well as a nightly).
+  dirs = [...dirs.filter((d) => d.endsWith(`-${LANE}`)), ...dirs.filter((d) => !d.endsWith(`-${LANE}`))];
+  const read = (f, json) => { try { const t = fs.readFileSync(f, "utf8"); return json ? JSON.parse(t) : t.split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  for (const d of dirs.slice(0, 12)) {
+    const full = path.join(base, d);
+    if (full === OUT) continue;
+    const lanes = (() => { try { return fs.readdirSync(full).filter((x) => x.startsWith("lane-")).map((x) => path.join(full, x)); } catch { return []; } })();
+    for (const dir of [full, ...lanes]) runs.push({ results: read(path.join(dir, "results.json"), true), journal: read(path.join(dir, "run.jsonl"), false) });
+  }
+  return lastDurations(runs);
+}
+
+function runLane(lane) {
+  // Each lane is this bench, unchanged, on its simulator, its ports and its folder; the parent
+  // built already (--no-build). Its output goes to lane.log and, prefixed, to this terminal.
+  const args = [fileURLToPath(import.meta.url), "--lane", LANE, "--only", lane.ids.join(","), "--port", String(lane.port), "--out", lane.out,
+    "--no-build", ...(lane.index > 0 ? ["--no-mac", "--no-references", "--no-score"] : []),
+    ...(lane.index === 0 && O.noMac ? ["--no-mac"] : []), ...(lane.index === 0 && lane.explore ? ["--with-explore"] : []),
+    ...(O.reuseBuild ? ["--reuse-build"] : []), ...(O.keep ? ["--keep"] : []), ...(O.direct ? ["--direct"] : []),
+    ...(O.pairing && LANE !== "nightly" ? ["--pairing"] : []), ...(O.references && lane.index === 0 && LANE !== "nightly" ? ["--references"] : []),
+    ...(O.score && lane.index === 0 && LANE !== "nightly" ? ["--score"] : []), ...(O.noReferences ? ["--no-references"] : []), ...(O.noScore ? ["--no-score"] : []),
+    ...(O.repeat > 1 ? ["--repeat", String(O.repeat)] : []), ...(O.sleepMaxMs ? ["--sleep-max-ms", String(O.sleepMaxMs)] : []),
+    ...(O.persona ? ["--persona", O.persona] : []), "--seed", String(O.seed)];
+  fs.mkdirSync(lane.out, { recursive: true });
+  const log = fs.openSync(path.join(lane.out, "lane.log"), "a");
+  const child = spawn(process.execPath, args, { cwd: REPO, env: { ...process.env, E2E_SIM: lane.sim, E2E_SHARD: `${lane.index + 1}/${O.shardIos.length}` }, stdio: ["ignore", "pipe", "pipe"] });
+  const tag = `[${lane.sim}]`;
+  for (const stream of [child.stdout, child.stderr]) {
+    let rest = "";
+    stream.on("data", (d) => {
+      fs.writeSync(log, d);
+      const lines = (rest + d).split("\n");
+      rest = lines.pop();
+      for (const l of lines) console.log(tag, l);
+    });
+  }
+  lane.child = child;
+  shardChildren.push(child);
+  return new Promise((ok) => child.on("exit", (code, sig) => { fs.closeSync(log); ok({ code: code ?? (sig ? 128 : 1), sig }); }));
+}
+
+async function sharded() {
+  const sims = O.shardIos;
+  const all = loadScenarios();
+  const scenarios = pickScenarios(all);
+  const explore = LANE === "nightly" && !O.only;
+  const durations = knownDurations();
+  const lane0ExtraMs = (O.references ? durations.REFS ?? 0 : 0) + (explore ? (durations["explore-P3"] ?? 0) + (durations["explore-P4"] ?? 0) : 0);
+  const split = shardScenarios(scenarios, sims.length, { durations, pairing: O.pairing, lane0ExtraMs, a2: all.find((s) => s.id === "A2") });
+  const lanes = sims.map((sim, index) => ({ sim, index, port: lanePort(O.port, index), out: path.join(OUT, `lane-${slug(sim)}`), ids: split[index].ids, estMs: split[index].estMs, explore: explore && index === 0 }));
+  const byCount = split.every((l) => l.estMs == null);
+  for (const l of lanes) say(`lane ${l.sim}: port ${l.port}, ${l.ids.length} scenario(s)${l.estMs != null ? `, about ${(l.estMs / 60000).toFixed(1)} min` : ""}${l.index === 0 && !O.noMac ? ", Mac app" : ""}: ${l.ids.join(" ")}`);
+  if (byCount) say("no earlier durations: lanes split by count");
+  journal({ shards: lanes.map(({ child, ...l }) => l), by_count: byCount });
+  // A lane with nothing to run is not started (its simulator stays off).
+  const live = lanes.filter((l) => l.ids.length || (l.index === 0 && (l.explore || O.references)));
+  const exits = await Promise.all(live.map((l) => runLane(l).then((x) => ({ ...x, lane: l }))));
+  // Merge: every lane's results.json and extra.json, in the run's order.
+  const order = [...new Set(lanes.flatMap((l) => l.ids))].sort((a, b) => (scenarios.findIndex((s) => s.id === a) + 1 || 1e6) - (scenarios.findIndex((s) => s.id === b) + 1 || 1e6));
+  const laneData = live.map((l) => {
+    const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(l.out, f), "utf8")); } catch { return null; } };
+    const exit = exits.find((x) => x.lane === l);
+    let results = read("results.json");
+    if (!Array.isArray(results)) results = [{ id: "SETUP", title: "Banc", status: "BLOCKED", reason: `lane ${l.sim} wrote no results (exit ${exit.code}${exit.sig ? `, ${exit.sig}` : ""}), see ${path.relative(OUT, path.join(l.out, "lane.log"))}` }];
+    return { lane: l.sim, dir: path.relative(OUT, l.out), results, extra: read("extra.json") ?? {}, exit, info: l };
+  });
+  const results = mergeLaneResults(order, laneData, { isFile: (dir, e) => fs.existsSync(path.join(OUT, dir, e)) });
+  for (const r of results) if (r.lane && laneData.length > 1 && r.lane !== sims[0]) r.title = `${r.title ?? ""} [${r.lane}]`.trim();
+  const first = laneData.find((d) => d.info.index === 0)?.extra ?? {};
+  const extra = { explore: first.explore ?? undefined, ui: first.ui ?? undefined, perf: first.perf ?? undefined };
+  if (extra.perf) {
+    // H2 samples of every lane (only lane 0 has both apps, so in practice its own).
+    extra.perf = { ...extra.perf, H2_samples: laneData.flatMap((d) => d.extra.perf?.H2_samples ?? []) };
+    fs.writeFileSync(path.join(OUT, "perf.json"), JSON.stringify(extra.perf, null, 2));
+  }
+  // The UI score of the lane that took the references, where the next run looks for it.
+  const score = laneData.find((d) => d.info.index === 0);
+  if (score && fs.existsSync(path.join(score.info.out, "ui-score.json"))) fs.copyFileSync(path.join(score.info.out, "ui-score.json"), path.join(OUT, "ui-score.json"));
+  buildInfo.push(...(first.buildInfo ?? []).filter((n) => !buildInfo.includes(n)));
+  for (const d of laneData) buildNotes.push(...(d.extra.buildNotes ?? []).filter((n) => !buildNotes.includes(n)));
+  ctx.lanes = laneData.map((d) => ({ sim: d.lane, port: d.info.port, mac: !!d.extra.mac, dir: d.dir, minutes: d.extra.minutes, count: d.results.length, exit: d.exit.code }));
+  writeReport(results, extra);
+  say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))} (${ctx.lanes.map((l) => `${l.sim} ${l.minutes?.toFixed(1) ?? "?"} min`).join(", ")}, total ${((Date.now() - t0) / 60000).toFixed(1)} min)`);
+  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED") || r.id === "SETUP") || extra.ui?.drops?.length;
   process.exit(bad ? 1 : 0);
 }
 

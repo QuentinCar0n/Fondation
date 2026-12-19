@@ -115,7 +115,7 @@ public struct ThreadStatusStrip: View {
         HStack(spacing: 0) {
             Text(title).fontWeight(.semibold).foregroundStyle(titleColor)
             ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                Text(" · " + p).foregroundStyle(.secondary).monospacedDigit()
+                Text(" · " + p).foregroundStyle(Color.primary.opacity(0.75)).monospacedDigit() // .secondary failed contrast (G2)
             }
         }
         .font(.system(size: Self.fontSize))

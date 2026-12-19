@@ -32,6 +32,7 @@ struct MobileHomeContinueCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
                             .font(.subheadline.weight(.semibold)).foregroundStyle(T3M.fg).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true) // whole lines, never cut (G3 audit)
                         status(p)
                     }
                     Spacer(minLength: 4)

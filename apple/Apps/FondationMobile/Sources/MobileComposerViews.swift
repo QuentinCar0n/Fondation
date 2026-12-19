@@ -311,6 +311,12 @@ struct MobileModelPicker: View {
     }
 
     private var selectedProvider: String { providerFilter ?? current?.groupName ?? providers.first ?? "Claude" }
+    /// "<name> · Limited until <time>" while the selected account is limited (same copy as the Mac).
+    private var limitedTitle: String? {
+        models.first { $0.groupName == selectedProvider }.flatMap {
+            ProviderAccountLookup.limitedTitle(selectedProvider, instanceId: $0.instanceId, accounts: ProviderAccountBook.shared.accounts, now: Date())
+        }
+    }
 
     private var filtered: [MobileModelOption] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -407,6 +413,10 @@ struct MobileModelPicker: View {
                     let visible = (query.isEmpty && !showMore) ? Array(all.prefix(head)) : all
                     let favs = favorites
                     let currentId = current?.id
+                    if query.isEmpty && !favoritesOnly && !minimal, let t = limitedTitle {
+                        Text(t).font(.scaled(12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                            .padding(.horizontal, 8).frame(minHeight: 24, alignment: .leading).accessibilityAddTraits(.isHeader)
+                    }
                     if all.isEmpty {
                         Text(favoritesOnly ? "No favorite models" : "No models found.")
                             .font(.scaled(13)).foregroundStyle(T3.fgMuted(scheme))
@@ -1183,7 +1193,8 @@ struct MobileThreadSettingsSheet: View {
                             sectionHeader(key: p, count: rows.count, name: p) {
                                 let first = models.first { $0.groupName == p }
                                 MobileOptionLogo(option: first, fallback: p, size: 18)
-                                Text(p).font(first?.appearance.nameFont(size: 15) ?? .system(size: 15)).foregroundStyle(T3M.muted)
+                                let limited = first.flatMap { ProviderAccountLookup.limitedTitle(p, instanceId: $0.instanceId, accounts: ProviderAccountBook.shared.accounts, now: Date()) }
+                                Text(limited ?? p).font(first?.appearance.nameFont(size: 15) ?? .system(size: 15)).foregroundStyle(T3M.muted)
                             }
                         }
                     }

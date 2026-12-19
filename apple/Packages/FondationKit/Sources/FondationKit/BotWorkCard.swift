@@ -20,12 +20,10 @@ public struct BotWorkCard: View {
         self.now = now
     }
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     public var body: some View {
         let chart = BotWorkChartData.of(digest, now: now)
         DataCard(title: "Work done", symbol: "checkmark.circle.fill", hue: .green,
-                 timestamp: typeSize.isAccessibilitySize ? nil : chart?.span) {
+                 timestamp: chart?.span) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .bottom, spacing: 12) {
                     Text(sentence)

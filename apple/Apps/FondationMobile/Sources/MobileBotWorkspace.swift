@@ -274,7 +274,8 @@ private struct MobileBotWorkspaceContent: View {
     }
 }
 
-/// "Session" / "Virtual machine", full width; the second segment can be off on its own.
+/// "Session" / "Virtual machine", full width; the second segment can be off on its own. The shared
+/// solid control of the bot page (`BotSegmentedTabs`), with its disabled segment.
 struct MobileBotWorkspaceSegments: View {
     let inVM: Bool
     let vmEnabled: Bool
@@ -282,31 +283,13 @@ struct MobileBotWorkspaceSegments: View {
     let onPick: (Bool) -> Void
 
     var body: some View {
-        HStack(spacing: 3) {
-            segment("Session", selected: !inVM, enabled: true) { onPick(false) }
-            segment("Virtual machine", selected: inVM, enabled: vmEnabled) { onPick(true) }
-        }
-        .padding(3)
-        .background(Capsule().fill(T3M.fg.opacity(0.07)))
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .disabled(busy)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Works in")
-    }
-
-    private func segment(_ title: String, selected: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: { if !selected { action() } }) {
-            Text(title)
-                .font(.scaled(14, weight: .semibold))
-                .foregroundStyle(selected ? T3M.fg : T3M.muted)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Capsule().fill(selected ? T3M.fg.opacity(0.14) : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        BotSegmentedTabs([BotSegment(id: false, title: "Session"),
+                          BotSegment(id: true, title: "Virtual machine", enabled: vmEnabled)],
+                         selection: inVM) { vm in if vm != inVM { onPick(vm) } }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .disabled(busy)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Works in")
     }
 }
 

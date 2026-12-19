@@ -58,6 +58,13 @@ public struct DataCard<Content: View>: View {
     }
 }
 
+/// When a card header stacks its timestamp under the title, tested.
+public enum DataCardHeaderLayout {
+    /// Accessibility sizes always stack (and the title wraps); smaller sizes stack only when the
+    /// title and the timestamp do not fit on one line.
+    public static func alwaysStacks(_ size: DynamicTypeSize) -> Bool { size.isAccessibilitySize }
+}
+
 /// The header row of a card (also usable alone above custom content).
 public struct DataCardHeader: View {
     let title: String?
@@ -77,34 +84,55 @@ public struct DataCardHeader: View {
     }
 
     public var body: some View {
-        // Accessibility sizes: the title wraps instead of truncating and the timestamp moves under it.
-        let large = typeSize.isAccessibilitySize
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(DataType.cardTitle)
-                        .foregroundStyle(hue.ink(scheme))
-                        .accessibilityHidden(true)
-                }
-                if let title {
-                    Text(title)
-                        .font(DataType.cardTitle)
-                        .foregroundStyle(hue.ink(scheme))
-                        .lineLimit(large ? 3 : 1)
-                        .fixedSize(horizontal: false, vertical: large)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                Spacer(minLength: 8)
-                if let timestamp, !large { stamp(timestamp) }
-                if chevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(.footnote, weight: .semibold))
-                        .foregroundStyle(DataSurface.tertiary(scheme))
-                        .accessibilityHidden(true)
-                }
+        // Accessibility sizes: the title wraps and the timestamp moves under it. Below them the
+        // timestamp stays on the title's line while both fit whole; when they do not (large text,
+        // a long title), it moves under the title, which wraps instead of truncating.
+        if DataCardHeaderLayout.alwaysStacks(typeSize) {
+            stacked
+        } else if timestamp != nil {
+            ViewThatFits(in: .horizontal) {
+                row(timestamp: timestamp, fixed: true)
+                stacked
             }
-            if let timestamp, large { stamp(timestamp) }
+        } else {
+            row(timestamp: nil, fixed: false)
+        }
+    }
+
+    /// Icon, title, then the trailing timestamp and chevron. `fixed`: the title takes its whole
+    /// width (ViewThatFits then knows when the line does not fit).
+    private func row(timestamp: String?, fixed: Bool, wraps: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(DataType.cardTitle)
+                    .foregroundStyle(hue.ink(scheme))
+                    .accessibilityHidden(true)
+            }
+            if let title {
+                Text(title)
+                    .font(DataType.cardTitle)
+                    .foregroundStyle(hue.ink(scheme))
+                    .lineLimit(wraps ? 3 : 1)
+                    .fixedSize(horizontal: fixed, vertical: wraps)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 8)
+            if let timestamp { stamp(timestamp) }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(DataSurface.tertiary(scheme))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// The timestamp under the title, which wraps instead of truncating.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            row(timestamp: nil, fixed: false, wraps: true)
+            if let timestamp { stamp(timestamp) }
         }
     }
 

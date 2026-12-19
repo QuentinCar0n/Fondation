@@ -1,0 +1,59 @@
+id: G6
+title: Composer with four resting controls (+, model, mic, send), the + menu, and the chats More menu
+persona: P6
+lane: [nightly]
+devices: [ios, mac]
+# UI reference audit 2026-12-19, items 1 and 7. Permissions, the thread's devices and browser tabs, and
+# compaction live behind + (the + control carries the fd.composer.mode marker). Archived and Bots live in
+# the chats More menu on iPhone. Shots at the default text size and at AX5, in light and dark.
+# The launch argument sets Color scheme to System, so the simulator's appearance applies (see G2).
+steps:
+  - simulator: { appearance: "light" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.mode", timeout_ms: 15000 }
+  - ios: { screenshot: "G6-composer-light" }
+  - ios: { tap: "fd.composer.mode" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-plus-menu-light" }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.mode", timeout_ms: 15000 }
+  - ios: { screenshot: "G6-composer-dark" }
+  - ios: { tap: "fd.composer.mode" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-plus-menu-dark" }
+  # AX5: the four controls fit on one row, send is not clipped (was ios-G1-AX5, 2026-12-18).
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.mode", timeout_ms: 15000 }
+  - ios: { screenshot: "G6-composer-AX5-dark" }
+  - simulator: { appearance: "light" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-composer-AX5-light" }
+  - ios: { tap: "fd.composer.mode" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-plus-menu-AX5-light" }
+  # A risky mode stays visible as one quiet line above the control row.
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "G6 full access", mode: "full_access" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.mode", timeout_ms: 15000 }
+  - ios: { screenshot: "G6-full-access-note" }
+  # Chats list: no Archived chip, no empty Bots row; both in More.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
+  - ios: { screenshot: "G6-chats-light" }
+  - ios: { tap: "fd.chats.more" }
+  - sleep: 1000
+  - ios: { screenshot: "G6-chats-more-light" }
+  # Mac: the + panel holds Permissions and compaction; the row keeps +, model, mic and send.
+  - mac: { launch: true }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { screenshot: "G6-mac-composer" }
+  - mac: { press: "fd.composer.mode" }
+  - sleep: 800
+  - mac: { screenshot: "G6-mac-plus-panel" }
+teardown:
+  - simulator: { content_size: "large" }
+  - simulator: { appearance: "light" }

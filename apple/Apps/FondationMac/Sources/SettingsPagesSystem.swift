@@ -230,9 +230,10 @@ struct WorktreesSettingsPage: View {
         // Politique gérée : « <org>'s policy does not allow project worktree layout commands. »
         ManagedPolicyNote("worktreeLayoutCommands", base: store.baseURL).padding(.horizontal, 16)
         SSection("Creation") {
-            SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository.") {
+            SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository. Applies to all projects.") {
                 STextField(placeholder: "Default", text: $location, width: 176)
                     .accessibilityLabel("Worktree location")
+                    .onChange(of: location) { _, v in sendToDaemon(MacWorktreePrefs.location, v) }
                     .overlay(alignment: .trailing) { SResetIcon(!location.isEmpty, label: "Reset worktree location to default") { location = "" }.padding(.trailing, 4) }
                     .contextMenu {
                         Button("Choose Folder…") {
@@ -244,11 +245,15 @@ struct WorktreesSettingsPage: View {
                         }
                     }
             }
-            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             SRow("Start from remote", "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.") {
                 SSwitch(isOn: $fromRemote, label: "Start new worktrees from remote by default")
+                    .onChange(of: fromRemote) { _, v in sendToDaemon(MacWorktreePrefs.fromRemote, v) }
             }
-            .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
+            .titleExtra {
+                SInheritance(store: store, scopeProject: scopeProject, names: [MacWorktreePrefs.fromRemote.name]) {
+                    Task { await loadDaemonValues() }
+                }
+            }
             SAdvanced {
                 SRow("Submodules", "How new worktrees populate git submodules. Projects and their t3.json can override it.") {
                     SPicker(value: $submodules, options: [("recursive", "Recursive"), ("top-level", "Top level only"), ("none", "Skip")], width: 160, label: "Submodules")
@@ -271,23 +276,34 @@ struct WorktreesSettingsPage: View {
                 }
             }
         }
+        // Location, start from remote and branch prefix are read by the daemon when it creates a
+        // worktree (MacWorktreePrefs in MacSettingsSync.swift).
+        .task(id: scopeProject) { await loadDaemonValues() }
         SSection("Branches") {
             SRow("Worktree branch naming", "Choose how new worktree branches are named from your first message.") {
                 SPicker(value: Binding(get: { naming == "generated" ? "semantic" : naming }, set: { naming = $0 }),
                         options: [("static", "Static prefix"), ("semantic", "Semantic prefix"), ("custom", "Custom instructions")], width: 176, label: "Worktree branch naming")
             }
+            .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
             if naming == "custom" {
                 SStackRow("Branch naming instructions", "Appended to the naming prompt. The model returns the complete branch name; no prefix or suffix is added.") {
                     STextArea(placeholder: "Use julius/ followed by the issue ID and a short description.", text: $branchInstructions, height: 88, label: "Branch naming instructions")
                 }
-            } else {
-                SRow("Branch prefix", "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
-                    STextField(placeholder: "No prefix", text: $prefix, width: 176).accessibilityLabel("Branch prefix")
+                .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
+            }
+            SRow("Branch prefix", "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
+                STextField(placeholder: "No prefix", text: $prefix, width: 176).accessibilityLabel("Branch prefix")
+                    .onChange(of: prefix) { _, v in sendToDaemon(MacWorktreePrefs.branchPrefix, v) }
+            }
+            .titleExtra {
+                HStack(spacing: 2) {
+                    SResetIcon(prefix != "fondation/", label: "Reset branch prefix to default") { prefix = "fondation/" }
+                    SInheritance(store: store, scopeProject: scopeProject, names: [MacWorktreePrefs.branchPrefix.name]) {
+                        Task { await loadDaemonValues() }
+                    }
                 }
-                .titleExtra { SResetIcon(prefix != "fondation/", label: "Reset branch prefix to default") { prefix = "fondation/" } }
             }
         }
-        .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
         SSection("Cleanup") {
             if !scopeProject.isEmpty {
                 SRow("Automatic worktree cleanup", cleanupMode == "off" ? "Keep this project's worktrees until you delete them manually." : cleanupMode == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.") {
@@ -341,6 +357,28 @@ struct WorktreesSettingsPage: View {
     }
 
     @State private var loadingSubmodules = false
+    @State private var loadingDaemonValues = false
+
+    /// A change made by the user goes to the daemon KV; a value loaded from it does not go back.
+    private func sendToDaemon<T: Encodable>(_ e: MacWorktreePrefs.Entry, _ v: T) {
+        guard !loadingDaemonValues else { return }
+        MacWorktreePrefs.write(store, e, project: scopeProject, v)
+    }
+
+    /// Shows the daemon's values for the scope (project override, else environment, else default).
+    private func loadDaemonValues() async {
+        await MacWorktreePrefs.sendEarlierValues(store)
+        let p = scopeProject
+        let loc = await MacWorktreePrefs.load(store, MacWorktreePrefs.location, project: p, fallback: "")
+        let remote = await MacWorktreePrefs.load(store, MacWorktreePrefs.fromRemote, project: p, fallback: true)
+        let pre = await MacWorktreePrefs.load(store, MacWorktreePrefs.branchPrefix, project: p, fallback: "fondation/")
+        guard p == scopeProject else { return }
+        loadingDaemonValues = true
+        if let loc, loc != location { location = loc }
+        if let remote, remote != fromRemote { fromRemote = remote }
+        if let pre, pre != prefix { prefix = pre }
+        DispatchQueue.main.async { loadingDaemonValues = false }
+    }
 
     /// Valeur effective pour la portée : surcharge du projet, sinon environnement, sinon t3.json, sinon récursif.
     private func loadSubmodules() async {

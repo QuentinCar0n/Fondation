@@ -189,3 +189,118 @@ impl FondationRuntime {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::Arc;
+
+    use fondation_auth::{AssetStore, HostIdentity};
+    use fondation_orchestrator::decide;
+    use fondation_protocol::{OrchestrationCommand, OutboxEffect};
+    use fondation_providers::ProviderRegistry;
+    use fondation_store::FondationStore;
+    use serde_json::json;
+
+    use crate::FondationRuntime;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.email=t@t", "-c", "user.name=t"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    }
+
+    /// The KV rows the Mac and iOS Worktrees pages write ("Worktree location", "Branch prefix"
+    /// with a project override) decide where the `EnsureWorktree` effect puts the worktree and
+    /// which branch it starts on.
+    #[tokio::test]
+    async fn ensure_worktree_follows_location_and_branch_prefix_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let id = HostIdentity::load_or_create(&data.join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&data.join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(data.join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+
+        let location = tmp.path().join("elsewhere");
+        let kv = |k: &str, v: serde_json::Value| rt.store.put_kv(k, &v, 1).unwrap();
+        kv(
+            "settings.worktreeLocation",
+            json!(location.display().to_string()),
+        );
+        kv("settings.branchNamePrefix", json!("env/"));
+        kv("settings.project.pw.branchNamePrefix", json!("fd"));
+        kv("settings.worktreeFromRemote", json!(false));
+        assert_eq!(rt.worktrees_root(), location);
+
+        let mut n = 0;
+        let mut commit = |command: OrchestrationCommand| {
+            n += 1;
+            let st = rt.store.load_orchestrator_state().unwrap();
+            let d = decide(&st, command, 100).unwrap();
+            rt.store.commit_decision(&format!("k{n}"), &d, 100).unwrap();
+            d
+        };
+        commit(OrchestrationCommand::CreateProject {
+            project_id: "pw".into(),
+            name: "repo".into(),
+            root_path: root.display().to_string(),
+        });
+        let d = commit(OrchestrationCommand::CreateThread {
+            thread_id: "thr_set00".into(),
+            project_id: "pw".into(),
+            title: "settings".into(),
+            provider_instance_id: "replay".into(),
+            model_id: None,
+            runtime_mode: fondation_protocol::RuntimeMode::Auto,
+            interaction_mode: fondation_protocol::InteractionMode::Default,
+            use_worktree: true,
+            base_branch: Some("main".into()),
+            parent_thread_id: None,
+            link_origin: None,
+            is_side_chat: false,
+        });
+        let effect = d
+            .effects
+            .into_iter()
+            .find(|e| matches!(e, OutboxEffect::EnsureWorktree { .. }))
+            .unwrap();
+        Arc::clone(&rt).execute_effect(effect).await;
+
+        let ws = crate::worktree_repositories::thread_workspace(&location, &root, "thr_set00");
+        assert!(ws.starts_with(&location), "{}", ws.display());
+        assert_eq!(
+            git(&ws, &["rev-parse", "--abbrev-ref", "HEAD"]),
+            "fd/thr_set0"
+        );
+        assert!(!rt.default_worktrees_root().join("repo").exists());
+        let st = rt.store.load_orchestrator_state().unwrap();
+        let t = st.threads.get("thr_set00").unwrap();
+        assert_eq!(t.branch.as_deref(), Some("fd/thr_set0"));
+        assert_eq!(
+            t.worktree_path.as_deref(),
+            Some(ws.display().to_string().as_str())
+        );
+
+        // Without the project override the environment prefix applies.
+        rt.store
+            .delete_kv("settings.project.pw.branchNamePrefix")
+            .unwrap();
+        assert_eq!(
+            super::settings::initial_branch(&rt.store, Some("pw"), "thr_next0"),
+            "env/thr_next"
+        );
+    }
+}

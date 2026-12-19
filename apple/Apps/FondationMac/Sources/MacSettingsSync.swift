@@ -215,3 +215,74 @@ enum MacServerSettings {
         if ok && !p.isEmpty { save(store, s) }
     }
 }
+
+/// Worktrees page rows the daemon reads when it creates a worktree
+/// (crates/fondation-remote/src/worktree_repositories/settings.rs). The Mac keeps the shown value
+/// in its `Pref` key and sends it to the KV row `settings.<name>`, or `settings.project.<id>.<name>`
+/// for a project override. "Worktree location" has no project override in the daemon: it always
+/// goes to the environment row.
+@MainActor
+enum MacWorktreePrefs {
+    struct Entry {
+        /// Local `Pref` key that holds the shown value.
+        let pref: String
+        /// Daemon setting name (`settings.<name>`).
+        let name: String
+        let perProject: Bool
+    }
+
+    static let location = Entry(pref: Pref.worktreeLocation, name: "worktreeLocation", perProject: false)
+    static let fromRemote = Entry(pref: Pref.worktreeFromRemote, name: "worktreeFromRemote", perProject: true)
+    static let branchPrefix = Entry(pref: Pref.worktreeBranchPrefix, name: "branchNamePrefix", perProject: true)
+    static let all = [location, fromRemote, branchPrefix]
+
+    private static let sentKey = "fondation.mac.worktreePrefsSent"
+
+    static func key(_ e: Entry, project: String) -> String {
+        e.perProject && !project.isEmpty ? ProjectOverrideIndex.key(e.name, project) : "settings.\(e.name)"
+    }
+
+    static func write<T: Encodable>(_ store: FondationStoreViewModel, _ e: Entry, project: String, _ value: T) {
+        if e.perProject { ProjectOverrideIndex.shared.noteWrite([e.name], project) }
+        MacKV.write(store, key(e, project: project), value)
+    }
+
+    /// Value for the scope: the project's override, else the environment's, else `fallback`.
+    /// `nil` when the daemon could not be read (the page keeps what it shows).
+    static func load<T: Codable>(_ store: FondationStoreViewModel, _ e: Entry, project: String, fallback: T) async -> T? {
+        if e.perProject, !project.isEmpty {
+            switch await MacKV.read(store, ProjectOverrideIndex.key(e.name, project), as: T.self) {
+            case .some(.some(let v)): return v
+            case .some(.none): break
+            case .none: return nil
+            }
+        }
+        switch await MacKV.read(store, "settings.\(e.name)", as: T.self) {
+        case .some(.some(let v)): return v
+        case .some(.none): return fallback
+        case .none: return nil
+        }
+    }
+
+    /// Values chosen on this Mac while the daemon did not read them yet: sent once to the
+    /// environment rows the daemon does not have, so the page does not reset them to the default.
+    static func sendEarlierValues(_ store: FondationStoreViewModel) async {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: sentKey) else { return }
+        var done = true
+        for e in all {
+            guard let local = defaults.object(forKey: e.pref) else { continue }
+            switch await MacKV.read(store, "settings.\(e.name)") {
+            case .absent:
+                if let s = local as? String {
+                    MacKV.write(store, "settings.\(e.name)", s)
+                } else if let b = local as? Bool {
+                    MacKV.write(store, "settings.\(e.name)", b)
+                }
+            case .value: break
+            case .failed: done = false
+            }
+        }
+        if done { defaults.set(true, forKey: sentKey) }
+    }
+}

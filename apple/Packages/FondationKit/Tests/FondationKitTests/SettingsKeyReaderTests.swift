@@ -60,11 +60,8 @@ struct SettingsKeyReaderTests {
         "commitWriting": "commit text generation does not read it",
         "commitInstructions": "commit text generation does not read it",
         "followPRTemplates": "pull request text generation does not read it",
-        "worktreeLocation": "the daemon uses its own worktree folder",
-        "worktreeFromRemote": "the daemon does not read it",
-        "worktreeBranchNaming": "the daemon does not read it",
-        "worktreeBranchPrefix": "the daemon does not read it",
-        "worktreeBranchInstructions": "the daemon does not read it",
+        "worktreeBranchNaming": "the daemon names branches with the prefix and the thread id",
+        "worktreeBranchInstructions": "the daemon names branches with the prefix and the thread id",
         "worktreeDeleteWithThreads": "the daemon does not read it",
         "worktreeDeleteMerged": "the daemon does not read it",
         "worktreeKeepDirty": "the daemon does not read it",
@@ -175,6 +172,27 @@ struct SettingsKeyReaderTests {
         }
         for name in Set(Self.settingsOnly.keys).union(Self.hidden.keys) {
             #expect(names.contains(name), "\(name) is listed but is no longer a Pref key")
+        }
+    }
+
+    /// The Worktrees rows the daemon reads (`worktree_repositories/settings.rs`) have a reader that
+    /// sends them to the daemon KV under the names the daemon reads.
+    @Test func worktreeSettingsReachTheDaemon() throws {
+        let rust = try String(contentsOf: Self.appleRoot.deletingLastPathComponent()
+            .appendingPathComponent("crates/fondation-remote/src/worktree_repositories/settings.rs"), encoding: .utf8)
+        let sync = try String(contentsOf: Self.appleRoot.appendingPathComponent("Apps/FondationMac/Sources/MacSettingsSync.swift"), encoding: .utf8)
+        let texts = try Self.readerTexts()
+        let helpers = try Self.helpers()
+        let keys = try Self.keys()
+        for (constant, pref) in [("LOCATION", "worktreeLocation"), ("FROM_REMOTE", "worktreeFromRemote"), ("PREFIX", "worktreeBranchPrefix")] {
+            let rx = try NSRegularExpression(pattern: #"pub const \#(constant): &str = "(\w+)";"#)
+            let ns = rust as NSString
+            let m = try #require(rx.firstMatch(in: rust, range: NSRange(location: 0, length: ns.length)), "settings.rs lost \(constant)")
+            let daemonName = ns.substring(with: m.range(at: 1))
+            #expect(sync.contains("Entry(pref: Pref.\(pref), name: \"\(daemonName)\""), "Pref.\(pref) is not sent to the daemon setting \(daemonName)")
+            let key = try #require(keys.first { $0.name == pref })
+            #expect(Self.hasReader(key, texts: texts, helpers: helpers), "Pref.\(pref) has no reader")
+            #expect(Self.hidden[pref] == nil && Self.settingsOnly[pref] == nil, "Pref.\(pref) is still listed as unread")
         }
     }
 }

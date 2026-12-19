@@ -43,6 +43,12 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.pair.manualSubmit` | iOS pairing screen: connect button for the manual URI | |
 | `fd.pair.error` | iOS pairing screen: error message | |
 | `fd.thread.menu` | Thread actions menu button (rename, pin, archive...) | |
+| `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |
+| `fd.whatsnew.title` / `.highlight` | Its title, its highlight card | |
+| `fd.whatsnew.section.<kind>` | Section header; `<kind>` = `new`, `improved`, `fixed` | |
+| `fd.whatsnew.item` | Every release-note row (repeated) | |
+| `fd.whatsnew.continue` / `.close` | Continue button, round close button | |
+| `fd.whatsnew.reopen` | Settings > About: "What's New in <version>" (reopens the sheet) | |
 
 Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; that is how B3
 checks "one user message" in the UI.

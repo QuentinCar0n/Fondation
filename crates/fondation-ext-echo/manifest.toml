@@ -1,0 +1,21 @@
+id = "dev.fondation.echo"
+name = "Echo"
+version = "0.1.0"
+summary = "Test extension: renders a text and counts pings."
+publisher = "Fondation"
+min_core = ">=0.1"
+tier = "declarative"
+default_enabled = true
+
+[resources]
+max_memory_mb = 50
+idle_shutdown_s = 60
+
+[daemon]
+command = "fondation-ext-echo"
+activation = ["on_ui_open:echo"]
+
+[[contributes.surface]]
+id = "echo"
+title = "Echo"
+platforms = ["macos", "ios", "ipados"]

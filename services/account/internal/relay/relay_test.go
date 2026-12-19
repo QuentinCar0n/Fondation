@@ -83,9 +83,20 @@ func TestSlowDeviceNeverStallsTheHost(t *testing.T) {
 	defer fast.Close()
 	chFast := openChannel(t, host)
 
-	payload := bytes.Repeat([]byte{7}, 60*1024)
+	// The slow device is dropped after deviceQueue frames (plus what the kernel buffers), so
+	// the test needs many frames, not big ones. Every byte also counts against the host
+	// socket's own budget (hostBurst): going over it closes the host for rate limiting, which
+	// is a different rule than the one tested here. Keep the whole run well under it.
+	const (
+		want      = 400
+		maxFrames = 2400
+		frameSize = 16 * 1024
+	)
+	if total := maxFrames * (16 + frameSize); total > hostBurst/2 {
+		t.Fatalf("the test would send %d bytes, past half the host budget (%d)", total, hostBurst)
+	}
+	payload := bytes.Repeat([]byte{7}, frameSize)
 	got := make(chan int, 1)
-	const want = 400
 	go func() {
 		n := 0
 		_ = fast.SetReadDeadline(time.Now().Add(20 * time.Second))
@@ -102,14 +113,19 @@ func TestSlowDeviceNeverStallsTheHost(t *testing.T) {
 	}()
 	start := time.Now()
 	sentFast := 0
-	for i := 0; i < 2400 && sentFast < want; i++ {
+	sentSlow, droppedAt := 0, -1
+	for i := 0; i < maxFrames && sentFast < want; i++ {
 		_ = host.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if err := host.WriteMessage(websocket.BinaryMessage, append(append([]byte{}, chSlow...), payload...)); err != nil {
-			t.Fatalf("host write blocked or failed: %v", err)
+			t.Fatalf("host write blocked or failed: %v (stats %+v)", err, h.Stats())
+		}
+		sentSlow++
+		if droppedAt < 0 && h.Metrics.SlowDeviceDrops.Load() > 0 {
+			droppedAt = sentSlow
 		}
 		if i%5 == 0 {
 			if err := host.WriteMessage(websocket.BinaryMessage, append(append([]byte{}, chFast...), payload...)); err != nil {
-				t.Fatal(err)
+				t.Fatalf("host write failed: %v (stats %+v)", err, h.Stats())
 			}
 			sentFast++
 		}
@@ -117,7 +133,10 @@ func TestSlowDeviceNeverStallsTheHost(t *testing.T) {
 	n := <-got
 	elapsed := time.Since(start)
 	st := h.Stats()
-	t.Logf("RELAY_SLOW_CONSUMER fast_frames=%d/%d elapsed_ms=%d slow_drops=%d", n, want, elapsed.Milliseconds(), st.SlowDeviceDrops)
+	t.Logf("RELAY_SLOW_CONSUMER fast_frames=%d/%d slow_frames=%d dropped_at=%d elapsed_ms=%d slow_drops=%d", n, want, sentSlow, droppedAt, elapsed.Milliseconds(), st.SlowDeviceDrops)
+	if st.RateLimited != 0 {
+		t.Fatalf("the host socket was rate limited: %+v", st)
+	}
 	if n != want {
 		t.Fatalf("fast device got %d/%d frames", n, want)
 	}

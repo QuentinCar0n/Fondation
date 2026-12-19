@@ -21,7 +21,7 @@ use super::hub::{Desktop, DesktopConfig, HelperLauncher};
 use super::protocol::*;
 use super::settings::{self, AllowedDevice, Settings, SettingsPatch};
 use super::*;
-use crate::sim_stream::Packet;
+use fondation_stream::Packet;
 
 const TOKEN: &str = "0123456789abcdef";
 const WAIT: Duration = Duration::from_secs(3);

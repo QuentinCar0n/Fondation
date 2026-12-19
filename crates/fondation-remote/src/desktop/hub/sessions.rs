@@ -4,13 +4,13 @@
 
 use std::time::Instant;
 
-use jumpspace_policy::stream::KeyframeDecision;
+use fondation_stream::KeyframeDecision;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::*;
 use crate::desktop::settings::AllowedDevice;
-use crate::sim_stream::{Want, combine_wants};
+use fondation_stream::{Want, combine_wants};
 
 /// Where the answer to an approval request came from (logs; the helper is not told about its
 /// own answers).

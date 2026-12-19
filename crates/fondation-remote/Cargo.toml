@@ -21,8 +21,8 @@ fondation-providers = { path = "../fondation-providers" }
 fondation-mcp = { path = "../fondation-mcp" }
 fondation-browser = { path = "../fondation-browser" }
 fondation-update = { path = "../fondation-update" }
-# Jumpspace's pure encoder rules (bitrate split, keyframe coalescing): vendor/jumpspace-policy/JUMPSPACE_SYNC.md.
-jumpspace-policy = { path = "../../vendor/jumpspace-policy" }
+# Video packets and Jumpspace's encoder rules, shared by sim_stream.rs and desktop/.
+fondation-stream = { path = "../fondation-stream" }
 axum = { workspace = true, features = ["multipart"] }
 tempfile.workspace = true
 tower-http.workspace = true

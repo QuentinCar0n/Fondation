@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::local_guard::RequestAuth;
-use crate::sim_stream::{Packet, STALE, Want};
+use fondation_stream::{Packet, STALE, Want};
 
 /// Longest `text` command forwarded, in characters (longer text is cut).
 pub const MAX_TEXT_CHARS: usize = 1024;

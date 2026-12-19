@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
-use jumpspace_policy::stream::KeyframePolicy;
+use fondation_stream::KeyframePolicy;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -35,7 +35,7 @@ use tokio::task::AbortHandle;
 
 use super::protocol::Via;
 use super::settings::{self, Settings, SettingsPatch};
-use crate::sim_stream::{Packet, Want, split_packets};
+use fondation_stream::{Packet, Want, split_packets};
 
 mod sessions;
 #[cfg(test)]

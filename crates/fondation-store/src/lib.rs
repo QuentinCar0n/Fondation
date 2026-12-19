@@ -3,6 +3,7 @@ pub mod ext_schema;
 pub mod migrations;
 pub mod queue_ops;
 mod read_pool;
+mod search_rebuild;
 mod state_cache;
 mod state_index;
 pub mod thread_archive;
@@ -516,7 +517,13 @@ fn truncate_items_tx(
 }
 
 impl FondationStore {
+    /// Opens the store. A missing or rebuilt search index is filled from SQLite before this
+    /// returns; the daemon uses [`FondationStore::open_deferring_search`] instead.
     pub fn open(data_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_with(data_dir, true)
+    }
+
+    fn open_with(data_dir: &Path, reindex_now: bool) -> Result<Self, StoreError> {
         fs::create_dir_all(data_dir)?;
         let db_path = data_dir.join("state.sqlite");
         let mut conn = Connection::open(&db_path)?;
@@ -555,7 +562,7 @@ impl FondationStore {
             state_cache: Mutex::new(None),
             commit_listeners: parking_lot::RwLock::new(Vec::new()),
         };
-        if rebuilt {
+        if rebuilt && reindex_now {
             store.reindex_all_search()?;
         }
         Ok(store)

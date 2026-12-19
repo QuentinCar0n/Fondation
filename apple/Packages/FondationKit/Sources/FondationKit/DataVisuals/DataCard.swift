@@ -66,6 +66,7 @@ public struct DataCardHeader: View {
     let timestamp: String?
     let chevron: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(title: String?, symbol: String? = nil, hue: DataHue = .graphite, timestamp: String? = nil, chevron: Bool = false) {
         self.title = title
@@ -76,34 +77,42 @@ public struct DataCardHeader: View {
     }
 
     public var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(DataType.cardTitle)
-                    .foregroundStyle(hue.ink(scheme))
-                    .accessibilityHidden(true)
+        // Accessibility sizes: the title wraps instead of truncating and the timestamp moves under it.
+        let large = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(DataType.cardTitle)
+                        .foregroundStyle(hue.ink(scheme))
+                        .accessibilityHidden(true)
+                }
+                if let title {
+                    Text(title)
+                        .font(DataType.cardTitle)
+                        .foregroundStyle(hue.ink(scheme))
+                        .lineLimit(large ? 3 : 1)
+                        .fixedSize(horizontal: false, vertical: large)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Spacer(minLength: 8)
+                if let timestamp, !large { stamp(timestamp) }
+                if chevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(DataSurface.tertiary(scheme))
+                        .accessibilityHidden(true)
+                }
             }
-            if let title {
-                Text(title)
-                    .font(DataType.cardTitle)
-                    .foregroundStyle(hue.ink(scheme))
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Spacer(minLength: 8)
-            if let timestamp {
-                Text(timestamp)
-                    .font(DataType.caption)
-                    .foregroundStyle(DataSurface.secondary(scheme))
-                    .lineLimit(1)
-            }
-            if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(.footnote, weight: .semibold))
-                    .foregroundStyle(DataSurface.tertiary(scheme))
-                    .accessibilityHidden(true)
-            }
+            if let timestamp, large { stamp(timestamp) }
         }
+    }
+
+    private func stamp(_ text: String) -> some View {
+        Text(text)
+            .font(DataType.caption)
+            .foregroundStyle(DataSurface.secondary(scheme))
+            .lineLimit(1)
     }
 }
 

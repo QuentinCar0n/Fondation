@@ -78,6 +78,7 @@ struct HighlightBars: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dataStill) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let shown = DataAppear.shown(appear, reduceMotion: reduceMotion, still: still)
@@ -93,7 +94,10 @@ struct HighlightBars: View {
 
     private func bar(_ label: String, _ value: String, _ fraction: Double, _ fill: Color, strong: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // Accessibility sizes: the label goes under the value so "7 h 28 min" never splits.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                                                      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+            layout {
                 Text(value).font(DataType.smallNumber)
                     .foregroundStyle(strong ? hue.ink(scheme) : DataSurface.primary(scheme))
                 Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))

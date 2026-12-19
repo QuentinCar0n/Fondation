@@ -123,6 +123,7 @@ public struct DeviceSurfaceView: View {
         .task {
             await store.refreshDevices()
             applyDebug()
+            Task { await store.refreshDeviceHosts() } // SSH hosts can take seconds: off the polling loop
             toolchain = await store.deviceToolchain()
             // Suit le dernier `device_open` d'un agent (T3 montre l'appareil dans le panneau).
             var seen = await store.deviceFocus()?.at ?? 0
@@ -132,6 +133,7 @@ public struct DeviceSurfaceView: View {
                 tick += 1
                 // The list follows simulators started or stopped elsewhere (Xcode, an agent, simctl).
                 if tick.isMultiple(of: 3) && store.openDeviceId == nil { await store.refreshDevices() }
+                if tick.isMultiple(of: 15) && store.openDeviceId == nil { Task { await store.refreshDeviceHosts() } }
                 if let f = await store.deviceFocus(), f.at > seen {
                     seen = f.at
                     await store.refreshDevices()
@@ -277,9 +279,13 @@ public struct DeviceSurfaceView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("fd.panel.device.list")
                 }
+                // Hosts of Settings > Devices (SSH, Simlock, Expo), grouped by host (DeviceHosts.swift).
+                DeviceHostSections(hosts: store.deviceHosts) { Task { await store.refreshDeviceHosts(force: true) } }
                 if store.deviceDiscoveryDone || !store.devices.isEmpty {
                 HStack(spacing: 8) {
-                    DevOutlineButton(title: "Refresh devices") { Task { await store.refreshDevices() } }
+                    DevOutlineButton(title: "Refresh devices") {
+                        Task { await store.refreshDevices(); await store.refreshDeviceHosts(force: true) }
+                    }
                         .accessibilityIdentifier("fd.panel.device.refresh")
                     DevOutlineButton(title: "Set up devices", ghost: true) { showSetup = true }
                     if !running.isEmpty {
@@ -473,6 +479,13 @@ private struct DeviceOpenView: View {
     }
 
     private var videoLive: Bool { video?.state == .live }
+    /// The device turned: the panel's Rotate went through, or the picture is wider than tall
+    /// (a simulator's video keeps the framebuffer's portrait axes). Said in the screen's label.
+    private var landscape: Bool {
+        let size = videoLive ? video?.videoSize : frame?.size
+        guard let size, size.height > 0 else { return rotated }
+        return rotated || size.width > size.height
+    }
     private var hasPicture: Bool { frame != nil || videoLive }
 
     /// Vidéo d'abord (simulateurs iOS) ; tant qu'elle n'est pas en direct, les frames JPEG
@@ -506,9 +519,9 @@ private struct DeviceOpenView: View {
         }
     }
 
-    private func input(_ body: [String: Any]) {
+    private func input(_ body: [String: Any], done: (@MainActor () -> Void)? = nil) {
         Task {
-            if let e = await store.deviceInput(device.id, body) { actionError = e } else { actionError = nil }
+            if let e = await store.deviceInput(device.id, body) { actionError = e } else { actionError = nil; done?() }
         }
     }
 
@@ -536,7 +549,7 @@ private struct DeviceOpenView: View {
                         }
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(device.name) screen")
+                        .accessibilityLabel("\(device.name) screen, \(landscape ? "landscape" : "portrait")")
                         .accessibilityValue(videoLive ? "Live video" : "Live frames")
                         .accessibilityIdentifier("fd.panel.device.screen")
                         if inputReady { DeviceTypeBar { input($0) }.frame(maxWidth: 320) }
@@ -555,7 +568,8 @@ private struct DeviceOpenView: View {
             .padding(.leading, 16)
             .padding(.trailing, 72)
         }
-        .accessibilityLabel("\(device.name), This machine · \(device.runtime)")
+        // This label wins over the screen's own: it carries the orientation too.
+        .accessibilityLabel("\(device.name) screen, \(landscape ? "landscape" : "portrait"), This machine · \(device.runtime)")
     }
 
     // ── Rail (aside "Device controls", pilule à droite) ──
@@ -571,15 +585,17 @@ private struct DeviceOpenView: View {
             }
             .accessibilityIdentifier("fd.panel.device.home")
             railButton("arrow.counterclockwise", label: "Rotate device", description: inputReady ? nil : "Rotation needs agent-device for device input.", disabled: !inputReady) {
-                rotated.toggle()
-                input(["type": "key", "key": rotated ? "rotateLeft" : "portrait"])
+                let turn = !rotated
+                input(["type": "key", "key": turn ? "rotateLeft" : "portrait"]) { rotated = turn }
             }
+            .accessibilityIdentifier("fd.panel.device.rotate")
             railSeparator
             let dark = settings?.appearance == "dark"
             railButton(dark ? "sun.max" : "moon", label: dark ? "Switch device to light mode" : "Switch device to dark mode",
                        disabled: settings?.appearance == nil) {
                 act(["type": "setAppearance", "value": dark ? "light" : "dark"])
             }
+            .accessibilityIdentifier("fd.panel.device.appearance")
             railButton("textformat", label: "Device text size", disabled: settings?.textSize == nil, pressed: menu == .textsize) {
                 menu = menu == .textsize ? nil : .textsize
             }

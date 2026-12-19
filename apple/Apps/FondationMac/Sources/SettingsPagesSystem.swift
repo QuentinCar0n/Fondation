@@ -1141,6 +1141,7 @@ struct AboutSettingsPage: View {
                             .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                     }
                 }
+            WhatsNewAboutRow() // reopens the release notes (MacWhatsNew.swift)
             SRow("Mobile app", "Connect to your server from your phone or tablet.") {
                 HStack(spacing: 8) {
                     // Vrais logos : Apple (SF Symbol) et robot Android (AndroidMark, vectoriel template).

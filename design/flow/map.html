@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Navigation map, before and after</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,system-ui,sans-serif;background:#fff;color:#111;width:1600px;padding:36px}
+h1{font-size:24px;margin-bottom:22px}
+.cols{display:flex;gap:40px}
+.col{flex:1;border:1px solid #E5E5EA;border-radius:18px;padding:22px}
+h2{font-size:18px;margin-bottom:4px}
+.lede{font-size:13px;color:#666;margin-bottom:16px}
+.n{display:inline-block;border-radius:10px;padding:6px 12px;font-size:14px;font-weight:600;margin:3px 2px}
+.root{background:#111;color:#fff}
+.hub{background:#5B6CF0;color:#fff}
+.dest{background:#F1F1F4;color:#222}
+.set{background:#E7F5EC;color:#165C2E}
+.bad{background:#FDECEC;color:#9B1C1C}
+.line{display:flex;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:13px;color:#555}
+.line .arr{margin:0 6px;color:#999}
+.tag{font-size:11px;font-weight:700;color:#9B1C1C;margin-left:4px}
+.legend{margin-top:18px;font-size:12px;color:#666}
+</style></head><body>
+<h1>iPhone navigation map</h1>
+<div class="cols">
+<div class="col">
+<h2>Today</h2><div class="lede">Three roots fight for the same spot. Red numbers point to problems in the proposal.</div>
+<div class="line"><span class="n root">Home</span><span class="arr">☰</span><span class="n hub">Chats list</span><span class="tag">3</span><span class="arr">also</span><span class="n dest">Chats tab</span><span class="n dest">edge swipe</span><span class="n dest">Back</span></div>
+<div class="line"><span class="n root">Home</span><span class="arr">avatar</span><span class="n set">Settings cover A</span><span class="tag">1</span></div>
+<div class="line"><span class="n hub">Chats list</span><span class="arr">⋯ More</span><span class="n set">Settings cover B</span><span class="tag">1</span></div>
+<div class="line"><span class="n hub">Chats list</span><span class="arr">⋯ More</span><span class="n dest">Health</span><span class="n dest">Bots</span><span class="n dest">Archived</span><span class="n dest">Search</span><span class="n dest">Notifications</span><span class="tag">4</span></div>
+<div class="line"><span class="n hub">Tab bar</span><span class="arr">→</span><span class="n dest">Chats</span><span class="n dest">Pull requests</span><span class="n dest">Usage</span><span class="arr">(hidden on Home and thread)</span><span class="tag">5</span></div>
+<div class="line"><span class="n root">Home</span><span class="arr">send</span><span class="n dest">Thread</span><span class="arr">Back</span><span class="n bad">Chats list, not Home</span><span class="tag">2</span></div>
+<div class="line"><span class="n dest">Computers</span><span class="arr">6 doors, 4 names:</span><span class="n bad">Computers</span><span class="n bad">Environments</span><span class="n bad">Connections</span><span class="n bad">Add environment</span><span class="tag">6</span></div>
+<div class="line"><span class="n dest">Usage</span><span class="arr">5 doors:</span><span class="n dest">tab</span><span class="n dest">Settings sheet</span><span class="n dest">ring</span><span class="n dest">palette</span><span class="n dest">widget</span><span class="tag">7</span></div>
+<div class="line"><span class="n dest">Archived</span><span class="arr">4 doors:</span><span class="n dest">More</span><span class="n dest">chip</span><span class="n dest">Settings</span><span class="n dest">palette</span><span class="tag">8</span></div>
+<div class="line"><span class="n set">Extensions</span><span class="arr">only</span><span class="n bad">Settings › General › Extensions, when listed</span><span class="tag">9</span></div>
+</div>
+<div class="col">
+<h2>Target (option A)</h2><div class="lede">One root, one hub, one door to Settings. Every destination has one obvious path.</div>
+<div class="line"><span class="n root">Home</span><span class="arr">☰ or edge swipe</span><span class="n hub">Sidebar</span></div>
+<div class="line"><span class="n hub">Sidebar</span><span class="arr">top</span><span class="n dest">Search</span><span class="n dest">New chat</span><span class="n dest">Bots</span><span class="n dest">Pull requests &amp; issues</span><span class="n dest">Health</span><span class="n dest">Usage</span></div>
+<div class="line"><span class="n hub">Sidebar</span><span class="arr">middle</span><span class="n dest">Pinned</span><span class="n dest">Recent</span><span class="n dest">Projects</span><span class="n dest">Archived (last row)</span></div>
+<div class="line"><span class="n hub">Sidebar</span><span class="arr">bottom</span><span class="n set">Profile row → Settings (one sheet)</span></div>
+<div class="line"><span class="n set">Settings</span><span class="arr">→</span><span class="n set">Fondation account</span><span class="n set">AI accounts</span><span class="n set">Computers</span><span class="n set">Usage &amp; limits</span><span class="n set">Extensions</span><span class="n set">Archived chats</span></div>
+<div class="line"><span class="n root">Home</span><span class="arr">send</span><span class="n dest">Thread</span><span class="arr">☰</span><span class="n hub">Sidebar, chat selected</span></div>
+<div class="line"><span class="n dest">any page</span><span class="arr">✎ (top right)</span><span class="n root">Home</span></div>
+<div class="line"><span class="n dest">Bell</span><span class="arr">→</span><span class="n dest">only in Home and thread bars, only while something waits</span></div>
+<div class="line"><span class="n dest">Shortcuts kept</span><span class="arr">(not primary paths)</span><span class="n dest">palette</span><span class="n dest">widgets</span><span class="n dest">deep links</span><span class="n dest">offline pill → Computers</span></div>
+</div>
+</div>
+<div class="legend"><span class="n root">root</span><span class="n hub">hub</span><span class="n dest">destination</span><span class="n set">in Settings</span><span class="n bad">problem</span></div>
+</body></html>

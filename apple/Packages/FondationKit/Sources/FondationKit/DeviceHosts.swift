@@ -94,10 +94,14 @@ struct DeviceHostSections: View {
                     .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
             }
             Spacer()
+            // Not a button: the panel streams and drives this Mac's simulators only, so a remote
+            // device says where to see it instead of offering a tap that does nothing.
+            Text("View on that Mac").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
         }
         .padding(.horizontal, 14)
         .frame(height: 60)
-        .help("Listed from \(host.label). The live screen and input work on this Mac's simulators only for now.")
+        .help("Listed from \(host.label). Open it on that Mac: the live screen and input work on this Mac's simulators only.")
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("fd.panel.device.hostRow")
     }
 }

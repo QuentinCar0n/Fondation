@@ -409,7 +409,8 @@ extension FondationStoreViewModel {
 #if os(macOS)
 public struct DeviceVideoLayerView: NSViewRepresentable {
     let stream: DeviceVideoStream
-    public init(stream: DeviceVideoStream) { self.stream = stream }
+    let turn: DeviceScreenTurn
+    public init(stream: DeviceVideoStream, turn: DeviceScreenTurn = .none) { self.stream = stream; self.turn = turn }
     public func makeNSView(context: Context) -> LayerHost {
         let v = LayerHost()
         v.wantsLayer = true
@@ -418,16 +419,18 @@ public struct DeviceVideoLayerView: NSViewRepresentable {
         v.layer?.addSublayer(stream.layer)
         return v
     }
-    public func updateNSView(_ v: LayerHost, context: Context) { v.needsLayout = true }
+    public func updateNSView(_ v: LayerHost, context: Context) { v.turn = turn; v.needsLayout = true }
 
     /// Le calque vidéo suit la vue sans animation implicite (pas de traîne au redimensionnement).
     public final class LayerHost: NSView {
         var hosted: CALayer?
+        var turn: DeviceScreenTurn = .none
         public override func layout() {
             super.layout()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            hosted?.frame = bounds
+            // A layer-backed NSView is y-up: a positive angle turns counterclockwise on screen.
+            hosted?.place(in: bounds, turn: turn, angle: -turn.degrees * .pi / 180)
             CATransaction.commit()
         }
     }
@@ -435,7 +438,8 @@ public struct DeviceVideoLayerView: NSViewRepresentable {
 #else
 public struct DeviceVideoLayerView: UIViewRepresentable {
     let stream: DeviceVideoStream
-    public init(stream: DeviceVideoStream) { self.stream = stream }
+    let turn: DeviceScreenTurn
+    public init(stream: DeviceVideoStream, turn: DeviceScreenTurn = .none) { self.stream = stream; self.turn = turn }
     public func makeUIView(context: Context) -> LayerHost {
         let v = LayerHost()
         v.hosted = stream.layer
@@ -443,17 +447,30 @@ public struct DeviceVideoLayerView: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         return v
     }
-    public func updateUIView(_ v: LayerHost, context: Context) { v.setNeedsLayout() }
+    public func updateUIView(_ v: LayerHost, context: Context) { v.turn = turn; v.setNeedsLayout() }
 
     public final class LayerHost: UIView {
         var hosted: CALayer?
+        var turn: DeviceScreenTurn = .none
         public override func layoutSubviews() {
             super.layoutSubviews()
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            hosted?.frame = bounds
+            hosted?.place(in: bounds, turn: turn, angle: turn.degrees * .pi / 180)
             CATransaction.commit()
         }
     }
 }
 #endif
+
+extension CALayer {
+    /// Fills `rect`, turned a quarter when the device's UI is landscape on a portrait video:
+    /// the layer keeps the framebuffer's axes (swapped size) and rotates about its center.
+    func place(in rect: CGRect, turn: DeviceScreenTurn, angle: Double) {
+        setAffineTransform(.identity)
+        guard turn != .none else { frame = rect; return }
+        bounds = CGRect(x: 0, y: 0, width: rect.height, height: rect.width)
+        position = CGPoint(x: rect.midX, y: rect.midY)
+        setAffineTransform(CGAffineTransform(rotationAngle: angle))
+    }
+}

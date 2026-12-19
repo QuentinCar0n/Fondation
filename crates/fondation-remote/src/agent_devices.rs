@@ -459,8 +459,7 @@ fn run_in_session(
 ) -> Result<String, String> {
     match run_cli(data_dir, platform, id, args) {
         Err(e) if e.contains("SESSION_NOT_FOUND") => {
-            // Bind the new session to the app in front: opening the home screen would send
-            // that app away (a Rotate would then turn the home screen, which never rotates).
+            // Bind to the app in front: the home screen would send it away, and never rotates.
             if platform == "android" || attach_front_app(data_dir, id).is_err() {
                 let home_app = if platform == "android" {
                     "com.android.launcher3"
@@ -489,8 +488,11 @@ pub fn newest_app(launchctl: &str) -> Option<String> {
                 .split('[')
                 .next()?
                 .to_string();
+            // View services (iMessage apps under Safari) and Spotlight run beside the app in front.
             let helper = bundle.starts_with("com.callstack.agentdevice")
                 || bundle.contains("WidgetRenderer")
+                || bundle.contains("ViewService")
+                || bundle == "com.apple.Spotlight"
                 || bundle == "com.apple.springboard";
             (!helper).then_some((pid, bundle))
         })
@@ -1661,6 +1663,11 @@ mod tests {
         let l = "46145\t0\tUIKitApplication:com.apple.Preferences[e90d][rb-legacy]\n43172\t0\tUIKitApplication:com.apple.Spotlight[487e]\n50000\t0\tUIKitApplication:com.callstack.agentdevice.runner.uitests.xctrunner[d596]\n49000\t0\tUIKitApplication:com.apple.chrono.WidgetRenderer-Default[f0d1]\n-\t0\tUIKitApplication:com.x.y[1]\n";
         assert_eq!(newest_app(l).as_deref(), Some("com.apple.Preferences"));
         assert_eq!(newest_app(""), None);
+        let safari = "24378\t0\tUIKitApplication:com.apple.Spotlight[2c12][rb-legacy]\n24385\t0\tUIKitApplication:com.apple.mobilesafari[8bea][rb-legacy]\n24446\t0\tUIKitApplication:com.apple.iMessageAppsViewService[5aaa][rb-legacy]\n";
+        assert_eq!(
+            newest_app(safari).as_deref(),
+            Some("com.apple.mobilesafari")
+        );
     }
 
     #[test]

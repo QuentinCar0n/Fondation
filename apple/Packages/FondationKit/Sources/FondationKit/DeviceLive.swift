@@ -172,6 +172,42 @@ public typealias DevicePlatformImage = NSImage
 public typealias DevicePlatformImage = UIImage
 #endif
 
+/// Quarter turn the panel gives a simulator's picture so landscape content shows upright: the
+/// live video keeps the framebuffer's portrait axes while the device's UI turned (pure, tested).
+public enum DeviceScreenTurn: Equatable, Sendable {
+    /// `left`: the device turned landscape-left (its top to the left, content drawn sideways).
+    case none, left, right
+
+    /// The turn a picture of `size` needs for a device the daemon confirmed in `orientation`
+    /// ("portrait", "landscapeLeft", "landscapeRight"). A picture already wider than tall (a
+    /// JPEG frame simctl rotated) needs none.
+    public static func needed(orientation: String, picture size: CGSize?) -> DeviceScreenTurn {
+        guard let size, size.height > size.width else { return .none }
+        switch orientation {
+        case "landscapeLeft": return .left
+        case "landscapeRight": return .right
+        default: return .none
+        }
+    }
+
+    public var degrees: Double {
+        switch self {
+        case .none: return 0
+        case .left: return -90
+        case .right: return 90
+        }
+    }
+
+    /// A point in fractions of the shown (turned) picture, in fractions of the framebuffer.
+    public func deviceNormalized(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+        switch self {
+        case .none: return (x, y)
+        case .left: return (1 - y, x)
+        case .right: return (y, 1 - x)
+        }
+    }
+}
+
 /// Image de l'appareil qui transforme clic / doigt en tap, appui long, glisser en swipe (rapide)
 /// ou en pan (lent, défilement précis), et remontée depuis le bas en Home, en fractions de
 /// l'écran (le démon convertit en points de l'appareil, orientation de la frame comprise).
@@ -182,6 +218,8 @@ public struct DeviceTouchScreen: View {
     let onInput: ([String: Any]) -> Void
     /// Flux vidéo en direct : quand il tourne, il remplace l'image et reçoit les touches en direct.
     let live: DeviceVideoStream?
+    /// Turn applied to the picture and, the other way, to touches (landscape on a portrait video).
+    let turn: DeviceScreenTurn
     @State private var dragStartedAt: Date?
     /// Le geste en cours part en direct (down, move, up) sur le socket du flux.
     @State private var liveTouch = false
@@ -191,9 +229,10 @@ public struct DeviceTouchScreen: View {
 
     /// Image déjà décodée (préférée : pas de décodage JPEG à chaque rendu).
     public init(image: DevicePlatformImage?, live: DeviceVideoStream? = nil, cornerRadius: CGFloat = 22,
-                onInput: @escaping ([String: Any]) -> Void) {
+                turn: DeviceScreenTurn = .none, onInput: @escaping ([String: Any]) -> Void) {
         self.image = image
         self.live = live
+        self.turn = turn
         self.cornerRadius = cornerRadius
         self.onInput = onInput
     }
@@ -205,9 +244,9 @@ public struct DeviceTouchScreen: View {
     private var streaming: Bool { live?.state == .live }
 
     private var aspect: CGFloat? {
-        if streaming, let v = live?.videoSize, v.height > 0 { return v.width / v.height }
-        guard let image, image.size.height > 0 else { return nil }
-        return image.size.width / image.size.height
+        let size: CGSize? = streaming ? live?.videoSize : image?.size
+        guard let size, size.width > 0, size.height > 0 else { return nil }
+        return turn == .none ? size.width / size.height : size.height / size.width
     }
 
     public var body: some View {
@@ -240,7 +279,8 @@ public struct DeviceTouchScreen: View {
                             let s = Self.norm(v.startLocation, fit)
                             liveTouch = streaming && (live?.directTouch ?? false) && !(s.y >= 0.95 && fit.height > fit.width)
                             if liveTouch {
-                                live?.touch("down", x: s.x, y: s.y)
+                                let d = turn.deviceNormalized(s.x, s.y)
+                                live?.touch("down", x: d.x, y: d.y)
                                 lastSent = v.startLocation
                             }
                         }
@@ -248,7 +288,8 @@ public struct DeviceTouchScreen: View {
                         if liveTouch {
                             if let l = lastSent, hypot(v.location.x - l.x, v.location.y - l.y) >= 2 {
                                 let p = Self.norm(v.location, fit)
-                                live?.touch("move", x: p.x, y: p.y)
+                                let d = turn.deviceNormalized(p.x, p.y)
+                                live?.touch("move", x: d.x, y: d.y)
                                 lastSent = v.location
                             }
                         } else {
@@ -261,11 +302,12 @@ public struct DeviceTouchScreen: View {
                         trail = nil
                         if liveTouch {
                             let p = Self.norm(v.location, fit)
-                            live?.touch("up", x: p.x, y: p.y)
+                            let d = turn.deviceNormalized(p.x, p.y)
+                            live?.touch("up", x: d.x, y: d.y)
                             liveTouch = false
                             lastSent = nil
                         } else {
-                            onInput(Self.input(start: v.startLocation, end: v.location, size: fit, durationMs: ms))
+                            onInput(Self.input(start: v.startLocation, end: v.location, size: fit, durationMs: ms, turn: turn))
                         }
                         if hypot(v.location.x - v.startLocation.x, v.location.y - v.startLocation.y) < 8 {
                             flash(v.location)
@@ -282,9 +324,15 @@ public struct DeviceTouchScreen: View {
 
     @ViewBuilder private var picture: some View {
         if let live, streaming {
-            DeviceVideoLayerView(stream: live)
+            DeviceVideoLayerView(stream: live, turn: turn)
         } else {
-            still
+            GeometryReader { g in
+                let swap = turn != .none
+                still
+                    .frame(width: swap ? g.size.height : g.size.width, height: swap ? g.size.width : g.size.height)
+                    .rotationEffect(.degrees(turn.degrees))
+                    .position(x: g.size.width / 2, y: g.size.height / 2)
+            }
         }
     }
 
@@ -307,15 +355,19 @@ public struct DeviceTouchScreen: View {
     /// Geste du doigt en entrée du démon (pur, testé) : tap, appui long (≥ 450 ms sur place),
     /// Home (remontée depuis le bas de l'écran, comme l'indicateur d'accueil), sinon swipe avec sa
     /// durée (le démon en fait un fling ou un pan qui suit le doigt).
-    public static func input(start: CGPoint, end: CGPoint, size: CGSize, durationMs: Int) -> [String: Any] {
-        let s = norm(start, size)
-        let e = norm(end, size)
+    /// `turn`: the gesture is read on the shown picture, the fractions sent are the framebuffer's.
+    public static func input(start: CGPoint, end: CGPoint, size: CGSize, durationMs: Int,
+                             turn: DeviceScreenTurn = .none) -> [String: Any] {
+        let shownStart = norm(start, size)
+        let shownEnd = norm(end, size)
+        let s = turn.deviceNormalized(shownStart.x, shownStart.y)
+        let e = turn.deviceNormalized(shownEnd.x, shownEnd.y)
         let moved = hypot(end.x - start.x, end.y - start.y)
         if moved < 8 {
             if durationMs >= 450 { return ["type": "tap", "x": s.x, "y": s.y, "holdMs": min(durationMs, 2000)] }
             return ["type": "tap", "x": s.x, "y": s.y]
         }
-        if s.y >= 0.95 && e.y <= s.y - 0.12 && abs(e.x - s.x) < 0.3 && size.height > size.width {
+        if turn == .none && s.y >= 0.95 && e.y <= s.y - 0.12 && abs(e.x - s.x) < 0.3 && size.height > size.width {
             return ["type": "key", "key": "home"]
         }
         return ["type": "swipe", "x1": s.x, "y1": s.y, "x2": e.x, "y2": e.y, "durationMs": max(durationMs, 1)]

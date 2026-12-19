@@ -1,9 +1,10 @@
 import FondationKit
 import SwiftUI
 
-// [bots] Today segment of a bot's page on iPhone and iPad (docs/bots/SPEC.md 13.7), drawn with the
-// Settings pages' vocabulary (MSType, sentence-case section titles, monochrome row symbols, grouped
-// cards) so it reads as the same app. Follows the premium rules (onepass-work/premium-rules):
+// [bots] Today segment of a bot's page on iPhone and iPad (docs/bots/SPEC.md 13.7), in the data visual
+// language (docs/design/2026-12-19-data-visual-language.md): the day at a glance (ring, needs you, now,
+// next run, spend or queue), highlights, a Flighty-style timeline that opens the chat, then the
+// "Needs you" and "Coming up" lists on solid cards. Follows the premium rules (onepass-work/premium-rules):
 // - one summary line says where things stand ("3 things need you", "All clear");
 // - every action has a visible control, the swipe and the long press are shortcuts;
 // - Done, Snooze and Dismiss wait 5 seconds behind an Undo bar before they reach the Mac;
@@ -29,7 +30,10 @@ struct MobileBotTodayTab: View {
     @State private var tick = 0
     @State private var success = 0
     @State private var warning = 0
+    @State private var cost: BotDayCost?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     struct PendingUndo: Equatable {
         let id = UUID()
@@ -45,17 +49,16 @@ struct MobileBotTodayTab: View {
                 summarySection(feed)
                 if !feed.proactive.enabled { offSection }
                 needsYouSection
-                doneSection(feed)
                 comingUpSection(feed)
             } else {
                 unavailableSection
             }
         }
         .listStyle(.insetGrouped)
-        .listSectionSpacing(22)
-        .contentMargins(.top, 14, for: .scrollContent)
+        .listSectionSpacing(DataMetrics.sectionSpacing)
+        .contentMargins(.top, 12, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .background(T3M.screen)
+        .background(DataSurface.page(scheme))
         .environment(\.defaultMinListRowHeight, 44)
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.38, dampingFraction: 0.86), value: proactive.needsYou(bot.id))
         .animation(MobileMotion.snappy, value: pending)
@@ -68,6 +71,7 @@ struct MobileBotTodayTab: View {
             loaded = false
             while !Task.isCancelled {
                 await proactive.refresh(bot.id, store: store)
+                if bot.engine.isNative { cost = try? await store.botCost(botId: bot.id) }
                 loaded = true
                 try? await Task.sleep(for: .seconds(20))
             }
@@ -77,26 +81,42 @@ struct MobileBotTodayTab: View {
 
     // MARK: Summary
 
-    /// "3 things need you" or "All clear", and one line of what the bot did quietly.
+    /// "3 things need you" or "All clear" with one line of what the bot did quietly, then the day
+    /// at a glance, the highlights and the timeline as solid cards.
     private func summarySection(_ feed: BotTodayFeed) -> some View {
-        let n = proactive.needsYou(bot.id).count
+        let items = proactive.needsYou(bot.id)
+        let n = max(items.count, MobileBotsData.waiting(bot, store: store))
         return Section {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(n == 0 ? "All clear" : (n == 1 ? "1 thing needs you" : "\(n) things need you"))
-                    .font(.scaled(24, weight: .semibold))
-                    .foregroundStyle(T3M.fg)
-                    .contentTransition(.numericText())
-                TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                    Text(summaryLine(feed, needsYou: n, now: ctx.date))
-                        .font(MSType.footnote)
-                        .foregroundStyle(T3M.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                let digest = BotDayDigest(feed: feed, needsYou: items, status: bot.status, cost: cost,
+                                          waitingElsewhere: MobileBotsData.waiting(bot, store: store))
+                VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
+                    Group {
+                        if n > 0 {
+                            BotNeedsYouBanner(count: n, sentence: digest.highlightItems(botName: bot.name, now: ctx.date)
+                                .first { $0.kind == .waiting }?.sentence ?? summaryLine(feed, needsYou: n, now: ctx.date))
+                        } else {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("All clear").font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
+                                Text(summaryLine(feed, needsYou: n, now: ctx.date))
+                                    .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    BotGlanceCard(digest: digest, showsSpend: bot.engine.isNative, queued: bot.pending ?? 0,
+                                  updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil)
+                    BotHighlights(digest: digest, botName: bot.name, columns: sizeClass == .regular ? 2 : 1, now: ctx.date)
+                    BotDayTimelineCard(digest: digest, now: ctx.date, action: openChat)
                 }
             }
-            .padding(.horizontal, 4)
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            // No extra inset: the inset-grouped list already sets the margin, so the cards line up
+            // with the sections below them.
+            .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-            .accessibilityElement(children: .combine)
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -141,7 +161,7 @@ struct MobileBotTodayTab: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 28)
-            .listRowBackground(T3M.groupedCard)
+            .listRowBackground(DataSurface.card(scheme))
         }
     }
 
@@ -149,21 +169,30 @@ struct MobileBotTodayTab: View {
 
     private var offSection: some View {
         Section {
+            // A solid card like the ones above it (same radius), not a list cell.
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Image(systemName: BotProactiveStyle.sparkle).font(.scaled(17)).foregroundStyle(BotProactiveStyle.pink)
-                    Text("Let \(bot.name) speak first").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Image(systemName: BotProactiveStyle.sparkle).font(.scaled(15, weight: .semibold))
+                        .foregroundStyle(DataHue.accent.ink(scheme))
+                        .frame(width: 30, height: 30)
+                        .background(DataHue.accent.wash(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text("Let \(bot.name) speak first").font(DataType.cardTitle).foregroundStyle(DataSurface.primary(scheme))
                 }
                 Text("It checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you.")
-                    .font(MSType.footnote).foregroundStyle(T3M.muted)
+                    .font(MSType.footnote).foregroundStyle(DataSurface.secondary(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     MobileTodayButton(title: enabling ? "Turning on…" : "Turn on", style: .primary, busy: enabling) { enable() }
                     MobileTodayButton(title: "Settings", style: .plain) { openSettings() }
                 }
             }
-            .padding(.vertical, 6)
-            .listRowBackground(T3M.groupedCard)
+            .padding(DataMetrics.cardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dataCardSurface(scheme)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -186,12 +215,21 @@ struct MobileBotTodayTab: View {
     @ViewBuilder
     private var needsYouSection: some View {
         let items = proactive.needsYou(bot.id)
-        if !items.isEmpty {
+        let inChat = MobileBotsData.waiting(bot, store: store) - items.count
+        if !items.isEmpty || inChat > 0 {
             Section {
+                if inChat > 0 {
+                    // Cards the feed does not list (a provider's own approval requests): answered in the chat.
+                    MobileTodayRow(symbol: "hand.raised", title: inChat == 1 ? "An action waits in the chat" : "\(inChat) actions wait in the chat",
+                                   detail: "\(bot.name) waits for your OK.") {
+                        MobileTodayButton(title: "Open", style: items.isEmpty ? .primary : .secondary) { openChat() }
+                    }
+                    .listRowBackground(DataSurface.card(scheme))
+                }
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                     needsYouRow(item, lead: i == 0)
-                        .listRowBackground(T3M.groupedCard)
-                        .listRowSeparatorTint(T3M.fg.opacity(0.08))
+                        .listRowBackground(DataSurface.card(scheme))
+                        .listRowSeparatorTint(DataSurface.separator(scheme))
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 47.5 }
                 }
             } header: {
@@ -366,7 +404,7 @@ struct MobileBotTodayTab: View {
                 Spacer(minLength: 8)
                 Button("Undo", action: undo)
                     .font(.scaled(15, weight: .semibold))
-                    .foregroundStyle(BotProactiveStyle.pink)
+                    .foregroundStyle(T3M.primary)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .padding(.leading, 18).padding(.trailing, 10)
@@ -377,44 +415,6 @@ struct MobileBotTodayTab: View {
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             .accessibilityElement(children: .contain)
             .accessibilityAction(named: "Undo", undo)
-        }
-    }
-
-    // MARK: Done today
-
-    private func doneSection(_ feed: BotTodayFeed) -> some View {
-        Section {
-            if feed.done.isEmpty {
-                HStack(spacing: 10.5) {
-                    Image(systemName: "sun.min").font(.scaled(17)).foregroundStyle(T3M.muted)
-                        .frame(width: MSMetrics.rowIcon)
-                    Text(feed.proactive.enabled ? "Nothing yet. \(bot.name) writes when something deserves you." : "Nothing yet today.")
-                        .font(MSType.footnote).foregroundStyle(T3M.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 6)
-                .listRowBackground(T3M.groupedCard)
-            }
-            ForEach(feed.done) { item in
-                Button(action: openChat) { MobileTodayDoneRow(item: item, detail: Self.doneDetail(item)) }
-                    .buttonStyle(MobileTodayPressStyle())
-                    .listRowBackground(T3M.groupedCard)
-                    .listRowSeparatorTint(T3M.fg.opacity(0.08))
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 52 }
-                    .accessibilityHint("Opens the conversation")
-            }
-        } header: {
-            MobileTodayHeader(title: "Done today")
-        }
-    }
-
-    static func doneDetail(_ item: BotDoneItem) -> String {
-        switch item.kind {
-        case "briefing": return (item.text ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "✦ ", with: "")
-        case "proactive":
-            if let via = item.deliveredVia, via != .app { return "On its own · sent on \(via.label)" }
-            return "On its own"
-        default: return item.source.map { "From \($0.capitalized)" } ?? "Turn"
         }
     }
 
@@ -434,7 +434,12 @@ struct MobileBotTodayTab: View {
             ("moon", "Quiet hours", u.quietHours.map { $0.enabled ? $0.label : "Off" } ?? "Off"),
         ]
         return Section {
-            ForEach(rows, id: \.1) { r in
+            // One solid card holding the four rows, so its radius matches the cards above.
+            VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                if i > 0 {
+                    Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 47.5)
+                }
                 Button(action: openSettings) {
                     HStack(spacing: 10.5) {
                         Image(systemName: r.0).font(.scaled(17)).foregroundStyle(T3M.fg)
@@ -448,12 +453,14 @@ struct MobileBotTodayTab: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(MobileTodayPressStyle())
-                .listRowBackground(T3M.groupedCard)
-                .listRowSeparatorTint(T3M.fg.opacity(0.08))
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 47.5 }
-                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) // 44 pt rows, like Settings
+                .padding(.horizontal, 16) // 44 pt rows, like Settings
                 .accessibilityHint("Opens the proactive settings")
             }
+            }
+            .dataCardSurface(scheme)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         } header: {
             MobileTodayHeader(title: "Coming up")
         }
@@ -462,15 +469,17 @@ struct MobileBotTodayTab: View {
 
 // MARK: - Pieces
 
-/// Section title like the Settings pages: sentence case, footnote, medium, muted.
+/// Section title of the data screens (SectionHeader style): title3 bold, primary, sentence case.
 struct MobileTodayHeader: View {
     let title: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Text(title)
-            .font(MSType.footnoteMedium)
-            .foregroundStyle(T3M.muted)
+            .font(DataType.section)
+            .foregroundStyle(DataSurface.primary(scheme))
             .textCase(nil)
+            .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -534,36 +543,6 @@ struct MobileTodayLoopRow: View {
     }
 }
 
-/// A line of "Done today": the time, then what happened. A message the bot wrote on its own is
-/// quoted, with the accent sparkle before its detail.
-struct MobileTodayDoneRow: View {
-    let item: BotDoneItem
-    let detail: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(BotProactiveText.clock(item.at))
-                .font(.scaled(14).monospacedDigit()).foregroundStyle(T3M.tertiary)
-                .frame(width: 40, alignment: .leading)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.kind == "proactive" ? "“\(item.title)”" : item.title)
-                    .font(MSType.body).foregroundStyle(T3M.fg).lineLimit(2)
-                HStack(spacing: 4) {
-                    if item.kind == "proactive" {
-                        Image(systemName: BotProactiveStyle.sparkle).font(.scaled(10, weight: .bold))
-                            .foregroundStyle(BotProactiveStyle.pink)
-                    }
-                    Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Capsule button of the Today tab. `.primary` is the filled accent, kept for one action per
 /// screen; `.secondary` a quiet fill; `.plain` text only. Turns into a check when its action lands
 /// and keeps its size while busy.
@@ -602,15 +581,15 @@ struct MobileTodayButton: View {
 
     private var foreground: Color {
         switch style {
-        case .primary: .white
+        case .primary: T3M.onPrimary
         case .secondary: T3M.fg
-        case .plain: BotProactiveStyle.pink
+        case .plain: T3M.primary
         }
     }
 
     private var fill: Color {
         switch style {
-        case .primary: landed ? BotProactiveStyle.green : BotProactiveStyle.pink
+        case .primary: landed ? BotProactiveStyle.green : T3M.primary
         case .secondary: landed ? BotProactiveStyle.green.opacity(0.22) : T3M.fg.opacity(0.1)
         case .plain: .clear
         }
@@ -637,7 +616,7 @@ struct MobileProactiveLine: View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             HStack(spacing: 5) {
                 Image(systemName: BotProactiveStyle.sparkle).font(.scaled(11, weight: .bold))
-                    .foregroundStyle(BotProactiveStyle.pink)
+                    .foregroundStyle(T3M.primary)
                 Text(BotProactiveText.pill(feed, now: ctx.date)).font(.scaled(14, weight: .medium))
                     .foregroundStyle(T3M.muted)
                     .contentTransition(.numericText())
@@ -670,7 +649,7 @@ struct MobileProactiveBadge: View {
         }
         .foregroundStyle(T3.hex(0xF472B6))
         .padding(.horizontal, 8).frame(height: 20)
-        .background(Capsule().fill(BotProactiveStyle.pink.opacity(0.16)))
+        .background(Capsule().fill(T3M.primary.opacity(0.16)))
         .accessibilityLabel("Written by the bot on its own initiative")
     }
 }

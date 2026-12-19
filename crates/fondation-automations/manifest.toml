@@ -1,0 +1,20 @@
+id = "dev.fondation.automations"
+name = "Automations"
+version = "1.0.0"
+summary = "Runs jobs on a schedule, like the nightly issue fixer."
+publisher = "Fondation"
+min_core = ">=0.1"
+tier = "builtin"
+default_enabled = true
+removable = false
+legacy_routes = ["/api/automations"]
+
+[permissions]
+processes = true
+agent_tools = true
+network = ["github.com"]
+
+[[contributes.main_page]]
+id = "automations"
+title = "Automations"
+platforms = ["macos", "ios"]

@@ -4,6 +4,7 @@
 pub mod api;
 pub mod diagram;
 pub mod error;
+pub mod extension;
 pub mod host;
 pub mod model;
 pub mod prompt;
@@ -18,7 +19,7 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-pub use api::{ApiState, automations_router};
+pub use api::{ApiState, automations_router, automations_routes};
 pub use error::{AutomationsError, AutomationsResult};
 pub use host::*;
 pub use model::*;

@@ -273,6 +273,11 @@ impl AutomationsRuntime {
         Ok(added)
     }
 
+    /// When the last watcher pass started (`None`: never since the daemon started).
+    pub fn last_watch_ms(&self) -> Option<i64> {
+        *self.last_watch_ms.lock()
+    }
+
     // ── Tick ──
 
     /// Called by the daemon's scheduler loop. `fixed_due(trigger, last_start_ms)` is the

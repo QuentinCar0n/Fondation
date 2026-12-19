@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 fondation-store = { path = "../fondation-store" }
+fondation-ext-api = { path = "../fondation-ext-api" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

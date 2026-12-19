@@ -1,72 +1,57 @@
 import FondationKit
 import SwiftUI
 
-/// A surface of the right panel (tab kind), with its launcher letter, its ⌥⌘ shortcut and its icons.
-enum RightSurface: String, CaseIterable, Identifiable {
-    case browser = "Browser"
-    case terminal = "Terminal"
-    case files = "Files"
-    case diff = "Diff"
-    case pullRequest = "Pull request"
-    case linkedItems = "Linked items"
-    case device = "Device"
-    case sideChat = "Side chat"
-    case subagents = "Subagents"
-    var id: String { rawValue }
-    var title: String { rawValue }
+/// A surface of the right panel (tab kind). Registry data (plan 2026-12-19, task 3.3): the core
+/// surfaces are the static descriptors of FondationKit `CoreSurfaces.swift` (`.browser`,
+/// `.diff`...), an enabled extension adds its own through `ContributionRegistry`. Keys and
+/// letters are persisted (saved tabs, pop-out windows, ⌥⌘ shortcuts) and never change.
+typealias RightSurface = SurfaceDescriptor
 
-    /// Letter of the surface's ⌥⌘ shortcut and of its key in the "+" launcher. Browser and Subagents
-    /// do not use their first letter: ⌥⌘B (Right Panel: Toggle) and ⌥⌘A (Theme: Select) belong to the
-    /// keybinding catalog, whose router takes them before any view shortcut.
-    var shortcutLetter: String {
-        switch self {
-        case .browser: return "R"
-        case .subagents: return "G"
-        default: return String(key.prefix(1).uppercased())
-        }
+extension SurfaceDescriptor {
+    /// The pop-out window value and the former enum's raw value: the title of a core surface
+    /// ("Diff", "Pull request"...), the key of an extension surface.
+    var rawValue: String { extensionId == nil ? title : id }
+
+    /// Finds a surface by the value of a pop-out window (title of a core surface or key).
+    @MainActor init?(rawValue: String) {
+        let registry = ContributionRegistry.shared
+        registry.registerMacCoreSurfaces()
+        guard let s = registry.surfaces(.macos, catalog: .shared).first(where: { $0.rawValue == rawValue || $0.id == rawValue }) else { return nil }
+        self = s
     }
 
-    /// Identifiant court (lettre de raccourci T3 : B, T, F, D, P, L, M, S).
-    var key: String {
-        switch self {
-        case .browser: return "browser"
-        case .terminal: return "terminal"
-        case .files: return "files"
-        case .diff: return "diff"
-        case .pullRequest: return "pr"
-        case .linkedItems: return "linked"
-        case .device: return "mdevice"
-        case .sideChat: return "sidechat"
-        case .subagents: return "agents"
-        }
+    /// Every surface the panel can show now: the core ones and those of enabled extensions.
+    @MainActor static var allCases: [RightSurface] {
+        ContributionRegistry.shared.registerMacCoreSurfaces()
+        return ContributionRegistry.shared.surfaces(.macos, catalog: .shared)
     }
 
-    /// Icône lucide du menu "+" et des onglets T3.
-    var t3Icon: T3IconName {
-        switch self {
-        case .diff: return .fileDiff
-        case .files: return .files
-        case .terminal: return .squareTerminal
-        case .pullRequest: return .pullRequests
-        case .linkedItems: return .link2
-        case .browser: return .earth
-        case .device: return .smartphone
-        case .sideChat: return .messages
-        case .subagents: return .bot
+    /// Short identifier (the persisted key).
+    var key: String { id }
+
+    /// Letter of the ⌥⌘ shortcut and of the "+" launcher key: the descriptor's, else the first
+    /// letter of the key (an extension surface without its own letter).
+    var shortcutKey: String { shortcutLetter ?? String(id.prefix(1)).uppercased() }
+
+    var icon: String { sfSymbol }
+
+    /// The view of an extension surface (core surfaces are drawn by the root view).
+    @MainActor
+    func extensionView(store: FondationStoreViewModel) -> some View {
+        Group {
+            if let v = ContributionRegistry.shared.view(surface: id, SurfaceContext(store: store, threadId: store.selectedThreadId)) {
+                v
+            } else if let ext = extensionId {
+                // A tier B extension: its declarative UI, drawn natively.
+                DeclarativeSurface(store: store, extensionId: ext, contributionId: id)
+            }
         }
     }
+}
 
-    var icon: String {
-        switch self {
-        case .diff: return "doc.text"
-        case .files: return "doc.on.doc"
-        case .terminal: return "terminal"
-        case .pullRequest: return "arrow.triangle.pull"
-        case .linkedItems: return "link"
-        case .browser: return "globe"
-        case .device: return "iphone"
-        case .sideChat: return "bubble.left.and.bubble.right"
-        case .subagents: return "person.2"
-        }
+extension T3Icon {
+    /// A lucide icon by name (`SurfaceDescriptor.t3Icon`); an unknown name draws the zap icon.
+    init(name: String, size: CGFloat = 16, color: Color? = nil) {
+        self.init(name: T3IconName(rawValue: name) ?? .zap, size: size, color: color)
     }
 }

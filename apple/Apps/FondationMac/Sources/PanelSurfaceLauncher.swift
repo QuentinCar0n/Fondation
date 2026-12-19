@@ -60,7 +60,7 @@ struct PanelSurfaceLauncher: View {
         .accessibilityLabel("Open a surface")
     }
 
-    private func letter(_ s: RightSurface) -> String { s.shortcutLetter }
+    private func letter(_ s: RightSurface) -> String { s.shortcutKey }
 
     /// Raccourci global de la surface (boutons ⌘⌥ + lettre de l'en-tête du panneau).
     private func shortcut(_ s: RightSurface) -> String { "⌥⌘" + letter(s) }
@@ -105,10 +105,12 @@ struct PanelSurfaceLauncher: View {
 extension RightSurface {
     /// Hidden in simple mode: Pull request, Linked items, Side chat, Subagents. Device is advanced
     /// too, but `offered` lists it in both modes while Settings > Devices > "Use devices" is on.
+    /// An extension's surface shows in both modes (turned off in Settings > Extensions instead).
     var isAdvanced: Bool {
         switch self {
         case .diff, .files, .terminal, .browser: return false
         case .pullRequest, .linkedItems, .device, .sideChat, .subagents: return true
+        default: return false
         }
     }
 
@@ -122,17 +124,17 @@ extension RightSurface {
         }
     }
 
-    /// Order of the Mac panel and of the iOS sheets: Changes, Files, Terminal, Preview, then the advanced surfaces.
-    static let displayOrder: [RightSurface] = [.diff, .files, .terminal, .browser,
-                                               .pullRequest, .linkedItems, .device, .sideChat, .subagents]
+    /// Order of the Mac panel and of the iOS sheets: Changes, Files, Terminal, Preview, then the
+    /// advanced surfaces, then those of enabled extensions (registry order).
+    @MainActor static var displayOrder: [RightSurface] { allCases }
 
     /// Surfaces offered in the given mode, in display order.
-    static func ordered(advanced: Bool) -> [RightSurface] {
+    @MainActor static func ordered(advanced: Bool) -> [RightSurface] {
         advanced ? displayOrder : displayOrder.filter { !$0.isAdvanced }
     }
 
     /// Surfaces of the "+" launcher and of the ⌥⌘ shortcuts (FondationKit `PanelSurfaceOffer`, tested).
-    static func offered(advanced: Bool, deviceHub: Bool) -> [RightSurface] {
+    @MainActor static func offered(advanced: Bool, deviceHub: Bool) -> [RightSurface] {
         PanelSurfaceOffer.offered(order: displayOrder, advancedMode: advanced, isAdvanced: { $0.isAdvanced },
                                   device: .device, deviceHub: deviceHub)
     }

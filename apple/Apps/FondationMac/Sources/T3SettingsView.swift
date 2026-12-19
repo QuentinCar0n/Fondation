@@ -15,6 +15,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case notifications = "Notifications"
     case bots = "Bots"
     case extensions = "Extensions"
+    case jumpspace = "Jumpspace"
     var id: String { rawValue }
 
     /// Libellé de la barre latérale (carte des réglages façon ChatGPT), le titre de page reste `rawValue`.
@@ -76,6 +77,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .memory: "externaldrive.badge.icloud"
         case .secrets: "key"
         case .extensions: "puzzlepiece.extension"
+        case .jumpspace: "display"
         case .notifications: "bell"
         }
     }
@@ -116,6 +118,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .memory: "brain"
         case .secrets: "key-round"
         case .extensions: "blocks"
+        case .jumpspace: "monitor"
         case .notifications: "bell"
         }
     }
@@ -153,6 +156,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .memory: "memory"
         case .secrets: "secrets"
         case .extensions: "extensions"
+        case .jumpspace: "jumpspace"
         case .notifications: "notifications"
         }
     }
@@ -224,6 +228,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new threads", "Exclude from backup"]
         case .secrets: ["Secret providers", "1Password", "Add provider", "op", "Provider variables"]
         case .extensions: ["Extensions", "Automations", "Jumpspace", "Turn off", "Permissions"]
+        case .jumpspace: ["Jumpspace", "Remote desktop", "Allow remote control", "Ask on connect", "Allowed devices", "Stop all"]
         case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Machine health", "Other devices", "History"]
         }
     }
@@ -245,7 +250,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connect: ["Sign in", "Passkey", "GitHub", "Apple"]
         case .environments: ["Computers", "Add computer", "List", "Machines"]
         case .about: ["Version", "Mobile app", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
-        case .connectors, .archive, .notifications, .extensions: Set(keywords)
+        case .connectors, .archive, .notifications, .extensions, .jumpspace: Set(keywords)
         default: []
         }
     }
@@ -337,7 +342,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .agents: advanced ? [.customize, .providers, .accounts, .threads, .tools, .connectors, .memory] : [.providers, .accounts, .threads, .connectors, .memory]
         // Le compte GitHub (Source control) vit dans Projects en mode simple, dans Git en mode avancé.
         case .projects: advanced ? [.projects, .archive] : [.projects, .sourceControl, .archive]
-        case .extensions: [.extensions]
+        case .extensions: [.extensions, .jumpspace]
         case .about: advanced ? [.about, .labs] : [.about]
         case .sourceControl: advanced ? [.sourceControl, .diffs, .worktrees] : []
         case .browserDevices: advanced ? [.browser, .devices, .snapshots] : []
@@ -839,6 +844,7 @@ struct T3SettingsView: View {
         case .memory: MemorySettingsPage(store: store)
         case .secrets: SecretsSettingsPage(store: store)
         case .extensions: ExtensionsSettingsPage(store: store)
+        case .jumpspace: JumpspaceSettingsPage(store: store)
         case .notifications: NotificationsSettingsPage(store: store)
         }
     }

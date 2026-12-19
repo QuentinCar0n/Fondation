@@ -184,3 +184,21 @@ Settings > Bots names 1Password 7 and Bitwarden. One gap left:
    status is working. The count line now uses the same status words as the cards.
 
 No other meaningful gap on iPhone (light, dark, large text) or Mac (light, dark).
+
+## Round 4
+
+Shots `round-4/` (J2, J1 and G3 in one run). J2 and J1 pass; the round 3 count fix shows "Needs
+you". G3 failed on Chats: the "Your bots" cards kept their emoji badge, count and "done today" as
+separate texts in the accessibility tree, so the audit checked contrast on an emoji and clipping
+on cards scrolled off the strip. Each bot card is now one element ("Scout, Sleeping, 4 things
+done today").
+
+## Round 5
+
+Shots `round-5/`. J2 and J1 pass. G3 still failed on Chats in that run only because J1 and J2 had
+left five bots (two cards scrolled off screen) and a pending approval (the bell badge); the
+scenarios run in name order in the nightly, so G3 comes first there. G3 alone (`round-5-g3/`):
+Chats light and dark have no issue. It fails on the thread screen (contrast of code blocks and
+the model chip), outside the Bots screens, left to the thread owner.
+
+No meaningful gap left on the Bots screens. Shots of the final state: `round-5/shots/`.

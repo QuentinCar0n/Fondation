@@ -229,8 +229,10 @@ public struct BotSummaryCard: View {
         .dataCardSurface(scheme)
         // No tinted band along the top: on a dark bot tint it read as a broken border. The
         // mascot already carries the bot's colour.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
+        // One element in place of the drawn card: with only `children: .ignore` the emoji badge,
+        // the count and "done today" still reached the accessibility audit as separate texts
+        // (contrast on an emoji, clipping on cards scrolled off the strip).
+        .accessibilityRepresentation { Text(spoken) }
     }
 
     private var spoken: String {

@@ -203,7 +203,13 @@ public final class BotProactiveStore {
         pollTask = Task { [weak self, weak store] in
             while !Task.isCancelled {
                 guard let self, let store else { return }
-                if store.isConnected { await self.refreshAll(store: store) }
+                // Not connected yet (app launch): look again soon, so cards fill as soon as the
+                // daemon answers instead of showing an empty day for a whole period.
+                guard store.isConnected else {
+                    try? await Task.sleep(for: .seconds(2))
+                    continue
+                }
+                await self.refreshAll(store: store)
                 try? await Task.sleep(for: .seconds(seconds))
             }
         }

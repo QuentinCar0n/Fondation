@@ -49,12 +49,14 @@ public struct BotDayDigest: Equatable, Sendable {
         return spendUsd / limitUsd
     }
 
+    /// - waitingElsewhere: cards waiting in the bot's home thread that the feed does not list (a
+    ///   provider's own approval requests); the larger of the two counts is the "Needs you" count.
     public init(feed: BotTodayFeed?, needsYou: [BotNeedsYouItem], status: BotStatus, cost: BotDayCost? = nil,
-                calendar: Calendar = .current) {
+                waitingElsewhere: Int = 0, calendar: Calendar = .current) {
         let done = feed?.done ?? []
         doneCount = done.count
         proactiveCount = done.filter(\.isProactive).count
-        waitingCount = needsYou.count
+        waitingCount = max(needsYou.count, waitingElsewhere)
         let cards: [BotPendingCard] = needsYou.compactMap { if case .approval(let c) = $0 { c } else { nil } }
         approvalsWaiting = cards.count
         running = status == .working
@@ -121,7 +123,8 @@ public struct BotDayDigest: Equatable, Sendable {
         }
         if proactiveCount > 0 {
             out.append(.init(kind: .proactive, sentence: proactiveCount == 1 ? "Spoke first once" : "Spoke first \(proactiveCount) times"))
-        } else if let h = busiestHour, doneCount >= 3 {
+        } else if let h = busiestHour, doneCount >= 3, hourly.filter({ $0 > 0 }).count >= 2 {
+            // Only when the work spread over several hours: with one active hour it says nothing new.
             out.append(.init(kind: .busiest, sentence: String(format: "Busiest around %02d:00", h)))
         }
         if let share = budgetShare, share >= 0.8 {

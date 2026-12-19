@@ -1,0 +1,34 @@
+id: EXT1
+title: Settings > Extensions, turn Automations off on the Mac and see it off on the iPhone
+persona: P1
+lane: [quick, nightly]
+devices: [mac, ios]
+# Plan 2026-12-19-extensions-phases-1-5, task 4.4. Automations is a bundled extension, on by
+# default (commit caffa1fc). The bench acts as the Mac (API token), so PUT /api/extensions/{id}
+# is allowed for it.
+steps:
+  - daemon: { put: "/api/extensions/dev.fondation.automations", body: { enabled: true }, optional: true }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "extensions" } }
+  - mac: { visible: "fd.settings.page.extensions", timeout_ms: 10000 }
+  - mac: { value: "fd.extensions.row.dev.fondation.automations", equals: "enabled", timeout_ms: 10000 }
+  - mac: { count: "fd.extensions.uninstall.", equals: 0 }
+  - mac: { screenshot: "EXT1-mac-on" }
+  # Off from the Mac: the daemon says so.
+  - mac: { press: "fd.extensions.toggle.dev.fondation.automations" }
+  - mac: { value: "fd.extensions.row.dev.fondation.automations", equals: "disabled", timeout_ms: 5000 }
+  - daemon: { get: "/api/extensions", as: "ext" }
+  - check: { daemon: "vars.ext.json.extensions.find((e) => e.id === 'dev.fondation.automations').enabled === false" }
+  # The iPhone reads the same state.
+  - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions"] }
+  - ios: { visible: "fd.settings.page.extensions", timeout_ms: 10000 }
+  - ios: { value: "fd.extensions.row.dev.fondation.automations", equals: "disabled", timeout_ms: 5000 }
+  - ios: { screenshot: "EXT1-ios-off" }
+  # Back on from the Mac; both apps show it on.
+  - mac: { press: "fd.extensions.toggle.dev.fondation.automations" }
+  - mac: { value: "fd.extensions.row.dev.fondation.automations", equals: "enabled", timeout_ms: 5000 }
+  - daemon: { get: "/api/extensions", as: "ext" }
+  - check: { daemon: "vars.ext.json.extensions.find((e) => e.id === 'dev.fondation.automations').enabled === true" }
+  - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions"] }
+  - ios: { value: "fd.extensions.row.dev.fondation.automations", equals: "enabled", timeout_ms: 5000 }
+teardown:
+  - daemon: { put: "/api/extensions/dev.fondation.automations", body: { enabled: true }, optional: true }

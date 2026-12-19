@@ -93,6 +93,10 @@ Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; tha
 checks "one user message" in the UI.
 
 Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.completed YES`)
+| `fd.settings.page.extensions` | Settings > Extensions page (Mac `FONDATION_SETTINGS_PAGE=extensions`, iOS `-FONDATION_SETTINGS_PAGE Extensions`) | |
+| `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
+| `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
+| `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
 unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
 first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
 
@@ -256,6 +260,8 @@ undoes it. `delete: <path>` sends a DELETE to the bench daemon (404 counts as do
 ignores other errors). `delete_bot: <id> | [<ids>] | "all"` denies an approval still open on
 the bot's home thread, then deletes the bot with its inbox and journal; an id whose variable was never set (setup failed before it) is
 skipped. J1 and J2 delete their bots, so G3 run after them audits the same screens as alone.
+**PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
+
 Every iOS scenario also starts in portrait (the bench rotates the simulator back first).
 
 **UI score** (`--score`, nightly). `ui-grid.md` is applied by `claude -p` to the references

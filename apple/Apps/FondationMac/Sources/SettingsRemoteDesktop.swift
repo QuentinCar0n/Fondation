@@ -13,6 +13,23 @@ import FondationJumpspace
 // après Face ID ou Touch ID sur l'appareil, sans clic ici. Remove oublie aussi leur clé de
 // présence (`DELETE /api/presence/{device_id}`).
 
+/// Settings > Extensions > Jumpspace (plan task 5.5): the same settings as the Devices page, while
+/// the extension is on.
+struct JumpspaceSettingsPage: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var catalog = ExtensionCatalog.shared
+
+    var body: some View {
+        if Jumpspace.isEnabled(catalog) {
+            RemoteDesktopSettingsSection(store: store)
+        } else {
+            SSection("Jumpspace", subtitle: "Control this Mac from Fondation on your iPhone and iPad.") {
+                SRow("Jumpspace is off", "Turn it on in Extensions above.")
+            }
+        }
+    }
+}
+
 struct RemoteDesktopSettingsSection: View {
     @Bindable var store: FondationStoreViewModel
     @State private var status: DesktopStatus?

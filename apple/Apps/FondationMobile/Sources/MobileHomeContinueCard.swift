@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 
 /// Home screen, cold open (design review): when a thread waits for the user or a turn is running,
-/// a glass card above the composer says so and opens it. A thread that needs the user wins over
+/// one quiet line above the composer says so and opens it. A thread that needs the user wins over
 /// one that works; the most recent of each kind.
 struct MobileHomeContinueCard: View {
     let store: FondationStoreViewModel
@@ -22,57 +22,69 @@ struct MobileHomeContinueCard: View {
     }
 
     var body: some View {
-        if let p = Self.pick(store.shell?.activeThreads ?? []) {
+        // A working thread only counts while the Mac answers: offline, nothing proves it still runs.
+        let threads = store.shell?.activeThreads ?? []
+        if let p = Self.pick(threads), p.needsYou || store.isConnected {
             Button {
                 Haptics.tap()
                 NotificationCenter.default.post(name: .mobileB2PushThread, object: p.thread.id)
             } label: {
-                HStack(spacing: 12) {
-                    icon(p)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(T3M.fg).lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true) // whole lines, never cut (G3 audit)
-                        status(p)
+                // One quiet line (minimal home, 2026-12-19): status mark, title, state, chevron.
+                HStack(spacing: 8) {
+                    mark(p)
+                    // Its ideal width when it fits, so a short title is never measured a hair short
+                    // (the audit read "Question" as clipped, E2E G3); two whole lines otherwise.
+                    ViewThatFits(in: .horizontal) {
+                        title(p).fixedSize()
+                        title(p).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
+                    .layoutPriority(1)
+                    status(p)
                     Spacer(minLength: 4)
-                    Text("Continue").font(.footnote.weight(.semibold)).foregroundStyle(T3M.fg.opacity(0.8))
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(T3M.muted)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(T3M.tertiary)
                 }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 56)
-                .fondationGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
+            // One element: its label says the title and its value the state, so the line's texts are
+            // not separate elements (the audit read the short title as clipped, E2E G3).
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Continue \(p.thread.title)")
             .accessibilityValue(p.needsYou ? "Needs you" : "Working")
             .accessibilityIdentifier("fd.home.continue")
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .transition(.opacity)
         }
     }
 
-    private func icon(_ p: Pick) -> some View {
-        let tint = p.needsYou ? T3M.warning : T3M.muted
-        return Image(systemName: p.needsYou ? "hand.raised.fill" : "bubble.left.and.text.bubble.right")
-            .font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
-            .frame(width: 32, height: 32)
-            .background(tint.opacity(0.14), in: Circle())
-            .accessibilityHidden(true)
+    private func title(_ p: Pick) -> some View {
+        Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
+            .font(.subheadline.weight(.medium)).foregroundStyle(T3M.fg)
+    }
+
+    private func mark(_ p: Pick) -> some View {
+        Group {
+            if p.needsYou {
+                Circle().fill(T3M.warning).frame(width: 7, height: 7)
+            } else {
+                ProgressView().controlSize(.mini).tint(T3M.muted)
+            }
+        }
+        .frame(width: 16)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private func status(_ p: Pick) -> some View {
         if p.needsYou {
-            Text("Needs you").font(.caption.weight(.medium)).foregroundStyle(T3M.warning)
+            Text("Needs you").font(.footnote).foregroundStyle(T3M.warning).fixedSize()
         } else if let start = p.thread.runState.startedAtMs {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                let mins = max(0, Int(ctx.date.timeIntervalSince1970 - Double(start) / 1000) / 60)
-                Text(mins < 1 ? "Working" : "Working · \(mins)m").font(.caption).foregroundStyle(T3M.muted)
+                Text(ElapsedFormat.short(fromMs: start, to: ctx.date))
+                    .font(.footnote).monospacedDigit().foregroundStyle(T3M.muted).fixedSize()
             }
-        } else {
-            Text("Working").font(.caption).foregroundStyle(T3M.muted)
         }
     }
 }

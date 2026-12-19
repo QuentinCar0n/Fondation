@@ -32,6 +32,9 @@ struct MobileDraftContextRow: View {
     let onPickProject: (String?) -> Void
     /// Écran téléphone : projet et machine sont déjà dans le titre (T3 NewTaskDraftScreen).
     var showProjectAndEnvironment = true
+    /// iPhone home (minimal, 2026-12-19): no workspace chip; the branch chip carries it (its icon
+    /// and label), and the branch sheet switches between current checkout and new worktree.
+    var compact = false
     @State private var ctx = MobileDraftContext.shared
     @State private var showBranches = false
     @State private var loadingBranches = false // [threads-B1] T3 showBranchLoading : « Loading branches… »
@@ -52,12 +55,14 @@ struct MobileDraftContextRow: View {
             MobileScreensEnvironmentChip(store: store) // [ios-screens] NewTaskEnvironment
             }
             if project != nil {
+                if !compact {
                 Button { ctx.worktree.toggle() } label: {
                     chip(ctx.worktree ? "plus.square.on.square" : (showProjectAndEnvironment ? "laptopcomputer" : "folder"), ctx.worktree ? "New worktree" : "Current checkout")
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(ctx.worktree ? "New worktree" : "Current checkout")
                 .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
+                }
                 // T3 showBranchLoading ; en worktree, T3 newTaskBranchLabel « From <b> » / « From <b> (remote) ».
                 let shownBranch = loadingBranches && ctx.branch == nil ? "Loading branches…"
                     : ctx.worktree ? (ctx.startFromRemote ? "From \(branchLabel) (remote)" : "From \(branchLabel)") : branchLabel
@@ -67,9 +72,12 @@ struct MobileDraftContextRow: View {
                         .font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1)
                         .padding(.horizontal, 8).frame(minHeight: 32)
                 } else {
-                Button { showBranches = true } label: { chip("arrow.triangle.branch", shownBranch, chevron: true) }
+                Button { showBranches = true } label: {
+                    chip(compact && ctx.worktree ? "plus.square.on.square" : "arrow.triangle.branch", shownBranch, chevron: true)
+                }
                     .buttonStyle(.plain)
                     .accessibilityLabel(ctx.worktree ? "Base branch: \(shownBranch)" : "Branch: \(shownBranch)")
+                    .accessibilityValue(compact ? (ctx.worktree ? "New worktree" : "Current checkout") : "")
                 }
                 // [ios-screens] T3 NewTaskRepositories : dépôts du worktree (projet à plusieurs dépôts).
                 if ctx.worktree, let pid = project?.id { MobileScreensRepositoriesChip(store: store, projectId: pid) }
@@ -134,8 +142,13 @@ struct MobileDraftBranchSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if ctx.worktree {
-                    Section { Toggle("Start from remote", isOn: $ctx.startFromRemote) }
+                // Workspace choice (it left the iPhone home row): current checkout or a new worktree.
+                Section {
+                    Toggle("New worktree", isOn: $ctx.worktree)
+                        .accessibilityHint(ctx.worktree ? "Switches to the current checkout" : "Switches to a new worktree")
+                    if ctx.worktree { Toggle("Start from remote", isOn: $ctx.startFromRemote) }
+                } footer: {
+                    Text(ctx.worktree ? "The chat starts in a new worktree from the branch you pick." : "The chat runs in the current checkout. Picking a branch checks it out.")
                 }
                 Section {
                     if branches.isEmpty { // [threads-B1] T3 BranchPickerScreen

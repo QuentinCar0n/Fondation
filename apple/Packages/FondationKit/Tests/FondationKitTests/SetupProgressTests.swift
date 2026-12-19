@@ -74,4 +74,40 @@ struct SetupProgressTests {
         // Users who finished the old welcome must not see the guide again.
         #expect(SetupGuideFlags.completedKey == "onboarding.completed")
     }
+
+    @Test func liveShellCorrectsAStaleCacheOnce() throws {
+        let d = try #require(UserDefaults(suiteName: "SetupProgressTests.\(UUID().uuidString)"))
+        var gate = SetupGuideLaunchGate()
+        // The cache (an earlier daemon on the same URL) says "1 project": no guide at first...
+        #expect(gate.initial(cachedHasProjects: true, d) == false)
+        // ...the live daemon has none: the guide shows.
+        #expect(gate.live(hasProjects: false, d) == true)
+        #expect(gate.settled)
+        // Later shells never move it on their own (a project added from the guide keeps it open).
+        #expect(gate.live(hasProjects: true, d) == nil)
+    }
+
+    @Test func liveShellHidesAGuideTheCacheGuessed() throws {
+        let d = try #require(UserDefaults(suiteName: "SetupProgressTests.\(UUID().uuidString)"))
+        var gate = SetupGuideLaunchGate()
+        // Nothing cached: first guess is "show"; the live daemon has projects: hide.
+        #expect(gate.initial(cachedHasProjects: nil, d) == true)
+        #expect(gate.live(hasProjects: true, d) == false)
+    }
+
+    @Test func liveShellKeepsAResumedGuide() throws {
+        let d = try #require(UserDefaults(suiteName: "SetupProgressTests.\(UUID().uuidString)"))
+        SetupGuideFlags.markShown(d)
+        var gate = SetupGuideLaunchGate()
+        #expect(gate.initial(cachedHasProjects: true, d) == true)
+        #expect(gate.live(hasProjects: true, d) == true)
+    }
+
+    @Test func liveShellNeverShowsAFinishedGuide() throws {
+        let d = try #require(UserDefaults(suiteName: "SetupProgressTests.\(UUID().uuidString)"))
+        SetupGuideFlags.markFinished(d)
+        var gate = SetupGuideLaunchGate()
+        #expect(gate.initial(cachedHasProjects: nil, d) == false)
+        #expect(gate.live(hasProjects: false, d) == false)
+    }
 }

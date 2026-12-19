@@ -155,3 +155,29 @@ public enum SetupGuideFlags {
         return !hasProjects || inProgress(d)
     }
 }
+
+/// Whether the Mac shows the guide at launch. The first guess comes from the shell cached on disk,
+/// so the window does not wait for the network; the first live shell from the daemon then settles
+/// it once. The cache is keyed by the daemon's URL and can describe another daemon that used the
+/// same address, or an older state of this one (projects removed since).
+public struct SetupGuideLaunchGate: Equatable, Sendable {
+    /// The live answer was applied: later shells never move the guide on their own.
+    public private(set) var settled = false
+
+    public init() {}
+
+    /// The guide was opened on purpose (Help > Welcome, FONDATION_WELCOME): live data leaves it.
+    public mutating func settle() { settled = true }
+
+    /// First guess at launch. `cachedHasProjects` is nil when nothing is cached.
+    public func initial(cachedHasProjects: Bool?, _ d: UserDefaults = .standard) -> Bool {
+        SetupGuideFlags.shouldShowAtLaunch(hasProjects: cachedHasProjects ?? false, d)
+    }
+
+    /// The first live shell: whether the guide shows, or nil once settled (keep what is shown).
+    public mutating func live(hasProjects: Bool, _ d: UserDefaults = .standard) -> Bool? {
+        guard !settled else { return nil }
+        settled = true
+        return SetupGuideFlags.shouldShowAtLaunch(hasProjects: hasProjects, d)
+    }
+}

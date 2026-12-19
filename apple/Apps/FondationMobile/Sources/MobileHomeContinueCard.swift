@@ -30,6 +30,8 @@ struct MobileHomeContinueCard: View {
                 NotificationCenter.default.post(name: .mobileB2PushThread, object: p.thread.id)
             } label: {
                 // One quiet line (minimal home, 2026-12-19): status mark, title, state, chevron.
+                // Capped type (.scaled, at most 1.4x) like the composer under it: at AX5 the system
+                // styles made this line wrap to two giant lines above a composer that stays calm.
                 HStack(spacing: 8) {
                     mark(p)
                     // Its ideal width when it fits, so a short title is never measured a hair short
@@ -41,9 +43,11 @@ struct MobileHomeContinueCard: View {
                     .layoutPriority(1)
                     status(p)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(T3M.tertiary)
+                    Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold, relativeTo: .caption1)).foregroundStyle(T3M.tertiary)
                 }
-                .padding(.horizontal, 16)
+                // Mark at 20 pt from the screen edge (12 column inset + 8), the leading edge of the
+                // project chip's icon on the line under it.
+                .padding(.leading, 8).padding(.trailing, 16)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -61,7 +65,7 @@ struct MobileHomeContinueCard: View {
 
     private func title(_ p: Pick) -> some View {
         Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
-            .font(.subheadline.weight(.medium)).foregroundStyle(T3M.fg)
+            .font(.scaled(15, weight: .medium, relativeTo: .subheadline)).foregroundStyle(T3M.fg)
     }
 
     private func mark(_ p: Pick) -> some View {
@@ -73,17 +77,19 @@ struct MobileHomeContinueCard: View {
             }
         }
         .frame(width: 16)
+        // The mini spinner follows Dynamic Type: at AX5 it overflowed its 16 pt slot onto the title.
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private func status(_ p: Pick) -> some View {
         if p.needsYou {
-            Text("Needs you").font(.footnote).foregroundStyle(T3M.warning).fixedSize()
+            Text("Needs you").font(.scaled(13, relativeTo: .footnote)).foregroundStyle(T3M.warning).fixedSize()
         } else if let start = p.thread.runState.startedAtMs {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(ElapsedFormat.short(fromMs: start, to: ctx.date))
-                    .font(.footnote).monospacedDigit().foregroundStyle(T3M.muted).fixedSize()
+                    .font(.scaled(13, relativeTo: .footnote)).monospacedDigit().foregroundStyle(T3M.muted).fixedSize()
             }
         }
     }

@@ -1,4 +1,0 @@
-# Same compiler on every machine and in CI. Bump on purpose, in its own commit.
-[toolchain]
-channel = "1.99.1"
-components = ["rustfmt", "clippy"]

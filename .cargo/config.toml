@@ -1,8 +1,0 @@
-[env]
-# Bots: `cargo test` and `cargo run` never drive the real Fondation Computer Helper (its socket
-# client rewrites the real computer.token). Set FONDATION_COMPUTER_HELPER yourself to override:
-# an empty value selects the socket, a path selects a stdio helper.
-FONDATION_COMPUTER_HELPER = { value = "none", force = false }
-# Provider variable values (secret_providers/env_values.rs): `cargo test` and `cargo run` keep
-# them in a 0600 file of the data directory, never in the login Keychain.
-FONDATION_PROVIDER_ENV_STORE = { value = "file", force = false }

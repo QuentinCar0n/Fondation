@@ -1,4 +1,0 @@
-# Ed25519 public key that verifies Fondation updates (fondationd manifests and the Sparkle
-# appcast of the macOS app). Public: safe to commit. Generate the pair with
-# scripts/release/gen-update-key.sh, then put the public key on the first non-comment line
-# below. Until then, builds have no update key and refuse to install updates.

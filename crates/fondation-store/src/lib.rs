@@ -5,8 +5,6 @@ mod read_pool;
 mod state_cache;
 mod state_index;
 pub mod thread_archive;
-pub mod usage;
-pub mod usage_ledger;
 
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
@@ -223,6 +221,15 @@ pub struct FondationStore {
     /// `commit_decision` for the hot events (items, thread/project upserts) and dropped
     /// (`None`) for anything else. Lock order: `state_cache` before `conn`.
     state_cache: Mutex<Option<Arc<OrchestratorState>>>,
+    /// Called after each committed decision, in registration order ([`CommitListener`]).
+    commit_listeners: parking_lot::RwLock<Vec<Arc<dyn CommitListener>>>,
+}
+
+/// Sees the events of each committed decision, after the commit and outside the store's
+/// locks. It writes with its own transaction (`with_ext_writer`): a failure there never rolls
+/// back an event.
+pub trait CommitListener: Send + Sync {
+    fn after_commit(&self, store: &FondationStore, events: &[(u64, DomainEvent)], now_ms: i64);
 }
 
 struct SearchEngine {
@@ -512,13 +519,6 @@ impl FondationStore {
         let db_path = data_dir.join("state.sqlite");
         let mut conn = Connection::open(&db_path)?;
         migrations::apply(&mut conn)?;
-        // The backfill never blocks the daemon start (a full disk, a corrupt payload): its
-        // transaction rolls back, the marker stays unwritten and the next start tries again.
-        match usage_ledger::backfill_once(&mut conn, usage::now_epoch_ms()) {
-            Ok(0) => {}
-            Ok(rows) => tracing::info!(rows, "usage_ledger_backfilled"),
-            Err(e) => tracing::warn!(error = %e, "usage_ledger_backfill_failed"),
-        }
         let search = Arc::new(Mutex::new(SearchEngine::open(
             &data_dir.join("search_index"),
         )?));
@@ -551,6 +551,7 @@ impl FondationStore {
             conn: Mutex::new(conn),
             search,
             state_cache: Mutex::new(None),
+            commit_listeners: parking_lot::RwLock::new(Vec::new()),
         };
         if rebuilt {
             store.reindex_all_search()?;
@@ -685,6 +686,39 @@ impl FondationStore {
     }
 
     /// EventSink: commits events + projections + receipt + outbox in ONE SQLite transaction.
+    /// Adds a listener called after every committed decision ([`CommitListener`]).
+    pub fn add_commit_listener(&self, l: Arc<dyn CommitListener>) {
+        self.commit_listeners.write().push(l);
+    }
+
+    /// Stored events with `seq > after`, oldest first, at most `limit`, with their commit time.
+    /// Events this build cannot decode are skipped. Lets a listener catch up after a restart.
+    pub fn events_after(
+        &self,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<(u64, i64, DomainEvent)>, StoreError> {
+        let conn = self.readers.get()?;
+        let mut stmt = conn.prepare(
+            "SELECT seq, created_at, payload FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after as i64, limit as i64], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (seq, at, blob) = r?;
+            if let Some(ev) = decode_row::<DomainEvent>("events", &blob) {
+                out.push((seq as u64, at, ev));
+            }
+        }
+        Ok(out)
+    }
+
     pub fn commit_decision(
         &self,
         idempotency_key: &str,
@@ -834,11 +868,6 @@ impl FondationStore {
                             updated.archived_at_ms
                         ],
                     )?;
-                    // Usage ledger: the turn's row starts or finishes here, in this
-                    // transaction. A ledger failure never blocks the thread event.
-                    if let Err(e) = usage_ledger::on_thread_upserted(&tx, &updated, now_ms) {
-                        tracing::warn!(error = %e, "usage_ledger_write_failed");
-                    }
                     // B7: every run a thread starts is recorded, so a late row of a run it is
                     // no longer on is told apart from a system row.
                     if let Some(run_id) = fondation_orchestrator::current_run_id(&updated.run_state)
@@ -914,9 +943,6 @@ impl FondationStore {
                                 item.created_at_ms
                             ],
                         )?;
-                        if let Err(e) = usage_ledger::on_checkpoint(&tx, item, *added, *removed) {
-                            tracing::warn!(error = %e, "usage_ledger_write_failed");
-                        }
                     }
                     // Intermediate streaming snapshots are not indexed: the final
                     // (`streaming: false`) version of the same message is.
@@ -1145,6 +1171,15 @@ impl FondationStore {
             .filter(|t| !truncated_threads.contains(t))
         {
             let _ = self.reindex_thread_search(tid);
+        }
+
+        // After the commit, outside every lock: a listener writes with its own transaction,
+        // and its failure never rolls back the events (usage ledger, phase 1 of extensions).
+        if !committed.is_empty() {
+            let listeners = self.commit_listeners.read().clone();
+            for l in listeners {
+                l.after_commit(self, &committed, now_ms);
+            }
         }
 
         Ok((
@@ -2304,10 +2339,9 @@ impl Drop for FondationStore {
 /// One stored MessagePack row this binary cannot read (written by a newer build, then a
 /// rollback, or damaged) is logged and skipped instead of failing the whole read: a single bad
 /// project or thread row used to fail every dispatch, the shell and page loads (C1).
-pub(crate) fn decode_row<T: serde::de::DeserializeOwned>(
-    table: &'static str,
-    blob: &[u8],
-) -> Option<T> {
+/// Decodes a stored MessagePack row, counting it in [`undecodable_rows_skipped`] when it does
+/// not decode.
+pub fn decode_row<T: serde::de::DeserializeOwned>(table: &'static str, blob: &[u8]) -> Option<T> {
     match rmp_serde::from_slice(blob) {
         Ok(v) => Some(v),
         Err(e) => {

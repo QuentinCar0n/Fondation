@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{FondationStore, StoreError};
+use fondation_store::{FondationStore, StoreError};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TokenCounts {
@@ -702,27 +702,26 @@ pub const DELETED_PROJECT_NAME: &str = "Deleted project";
 /// Conversations listed in `by_thread`, most expensive first.
 const MAX_THREADS: usize = 100;
 
-impl FondationStore {
+/// Fondation usage reports from the ledger.
+pub trait UsageReports {
     /// Statistiques Fondation depuis `since_ms` (threads, messages utilisateur, runs, lignes).
-    pub fn usage_report(&self, since_ms: i64) -> Result<UsageReport, StoreError> {
+    fn usage_report(&self, since_ms: i64) -> Result<UsageReport, StoreError> {
         self.usage_report_tz(since_ms, 0)
     }
 
     /// Comme `usage_report`, avec des jours locaux pour un fuseau à `offset_min` minutes d'UTC.
     /// Les chiffres viennent du registre d'usage (`usage_ledger`) : un thread supprimé, archivé
     /// puis purgé, ou un projet supprimé garde ses tours, messages, lignes et tokens.
-    pub fn usage_report_tz(
-        &self,
-        since_ms: i64,
-        offset_min: i32,
-    ) -> Result<UsageReport, StoreError> {
-        let (projects, titles, rows) = {
-            let conn = self.readers.get()?;
+    fn usage_report_tz(&self, since_ms: i64, offset_min: i32) -> Result<UsageReport, StoreError>;
+}
+impl UsageReports for FondationStore {
+    fn usage_report_tz(&self, since_ms: i64, offset_min: i32) -> Result<UsageReport, StoreError> {
+        let (projects, titles, rows) = self.with_ext_reader(crate::ledger::EXT_ID, |conn| {
             let mut projects: HashMap<String, String> = HashMap::new();
             {
                 let mut stmt = conn.prepare("SELECT payload FROM proj_projects")?;
                 for r in stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
-                    if let Some(p) = crate::decode_row::<Project>("proj_projects", &r?) {
+                    if let Some(p) = fondation_store::decode_row::<Project>("proj_projects", &r?) {
                         projects.insert(p.id, p.name);
                     }
                 }
@@ -736,9 +735,9 @@ impl FondationStore {
                     }
                 }
             }
-            let rows = crate::usage_ledger::ledger_rows_since(&conn, since_ms)?;
-            (projects, titles, rows)
-        };
+            let rows = crate::ledger::ledger_rows_since(conn, since_ms)?;
+            Ok((projects, titles, rows))
+        })?;
 
         let mut by_day: BTreeMap<String, DayUsage> = BTreeMap::new();
         let mut by_hour: BTreeMap<String, HourUsage> = BTreeMap::new();
@@ -1181,7 +1180,8 @@ fn save_index(ix: &ScanIndex) {
     }
 }
 
-pub(crate) fn now_epoch_ms() -> i64 {
+/// Wall-clock time in milliseconds since the Unix epoch.
+pub fn now_epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -2168,7 +2168,7 @@ mod tests {
     #[test]
     fn model_price_rows_are_validated_one_by_one() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let v = serde_json::json!([
             {"model_id": "grok-4.7", "input": 3.0},
             {"model_id": "bad-negative", "output": -1.0},
@@ -2203,7 +2203,7 @@ mod tests {
     #[test]
     fn model_prices_load_from_kv() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         assert!(load_model_prices(&store).is_empty());
         let rows = vec![ModelPrice {
             model_id: "grok-4.7".into(),
@@ -2223,7 +2223,7 @@ mod tests {
     #[test]
     fn reasoning_and_fast_mode_are_priced() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let mut rep = store.usage_report(0).unwrap();
         let home = tempfile::tempdir().unwrap();
         let pdir = home.path().join(".claude/projects/-speed");
@@ -2263,7 +2263,7 @@ mod tests {
     fn index_reads_only_appended_lines() {
         use std::io::Write;
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let home = tempfile::tempdir().unwrap();
         let pdir = home.path().join(".claude/projects/-incr");
         fs::create_dir_all(&pdir).unwrap();
@@ -2398,7 +2398,7 @@ mod tests {
     #[test]
     fn codex_sessions_count_cumulative_deltas_once() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let home = tempfile::tempdir().unwrap();
         let codex = home.path().join(".codex");
         let sdir = codex.join("sessions/2026/12/12");
@@ -2525,7 +2525,7 @@ mod tests {
     #[test]
     fn claude_and_codex_split_per_source() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let home = tempfile::tempdir().unwrap();
         let pdir = home.path().join(".claude/projects/-both");
         fs::create_dir_all(&pdir).unwrap();
@@ -2575,7 +2575,7 @@ mod tests {
     #[test]
     fn empty_store_report_and_claude_logs_merge() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let mut rep = store.usage_report(0).unwrap();
         assert_eq!(rep.totals.messages, 0);
 
@@ -2675,7 +2675,7 @@ mod tests {
     #[test]
     fn compressed_codex_sessions_count_in_local_days() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let home = tempfile::tempdir().unwrap();
         let codex = home.path().join(".codex");
         let sdir = codex.join("sessions/2026/12/14");

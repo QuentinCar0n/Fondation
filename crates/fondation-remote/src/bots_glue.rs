@@ -934,7 +934,7 @@ pub fn kv_read_refusal(rt: &FondationRuntime, key: &str) -> Option<&'static str>
 /// Whether `/api/kv/{key}` holds the model prices (`usage.model_prices`): its writes follow
 /// [`price_write_refused`], like `PUT /api/usage/prices`.
 pub fn kv_key_is_prices(key: &str) -> bool {
-    key == fondation_store::usage::MODEL_PRICES_KEY
+    key == fondation_usage::scan::MODEL_PRICES_KEY
 }
 
 /// Refusal of an `/api/kv` write or delete under the token rule of [`needs_local_token`]: the
@@ -3111,7 +3111,7 @@ mod tests {
                 .unwrap();
             assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         }
-        let key = fondation_store::usage::MODEL_PRICES_KEY;
+        let key = fondation_usage::scan::MODEL_PRICES_KEY;
         assert_eq!(r.rt.store.get_kv(key).unwrap(), None);
         let s = send("PUT", "/api/usage/prices", cheap.clone(), true)
             .await

@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use fondation_store::FondationStore;
-use fondation_store::usage::{self, UsageReport};
+use fondation_usage::UsageReports;
+use fondation_usage::scan::{self as usage, UsageReport};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 

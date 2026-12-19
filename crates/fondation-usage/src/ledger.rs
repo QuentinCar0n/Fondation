@@ -4,8 +4,8 @@
 //! model and per project) from `proj_turn_items` and `proj_threads`, which a thread delete or a
 //! purge of archived threads empties. `usage_ledger` keeps those numbers instead:
 //!
-//! - a row appears when a turn starts (`ThreadUpserted` with a running state), in the same
-//!   transaction as the event, and is finished once (status, end time, duration) when the
+//! - a row appears when a turn starts (`ThreadUpserted` with a running state), right after
+//!   the event's commit (`listener.rs`), and is finished once (status, end time, duration) when the
 //!   thread reaches `Completed`, `Cancelled` or `Failed` for that run;
 //! - provider token reports (`record_turn_usage`) add to the row of their turn;
 //! - the checkpoint of a turn sets its added and removed lines;
@@ -21,7 +21,10 @@ use fondation_protocol::{RunState, ThreadSummary, TurnItem, TurnItemKind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::{FondationStore, StoreError};
+use fondation_store::{FondationStore, StoreError};
+
+/// Extension id of the usage tables in `ext_schema`.
+pub const EXT_ID: &str = "usage";
 
 /// `kv_settings` key marking the one-time backfill as done.
 const BACKFILL_MARKER: &str = "usage_ledger:backfill_v1";
@@ -115,9 +118,13 @@ impl LedgerRow {
 }
 
 /// Creates the table (additive only: an older daemon opening the same file ignores it).
-pub(crate) fn migrate(conn: &Connection) -> Result<(), StoreError> {
-    conn.execute_batch(LEDGER_SQL)?;
-    Ok(())
+/// Schema steps of the usage tables (`FondationStore::migrate_ext`). Core migration 1 created
+/// `usage_ledger` before (history): step 1 is `CREATE TABLE IF NOT EXISTS`.
+pub const MIGRATIONS: &[(u32, &str)] = &[(1, LEDGER_SQL)];
+
+/// Brings the usage tables to this build's version.
+pub fn migrate(store: &FondationStore) -> Result<u32, StoreError> {
+    store.migrate_ext(EXT_ID, MIGRATIONS)
 }
 
 /// Driver kind and label of a provider instance (`provider_configs`), when configured.
@@ -190,7 +197,7 @@ fn run_facts(state: &RunState) -> Option<(&str, Option<i64>, &'static str, Optio
 /// Keeps the ledger row of the thread's current run in step with a `ThreadUpserted` event.
 /// A running state creates the row (no-op when it exists); a terminal state finishes it once.
 pub(crate) fn on_thread_upserted(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     t: &ThreadSummary,
     now_ms: i64,
 ) -> Result<(), StoreError> {
@@ -276,7 +283,7 @@ pub(crate) fn on_thread_upserted(
 
 /// Sets the lines a turn's checkpoint reports (the same numbers `checkpoints` keeps).
 pub(crate) fn on_checkpoint(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     item: &TurnItem,
     added: u32,
     removed: u32,
@@ -299,15 +306,19 @@ struct BackfillRun {
 }
 
 /// Fills the ledger from the turns already stored, once. Rows written live are never touched
-/// (`INSERT OR IGNORE`); the marker is written in the same transaction.
-pub(crate) fn backfill_once(conn: &mut Connection, now_ms: i64) -> Result<usize, StoreError> {
-    let done: bool = conn
+/// (`INSERT OR IGNORE`); the marker is written in the same transaction. Runs off the boot
+/// path (`listener::spawn_backfill`), never inside `FondationStore::open`.
+pub fn backfill_once(store: &FondationStore, now_ms: i64) -> Result<usize, StoreError> {
+    store.with_ext_writer(EXT_ID, |tx| backfill_tx(tx, now_ms))
+}
+
+fn backfill_tx(tx: &Transaction<'_>, now_ms: i64) -> rusqlite::Result<usize> {
+    let done: bool = tx
         .prepare("SELECT 1 FROM kv_settings WHERE key = ?1")?
         .exists(params![BACKFILL_MARKER])?;
     if done {
         return Ok(0);
     }
-    let tx = conn.transaction()?;
     let mut threads: HashMap<String, ThreadSummary> = HashMap::new();
     {
         let mut stmt = tx.prepare("SELECT payload FROM proj_threads")?;
@@ -364,7 +375,7 @@ pub(crate) fn backfill_once(conn: &mut Connection, now_ms: i64) -> Result<usize,
                 if instance.is_empty() {
                     (String::new(), None)
                 } else {
-                    provider_info(&tx, &instance)
+                    provider_info(tx, &instance)
                 }
             })
             .clone();
@@ -413,7 +424,6 @@ pub(crate) fn backfill_once(conn: &mut Connection, now_ms: i64) -> Result<usize,
             now_ms
         ],
     )?;
-    tx.commit()?;
     Ok(inserted)
 }
 
@@ -449,11 +459,28 @@ const ROW_COLUMNS: &str = "turn_id, thread_id, project_id, provider_instance_id,
     cache_write_tokens, reasoning_tokens, cost_usd, user_messages, lines_added, lines_removed,
     duration_ms, started_at, finished_at, status";
 
-impl FondationStore {
+/// Ledger reads and token reports on the store.
+pub trait UsageLedger {
     /// Adds a provider's token report to the ledger row of `run_id` (created when missing:
     /// the turn's start event may not be committed yet). Reports of one turn add up (a turn
     /// retried after a failed resume reports each attempt).
-    pub fn record_turn_usage(
+    fn record_turn_usage(
+        &self,
+        thread_id: &str,
+        run_id: &str,
+        tokens: &TurnTokens,
+        now_ms: i64,
+    ) -> Result<(), StoreError>;
+    /// Ledger rows of the turns started at or after `since_ms`, oldest first.
+    fn ledger_rows_since(&self, since_ms: i64) -> Result<Vec<LedgerRow>, StoreError>;
+    /// Ledger rows of every turn of one thread, oldest first.
+    fn ledger_rows_for_thread(&self, thread_id: &str) -> Result<Vec<LedgerRow>, StoreError>;
+    /// Ledger row of one turn.
+    fn ledger_row(&self, turn_id: &str) -> Result<Option<LedgerRow>, StoreError>;
+}
+
+impl UsageLedger for FondationStore {
+    fn record_turn_usage(
         &self,
         thread_id: &str,
         run_id: &str,
@@ -463,74 +490,71 @@ impl FondationStore {
         if run_id.is_empty() || tokens.is_empty() {
             return Ok(());
         }
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO usage_ledger(turn_id, thread_id, model, input_tokens, output_tokens,
-                cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at,
-                status, updated_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'running', ?10)
-             ON CONFLICT(turn_id) DO UPDATE SET
-                input_tokens = usage_ledger.input_tokens + excluded.input_tokens,
-                output_tokens = usage_ledger.output_tokens + excluded.output_tokens,
-                cache_read_tokens = usage_ledger.cache_read_tokens + excluded.cache_read_tokens,
-                cache_write_tokens = usage_ledger.cache_write_tokens + excluded.cache_write_tokens,
-                reasoning_tokens = usage_ledger.reasoning_tokens + excluded.reasoning_tokens,
-                cost_usd = usage_ledger.cost_usd + excluded.cost_usd,
-                model = COALESCE(excluded.model, usage_ledger.model),
-                updated_at = excluded.updated_at",
-            params![
-                run_id,
-                thread_id,
-                tokens.model.as_deref().filter(|m| !m.is_empty()),
-                tokens.input_tokens as i64,
-                tokens.output_tokens as i64,
-                tokens.cache_read_tokens as i64,
-                tokens.cache_write_tokens as i64,
-                tokens.reasoning_tokens as i64,
-                tokens.cost_usd,
-                now_ms
-            ],
-        )?;
-        Ok(())
+        self.with_ext_writer(EXT_ID, |conn| {
+            conn.execute(
+                "INSERT INTO usage_ledger(turn_id, thread_id, model, input_tokens, output_tokens,
+                    cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at,
+                    status, updated_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'running', ?10)
+                 ON CONFLICT(turn_id) DO UPDATE SET
+                    input_tokens = usage_ledger.input_tokens + excluded.input_tokens,
+                    output_tokens = usage_ledger.output_tokens + excluded.output_tokens,
+                    cache_read_tokens = usage_ledger.cache_read_tokens + excluded.cache_read_tokens,
+                    cache_write_tokens = usage_ledger.cache_write_tokens + excluded.cache_write_tokens,
+                    reasoning_tokens = usage_ledger.reasoning_tokens + excluded.reasoning_tokens,
+                    cost_usd = usage_ledger.cost_usd + excluded.cost_usd,
+                    model = COALESCE(excluded.model, usage_ledger.model),
+                    updated_at = excluded.updated_at",
+                params![
+                    run_id,
+                    thread_id,
+                    tokens.model.as_deref().filter(|m| !m.is_empty()),
+                    tokens.input_tokens as i64,
+                    tokens.output_tokens as i64,
+                    tokens.cache_read_tokens as i64,
+                    tokens.cache_write_tokens as i64,
+                    tokens.reasoning_tokens as i64,
+                    tokens.cost_usd,
+                    now_ms
+                ],
+            )?;
+            Ok(())
+        })
     }
 
-    /// Ledger rows of the turns started at or after `since_ms`, oldest first.
-    pub fn ledger_rows_since(&self, since_ms: i64) -> Result<Vec<LedgerRow>, StoreError> {
-        let conn = self.readers.get()?;
-        ledger_rows_since(&conn, since_ms)
+    fn ledger_rows_since(&self, since_ms: i64) -> Result<Vec<LedgerRow>, StoreError> {
+        self.with_ext_reader(EXT_ID, |conn| ledger_rows_since(conn, since_ms))
     }
 
-    /// Ledger rows of every turn of one thread, oldest first.
-    pub fn ledger_rows_for_thread(&self, thread_id: &str) -> Result<Vec<LedgerRow>, StoreError> {
-        let conn = self.readers.get()?;
-        let sql = format!(
-            "SELECT {ROW_COLUMNS} FROM usage_ledger WHERE thread_id = ?1 ORDER BY started_at, turn_id"
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![thread_id], row_from)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+    fn ledger_rows_for_thread(&self, thread_id: &str) -> Result<Vec<LedgerRow>, StoreError> {
+        self.with_ext_reader(EXT_ID, |conn| {
+            let sql = format!(
+                "SELECT {ROW_COLUMNS} FROM usage_ledger WHERE thread_id = ?1 ORDER BY started_at, turn_id"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(params![thread_id], row_from)?;
+            rows.collect()
+        })
     }
 
-    /// Ledger row of one turn.
-    pub fn ledger_row(&self, turn_id: &str) -> Result<Option<LedgerRow>, StoreError> {
-        let conn = self.readers.get()?;
-        let sql = format!("SELECT {ROW_COLUMNS} FROM usage_ledger WHERE turn_id = ?1");
-        Ok(conn
-            .query_row(&sql, params![turn_id], row_from)
-            .optional()?)
+    fn ledger_row(&self, turn_id: &str) -> Result<Option<LedgerRow>, StoreError> {
+        self.with_ext_reader(EXT_ID, |conn| {
+            let sql = format!("SELECT {ROW_COLUMNS} FROM usage_ledger WHERE turn_id = ?1");
+            conn.query_row(&sql, params![turn_id], row_from).optional()
+        })
     }
 }
 
 pub(crate) fn ledger_rows_since(
     conn: &Connection,
     since_ms: i64,
-) -> Result<Vec<LedgerRow>, StoreError> {
+) -> rusqlite::Result<Vec<LedgerRow>> {
     let sql = format!(
         "SELECT {ROW_COLUMNS} FROM usage_ledger WHERE started_at >= ?1 ORDER BY started_at, turn_id"
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![since_ms], row_from)?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    rows.collect()
 }
 
 #[cfg(test)]
@@ -541,7 +565,9 @@ mod tests {
     use fondation_protocol::{InteractionMode, OrchestrationCommand, RuntimeMode};
 
     use super::*;
-    use crate::usage::{DELETED_PROJECT_NAME, DELETED_THREAD_TITLE, apply_ledger_tokens};
+    use crate::scan::{
+        DELETED_PROJECT_NAME, DELETED_THREAD_TITLE, UsageReports, apply_ledger_tokens,
+    };
 
     fn apply(store: &FondationStore, key: &str, cmd: OrchestrationCommand, now: i64) {
         let st = store.load_orchestrator_state().unwrap();
@@ -659,7 +685,7 @@ mod tests {
     #[test]
     fn turn_lifecycle_writes_one_finished_row() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         project(&store, "p1", 100);
         thread(&store, "t1", "p1", 101);
         completed_turn(&store, "t1", "r1", 1_000);
@@ -699,7 +725,7 @@ mod tests {
     #[test]
     fn failed_and_interrupted_turns_keep_known_tokens() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         project(&store, "p1", 100);
         thread(&store, "t1", "p1", 101);
         send(&store, "t1", "r1", 1_000);
@@ -753,7 +779,7 @@ mod tests {
     #[test]
     fn deleting_threads_and_projects_keeps_usage_totals() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         project(&store, "p1", 100);
         project(&store, "p2", 100);
         thread(&store, "t1", "p1", 101);
@@ -811,7 +837,7 @@ mod tests {
         let after = store.usage_report(0).unwrap();
         assert_eq!(after.totals, before.totals, "totals survive deletes");
         assert_eq!(after.by_day, before.by_day);
-        let models = |r: &crate::usage::UsageReport| {
+        let models = |r: &crate::scan::UsageReport| {
             let mut v: Vec<_> = r
                 .by_model
                 .iter()
@@ -856,7 +882,7 @@ mod tests {
     #[test]
     fn agent_logs_of_the_same_session_are_not_counted_twice() {
         let dir = tempfile::tempdir().unwrap();
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         project(&store, "p1", 100);
         thread(&store, "t1", "p1", 101);
         apply(
@@ -887,7 +913,7 @@ mod tests {
     fn backfill_runs_once_and_keeps_existing_history() {
         let dir = tempfile::tempdir().unwrap();
         {
-            let store = FondationStore::open(dir.path()).unwrap();
+            let store = crate::listener::open_for_test(dir.path());
             project(&store, "p1", 100);
             thread(&store, "t1", "p1", 101);
             completed_turn(&store, "t1", "r1", 1_000);
@@ -902,7 +928,7 @@ mod tests {
             )
             .unwrap();
         }
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         let rows = store.ledger_rows_since(0).unwrap();
         assert_eq!(rows.len(), 2);
         let r1 = rows.iter().find(|r| r.turn_id == "r1").unwrap();
@@ -919,7 +945,7 @@ mod tests {
             conn.execute("DELETE FROM usage_ledger WHERE turn_id = 'r2'", [])
                 .unwrap();
         }
-        let store = FondationStore::open(dir.path()).unwrap();
+        let store = crate::listener::open_for_test(dir.path());
         assert_eq!(store.ledger_rows_since(0).unwrap().len(), 1);
         completed_turn(&store, "t1", "r3", 3_000);
         let r3 = store.ledger_row("r3").unwrap().unwrap();
@@ -941,7 +967,7 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM proj_turn_items", [], |r| r.get(0))
             .unwrap();
         let t0 = std::time::Instant::now();
-        let store = FondationStore::open(&dir).unwrap();
+        let store = crate::listener::open_for_test(&dir);
         let open_ms = t0.elapsed().as_millis();
         let rows = store.ledger_rows_since(0).unwrap();
         let report = store.usage_report(0).unwrap();
@@ -955,7 +981,7 @@ mod tests {
         );
         assert_eq!(report.totals.runs as usize, rows.len());
         drop(store);
-        let again = FondationStore::open(&dir).unwrap();
+        let again = crate::listener::open_for_test(&dir);
         assert_eq!(again.ledger_rows_since(0).unwrap().len(), rows.len());
         let items_after: i64 = Connection::open(dir.join("state.sqlite"))
             .unwrap()

@@ -1,8 +1,8 @@
 //! Extension tables that core migration 1 creates (history: migration 1 never changes).
 //!
 //! Since phase 1 of the extension system, bots (`fondation-bots`, `store_tables.rs` and
-//! `store_team.rs`) and automations (`fondation-automations`, `store_tables.rs`) own these
-//! tables through the extension schema API. Migration 1 keeps
+//! `store_team.rs`), automations (`fondation-automations`, `store_tables.rs`) and usage
+//! (`fondation-usage`, `ledger.rs`) own these tables through the extension schema API. Migration 1 keeps
 //! this frozen copy so a version-0 file still reaches version 1 with the same shape.
 
 use rusqlite::Connection;
@@ -170,5 +170,39 @@ CREATE INDEX IF NOT EXISTS automation_run_items_by_automation
 
 pub(crate) fn migrate_automations(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(AUTOMATIONS_SQL)?;
+    Ok(())
+}
+
+const USAGE_LEDGER_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS usage_ledger (
+    turn_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    project_id TEXT,
+    provider_instance_id TEXT NOT NULL DEFAULT '',
+    provider_kind TEXT NOT NULL DEFAULT '',
+    model TEXT,
+    account_label TEXT,
+    session_id TEXT,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    user_messages INTEGER NOT NULL DEFAULT 1,
+    lines_added INTEGER NOT NULL DEFAULT 0,
+    lines_removed INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    status TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'live',
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_ledger_started ON usage_ledger(started_at);
+"#;
+
+pub(crate) fn migrate_usage_ledger(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(USAGE_LEDGER_SQL)?;
     Ok(())
 }

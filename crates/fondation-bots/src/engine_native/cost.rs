@@ -14,10 +14,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
-use fondation_store::usage::{
+use fondation_store::{FondationStore, StoreError};
+use fondation_usage::scan::{
     LongContextTier, ModelPrice, local_day_from_ms, native_model_price_with,
 };
-use fondation_store::{FondationStore, StoreError};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -477,7 +477,7 @@ pub fn native_bot_spend(ledger: &CostLedger, bots: &[Bot], now_ms: i64) -> Vec<B
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fondation_store::usage::load_model_prices;
+    use fondation_usage::scan::load_model_prices;
 
     /// [`rates_for`] with the price rows saved in the store (`usage.model_prices`).
     fn rates_for_store(model: &str, store: &FondationStore) -> Option<ModelRates> {
@@ -744,7 +744,7 @@ mod tests {
         }];
         store
             .put_kv(
-                fondation_store::usage::MODEL_PRICES_KEY,
+                fondation_usage::scan::MODEL_PRICES_KEY,
                 &serde_json::to_value(&p).unwrap(),
                 1,
             )

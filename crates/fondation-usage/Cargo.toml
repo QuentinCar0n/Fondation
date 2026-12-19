@@ -1,0 +1,22 @@
+[package]
+name = "fondation-usage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Usage reports and the durable usage ledger (frontier feature, outside the core crates).
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-store = { path = "../fondation-store" }
+rusqlite.workspace = true
+rmp-serde.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+fondation-orchestrator = { path = "../fondation-orchestrator" }
+tempfile.workspace = true

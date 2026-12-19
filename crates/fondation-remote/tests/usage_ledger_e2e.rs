@@ -10,6 +10,7 @@ use fondation_protocol::{CommandEnvelope, InteractionMode, OrchestrationCommand,
 use fondation_providers::{ProviderRegistry, ReplayAdapter};
 use fondation_remote::{FondationRuntime, build_router};
 use fondation_store::FondationStore;
+use fondation_usage::UsageLedger;
 use serde_json::Value;
 use tokio::net::TcpListener;
 

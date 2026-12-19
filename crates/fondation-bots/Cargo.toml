@@ -13,6 +13,7 @@ bench = []
 [dependencies]
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-store = { path = "../fondation-store" }
+fondation-usage = { path = "../fondation-usage" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-providers = { path = "../fondation-providers" }
 rusqlite.workspace = true

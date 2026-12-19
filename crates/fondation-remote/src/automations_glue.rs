@@ -29,6 +29,7 @@ use fondation_automations::{
     automations_router,
 };
 use fondation_protocol::AuthScope;
+use fondation_usage::UsageLedger;
 use parking_lot::Mutex;
 
 use crate::FondationRuntime;
@@ -417,7 +418,7 @@ fn transcript_chars(rt: &FondationRuntime, thread_id: &str) -> u64 {
 
 /// Usage of a fix from the token ledger the daemon writes for every provider turn (Claude,
 /// Codex, ACP): the provider's own cost when it reports one, else tokens × the model's price.
-pub fn usage_from_ledger(rows: &[fondation_store::usage_ledger::LedgerRow]) -> TurnUsage {
+pub fn usage_from_ledger(rows: &[fondation_usage::ledger::LedgerRow]) -> TurnUsage {
     let mut cost = 0.0;
     let mut tokens = 0u64;
     for r in rows {
@@ -426,7 +427,7 @@ pub fn usage_from_ledger(rows: &[fondation_store::usage_ledger::LedgerRow]) -> T
             r.cost_usd
         } else {
             let (input, output, cache_read, cache_write) =
-                fondation_store::usage::price_per_mtok(r.model.as_deref().unwrap_or(""));
+                fondation_usage::scan::price_per_mtok(r.model.as_deref().unwrap_or(""));
             (r.input_tokens as f64 * input
                 + r.output_tokens as f64 * output
                 + r.cache_read_tokens as f64 * cache_read
@@ -760,7 +761,7 @@ mod tests {
 
     #[test]
     fn usage_prices_tokens_when_the_provider_reports_no_cost() {
-        use fondation_store::usage_ledger::LedgerRow;
+        use fondation_usage::ledger::LedgerRow;
         let codex = LedgerRow {
             model: Some("claude-sonnet-4-5".into()),
             input_tokens: 1_000_000,

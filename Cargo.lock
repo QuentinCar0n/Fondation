@@ -1215,6 +1215,7 @@ dependencies = [
  "fondation-protocol",
  "fondation-providers",
  "fondation-store",
+ "fondation-usage",
  "futures-util",
  "libc",
  "parking_lot 0.12.5",
@@ -1351,6 +1352,7 @@ dependencies = [
  "fondation-pty",
  "fondation-store",
  "fondation-update",
+ "fondation-usage",
  "futures-util",
  "jumpspace-policy",
  "p256",
@@ -1412,6 +1414,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "fondation-usage"
+version = "0.1.0"
+dependencies = [
+ "fondation-orchestrator",
+ "fondation-protocol",
+ "fondation-store",
+ "parking_lot 0.12.5",
+ "rmp-serde",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zstd 0.13.6",
+]
+
+[[package]]
 name = "fondationd"
 version = "0.1.0"
 dependencies = [
@@ -1425,6 +1444,7 @@ dependencies = [
  "fondation-remote",
  "fondation-store",
  "fondation-update",
+ "fondation-usage",
  "futures-util",
  "libc",
  "reqwest",

@@ -39,7 +39,7 @@ import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
-import { acquireDirLock, agentsLockDirs, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
+import { acquireDirLock, agentsLockDirs, describeOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -168,8 +168,9 @@ async function takeAgentsLock(dir, skipEnv) {
   if (skipEnv && process.env[skipEnv] === "1") { say(`${dir}: held by the caller (${skipEnv}=1)`); return; }
   if (fs.existsSync(dir) && heldByAncestor(dir)) { say(`${dir}: held by the shell that started this run (until mkdir ...), not waiting for it`); return; }
   const r = await acquireDirLock(dir, {
-    pollMs: 5000, sleep,
-    onWait: (ms) => say(`waiting for ${dir} (${Math.round(ms / 1000)} s): another agent drives the simulator, the Mac app or a build.${skipEnv ? ` If this shell holds it, run with ${skipEnv}=1` : ""}`),
+    pollMs: 5000, sleep, owner: { out: OUT },
+    onWait: (ms, owner) => say(`waiting for ${dir} (${Math.round(ms / 1000)} s): ${owner ? describeOwner(owner).slice(2) : "another agent drives the simulator, the Mac app or a build"}.${skipEnv ? ` If this shell holds it, run with ${skipEnv}=1` : ""}`),
+    onStale: ({ reason, owner }) => { say(`removed stale ${dir}: ${reason}${describeOwner(owner)}`); try { journal({ event: "stale_lock_removed", dir, reason, owner }); } catch { /* out dir not made yet */ } },
   });
   held.add(dir);
   say(`took ${dir}${r.waitedMs > 1000 ? ` after ${Math.round(r.waitedMs / 1000)} s` : ""}`);

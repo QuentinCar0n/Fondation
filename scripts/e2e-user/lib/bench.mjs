@@ -90,21 +90,75 @@ export function buildFreshness({ binaryMtimeMs, stamp, latestSwiftMs }) {
 
 // ── Shared agents lock (/tmp/fd-agents-e2e.lock) ────────────────────────────────────────────
 /// The lock every agent takes with `until mkdir <lock>; do sleep 20; done; ...; rmdir <lock>`:
-/// a directory, created atomically, removed with rmdir (so nothing may be written inside it).
-/// Waits until it is free. `onWait(ms)` is called about once a minute while waiting.
-export async function acquireDirLock(dir, { pollMs = 5000, maxWaitMs = Infinity, sleep, onWait = () => {} } = {}) {
+/// a directory, created atomically. The bench writes its owner in `<lock>/owner.json` (pid,
+/// start time, command, out dir) so a waiter can name the holder, and removes the file before
+/// rmdir. Agents outside the bench write nothing inside, so their `rmdir` still works.
+/// A lock is stale when its owner's pid is gone, or when it has no owner file and is older than
+/// `staleNoOwnerMs` (3 h): a cancelled run left it behind. A stale lock is taken over (moved
+/// aside first, so two waiters never both remove it) with `onStale(info)`.
+/// Waits until it is free. `onWait(ms, owner)` is called about once a minute while waiting.
+export const LOCK_OWNER_FILE = "owner.json";
+export const LOCK_STALE_NO_OWNER_MS = 3 * 3600_000;
+
+export function readLockOwner(dir) {
+  try { return JSON.parse(fs.readFileSync(`${dir}/${LOCK_OWNER_FILE}`, "utf8")); } catch { return null; }
+}
+export function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; }
+}
+/// Why `dir` is stale, or null while its holder may still be running.
+export function lockStaleReason(dir, { now = Date.now(), alive = pidAlive, staleNoOwnerMs = LOCK_STALE_NO_OWNER_MS } = {}) {
+  let st;
+  try { st = fs.statSync(dir); } catch { return null; }
+  const owner = readLockOwner(dir);
+  if (owner && Number.isInteger(owner.pid)) return alive(owner.pid) ? null : `owner pid ${owner.pid} is gone`;
+  const age = now - st.mtimeMs;
+  if (fs.existsSync(`${dir}/${LOCK_OWNER_FILE}`)) {
+    // Being written right now, or unreadable: only age decides.
+    return age > staleNoOwnerMs ? `unreadable owner file, ${Math.round(age / 60_000)} min old` : null;
+  }
+  return age > staleNoOwnerMs ? `no owner file, ${Math.round(age / 60_000)} min old` : null;
+}
+function removeStaleLock(dir, reason, onStale) {
+  const owner = readLockOwner(dir);
+  const aside = `${dir}.stale-${process.pid}-${Date.now()}`;
+  try { fs.renameSync(dir, aside); } catch { return false; } // another waiter moved it first
+  const moved = readLockOwner(aside);
+  if (JSON.stringify(moved) !== JSON.stringify(owner)) {
+    // A new holder took it between the check and the move: give it back.
+    try { fs.renameSync(aside, dir); } catch { /* the dir exists again: leave the moved one */ }
+    return false;
+  }
+  fs.rmSync(aside, { recursive: true, force: true });
+  onStale({ dir, reason, owner });
+  return true;
+}
+export async function acquireDirLock(dir, { pollMs = 5000, maxWaitMs = Infinity, sleep, onWait = () => {}, onStale = () => {}, owner = null, alive = pidAlive, staleNoOwnerMs = LOCK_STALE_NO_OWNER_MS } = {}) {
   const t0 = Date.now();
   let told = 0;
   for (;;) {
-    try { fs.mkdirSync(dir); return { waitedMs: Date.now() - t0 }; }
-    catch (e) { if (e.code !== "EEXIST") throw e; }
+    try {
+      fs.mkdirSync(dir);
+      const info = { pid: process.pid, startedAt: new Date().toISOString(), command: process.argv.slice(1).join(" "), ...(owner ?? {}) };
+      try { fs.writeFileSync(`${dir}/${LOCK_OWNER_FILE}`, JSON.stringify(info) + "\n"); } catch { /* the lock holds without it */ }
+      return { waitedMs: Date.now() - t0 };
+    } catch (e) { if (e.code !== "EEXIST") throw e; }
+    const stale = lockStaleReason(dir, { alive, staleNoOwnerMs });
+    if (stale && removeStaleLock(dir, stale, onStale)) continue;
     const waited = Date.now() - t0;
-    if (waited >= maxWaitMs) throw new Error(`${dir} still held after ${Math.round(waited / 1000)} s`);
-    if (waited - told >= 60_000 || told === 0) { onWait(waited); told = waited || 1; }
+    if (waited >= maxWaitMs) throw new Error(`${dir} still held after ${Math.round(waited / 1000)} s${describeOwner(readLockOwner(dir))}`);
+    if (waited - told >= 60_000 || told === 0) { onWait(waited, readLockOwner(dir)); told = waited || 1; }
     await sleep(pollMs);
   }
 }
+/// ", held by pid 123 since <time> (<command>, out <dir>)", or "" without an owner file.
+export function describeOwner(o) {
+  if (!o) return "";
+  return `, held by pid ${o.pid} since ${o.startedAt}${o.command ? ` (${o.command}${o.out ? `, out ${o.out}` : ""})` : ""}`;
+}
 export function releaseDirLock(dir) {
+  try { fs.rmSync(`${dir}/${LOCK_OWNER_FILE}`, { force: true }); } catch { /* none */ }
   try { fs.rmdirSync(dir); return true; } catch { return false; }
 }
 

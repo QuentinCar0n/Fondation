@@ -151,8 +151,10 @@ public struct HealthDetailChart: View {
                 RuleMark(y: .value("Goal", goal))
                     .foregroundStyle(HealthPalette.axis(scheme).opacity(0.8))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                        Text("Goal \(metric.format(goal))")
+                    // Sleep bars reach the goal line, so its label sits in the axis gutter, not on a bar.
+                    .annotation(position: metric == .sleep ? .trailing : .top, alignment: metric == .sleep ? .center : .trailing,
+                                spacing: 2, overflowResolution: .init(x: .disabled, y: .disabled)) {
+                        Text(metric == .sleep ? "Goal" : "Goal \(metric.format(goal))")
                             .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Capsule().fill(DataSurface.card(scheme)))

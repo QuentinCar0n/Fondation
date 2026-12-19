@@ -45,3 +45,24 @@ Stills: `round-2/stills/` (before) and `round-2/stills/after-*` (home and sleep 
 | Surfaces | Mac: highlights in three columns left the fourth card alone on its row. | Two columns (minimum 420 pt), so four highlights make a 2 x 2 block. |
 
 Known, kept: the goal label still covers the top 10 pt of the last sleep bar; moving it outside the plot is for round 3.
+
+## Round 3 (iPhone simulator, 2026-12-19)
+
+Captures: `round-3/ios-*` (Health home in dark, light and accessibility extra large in both
+schemes; Steps and Sleep details in light). Launch: `-FONDATION_SCREEN health -FONDATION_HEALTH_DEMO 1`,
+light mode through the app's own setting (`-fondation.mobile.colorScheme light`; the phone app is dark by
+default and ignores the system appearance).
+
+Confirmed on device: the D/W/M/6M/Y picker and the Home/Chats/Records/Accounts picker render as real
+segmented controls; the system navigation bar takes over the title on scroll; the floating tab bar
+clears the last card; VoiceOver reads the rings as one element ("Steps, 129 percent of goal. Sleep,
+105 percent ...") and each goal row as one button.
+
+| Area | Gap | Fix |
+|---|---|---|
+| Dynamic Type | Card titles truncated at accessibility sizes ("Resting Hear..."), and the Today date read "Saturday,...". | Titles wrap up to three lines; the timestamp moves under the title. |
+| Dynamic Type | Highlight values split across lines ("7 h 28" / "min", "2" / "sessions") with the label pushed right. | At accessibility sizes the label goes under the value. |
+| Charts | Sleep goal label covered the top of the last bar (known from round 2). | The label sits in the axis gutter as "Goal" at the line's height. |
+
+Not done on device this round: Records and Accounts (the back navigation missed between captures);
+both were checked as stills in rounds 1 and 2.

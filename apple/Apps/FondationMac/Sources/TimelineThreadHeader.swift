@@ -87,10 +87,16 @@ struct ComposerAttachMenu<Glyph: View>: View {
     /// Section basse du menu + (style Claude) : Connectors, Skills.
     var onConnectors: (() -> Void)? = nil
     var onSkills: (() -> Void)? = nil
+    /// Composer controls folded into + (UI reference audit 2026-12-19): the resting row keeps
+    /// +, model, mic and send. Permissions and compaction are rows of this panel.
+    var permission: Binding<PermissionMode>? = nil
+    var compaction: (cx: ComposerExtras, tokens: Int)? = nil
     @ViewBuilder let label: () -> Glyph
 
     @Environment(\.colorScheme) private var scheme
-    @State private var open = false
+    @State private var open = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "permissions"
+    /// Second level of the panel: the Permissions picker in place of the attachment rows.
+    @State private var showsPermissions = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "permissions"
     @UIModeSetting private var uiMode
 
     private var isLocal: Bool {
@@ -99,13 +105,46 @@ struct ComposerAttachMenu<Glyph: View>: View {
     }
 
     var body: some View {
-        Button { open.toggle() } label: { label() }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .help(isLocal ? "Attach files or a folder" : "Attach files")
-            .accessibilityLabel(isLocal ? "Attach files or a folder" : "Attach files")
-            .onAppear { AttachmentUploads.shared.onAttached = onAttached }
-            .t3Popover(isPresented: $open, id: "attach", placement: .aboveLeading, gap: 6) { panel }
+        HStack(spacing: 4) {
+            Button { showsPermissions = false; open.toggle() } label: { label() }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(isLocal ? "Attach files or a folder, permissions" : "Attach files, permissions")
+                .accessibilityLabel(isLocal ? "Attach files or a folder" : "Attach files")
+                .accessibilityHint(permission == nil ? "" : "Also sets permissions")
+                // E2E bench (scripts/e2e-user/CONTRACT.md): the raw runtime mode, now behind +.
+                .e2eMarker("fd.composer.mode", value: permission?.wrappedValue.rawValue ?? "")
+            // A risky mode stays visible as one quiet tag beside + (THR-3); a click opens Permissions.
+            if let permission, PermissionModeDisplay(permission.wrappedValue.rawValue).isWarning {
+                let d = PermissionModeDisplay(permission.wrappedValue.rawValue)
+                Button { showsPermissions = true; open = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: d.systemImage).font(.system(size: 12, weight: .medium))
+                        Text(d.chipTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(FTone.warning.color)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("\(d.title): \(d.detail)")
+                .accessibilityLabel(d.accessibilityLabel)
+            }
+        }
+        .onAppear { AttachmentUploads.shared.onAttached = onAttached }
+        .t3Popover(isPresented: $open, id: "attach", placement: .aboveLeading, gap: 6) {
+            if showsPermissions, let permission { permissionsPage(permission) } else { panel }
+        }
+    }
+
+    @ViewBuilder private func permissionsPage(_ permission: Binding<PermissionMode>) -> some View {
+        if uiMode == .advanced {
+            PermissionsPanel(mode: permission) { open = false }
+        } else {
+            PermissionModeExplanation(display: PermissionModeDisplay(permission.wrappedValue.rawValue))
+        }
     }
 
     /// Panel drawn in the window like the model picker, instead of a system menu.
@@ -131,9 +170,26 @@ struct ComposerAttachMenu<Glyph: View>: View {
                     AttachPanelRow(icon: "wand.and.stars", title: "Skills", detail: "Reusable instructions") { run(sk) }
                 }
             }
+            if permission != nil || (compaction != nil && uiMode == .advanced) {
+                Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+            }
+            if let permission {
+                let d = PermissionModeDisplay(permission.wrappedValue.rawValue)
+                AttachPanelRow(icon: d.systemImage, title: "Permissions", detail: d.detail, trailing: d.chipTitle,
+                               chevron: true) { showsPermissions = true }
+            }
+            // Compaction is advanced (PLAN 2.3), like the old row control.
+            if let compaction, uiMode == .advanced {
+                let cx = compaction.cx
+                let t = ComposerExtras.formatTokens(compaction.tokens)
+                AttachPanelRow(icon: "rectangle.compress.vertical", title: "Compact history first",
+                               detail: cx.keepFullHistory ? "Next send keeps all \(t) tokens" : "Next send compacts \(t) tokens first",
+                               trailing: t, checked: !cx.keepFullHistory) { cx.keepFullHistory.toggle() }
+                    .accessibilityValue(cx.keepFullHistory ? "off" : "on")
+            }
         }
         .padding(4)
-        .frame(width: 200)
+        .frame(width: permission == nil ? 200 : 240)
         .t3PopoverChrome(radius: 12)
     }
 
@@ -291,6 +347,12 @@ private struct AttachPanelRow: View {
     let icon: String
     let title: String
     let detail: String
+    /// Current value shown at the trailing edge (for example the permission mode).
+    var trailing: String? = nil
+    /// Opens a second level of the panel.
+    var chevron = false
+    /// Toggle row: a checkmark when on.
+    var checked: Bool? = nil
     let action: () -> Void
     @State private var hover = false
 
@@ -311,6 +373,25 @@ private struct AttachPanelRow: View {
                     .foregroundStyle(T3.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: 12))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .lineLimit(1)
+                        .monospacedDigit()
+                }
+                if let checked {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(T3.fg(scheme))
+                        .opacity(checked ? 1 : 0)
+                        .frame(width: 14)
+                }
+                if chevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                }
             }
             .padding(.horizontal, 5)
             .frame(height: 30)

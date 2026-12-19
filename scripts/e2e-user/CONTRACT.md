@@ -16,6 +16,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.composer.send` | Send button | |
 | `fd.composer.stop` | Stop button (while a run is active) | |
 | `fd.composer.mode` | Runtime mode (Supervised / Auto-accept / Full access), on the composer's + control: the picker is in its menu (iOS) or panel (Mac) | `supervised` \| `auto` \| `full_access` |
+| `fd.composer.risk` | Mac: the warning tag beside + when the open thread runs in a risky mode (Full access) | the mode, `full_access` |
 | `fd.composer.model` | Model / provider picker | provider instance id |
 | `fd.sidebar.newThread` | New thread / new chat button | |
 | `fd.sidebar.search` | Thread search field | |

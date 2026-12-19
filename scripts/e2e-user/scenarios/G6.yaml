@@ -50,6 +50,9 @@ steps:
   # Mac: the + panel holds Permissions and compaction; the row keeps +, model, mic and send.
   - mac: { launch: true }
   - mac: { tap: "fd.sidebar.thread.${thread}" }
+  # The composer reads the open thread's mode: Full access shows its tag beside +.
+  - mac: { value: "fd.composer.mode", equals: "full_access", timeout_ms: 5000 }
+  - mac: { visible: "fd.composer.risk", timeout_ms: 3000 }
   - mac: { screenshot: "G6-mac-composer" }
   - mac: { press: "fd.composer.mode" }
   - sleep: 800

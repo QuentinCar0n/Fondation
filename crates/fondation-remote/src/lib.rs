@@ -217,7 +217,7 @@ fn stream_coalesce() -> Duration {
 /// through `Deref`: `rt.store`, `rt.descriptor()`...) plus the state of the clusters that
 /// still live in this crate until plan tasks 1.7b and 1.7c move them.
 pub struct FondationRuntime {
-    core: CoreRuntime,
+    core: Arc<CoreRuntime>,
     dispatch_lock: Mutex<()>,
     /// Secrets typed by the user, held in RAM only until the provider request is resolved.
     /// Keyed by request id; the event log only ever sees the `memory:<request_id>` marker.
@@ -228,6 +228,13 @@ pub struct FondationRuntime {
     pub host_control: host_app::HostControl,
     /// Worktree creations a thread's first turn waits for (turn_effects.rs, B6).
     pub(crate) worktree_gates: turn_effects::WorktreeGates,
+}
+
+impl FondationRuntime {
+    /// The core state, for the server code of `fondation-runtime` that takes it by `Arc`.
+    pub fn core(&self) -> &Arc<CoreRuntime> {
+        &self.core
+    }
 }
 
 impl std::ops::Deref for FondationRuntime {
@@ -259,7 +266,7 @@ impl FondationRuntime {
         fondation_usage::listener::spawn_backfill(Arc::clone(&core.store));
         ext_host_glue::wire(&core.extensions);
         Arc::new(Self {
-            core,
+            core: Arc::new(core),
             dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
             lifecycle: restart_resume::Lifecycle::default(),
@@ -1539,7 +1546,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             rt: Arc::clone(&rt),
         })));
     let mcp_oauth_routes = mcp_oauth::mcp_oauth_router(Arc::clone(&rt));
-    let observability_routes = observability::observability_router(Arc::clone(&rt));
+    let observability_routes = observability::observability_router(Arc::clone(rt.core()));
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
     let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
     let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
@@ -1755,7 +1762,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(host_app::host_app_router(Arc::clone(&rt)))
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router())
-        .merge(connection_scopes::connection_scopes_router())
+        .merge(connection_scopes::connection_scopes_router().with_state(Arc::clone(rt.core())))
         .merge(thread_task_folder::thread_task_folder_router())
         .merge(repository_status::repository_status_router())
         .merge(models_refresh::models_refresh_router())
@@ -1917,7 +1924,7 @@ async fn api_pair(
 async fn api_shell(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<ShellSnapshot>, (StatusCode, String)> {
-    store_reads::shell(&rt)
+    store_reads::shell(rt.core())
         .await
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
@@ -2030,10 +2037,15 @@ async fn api_thread_page(
     AxumPath(thread_id): AxumPath<String>,
     Query(q): Query<PageQuery>,
 ) -> Result<Json<TimelinePage>, (StatusCode, String)> {
-    store_reads::thread_page(&rt, thread_id, q.before_ordinal, q.limit.unwrap_or(80))
-        .await
-        .map(Json)
-        .map_err(|e| (StatusCode::NOT_FOUND, e))
+    store_reads::thread_page(
+        rt.core(),
+        thread_id,
+        q.before_ordinal,
+        q.limit.unwrap_or(80),
+    )
+    .await
+    .map(Json)
+    .map_err(|e| (StatusCode::NOT_FOUND, e))
 }
 
 async fn api_thread_family(
@@ -3615,7 +3627,7 @@ async fn handle_ws(
                     if let Some(d) = &deltas_ev {
                         d.lock().reset();
                     }
-                    match store_reads::shell(&rt_ev).await {
+                    match store_reads::shell(rt_ev.core()).await {
                         Ok(snapshot) => FramePayload::Shell { snapshot },
                         // C2: never drop the missed events silently. Closing makes the client
                         // reconnect and load a fresh shell.
@@ -3682,7 +3694,7 @@ async fn handle_ws(
     });
 
     // Send initial Welcome + Shell immediately on connect in JSON mode for zero-roundtrip hydration
-    if json_mode && let Ok(snapshot) = store_reads::shell(&rt).await {
+    if json_mode && let Ok(snapshot) = store_reads::shell(rt.core()).await {
         let _ = out_tx.send(WireFrame {
             protocol_version: PROTOCOL_VERSION,
             request_id: None,

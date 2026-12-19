@@ -36,7 +36,7 @@ use crate::FondationRuntime;
 use crate::local_guard::{client_tokens, current_client};
 use crate::peer_tokens::scopes_for_access;
 
-pub const PATH: &str = "/api/peer-tokens/delegated";
+pub const PATH: &str = fondation_runtime::server::managed_policy::PEER_DELEGATION_PATH;
 
 pub fn router(rt: Arc<FondationRuntime>) -> Router {
     Router::new()

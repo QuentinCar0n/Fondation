@@ -51,7 +51,7 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
             },
         },
         FramePayload::Ping { nonce } => FramePayload::Pong { nonce },
-        FramePayload::GetShell => match crate::store_reads::shell(rt).await {
+        FramePayload::GetShell => match crate::store_reads::shell(rt.core()).await {
             Ok(snapshot) => FramePayload::Shell { snapshot },
             Err(message) => FramePayload::Error {
                 code: "store".into(),
@@ -75,7 +75,9 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
             thread_id,
             before_ordinal,
             limit,
-        } => match crate::store_reads::thread_page(rt, thread_id, before_ordinal, limit).await {
+        } => match crate::store_reads::thread_page(rt.core(), thread_id, before_ordinal, limit)
+            .await
+        {
             Ok(page) => FramePayload::ThreadPage { page },
             Err(message) => FramePayload::Error {
                 code: "not_found".into(),

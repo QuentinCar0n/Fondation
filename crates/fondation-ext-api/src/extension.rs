@@ -34,6 +34,8 @@ pub trait HostServices: Send + Sync {
     ) -> Result<String, String> {
         Err("approvals are not supported by this host".into())
     }
+    /// Shows an app notice about an extension (`source`: `extension_tripped`...).
+    fn notify(&self, _ext_id: &str, _source: &str, _message: &str) {}
 }
 
 /// An extension's view of the host.
@@ -100,6 +102,10 @@ impl HostHandle {
 
     pub fn request_approval(&self, title: &str, detail: &str) -> Result<String, String> {
         self.host.request_approval(&self.ext_id, title, detail)
+    }
+
+    pub fn notify(&self, source: &str, message: &str) {
+        self.host.notify(&self.ext_id, source, message)
     }
 }
 

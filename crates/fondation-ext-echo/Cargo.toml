@@ -1,0 +1,11 @@
+[package]
+name = "fondation-ext-echo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Test extension for the tier B host (JSON-RPC over stdio). Never packaged: the release
+# scripts build fondationd only.
+[dependencies]
+serde_json.workspace = true

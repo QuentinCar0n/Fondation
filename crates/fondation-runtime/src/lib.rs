@@ -6,4 +6,7 @@
 
 pub mod ext_host;
 
-pub use ext_host::{Caller, ExtensionEntry, ExtensionRegistry, Policy, RegistryError, StoreHost};
+pub use ext_host::{
+    CallError, Caller, ExtensionEntry, ExtensionRegistry, Policy, ProcessError, ProcessExtension,
+    RegistryError, StoreHost,
+};

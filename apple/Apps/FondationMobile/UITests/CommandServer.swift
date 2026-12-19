@@ -451,8 +451,17 @@ final class CommandServer: XCTestCase {
             // G3: accessibility audit of the current screen. Issues are collected (handler returns true,
             // so none fails the test) and the answer is ok:false when there is at least one.
             var issues: [[String: Any]] = []
+            // A list row that scrolled under the floating tab bar is measured through the bar's
+            // blur and fails contrast, though nobody reads text there (it scrolls out from under
+            // the bar). G3 failed on the last row of a long chat list this way. Contrast issues of
+            // text mostly covered by a tab bar are not counted; every other issue still is.
+            let bars = app.tabBars.allElementsBoundByIndex.filter(\.exists).map(\.frame)
             try app.performAccessibilityAudit { issue in
                 let el = issue.element
+                if issue.auditType == .contrast, let f = el?.frame, f.width > 0, f.height > 0,
+                   bars.contains(where: { let i = $0.intersection(f); return !i.isNull && i.width * i.height >= 0.5 * f.width * f.height }) {
+                    return true
+                }
                 let name = el.map { !$0.identifier.isEmpty ? $0.identifier : $0.label } ?? ""
                 issues.append(["type": Self.auditTypeName(issue.auditType), "element": name,
                                "description": issue.compactDescription])

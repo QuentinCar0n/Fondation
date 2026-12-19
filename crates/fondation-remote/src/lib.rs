@@ -26,6 +26,7 @@ pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
 pub(crate) mod devices;
+mod dispatch_hooks;
 pub(crate) mod ext_host_glue;
 pub mod extension_status;
 pub(crate) mod faults;
@@ -97,7 +98,6 @@ mod store_reads;
 pub mod store_unavailable;
 pub(crate) mod stream_deltas;
 pub mod t3_import;
-pub(crate) mod thread_branch;
 pub(crate) mod thread_bulk;
 pub(crate) mod thread_goals;
 pub(crate) mod thread_handoff;
@@ -149,7 +149,6 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use fondation_auth::{AssetStore, HostIdentity};
 use fondation_git::GitError;
-use fondation_orchestrator::decide;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
     DiagnosticsReport, EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef,
@@ -219,7 +218,6 @@ fn stream_coalesce() -> Duration {
 /// still live in this crate until plan tasks 1.7b and 1.7c move them.
 pub struct FondationRuntime {
     core: Arc<CoreRuntime>,
-    dispatch_lock: Mutex<()>,
     /// Secrets typed by the user, held in RAM only until the provider request is resolved.
     /// Keyed by request id; the event log only ever sees the `memory:<request_id>` marker.
     secret_vault: Mutex<HashMap<String, String>>,
@@ -268,17 +266,18 @@ impl FondationRuntime {
         ext_host_glue::wire(&core.extensions);
         let rt = Arc::new(Self {
             core: Arc::new(core),
-            dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
         });
         // The Fondation MCP servers of each turn (session_hooks.rs), then the bot rules on
-        // client commands and the bot project namespace (fondation_bots::guard).
+        // client commands and the bot project namespace (fondation_bots::guard), then the
+        // dispatch interceptors and effects executor (dispatch_hooks.rs).
         rt.extensions.add_hooks(|hooks| {
             session_hooks::install(&rt, hooks);
             fondation_bots::guard::install(hooks);
+            dispatch_hooks::install(&rt, hooks);
         });
         rt
     }
@@ -588,203 +587,14 @@ impl FondationRuntime {
         self.dispatch_with(envelope, true)
     }
 
+    /// The core dispatch (`fondation_runtime::dispatch`); this crate adds the interceptors and
+    /// the effects executor (dispatch_hooks.rs).
     fn dispatch_with(
         self: &Arc<Self>,
         envelope: CommandEnvelope,
         bot_runtime: bool,
     ) -> Result<CommandReceipt, String> {
-        // The team room is read-only for the human: bots post their reports there.
-        if let Some(reason) = bots_team_host::room_write_refusal(self, &envelope.command) {
-            return Err(reason);
-        }
-        // A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
-        if let Some(r) = bots_glue::intercept(self, &envelope, bot_runtime) {
-            return r;
-        }
-        let fork_info = match &envelope.command {
-            OrchestrationCommand::ForkThread {
-                new_thread_id,
-                source_thread_id,
-                up_to_ordinal,
-                ..
-            } => Some((
-                source_thread_id.clone(),
-                new_thread_id.clone(),
-                *up_to_ordinal,
-            )),
-            _ => None,
-        };
-        // A merged thread that was still working settles as soon as its turn ends.
-        let turn_ended = matches!(
-            envelope.command,
-            OrchestrationCommand::CheckpointCaptured { .. }
-                | OrchestrationCommand::ProviderTurnFailed { .. }
-        );
-        // A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
-        let closes_run = match &envelope.command {
-            OrchestrationCommand::CancelRun { thread_id, .. }
-            | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => Some(thread_id.clone()),
-            _ => None,
-        };
-
-        let title_hook;
-        let (receipt, effects) = {
-            let _guard = self.dispatch_lock.lock();
-            if let Ok(Some(existing)) = self.store.get_receipt(&envelope.idempotency_key) {
-                return Ok(existing);
-            }
-            let state = self
-                .store
-                .load_orchestrator_state()
-                .map_err(|e| e.to_string())?;
-            // T3 server: a thread, mode switch or turn above the managed policy's
-            // limits.maxRuntimeMode, or on a driver it does not allow, is refused whatever the
-            // client sent (managedRuntimeModeDenial, isManagedDriverAllowed).
-            {
-                let configs = std::cell::OnceCell::new();
-                let driver_of = |id: &str| {
-                    configs
-                        .get_or_init(|| self.store.list_provider_configs().unwrap_or_default())
-                        .iter()
-                        .find(|c: &&ProviderInstanceConfig| c.instance_id == id)
-                        .map(|c| (c.driver_kind.clone(), c.label.clone()))
-                };
-                if let Some(reason) =
-                    managed_policy::command_denial(&state, &envelope.command, driver_of)
-                {
-                    return Err(reason);
-                }
-            }
-            let now = now_ms();
-            title_hook = TitleHook::of(&state, &envelope);
-            let mut command = envelope.command;
-            // A restart in progress: no new turn while draining, nothing at all once frozen,
-            // so the turns it interrupts stay in flight for the next boot to resume.
-            if let Some(reason) = restart_resume::refusal(&self.lifecycle, &command) {
-                return Err(reason.to_string());
-            }
-            item_ordinal::normalize(&self.store, &state, &mut command);
-            thread_branch::fill_initial_branch(&state, &mut command);
-            // B7: a run the thread is no longer on (Stop then the next turn, "Edit from here")
-            // adds no row; it may only close a row it already has. One indexed lookup, only for
-            // such a run's rows.
-            let superseded = fondation_orchestrator::superseded_new_row(&state, &command, |id| {
-                !matches!(self.store.item_ordinal(id), Ok(None))
-            });
-            let decision = if let Some(item) = superseded {
-                tracing::debug!(thread_id = %item.thread_id, run_id = %item.run_id, item_id = %item.id, "superseded_run_row_dropped");
-                fondation_orchestrator::Decision::superseded_row(item)
-            } else {
-                // Extension rules first (bot home thread, bot projects): the first guard that
-                // denies wins, with the wire string clients know. The bots runtime path skips
-                // the guards that do not apply to it (the bot project reservation).
-                if let fondation_ext_api::GuardDecision::Deny(why) = self
-                    .extensions
-                    .hooks()
-                    .guard_as(&state, &command, bot_runtime)
-                {
-                    return Err(why);
-                }
-                decide(&state, command, now).map_err(|e| e.to_string())?
-            };
-            // C6: the fork's history is copied in the fork's own transaction.
-            let fork_copy = fork_info.map(|(src, dst, ord)| fondation_store::ForkCopy {
-                source_thread_id: src,
-                target_thread_id: dst,
-                up_to_ordinal: ord,
-            });
-            let (receipt, committed) = self
-                .store
-                .commit_decision_with_fork(
-                    &envelope.idempotency_key,
-                    &decision,
-                    now,
-                    fork_copy.as_ref(),
-                )
-                .map_err(|e| e.to_string())?;
-            if let Some(f) = &fork_copy {
-                // Session neuve sur le fork : son premier tour reçoit la conversation copiée.
-                timeline::mark_context_replay(&self.store, &f.target_thread_id);
-            }
-            // Provider switch: the fresh session on the new provider gets the conversation so
-            // far (the old provider's native session cannot carry over).
-            for ev in &decision.events {
-                if let fondation_protocol::DomainEvent::ContextHandoffCreated {
-                    thread_id,
-                    summary,
-                    ..
-                } = ev
-                {
-                    timeline::mark_handoff_replay(&self.store, thread_id, summary);
-                }
-                if let fondation_protocol::DomainEvent::ThreadDeleted { thread_id } = ev {
-                    extension_status::forget(thread_id);
-                }
-            }
-            if let Some(idx) = self.locations.lock().as_mut() {
-                for (_, ev) in &committed {
-                    idx.apply(ev);
-                }
-            }
-            // Published under the dispatch lock: two concurrent dispatches reach subscribers in
-            // commit order (seq 10 before 11), never reversed. `send` never blocks.
-            for (seq, ev) in committed {
-                let _ = self.events_tx.send((seq, ev));
-            }
-            (receipt, decision.effects)
-        };
-
-        // B6: a worktree asked for by this decision is marked before any effect starts, so the
-        // turn of the same decision waits for it.
-        for eff in &effects {
-            if let OutboxEffect::EnsureWorktree { thread_id, .. } = eff {
-                self.worktree_gates.open(thread_id);
-            }
-        }
-        for eff in effects {
-            let rt = Arc::clone(self);
-            // B5: a turn effect that panics must not leave its run "working". A native bot turn
-            // is closed by its run host (bots_native.rs), which cancels a lost job itself.
-            let turn = match &eff {
-                OutboxEffect::StartProviderTurn {
-                    thread_id,
-                    run_id,
-                    provider_instance_id,
-                    ..
-                } if provider_instance_id != bots_native::NATIVE_INSTANCE_ID => {
-                    Some((thread_id.clone(), run_id.clone()))
-                }
-                _ => None,
-            };
-            tokio::spawn(async move {
-                let inner = tokio::spawn({
-                    let rt = Arc::clone(&rt);
-                    async move { rt.execute_effect(eff).await }
-                });
-                if let Err(e) = inner.await
-                    && let Some((thread_id, run_id)) = turn
-                {
-                    error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_turn_effect_panicked");
-                    rt.end_orphaned_run(&thread_id, &run_id, "the turn effect panicked")
-                        .await;
-                }
-            });
-        }
-
-        if turn_ended {
-            auto_settle::settle_merged_due(self, now_ms());
-        }
-        if let Some(thread_id) = closes_run {
-            boot_recovery::close_rows_of_ended_run(self, &thread_id);
-        }
-
-        match title_hook {
-            TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(self, id, text),
-            TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(self, &id),
-            TitleHook::None => {}
-        }
-
-        Ok(receipt)
+        self.core.dispatch_command(envelope, bot_runtime)
     }
 
     async fn execute_effect(self: Arc<Self>, effect: OutboxEffect) {
@@ -3847,48 +3657,6 @@ pub async fn serve_http(rt: Arc<FondationRuntime>, addr: SocketAddr) -> std::io:
         error!("server error: {e}");
         e
     })
-}
-
-/// What `dispatch` does about the thread title once a command is committed
-/// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
-enum TitleHook {
-    None,
-    FirstMessage(String, String),
-    UserRenamed(String),
-}
-
-impl TitleHook {
-    fn of(state: &fondation_orchestrator::OrchestratorState, envelope: &CommandEnvelope) -> Self {
-        match &envelope.command {
-            OrchestrationCommand::SendTurn {
-                thread_id, text, ..
-            }
-            | OrchestrationCommand::QueueTurn {
-                thread_id, text, ..
-            } if !text.trim().is_empty()
-                && state
-                    .threads
-                    .get(thread_id)
-                    .is_some_and(|t| thread_titles::is_generic_title(&t.title)) =>
-            {
-                TitleHook::FirstMessage(thread_id.clone(), text.clone())
-            }
-            OrchestrationCommand::UpdateThread {
-                thread_id,
-                title: Some(_),
-                ..
-            } if !envelope
-                .idempotency_key
-                .starts_with(thread_titles::AUTO_KEY_PREFIX)
-                && !envelope
-                    .idempotency_key
-                    .starts_with(thread_titles::REGEN_KEY_PREFIX) =>
-            {
-                TitleHook::UserRenamed(thread_id.clone())
-            }
-            _ => TitleHook::None,
-        }
-    }
 }
 
 #[cfg(test)]

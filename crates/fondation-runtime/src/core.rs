@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use fondation_auth::{AssetStore, HostIdentity, PairingPayload, TicketStore};
@@ -24,6 +24,7 @@ use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
 use crate::command_ring;
+use crate::dispatch::DispatchExecutor;
 use crate::sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};
 use crate::{ExtensionApprovals, ExtensionRegistry, StoreHost};
 
@@ -191,6 +192,10 @@ pub struct CoreRuntime {
     pub shutdown: tokio_util::sync::CancellationToken,
     /// Hosted extensions: enabled state, routes, `/api/extensions`.
     pub extensions: Arc<ExtensionRegistry>,
+    /// Serializes decision and commit of every command (dispatch.rs).
+    pub dispatch_lock: Mutex<()>,
+    /// The assembly's part of a dispatch: effects, titles, settle (dispatch.rs).
+    pub(crate) dispatch_executor: OnceLock<Arc<dyn DispatchExecutor>>,
 }
 
 impl CoreRuntime {
@@ -242,6 +247,8 @@ impl CoreRuntime {
             locations: Mutex::new(None),
             shutdown: tokio_util::sync::CancellationToken::new(),
             extensions,
+            dispatch_lock: Mutex::new(()),
+            dispatch_executor: OnceLock::new(),
         }
     }
 

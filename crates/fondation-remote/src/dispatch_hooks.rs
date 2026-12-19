@@ -1,0 +1,235 @@
+//! The assembly's part of the core dispatch (`fondation_runtime::dispatch`, plan task 1.7c):
+//! - [`RemoteDispatch`], the executor: the restart refusal and the notes taken before the
+//!   decision, the replay marks after the commit, then the turn effects, the merged-thread
+//!   settle, the rows of an ended run and the thread title;
+//! - the command interceptors, in the order the dispatch ran them before the move: the team
+//!   room's read-only refusal first, then the bot inbox (`bots_glue::intercept`).
+
+use std::sync::{Arc, Weak};
+
+use fondation_ext_api::{Hooks, MessageInterceptor};
+use fondation_orchestrator::{Decision, OrchestratorState};
+use fondation_protocol::{CommandEnvelope, CommandReceipt, OrchestrationCommand, OutboxEffect};
+use fondation_runtime::{DispatchExecutor, DispatchNotes};
+use fondation_store::ForkCopy;
+use tracing::error;
+
+use crate::{
+    FondationRuntime, auto_settle, boot_recovery, bots_glue, bots_native, bots_team_host,
+    extension_status, now_ms, restart_resume, thread_titles, timeline,
+};
+
+/// Registers the executor and the interceptors of `rt`, once, from `FondationRuntime::new`.
+pub(crate) fn install(rt: &Arc<FondationRuntime>, hooks: &mut Hooks) {
+    rt.core().set_dispatch_executor(Arc::new(RemoteDispatch {
+        rt: Arc::downgrade(rt),
+    }));
+    hooks.add_interceptor(Arc::new(RoomReadOnly {
+        rt: Arc::downgrade(rt),
+    }));
+    hooks.add_interceptor(Arc::new(BotInbox {
+        rt: Arc::downgrade(rt),
+    }));
+}
+
+/// The team room is read-only for the human: bots post their reports there.
+struct RoomReadOnly {
+    rt: Weak<FondationRuntime>,
+}
+
+impl MessageInterceptor for RoomReadOnly {
+    fn intercept_command(
+        &self,
+        envelope: &CommandEnvelope,
+        _internal: bool,
+    ) -> Option<Result<CommandReceipt, String>> {
+        let rt = self.rt.upgrade()?;
+        bots_team_host::room_write_refusal(&rt, &envelope.command).map(Err)
+    }
+}
+
+/// A message typed in a bot home thread goes to the bot inbox (bots_glue.rs).
+struct BotInbox {
+    rt: Weak<FondationRuntime>,
+}
+
+impl MessageInterceptor for BotInbox {
+    fn intercept_command(
+        &self,
+        envelope: &CommandEnvelope,
+        internal: bool,
+    ) -> Option<Result<CommandReceipt, String>> {
+        let rt = self.rt.upgrade()?;
+        bots_glue::intercept(&rt, envelope, internal)
+    }
+}
+
+/// What `dispatch` does about the thread title once a command is committed
+/// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
+enum TitleHook {
+    None,
+    FirstMessage(String, String),
+    UserRenamed(String),
+}
+
+impl TitleHook {
+    fn of(state: &OrchestratorState, envelope: &CommandEnvelope) -> Self {
+        match &envelope.command {
+            OrchestrationCommand::SendTurn {
+                thread_id, text, ..
+            }
+            | OrchestrationCommand::QueueTurn {
+                thread_id, text, ..
+            } if !text.trim().is_empty()
+                && state
+                    .threads
+                    .get(thread_id)
+                    .is_some_and(|t| thread_titles::is_generic_title(&t.title)) =>
+            {
+                TitleHook::FirstMessage(thread_id.clone(), text.clone())
+            }
+            OrchestrationCommand::UpdateThread {
+                thread_id,
+                title: Some(_),
+                ..
+            } if !envelope
+                .idempotency_key
+                .starts_with(thread_titles::AUTO_KEY_PREFIX)
+                && !envelope
+                    .idempotency_key
+                    .starts_with(thread_titles::REGEN_KEY_PREFIX) =>
+            {
+                TitleHook::UserRenamed(thread_id.clone())
+            }
+            _ => TitleHook::None,
+        }
+    }
+}
+
+/// Taken from the command before it is decided, used once its effects may run.
+struct Notes {
+    title_hook: TitleHook,
+    /// A merged thread that was still working settles as soon as its turn ends.
+    turn_ended: bool,
+    /// A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
+    closes_run: Option<String>,
+}
+
+struct RemoteDispatch {
+    rt: Weak<FondationRuntime>,
+}
+
+impl DispatchExecutor for RemoteDispatch {
+    fn begin(
+        &self,
+        state: &OrchestratorState,
+        envelope: &CommandEnvelope,
+    ) -> Result<DispatchNotes, String> {
+        let notes = Notes {
+            title_hook: TitleHook::of(state, envelope),
+            turn_ended: matches!(
+                envelope.command,
+                OrchestrationCommand::CheckpointCaptured { .. }
+                    | OrchestrationCommand::ProviderTurnFailed { .. }
+            ),
+            closes_run: match &envelope.command {
+                OrchestrationCommand::CancelRun { thread_id, .. }
+                | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => {
+                    Some(thread_id.clone())
+                }
+                _ => None,
+            },
+        };
+        // A restart in progress: no new turn while draining, nothing at all once frozen,
+        // so the turns it interrupts stay in flight for the next boot to resume.
+        if let Some(rt) = self.rt.upgrade()
+            && let Some(reason) = restart_resume::refusal(&rt.lifecycle, &envelope.command)
+        {
+            return Err(reason.to_string());
+        }
+        Ok(Box::new(notes))
+    }
+
+    fn committed(&self, decision: &Decision, fork: Option<&ForkCopy>) {
+        let Some(rt) = self.rt.upgrade() else {
+            return;
+        };
+        if let Some(f) = fork {
+            // Session neuve sur le fork : son premier tour reçoit la conversation copiée.
+            timeline::mark_context_replay(&rt.store, &f.target_thread_id);
+        }
+        // Provider switch: the fresh session on the new provider gets the conversation so
+        // far (the old provider's native session cannot carry over).
+        for ev in &decision.events {
+            if let fondation_protocol::DomainEvent::ContextHandoffCreated {
+                thread_id,
+                summary,
+                ..
+            } = ev
+            {
+                timeline::mark_handoff_replay(&rt.store, thread_id, summary);
+            }
+            if let fondation_protocol::DomainEvent::ThreadDeleted { thread_id } = ev {
+                extension_status::forget(thread_id);
+            }
+        }
+    }
+
+    fn after(&self, effects: Vec<OutboxEffect>, notes: DispatchNotes) {
+        let Some(rt) = self.rt.upgrade() else {
+            return;
+        };
+        let Ok(notes) = notes.downcast::<Notes>() else {
+            error!("dispatch_notes_of_another_executor");
+            return;
+        };
+        // B6: a worktree asked for by this decision is marked before any effect starts, so the
+        // turn of the same decision waits for it.
+        for eff in &effects {
+            if let OutboxEffect::EnsureWorktree { thread_id, .. } = eff {
+                rt.worktree_gates.open(thread_id);
+            }
+        }
+        for eff in effects {
+            let rt = Arc::clone(&rt);
+            // B5: a turn effect that panics must not leave its run "working". A native bot turn
+            // is closed by its run host (bots_native.rs), which cancels a lost job itself.
+            let turn = match &eff {
+                OutboxEffect::StartProviderTurn {
+                    thread_id,
+                    run_id,
+                    provider_instance_id,
+                    ..
+                } if provider_instance_id != bots_native::NATIVE_INSTANCE_ID => {
+                    Some((thread_id.clone(), run_id.clone()))
+                }
+                _ => None,
+            };
+            tokio::spawn(async move {
+                let inner = tokio::spawn({
+                    let rt = Arc::clone(&rt);
+                    async move { rt.execute_effect(eff).await }
+                });
+                if let Err(e) = inner.await
+                    && let Some((thread_id, run_id)) = turn
+                {
+                    error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_turn_effect_panicked");
+                    rt.end_orphaned_run(&thread_id, &run_id, "the turn effect panicked")
+                        .await;
+                }
+            });
+        }
+
+        if notes.turn_ended {
+            auto_settle::settle_merged_due(&rt, now_ms());
+        }
+        if let Some(thread_id) = &notes.closes_run {
+            boot_recovery::close_rows_of_ended_run(&rt, thread_id);
+        }
+        match notes.title_hook {
+            TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(&rt, id, text),
+            TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(&rt, &id),
+            TitleHook::None => {}
+        }
+    }
+}

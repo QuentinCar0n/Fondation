@@ -40,7 +40,8 @@ struct PanelSurfaceAvailability {
         case .diff: return hasProject && isGitRepo ? nil : "Available for Git repositories."
         case .pullRequest: return hasPullRequest ? nil : "No pull request on this branch yet."
         case .linkedItems: return hasLinkedItems ? nil : "No linked items available."
-        case .device: return hasThread ? nil : "Available from a thread."
+        // The Device panel shows this Mac's simulators: it does not depend on a thread.
+        case .device: return nil
         case .sideChat: return hasMessages ? nil : "Available after the first message."
         case .subagents: return hasThread ? nil : "Available from a thread."
         }

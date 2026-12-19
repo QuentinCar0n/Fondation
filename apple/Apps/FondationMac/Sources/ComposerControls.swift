@@ -508,6 +508,12 @@ struct ModelMenuPanel: View {
 
     private var selectedProvider: String { providerFilter ?? current?.groupName ?? providers.first ?? "Claude" }
 
+    /// "<name> · Limited until <time>" while the selected account is limited; it stays selectable.
+    private var limitedTitle: String? {
+        let p = providerStatuses.first { ($0.driverKind == "claude" && $0.label == "Claude Code" ? "Claude" : $0.label) == selectedProvider }
+        return p.flatMap { ProviderAccountLookup.limitedTitle(selectedProvider, instanceId: $0.instanceId, accounts: ProviderAccountBook.shared.accounts, now: Date()) }
+    }
+
     private var favorites: [String] { favoritesRaw.split(separator: ",").map(String.init) }
 
     /// Trois derniers modèles choisis encore proposés, hors favoris (comme l'iPhone).
@@ -723,9 +729,10 @@ struct ModelMenuPanel: View {
                         // Agents qui routent vers plusieurs fournisseurs (OpenCode : Azure, OpenRouter) : un
                         // en-tête par fournisseur amont, dans l'ordre de l'agent.
                         let byUpstream = !showFavorites && query.isEmpty && Set(all.compactMap(\.upstream)).count > 1
+                        if !showFavorites && query.isEmpty && !splitFavorites, let t = limitedTitle { sectionHeader(t) }
                         ForEach(Array(primary.enumerated()), id: \.element.id) { i, m in
                             if splitFavorites && i > 0 && !favs.contains(m.id) && favs.contains(primary[i - 1].id) {
-                                sectionHeader(selectedProvider).padding(.top, 4)
+                                sectionHeader(limitedTitle ?? selectedProvider).padding(.top, 4)
                             }
                             if byUpstream, !favs.contains(m.id), let u = m.upstream,
                                i == 0 || primary[i - 1].upstream != u || favs.contains(primary[i - 1].id) {

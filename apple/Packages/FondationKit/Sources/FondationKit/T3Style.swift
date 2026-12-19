@@ -42,7 +42,9 @@ public enum T3 {
     public static func textDim(_ s: ColorScheme) -> Color { themed(s, \.textDim) ?? (s == .dark ? hex(0x6A6A6A) : hex(0x9A9A9A)) }
     /// Valeurs CSS exactes de T3 (oklab 0.97 = #F5F5F5, oklab 0.708 = #A1A1A1).
     public static func fg(_ s: ColorScheme) -> Color { themed(s, \.fg) ?? (s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A)) }
-    public static func fgMuted(_ s: ColorScheme) -> Color { themed(s, \.fgMuted) ?? (s == .dark ? hex(0xA1A1A1) : hex(0x737373)) }
+    /// Muted text. Light is #636363, not T3's #737373: at least 4.5:1 (WCAG AA) on canvas, sidebar,
+    /// pill and selected row (4.82 on #E6E6E7); dark #A1A1A1 already passes (4.53 on #383839).
+    public static func fgMuted(_ s: ColorScheme) -> Color { themed(s, \.fgMuted) ?? (s == .dark ? hex(0xA1A1A1) : hex(0x636363)) }
     /// Fond d'un champ de saisie (recherche de la sidebar, dialogues) : T3 sombre mesuré #161617,
     /// blanc en clair, fond du composer pour les autres thèmes.
     public static func fieldBg(_ s: ColorScheme) -> Color { themed(s, \.composerBg) ?? (s == .dark ? hex(0x161617) : hex(0xFFFFFF)) }

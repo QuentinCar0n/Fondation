@@ -17,7 +17,7 @@ import Testing
         #expect(FStatus.allCases.filter(\.isNeedsYou) == [.needsYou])
         #expect(FStatus.failed.tone == .danger && FStatus.stopped.tone == .danger)
         #expect(FStatus.done.tone == .success)
-        #expect(FStatus.needsYouHexDark == 0xE0A030 && FStatus.needsYouHexLight == 0xB7791F)
+        #expect(FStatus.needsYouHexDark == 0xE0A030 && FStatus.needsYouHexLight == 0x9C5B00)
     }
 
     @Test func botStatusesMap() {

@@ -132,11 +132,16 @@ struct MobileBotsStrip: View {
     /// "New bot" of the empty row: plus and label on one line, 44 pt target.
     private var newBotInline: some View {
         Button { showNewBot = true } label: {
-            Label("New bot", systemImage: "plus")
-                .font(.scaled(15, weight: .medium))
-                .foregroundStyle(T3M.primary)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            // Plus and text at their natural size: a Label in this row measured its text a little
+            // shorter than drawn (G3 textClipped).
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                Text("New bot").lineLimit(1).fixedSize()
+            }
+            .font(.scaled(15, weight: .medium))
+            .foregroundStyle(T3M.primary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New bot")

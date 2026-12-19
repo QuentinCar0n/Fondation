@@ -208,7 +208,9 @@ struct MobileChatRow: View, Equatable {
         .frame(height: 16)
     }
 
-    private var dot: some View { Text("·").foregroundStyle(T3M.tertiary) }
+    /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the
+    /// contrast audit to measure, and noise for VoiceOver.
+    private var dot: some View { Circle().fill(T3M.tertiary).frame(width: 3, height: 3).padding(.horizontal, 1) }
 
     private func pullRequestChip(_ pr: UInt64) -> some View {
         HStack(spacing: 3) {
@@ -264,23 +266,19 @@ struct MobileChatsSectionHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button { onToggle?() } label: {
-                HStack(spacing: 6) {
-                    Text(title).modifier(MobileSectionTitleStyle()) // NAV-7: one section title style
-                    if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary) }
-                    if let collapsed {
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)
-                            .rotationEffect(.degrees(collapsed ? 0 : 90))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+            // A section that does not fold ("Pinned", "Projects") is a plain header, not a disabled
+            // button: a disabled button dims its label below the contrast of the section title style.
+            if let onToggle {
+                Button(action: onToggle) { titleRow }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(accessibilityTitle)
+                    .accessibilityValue(collapsed.map { $0 ? "Collapsed" : "Expanded" } ?? "")
+            } else {
+                titleRow
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityTitle)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .buttonStyle(.plain)
-            .disabled(onToggle == nil)
-            .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
-            .accessibilityValue(collapsed.map { $0 ? "Collapsed" : "Expanded" } ?? "")
             if let onNew {
                 Button(action: onNew) {
                     Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
@@ -292,6 +290,22 @@ struct MobileChatsSectionHeader: View {
         }
         .padding(.leading, 20).padding(.trailing, 12)
         .padding(.top, 16)
+    }
+
+    private var accessibilityTitle: String { count.map { "\(title), \($0)" } ?? title }
+
+    private var titleRow: some View {
+        HStack(spacing: 6) {
+            Text(title).modifier(MobileSectionTitleStyle()) // NAV-7: one section title style
+            if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary) }
+            if let collapsed {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
     }
 }
 

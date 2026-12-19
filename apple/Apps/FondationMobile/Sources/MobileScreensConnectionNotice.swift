@@ -119,6 +119,6 @@ struct MobileConnectionPill: View {
         }
         .padding(.leading, 4).padding(.trailing, 8)
         .frame(height: 22)
-        .background(Capsule().fill(T3M.muted.opacity(0.12)))
+        .background(Capsule().fill(T3M.mutedDecor.opacity(0.12)))
     }
 }

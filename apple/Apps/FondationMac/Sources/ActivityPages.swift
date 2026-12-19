@@ -14,7 +14,7 @@ enum AU {
     /// oklab(0.97 0 0) : texte principal.
     static func fg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A) }
     /// oklab(0.708 0 0) : texte et icônes atténués.
-    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x737373) }
+    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x636363) }
     /// Fond des boutons et champs : blanc 3,5 %.
     static func controlBg(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.0352) : Color.black.opacity(0.02) }
     /// Bordure des boutons : blanc 11 %.

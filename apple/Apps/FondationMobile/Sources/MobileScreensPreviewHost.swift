@@ -39,7 +39,7 @@ struct MobileScreensHostSetupRow: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T3M.muted.opacity(0.25)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(T3M.mutedDecor.opacity(0.25)))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

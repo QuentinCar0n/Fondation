@@ -66,12 +66,14 @@ public extension ThemePalette {
         textDim: 0x7A776F, fg: 0xF0EEE6, fgMuted: 0xA6A39A, hairline: 0x3A3936, hairlineAlpha: 1,
         panelDivider: 0x302F2C, accent: 0xD97757, onAccent: 0xFFFFFF)
 
+    // fgMuted #625F57 (Claude's #6F6C64 darkened): muted text reaches 4.5:1 on the sidebar, pills and
+    // the selected row (WCAG AA).
     static let claudeLight = ThemePalette(
         canvas: 0xFAF9F5, sidebar: 0xF0EEE6, border: 0xE0DDD2, divider: 0xEAE7DD,
         selectedRow: 0xE8E5DA, pill: 0xEDEAE0, composerBg: 0xFFFFFF, composerBorder: 0xDDD9CC,
         cardBg: 0xFFFFFF, cardBorder: 0xE0DDD2, groupedCard: 0xFFFFFF, bubble: 0xF0EEE6,
         codeBg: 0xF0EEE6, text: 0x3D3D3A, textStrong: 0x141413, textMuted: 0x6F6C64,
-        textDim: 0x9C9890, fg: 0x141413, fgMuted: 0x6F6C64, hairline: 0x141413, hairlineAlpha: 0.1,
+        textDim: 0x9C9890, fg: 0x141413, fgMuted: 0x625F57, hairline: 0x141413, hairlineAlpha: 0.1,
         panelDivider: 0xEAE7DD, accent: 0xC6613F, onAccent: 0xFFFFFF)
 
     // ── Codex : quasi noir neutre, blanc net, accent monochrome ──
@@ -105,13 +107,13 @@ public extension ThemePalette {
         selectedRow: 0xE6E6E7, pill: 0xEBEBEB, composerBg: 0xFFFFFF, composerBorder: 0xDADADA,
         cardBg: 0xFFFFFF, cardBorder: 0xDADADA, groupedCard: 0xF4F4F4, bubble: 0xF0F0F0,
         codeBg: 0xF2F2F2, text: 0x1A1A1A, textStrong: 0x000000, textMuted: 0x6E6E6E,
-        textDim: 0x9A9A9A, fg: 0x0A0A0A, fgMuted: 0x737373, hairline: 0x000000, hairlineAlpha: 0.1,
+        textDim: 0x9A9A9A, fg: 0x0A0A0A, fgMuted: 0x636363, hairline: 0x000000, hairlineAlpha: 0.1,
         panelDivider: 0xEDEDED, accent: 0x346BF1, onAccent: 0xFFFFFF)
 
     /// T3 mobile (T3M) : écran #0A0A0A, cartes #1A1B1B.
     static let t3Mobile: ThemePalette = {
         var p = t3Dark
-        p.canvas = 0x0A0A0A; p.cardBg = 0x111111; p.composerBg = 0x1A1B1B; p.fgMuted = 0x838383
+        p.canvas = 0x0A0A0A; p.cardBg = 0x111111; p.composerBg = 0x1A1B1B; p.fgMuted = 0x9E9E9E
         return p
     }()
 

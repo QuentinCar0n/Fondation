@@ -1368,10 +1368,10 @@ dependencies = [
  "fondation-pty",
  "fondation-runtime",
  "fondation-store",
+ "fondation-stream",
  "fondation-update",
  "fondation-usage",
  "futures-util",
- "jumpspace-policy",
  "p256",
  "parking_lot 0.12.5",
  "rand 0.8.8",
@@ -1438,6 +1438,14 @@ dependencies = [
  "tracing",
  "uuid",
  "zstd 0.13.6",
+]
+
+[[package]]
+name = "fondation-stream"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "jumpspace-policy",
 ]
 
 [[package]]

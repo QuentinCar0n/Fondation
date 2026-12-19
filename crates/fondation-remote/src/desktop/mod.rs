@@ -69,7 +69,7 @@ use self::protocol::{Admit, Gate, Via};
 use self::settings::{AllowedDevice, SettingsPatch};
 use crate::FondationRuntime;
 use crate::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
-use crate::sim_stream::{Packet, Want};
+use fondation_stream::{Packet, Want};
 
 /// Largest viewer message: a 256 KiB clipboard, JSON escaped.
 const MAX_WS_MESSAGE: usize = 1 << 20;

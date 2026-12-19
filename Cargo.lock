@@ -1400,8 +1400,13 @@ name = "fondation-runtime"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "fondation-auth",
  "fondation-ext-api",
+ "fondation-git",
+ "fondation-orchestrator",
  "fondation-protocol",
+ "fondation-providers",
+ "fondation-pty",
  "fondation-store",
  "parking_lot 0.12.5",
  "semver",
@@ -1411,6 +1416,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "toml",
  "tower",
  "tracing",
 ]

@@ -118,7 +118,7 @@ fn bot_of_origin(origin: &str) -> Option<&str> {
 /// now, a delegated task under another thread): the cascade of that bot cancels it while it is
 /// the thread's run. `run_id` `None`: the thread's run at cascade time.
 pub fn note_bot_run(rt: &FondationRuntime, bot_id: &str, thread_id: &str, run_id: Option<&str>) {
-    if let Some(host) = rt.bot_host.get() {
+    if let Some(host) = rt.bot_host() {
         host.spawned_runs
             .lock()
             .entry(bot_id.to_string())
@@ -431,8 +431,7 @@ impl BotHost for RuntimeBotHost {
         // The turn's bot: what it launched (`BOT_SPAWN_ORIGIN`) and the runs it started on
         // other threads stop with the turn (C-1).
         let bot_id = rt
-            .bots
-            .get()
+            .bots()
             .and_then(|b| b.store.bot_by_home_thread(thread_id).ok().flatten())
             .map(|b| b.id);
         let spawn = bot_id.as_deref().map(spawn_origin);
@@ -726,8 +725,7 @@ async fn bot_mcp(
         return crate::agent_tokens::unauthorized();
     }
     let bot = rt
-        .bots
-        .get()
+        .bots()
         .and_then(|b| b.store.bot_by_home_thread(&thread_id).ok().flatten());
     let Some(bot) = bot else {
         return refusal(
@@ -878,7 +876,7 @@ pub fn kv_key_guarded(key: &str) -> bool {
 /// path ([`local_token_refusal`]) keeps the host's flag only: commands the daemon dispatches in
 /// process before the install (boot recovery) carry no request auth.
 fn guarded_write_token_refused(rt: &FondationRuntime) -> bool {
-    let required = rt.bot_host.get().is_none_or(|h| h.local_token_required());
+    let required = rt.bot_host().is_none_or(|h| h.local_token_required());
     let without_token = !local_guard::current_request_auth().is_some_and(|a| a.counts_as_token());
     required && without_token
 }
@@ -1016,8 +1014,8 @@ pub fn install_full(
     bots_root: Option<PathBuf>,
     native_clients: Option<ClientFactory>,
 ) -> Router {
-    if let Some(bots) = rt.bots.get() {
-        return guarded_router(rt, bots.clone());
+    if let Some(bots) = rt.bots() {
+        return guarded_router(rt, (*bots).clone());
     }
     let helper = helper.unwrap_or_else(|| default_helper(rt.store.data_dir()));
     let paths = BotPaths::new(bots_root.unwrap_or_else(BotPaths::default_root));
@@ -1101,14 +1099,13 @@ pub fn install_full(
         team,
     };
     gate.install(bots.clone());
-    if rt.bots.set(bots.clone()).is_err() {
+    if rt.slots.set(Arc::new(bots.clone())).is_err() {
         // Another caller won the race: serve its runtime.
         return rt
-            .bots
-            .get()
-            .map_or_else(Router::new, |b| guarded_router(rt, b.clone()));
+            .bots()
+            .map_or_else(Router::new, |b| guarded_router(rt, (*b).clone()));
     }
-    let _ = rt.bot_host.set(host);
+    let _ = rt.slots.set(host);
     // Home threads settled before the orchestrator refused it come back to the list.
     crate::thread_bulk::unsettle_bot_home_threads(rt);
     cleanup_orphans(rt, &bots.store);
@@ -1239,7 +1236,7 @@ fn cleanup_orphans(rt: &Arc<FondationRuntime>, store: &BotStore) {
 fn guarded_router(rt: &Arc<FondationRuntime>, bots: BotsRuntime) -> Router {
     let gate = Arc::new(GateState {
         guard: local_guard::Guard::for_data_dir(rt.store.data_dir()),
-        host: rt.bot_host.get().cloned(),
+        host: rt.bot_host(),
         has_operate: || crate::connection_scopes::has(AuthScope::OrchestrationOperate),
     });
     let bot_mcp_routes = Router::new()
@@ -1436,7 +1433,7 @@ impl BotTurnSession {
 
 /// `session_for`, whether the turn comes from a webhook, and whether the thread is a bot's.
 pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> BotTurnSession {
-    let Some(bots) = rt.bots.get() else {
+    let Some(bots) = rt.bots() else {
         return BotTurnSession::default();
     };
     match bots.store.bot_by_home_thread(thread_id) {
@@ -1447,8 +1444,11 @@ pub fn session_for_turn(rt: &FondationRuntime, thread_id: &str) -> BotTurnSessio
             return BotTurnSession::default();
         }
     }
-    let host = rt.bot_host.get();
-    let notes = host.map(|h| h.take_notes(thread_id)).unwrap_or_default();
+    let host = rt.bot_host();
+    let notes = host
+        .as_ref()
+        .map(|h| h.take_notes(thread_id))
+        .unwrap_or_default();
     let webhook = host.is_some_and(|h| h.webhook_turns.lock().remove(thread_id));
     let session = SessionMcp {
         servers: vec![SessionMcpServer {
@@ -1482,8 +1482,8 @@ pub fn intercept(
     if bot_runtime {
         return None;
     }
-    let host = rt.bot_host.get().map(Arc::as_ref);
-    if let Some(refused) = local_token_refusal(host)
+    let host = rt.bot_host();
+    if let Some(refused) = local_token_refusal(host.as_deref())
         && let Ok(state) = rt.store.load_orchestrator_state()
         && command_needs_local_token(&state, &env.command)
     {
@@ -1505,7 +1505,7 @@ pub fn intercept(
         } => (thread_id, run_id, text),
         _ => return None,
     };
-    let bots = rt.bots.get()?;
+    let bots = rt.bots()?;
     let bot = match bots.store.bot_by_home_thread(thread_id) {
         Ok(Some(b)) => b,
         Ok(None) => return None,
@@ -1566,7 +1566,7 @@ pub fn push_scheduled(
     coalesce_key: String,
     origin: InboxOrigin,
 ) -> Result<(String, bool), String> {
-    let bots = rt.bots.get().ok_or_else(|| BOTS_NOT_READY.to_string())?;
+    let bots = rt.bots().ok_or_else(|| BOTS_NOT_READY.to_string())?;
     let bot = bots
         .store
         .get_bot(bot_id)
@@ -1611,8 +1611,7 @@ pub fn resolve_card(
     approved: bool,
     text: Option<&str>,
 ) -> bool {
-    rt.bots
-        .get()
+    rt.bots()
         .is_some_and(|b| b.approvals.resolve(thread_id, request_id, approved, text))
 }
 
@@ -1843,8 +1842,8 @@ mod tests {
         }
         let _router = install_with(&rt, Some(Arc::new(OkHelper)), Some(dir.path().join("bots")));
         // These tests dispatch in process, outside any request: the token tests turn it on.
-        rt.bot_host.get().unwrap().set_local_token_required(false);
-        let bots = rt.bots.get().expect("installed");
+        rt.bot_host().unwrap().set_local_token_required(false);
+        let bots = rt.bots().expect("installed");
         let work = dir.path().join("work"); // Created on disk, as BotPaths::ensure does (REL1).
         std::fs::create_dir_all(&work).unwrap();
         let home = bots
@@ -1888,7 +1887,7 @@ mod tests {
         r.adapter
             .hold
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         bots.host
             .start_home_turn(HomeTurn {
                 thread_id: r.home.clone(),
@@ -1980,7 +1979,7 @@ mod tests {
     #[tokio::test]
     async fn home_thread_gets_computer_server_and_notes() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         bots.host
             .start_home_turn(HomeTurn {
                 thread_id: r.home.clone(),
@@ -2014,8 +2013,7 @@ mod tests {
     async fn home_turn_sends_its_mode_to_the_provider() {
         for mode in [BotMode::FullAccess, BotMode::Supervised, BotMode::Auto] {
             let r = rig(true).await;
-            r.rt.bots
-                .get()
+            r.rt.bots()
                 .unwrap()
                 .host
                 .start_home_turn(HomeTurn {
@@ -2056,7 +2054,7 @@ mod tests {
         assert_eq!(receipt.idempotency_key, "client_1");
         assert_eq!(receipt.committed_seq, 0);
         assert_eq!(receipt.thread_id.as_deref(), Some(r.home.as_str()));
-        let pending = r.rt.bots.get().unwrap().store.pending(BOT).unwrap();
+        let pending = r.rt.bots().unwrap().store.pending(BOT).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].source, InboxSource::App);
         assert_eq!(pending[0].source_ref.as_deref(), Some("run_c1"));
@@ -2086,10 +2084,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(queued.committed_seq, 0);
-        assert_eq!(
-            r.rt.bots.get().unwrap().store.pending(BOT).unwrap().len(),
-            2
-        );
+        assert_eq!(r.rt.bots().unwrap().store.pending(BOT).unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -2099,10 +2094,7 @@ mod tests {
         let a = r.rt.dispatch(env.clone()).unwrap();
         let b = r.rt.dispatch(env).unwrap();
         assert_eq!(a, b);
-        assert_eq!(
-            r.rt.bots.get().unwrap().store.pending(BOT).unwrap().len(),
-            1
-        );
+        assert_eq!(r.rt.bots().unwrap().store.pending(BOT).unwrap().len(), 1);
     }
 
     /// M1: only the bots runtime path passes `intercept`. A client key shaped like the
@@ -2114,7 +2106,7 @@ mod tests {
             r.rt.dispatch(send_turn(&r.home, "bot_turn_run_b1", "run_b1", "go"))
                 .unwrap();
         assert_eq!(receipt.committed_seq, 0);
-        let pending = r.rt.bots.get().unwrap().store.pending(BOT).unwrap();
+        let pending = r.rt.bots().unwrap().store.pending(BOT).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].source_ref.as_deref(), Some("run_b1"));
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -2122,8 +2114,7 @@ mod tests {
         // The engine's own turn reaches the thread.
         let env = send_turn(&r.home, "bot_turn_run_b2", "run_b2", "go");
         assert!(intercept(&r.rt, &env, true).is_none());
-        r.rt.bots
-            .get()
+        r.rt.bots()
             .unwrap()
             .host
             .start_home_turn(HomeTurn {
@@ -2148,8 +2139,7 @@ mod tests {
         let state = r.rt.store.load_orchestrator_state().unwrap();
         let project = &state.projects[&state.threads[&r.home].project_id];
         assert_eq!(std::path::Path::new(&project.root_path), work);
-        r.rt.bots
-            .get()
+        r.rt.bots()
             .unwrap()
             .host
             .start_home_turn(HomeTurn {
@@ -2179,7 +2169,7 @@ mod tests {
     #[tokio::test]
     async fn webhook_turn_gets_only_the_computer_server() {
         let r = rig(true).await;
-        let host = &r.rt.bots.get().unwrap().host;
+        let host = &r.rt.bots().unwrap().host;
         let preamble_text = format!(
             "{}\n\nReview this",
             fondation_bots::engine_provider::WEBHOOK_PREAMBLE
@@ -2267,7 +2257,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_turn_stops_the_threads_under_the_home_thread() {
         let r = rig(true).await;
-        let host = &r.rt.bots.get().unwrap().host;
+        let host = &r.rt.bots().unwrap().host;
         host.start_home_turn(HomeTurn {
             thread_id: r.home.clone(),
             run_id: "run_home".into(),
@@ -2320,7 +2310,7 @@ mod tests {
     #[tokio::test]
     async fn startup_cleanup_archives_orphans_and_drops_empty_bot_projects() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         let mut ghost = bot("pending");
         ghost.id = "bot_ghost".into();
         let orphan = bots
@@ -2353,7 +2343,7 @@ mod tests {
     #[tokio::test]
     async fn bot_writes_need_the_operate_scope() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap().clone();
+        let bots = (*r.rt.bots().unwrap()).clone();
         let gate = |has_operate: fn() -> bool| {
             let gate = Arc::new(GateState {
                 guard: local_guard::Guard::new(None, vec![]),
@@ -2461,7 +2451,7 @@ mod tests {
     #[tokio::test]
     async fn native_key_routes_accept_the_tunnel_and_refuse_a_bare_local_request() {
         let r = rig(true).await;
-        let host = r.rt.bot_host.get().cloned().unwrap();
+        let host = r.rt.bot_host().unwrap();
         host.set_local_token_required(true);
         let gate = Arc::new(GateState {
             guard: local_guard::Guard::new(Some("t0k3n".into()), vec![]),
@@ -2511,8 +2501,8 @@ mod tests {
     #[tokio::test]
     async fn channel_routes_need_the_token_and_take_the_tunnel() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap().clone();
-        let host = r.rt.bot_host.get().cloned().unwrap();
+        let bots = (*r.rt.bots().unwrap()).clone();
+        let host = r.rt.bot_host().unwrap();
         host.set_local_token_required(true);
         let app = |host: Option<Arc<RuntimeBotHost>>| {
             let gate = Arc::new(GateState {
@@ -2601,8 +2591,8 @@ mod tests {
     #[tokio::test]
     async fn bot_delete_needs_the_token_and_takes_the_tunnel() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap().clone();
-        let host = r.rt.bot_host.get().cloned().unwrap();
+        let bots = (*r.rt.bots().unwrap()).clone();
+        let host = r.rt.bot_host().unwrap();
         host.set_local_token_required(true);
         let app = |host: Option<Arc<RuntimeBotHost>>| {
             let gate = Arc::new(GateState {
@@ -2720,7 +2710,7 @@ mod tests {
     #[tokio::test]
     async fn channel_data_through_kv_needs_the_token_to_read() {
         let r = rig(false).await;
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let get = |key: &str, auth: bool, tunnel: bool| {
             let mut req = Request::builder()
@@ -2792,7 +2782,7 @@ mod tests {
     #[tokio::test]
     async fn device_connectors_keys_through_kv_are_guarded() {
         let r = rig(false).await;
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool, tunnel: bool| {
             let mut req = Request::builder()
@@ -2963,7 +2953,7 @@ mod tests {
     #[tokio::test]
     async fn widening_a_bot_from_loopback_needs_the_api_token() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let send = |method: &str, uri: String, body: serde_json::Value, auth: bool| {
             let mut req = Request::builder()
@@ -2984,7 +2974,7 @@ mod tests {
         let patch_uri = || format!("/api/bots/{BOT}");
         let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
 
         let s = send("PATCH", patch_uri(), patch(), false).await.unwrap();
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
@@ -3061,7 +3051,7 @@ mod tests {
     #[tokio::test]
     async fn spend_and_prices_need_more_than_loopback() {
         let r = rig(false).await;
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool| {
             let mut req = Request::builder()
@@ -3150,7 +3140,7 @@ mod tests {
     #[tokio::test]
     async fn bots_settings_through_kv_need_the_token() {
         let r = rig(false).await;
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let send = |method: &str, key: &str, body: serde_json::Value, auth: bool, tunnel: bool| {
             let mut req = Request::builder()
@@ -3222,7 +3212,7 @@ mod tests {
     #[tokio::test]
     async fn t3_import_undo_cannot_replay_guarded_keys() {
         let r = rig(false).await;
-        r.rt.bot_host.get().unwrap().set_local_token_required(true);
+        r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
         let send = |method: &str, uri: &str, body: serde_json::Value, auth: bool| {
             let mut req = Request::builder()
@@ -3333,7 +3323,7 @@ mod tests {
             Arc::new(ProviderRegistry::default()),
             4321,
         );
-        assert!(rt.bot_host.get().is_none());
+        assert!(rt.bot_host().is_none());
         assert_eq!(price_write_refused(&rt), Some(PRICE_TOKEN_REFUSED));
         assert_eq!(import_write_refused(&rt), Some(IMPORT_TOKEN_REFUSED));
         assert_eq!(
@@ -3435,7 +3425,7 @@ mod tests {
         })
         .await;
 
-        r.rt.bots.get().unwrap().host.cancel_turn(&r.home);
+        r.rt.bots().unwrap().host.cancel_turn(&r.home);
         wait_for("both cancelled", || {
             !live(&r.rt, &launched) && !live(&r.rt, &plain)
         })
@@ -3519,7 +3509,7 @@ mod tests {
             );
             wait_for("task run", || live(&r.rt, &run)).await;
 
-            r.rt.bots.get().unwrap().host.publish(ev.clone());
+            r.rt.bots().unwrap().host.publish(ev.clone());
 
             wait_for("task thread cancelled", || !live(&r.rt, &run)).await;
             let tasks = r.rt.store.list_scheduled_tasks().unwrap();
@@ -3667,7 +3657,7 @@ mod tests {
         r.adapter
             .hold
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         bots.host
             .start_home_turn(HomeTurn {
                 thread_id: r.home.clone(),
@@ -3753,8 +3743,7 @@ mod tests {
     async fn publish_sends_live_events_with_sequence_zero() {
         let r = rig(true).await;
         let mut rx = r.rt.events_tx.subscribe();
-        r.rt.bots
-            .get()
+        r.rt.bots()
             .unwrap()
             .host
             .publish(fondation_bots::BotEvent::Updated {
@@ -3772,7 +3761,7 @@ mod tests {
                 status_reason: None,
             }
         );
-        let host = &r.rt.bots.get().unwrap().host;
+        let host = &r.rt.bots().unwrap().host;
         for holder in [Some(BOT.to_string()), None] {
             host.publish(fondation_bots::BotEvent::ScreenHolder {
                 bot_id: holder.clone(),
@@ -3853,7 +3842,7 @@ mod tests {
     #[tokio::test]
     async fn computer_route_takes_only_its_own_thread_token() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         let other_home = bots
             .host
             .create_home_thread(&bot("pending"), &r._dir.path().join("work_b"))
@@ -3912,7 +3901,7 @@ mod tests {
     #[tokio::test]
     async fn post_report_falls_back_to_the_last_run_id() {
         let r = rig(true).await;
-        let bots = r.rt.bots.get().unwrap();
+        let bots = r.rt.bots().unwrap();
         bots.host
             .start_home_turn(HomeTurn {
                 thread_id: r.home.clone(),

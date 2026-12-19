@@ -291,8 +291,7 @@ impl Daemon {
 
     fn inbox(&self, inbox_id: &str) -> InboxEntry {
         self.rt
-            .bots
-            .get()
+            .bots()
             .unwrap()
             .store
             .get_inbox(inbox_id)
@@ -1384,7 +1383,7 @@ async fn computer_server_refuses_ordinary_thread() {
         "a home thread token must not open an ordinary thread's route"
     );
     // Even a token issued for the ordinary thread itself (never handed out) is refused there.
-    let minted = d.rt.bots.get().unwrap().mcp_tokens.token_for("thr_plain");
+    let minted = d.rt.bots().unwrap().mcp_tokens.token_for("thr_plain");
     assert_eq!(
         mcp("thr_plain", &format!("Bearer {minted}"))
             .await

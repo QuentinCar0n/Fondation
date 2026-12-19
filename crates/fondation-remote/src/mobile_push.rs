@@ -194,8 +194,7 @@ pub fn humanize_card_text(text: &str) -> String {
 /// The newest open card of a bot's home thread, None for any other thread.
 fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
     let bot = rt
-        .bots
-        .get()?
+        .bots()?
         .store
         .bot_by_home_thread(thread_id)
         .ok()

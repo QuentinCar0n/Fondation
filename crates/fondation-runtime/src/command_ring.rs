@@ -11,10 +11,12 @@
 
 use std::collections::{HashMap, VecDeque};
 
+/// Bytes held for one command.
+pub const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
 /// Commands whose output is held at once.
-pub(crate) const COMMAND_HUB_MAX_ENTRIES: usize = 256;
+pub const COMMAND_HUB_MAX_ENTRIES: usize = 256;
 /// Bytes held across every command.
-pub(crate) const COMMAND_HUB_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+pub const COMMAND_HUB_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 /// A command with no exit code that produced nothing for this long is evicted like a finished
 /// one.
 pub(crate) const RUNNING_GRACE_MS: i64 = 10 * 60 * 1000;
@@ -29,7 +31,7 @@ pub(crate) struct RingLimits {
 impl Default for RingLimits {
     fn default() -> Self {
         Self {
-            per_command_bytes: crate::COMMAND_RING_MAX_BYTES,
+            per_command_bytes: COMMAND_RING_MAX_BYTES,
             max_entries: COMMAND_HUB_MAX_ENTRIES,
             max_total_bytes: COMMAND_HUB_MAX_TOTAL_BYTES,
         }
@@ -274,6 +276,6 @@ mod tests {
         let l = RingLimits::default();
         assert_eq!(l.max_entries, COMMAND_HUB_MAX_ENTRIES);
         assert_eq!(l.max_total_bytes, COMMAND_HUB_MAX_TOTAL_BYTES);
-        assert_eq!(l.per_command_bytes, crate::COMMAND_RING_MAX_BYTES);
+        assert_eq!(l.per_command_bytes, COMMAND_RING_MAX_BYTES);
     }
 }

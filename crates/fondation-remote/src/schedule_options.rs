@@ -1226,7 +1226,7 @@ mod tests {
                 .set_stopped(true, 1)
                 .unwrap();
             let _ = crate::bots_glue::install_with(&rt, None, Some(dir.join("bots")));
-            let bots = rt.bots.get().expect("bots installed");
+            let bots = rt.bots().expect("bots installed");
             let home = bots
                 .host
                 .create_home_thread(&bot("pending"), &dir.join("work"))
@@ -1265,7 +1265,7 @@ mod tests {
         }
 
         fn pending(rt: &FondationRuntime) -> Vec<InboxEntry> {
-            rt.bots.get().unwrap().store.pending(BOT).unwrap()
+            rt.bots().unwrap().store.pending(BOT).unwrap()
         }
 
         fn thread_count(rt: &FondationRuntime) -> usize {
@@ -1370,7 +1370,7 @@ mod tests {
                 InboxOrigin::Local,
                 "a timed run is local"
             );
-            rt.bots.get().unwrap().store.fail_pending(BOT, 2).unwrap();
+            rt.bots().unwrap().store.fail_pending(BOT, 2).unwrap();
             // Webhook filters: a request that does not match writes nothing.
             let mut t = task(&rt);
             t.webhook_token = "whk_bot".into();

@@ -813,8 +813,7 @@ pub(crate) fn caller_runtime_mode(
 ) -> RuntimeMode {
     let mode = match bot {
         Some(bot_id) => rt
-            .bots
-            .get()
+            .bots()
             .and_then(|b| b.store.get_bot(bot_id).ok().flatten())
             .map(|b| b.mode.runtime_mode()),
         None => ["sender_thread_id", "parent_thread_id", "thread_id"]

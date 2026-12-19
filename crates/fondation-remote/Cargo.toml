@@ -57,7 +57,7 @@ security-framework = "3"
 
 [features]
 # Honour FONDATION_FAULTS in a release build (tests only; debug builds always honour it).
-test-faults = []
+test-faults = ["fondation-runtime/test-faults"]
 
 [dev-dependencies]
 fondation-auth = { path = "../fondation-auth" }

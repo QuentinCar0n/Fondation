@@ -108,7 +108,7 @@ struct MobileNewBotSheet: View {
                 HStack(spacing: 6) {
                     Text(t.title).font(MSType.headline.weight(.semibold)).foregroundStyle(T3M.fg)
                     if BotProactiveSettings.template(t) != nil {
-                        Text("✦").font(MSType.footnote).foregroundStyle(BotProactiveStyle.pink)
+                        Text("✦").font(MSType.footnote).foregroundStyle(T3M.primary)
                             .accessibilityLabel("Proactive")
                     }
                 }

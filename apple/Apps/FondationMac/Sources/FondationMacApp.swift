@@ -3,18 +3,6 @@ import FondationKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Native macOS frosted transparent sidebar backing (`NSVisualEffectView(material: .sidebar)`).
-struct TranslucentSidebarView: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
 @main
 struct FondationMacApp: App {
     // SwiftUI builds these values lazily, during the first view update: nothing here may run a
@@ -184,6 +172,7 @@ struct FondationMacApp: App {
                     SideChatView(store: store)
                 case .subagents:
                     SubagentsPanelView(store: store, subagents: SubagentsPanelView.testSubagents, onOpenInMainView: { _ in }, onClose: {})
+                default: surface.extensionView(store: store) // an extension's surface (ContributionRegistry)
                 }
             }
             .frame(minWidth: 560, minHeight: 520)
@@ -3139,7 +3128,7 @@ struct FondationMacRootView: View {
                 // Same surfaces as the "+" launcher: no advanced ones in simple mode, Device while "Use devices" is on.
                 ForEach(RightSurface.offered(advanced: UIMode.isAdvanced, deviceHub: deviceHubOn)) { s in
                     Button("") { open(s) }
-                        .keyboardShortcut(KeyEquivalent(Character(s.shortcutLetter)), modifiers: [.command, .option])
+                        .keyboardShortcut(KeyEquivalent(Character(s.shortcutKey)), modifiers: [.command, .option])
                         .opacity(0).frame(width: 0, height: 0)
                 }
 
@@ -3202,6 +3191,7 @@ struct FondationMacRootView: View {
                 case .subagents:
                     SubagentsPanelView(store: store, subagents: childThreads.filter { $0.isSideChat != true } + SubagentsPanelView.testSubagents,
                                        onOpenInMainView: { t in open(t) }, onClose: { closeTab(.subagents) })
+                default: rightSurface.extensionView(store: store) // an extension's surface (ContributionRegistry)
                 }
                 }
             }

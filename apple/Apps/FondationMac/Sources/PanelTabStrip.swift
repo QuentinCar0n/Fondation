@@ -44,6 +44,7 @@ struct PanelSurfaceAvailability {
         case .device: return nil
         case .sideChat: return hasMessages ? nil : "Available after the first message."
         case .subagents: return hasThread ? nil : "Available from a thread."
+        default: return nil // an extension's surface does not depend on the project
         }
     }
 }

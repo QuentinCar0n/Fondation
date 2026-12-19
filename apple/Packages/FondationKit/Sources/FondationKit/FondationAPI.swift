@@ -554,6 +554,7 @@ public final class FondationStoreViewModel {
             resetThreadLoadRetry(for: nil)
             cacheURL = Self.shellCacheURL(for: newURL)
             loadCachedShell()
+            extensionsEnvironmentChanged()
         }
         startSync()
     }
@@ -752,6 +753,7 @@ public final class FondationStoreViewModel {
                 requestRefresh { $0.thread = true; $0.settled = true }
                 // Bot events are live only (sequence 0): fetch the bots missed meanwhile.
                 requestBotsRefresh()
+                extensionsStreamOpened()
             }
 
         case "event_delta":
@@ -781,7 +783,7 @@ public final class FondationStoreViewModel {
             case "bot.updated", "bot.journal", "bot.deleted", "bots.stopped", "bots.screen":
                 applyBotEvent(evType, ev)
             default:
-                break
+                applyExtensionEvent(evType, ev)
             }
 
         case "terminal_snapshot_data":

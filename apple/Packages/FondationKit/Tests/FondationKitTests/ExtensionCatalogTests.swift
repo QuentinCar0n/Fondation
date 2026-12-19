@@ -100,4 +100,29 @@ struct ExtensionCatalogTests {
         #expect((try JSONSerialization.jsonObject(with: body) as? [String: Bool]) == ["enabled": false])
         #expect(!c.isEnabled(KnownExtension.automations))
     }
+
+    /// The entry the daemon of commit 27ea5e1a sends for Automations (every permission key present).
+    @Test func decodesDaemonEntryWithEveryPermission() throws {
+        let json = #"""
+        {"extensions":[{"id":"dev.fondation.automations","name":"Automations","version":"1.0.0",
+         "summary":"Scheduled runs.","tier":"builtin","builtin":true,"removable":false,"enabled":true,
+         "can_toggle":true,"policy":"allowed",
+         "permissions":{"screen_capture":false,"input_injection":false,"network":[],"filesystem":["~/Notes"],
+                        "processes":true,"agent_tools":true},
+         "contributes":{"surface":[],"settings":[],"main_page":[{"id":"automations","title":"Automations",
+                        "platforms":["macos","ios"]}],"launcher":[],"notice":[]},"state":"running"}]}
+        """#
+        let e = try #require(ExtensionCatalog.decodeList(Data(json.utf8))?.first)
+        #expect(e.permissions.filesystem == ["~/Notes"] && e.permissions.processes && e.permissions.agentTools)
+        #expect(!e.permissions.touchesScreenOrInput)
+        #expect(e.builtin && !e.removable && e.canToggle)
+    }
+
+    /// `EnvironmentDescriptor.extensions` gained `enabled` and `builtin`; an older daemon sends neither.
+    @Test func descriptorReadsEnabledAndBuiltin() throws {
+        let new = try JSONDecoder().decode(ExtensionDescriptor.self, from: Data(#"{"id":"a","version":"1","enabled":false,"builtin":true}"#.utf8))
+        #expect(new.enabled == false && new.builtin == true)
+        let old = try JSONDecoder().decode(ExtensionDescriptor.self, from: Data(#"{"id":"a","version":"1"}"#.utf8))
+        #expect(old.enabled == nil && old.builtin == nil)
+    }
 }

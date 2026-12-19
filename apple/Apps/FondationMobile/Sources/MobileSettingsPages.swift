@@ -974,6 +974,8 @@ struct MobileAboutSettings: View {
                 MSSeparator(icon: true)
                 MSLegalRow(store: store)
                 MSSeparator(icon: true)
+                MobileWhatsNewAboutRow() // reopens the release notes (MobileWhatsNew.swift)
+                MSSeparator(icon: true)
                 MSRowLayout(icon: "info.circle", label: "Version", detail: version)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Version \(version)")

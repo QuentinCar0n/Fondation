@@ -22,6 +22,7 @@ struct MobileSectionTitleStyle: ViewModifier {
 struct MobileChatsMoreMenu: View {
     @Bindable var store: FondationStoreViewModel
     let selecting: Bool
+    let onSearch: () -> Void
     let onToggleSelect: () -> Void
     let onArchived: () -> Void
     let history: MobileThreadSearchHistory
@@ -32,11 +33,21 @@ struct MobileChatsMoreMenu: View {
 
     var body: some View {
         Menu {
+            // Search and Notifications left the header (minimal list, 2026-12-19): both stay here.
+            Section {
+                Button(action: onSearch) { Label("Search", systemImage: "magnifyingglass") }
+                    .accessibilityIdentifier("fd.sidebar.search")
+                Button { NoticeCenter.shared.toggleInbox() } label: {
+                    let n = NoticeCenter.shared.needsYouCount
+                    Label(n > 0 ? "Notifications (\(n))" : "Notifications", systemImage: "bell")
+                }
+            }
             Section {
                 Button { MobileScreens.push(.health) } label: { Label("Health", systemImage: "heart.text.square") }
                 if let s = desktop.status(for: store), s.enabled {
                     Button { desktop.open = true } label: { Label("Mac screen", systemImage: "display") }
                         .accessibilityLabel("Connect to \(MobileRemoteDesktop.name(s))")
+                        .accessibilityIdentifier("fd.jumpspace.entry")
                 }
             }
             // Bots: the strip of the list shows them once one exists; the way in stays here too.
@@ -47,7 +58,6 @@ struct MobileChatsMoreMenu: View {
                     Button { MobileScreens.push(.bots(newBot: true)) } label: { Label("New bot", systemImage: "plus") }
                 }
             }
-                        .accessibilityIdentifier("fd.jumpspace.entry")
             Section {
                 Button(action: onArchived) {
                     Label(store.archivedThreadIds.isEmpty ? "Archived" : "Archived (\(store.archivedThreadIds.count))",
@@ -149,5 +159,26 @@ enum MobileHomeReveal {
         if UIAccessibility.isReduceMotionEnabled { return .opacity }
         return .asymmetric(insertion: .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity),
                            removal: .scale(scale: 0.96, anchor: .topTrailing).combined(with: .opacity))
+    }
+}
+
+// MARK: - Search
+
+/// Search of the chats list. iPhone: the field always sits under the title and hides on scroll
+/// (pull down to reveal, as in Mail), so the header needs no magnifier. iPad: the field shows
+/// once the magnifier is tapped (mobileSearch).
+struct MobileChatsSearch: ViewModifier {
+    let phone: Bool
+    @Binding var query: String
+    @Binding var searching: Bool
+    let prompt: String
+
+    func body(content: Content) -> some View {
+        if phone {
+            content.searchable(text: $query, isPresented: $searching,
+                               placement: .navigationBarDrawer(displayMode: .automatic), prompt: prompt)
+        } else {
+            content.mobileSearch(text: $query, isPresented: $searching, prompt: prompt)
+        }
     }
 }

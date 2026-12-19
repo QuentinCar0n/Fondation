@@ -124,6 +124,15 @@ struct MobileChatRow: View, Equatable {
     /// Settings > Thread rows: items hidden there are not drawn (no project icon in this row).
     @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
     private var shows: MSRowLayoutModel { MobileThreadRowShows.layout(rowLayoutRaw) }
+    @Environment(\.mobileDefaultProviders) private var defaultProviders
+
+    /// Provider mark only when the chat runs on another provider than its project's default
+    /// (minimal list, 2026-12-19): the same mark on every row said nothing.
+    private var showsProvider: Bool {
+        guard shows.shows("provider") else { return false }
+        guard let usual = defaultProviders[data.thread.projectId], !usual.isEmpty else { return true }
+        return usual != data.thread.providerInstanceId
+    }
 
     nonisolated static func == (a: MobileChatRow, b: MobileChatRow) -> Bool {
         a.data == b.data && a.context == b.context && a.selecting == b.selecting && a.selected == b.selected
@@ -155,7 +164,7 @@ struct MobileChatRow: View, Equatable {
                         Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(T3M.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
-                    if shows.shows("provider") { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
+                    if showsProvider { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
                 }
                 subtitle
             }
@@ -174,7 +183,9 @@ struct MobileChatRow: View, Equatable {
         if let e = data.error { return (e, T3M.danger) }
         guard let s = data.status else { return nil }
         switch s.label {
-        case "Done": return nil // the check glyph says it, the line keeps the time
+        case "Done": return nil // a finished turn is the quiet default: the line keeps the time
+        // The list says the Mac is offline once (title dot, banner): not again on every row.
+        case "Connecting", "Reconnecting", "Offline": return nil
         case "Limited": return ("Usage limit", s.color)
         default: return (s.label, s.color)
         }
@@ -230,8 +241,9 @@ struct MobileChatRow: View, Equatable {
     }
 }
 
-/// Status as a small mark: spinner while working, amber dot when it needs you, red dot on
-/// failure, a muted check for an unread finished turn.
+/// Status as a small mark, only for states that need attention: spinner while working, amber
+/// dot when it needs you, red dot on failure, alarm when woken. A finished turn and a connection
+/// state draw nothing (minimal list, 2026-12-19).
 struct MobileChatStatusGlyph: View {
     let status: MobileListStatus?
 
@@ -241,12 +253,8 @@ struct MobileChatStatusGlyph: View {
             ProgressView().controlSize(.mini).tint(T3M.sky)
         case FStatus.needsYou.label, "Limited", "Failed":
             Circle().fill(status?.color ?? T3M.warning).frame(width: 8, height: 8)
-        case "Done":
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.muted)
         case "Woke":
             Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.sky)
-        case "Connecting", "Reconnecting", "Offline":
-            Image(systemName: "wifi.slash").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.muted)
         default:
             Color.clear.frame(width: 1, height: 1)
         }
@@ -255,7 +263,7 @@ struct MobileChatStatusGlyph: View {
 
 // MARK: - Section header, project row, show all
 
-/// Small section title ("Pinned", "Chats", "Projects 5") with an optional fold chevron and "+".
+/// Small section title ("Pinned", "Chats", "Projects") with an optional fold chevron; New chat on long press.
 struct MobileChatsSectionHeader: View {
     let title: String
     var count: Int?
@@ -279,25 +287,27 @@ struct MobileChatsSectionHeader: View {
                     .accessibilityLabel(accessibilityTitle)
                     .accessibilityAddTraits(.isHeader)
             }
-            if let onNew {
-                Button(action: onNew) {
-                    Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(newLabel)
-            }
         }
         .padding(.leading, 20).padding(.trailing, 12)
         .padding(.top, 16)
+        // New chat here: long press or the VoiceOver action (minimal list, 2026-12-19). The compose
+        // button of the header already starts a chat, a "+" on every section repeated it.
+        .contextMenu {
+            if let onNew { Button(action: onNew) { Label(newLabel, systemImage: "square.and.pencil") } }
+            if let onToggle, let collapsed {
+                Button(action: onToggle) { Label(collapsed ? "Expand" : "Collapse", systemImage: collapsed ? "chevron.down" : "chevron.up") }
+            }
+        }
+        .accessibilityActions { if let onNew { Button(newLabel, action: onNew) } }
     }
 
     private var accessibilityTitle: String { count.map { "\(title), \($0)" } ?? title }
 
     private var titleRow: some View {
         HStack(spacing: 6) {
-            Text(title).modifier(MobileSectionTitleStyle()) // NAV-7: one section title style
-            if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary) }
+            // NAV-7: one section title style. The count stays in the VoiceOver label only (minimal
+            // list, 2026-12-19): "Projects 5" above five visible projects said nothing new.
+            Text(title).modifier(MobileSectionTitleStyle())
             if let collapsed {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
@@ -309,7 +319,8 @@ struct MobileChatsSectionHeader: View {
     }
 }
 
-/// Compact project row: icon, name, chat count, attention dot, last activity, "+" and fold chevron.
+/// Compact project row: icon, name, attention dot and fold chevron. Chat count and last activity
+/// are in its accessibility label; New chat and Show all are in its long-press menu.
 struct MobileProjectGroupRow: View {
     let section: MobileChatsProjectSection
     let collapsed: Bool
@@ -327,26 +338,19 @@ struct MobileProjectGroupRow: View {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
                     Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                    Text("\(section.rows.count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
-                    Text(T3.relative(section.lastActivityMs)).font(.system(size: 13)).foregroundStyle(T3M.tertiary)
                 }
                 .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(onToggle == nil)
-            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label, T3.relative(section.lastActivityMs)].compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(onToggle == nil ? "" : (collapsed ? "Collapsed" : "Expanded"))
             .accessibilityAction(named: "Show all chats") { onOpen?() }
+            .accessibilityAction(named: "New chat in \(p.name)") { onNewChat() }
             .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
-            Button(action: onNewChat) {
-                Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
-                    .frame(width: 36, height: 48).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New chat in \(p.name)")
             if onToggle != nil {
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
@@ -393,5 +397,26 @@ struct MobileChatsShowAllRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Default providers
+
+private struct MobileDefaultProvidersKey: EnvironmentKey {
+    static let defaultValue: [String: String] = [:]
+}
+
+extension EnvironmentValues {
+    /// Default provider instance of each project (project id to instance id), for the row marks.
+    var mobileDefaultProviders: [String: String] {
+        get { self[MobileDefaultProvidersKey.self] }
+        set { self[MobileDefaultProvidersKey.self] = newValue }
+    }
+}
+
+extension FondationStoreViewModel {
+    /// Project id to its default provider instance.
+    var defaultProvidersByProject: [String: String] {
+        Dictionary((shell?.projects ?? []).map { ($0.id, $0.defaultProviderInstanceId) }, uniquingKeysWith: { a, _ in a })
     }
 }

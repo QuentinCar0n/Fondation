@@ -95,7 +95,7 @@ struct MobileWorkspaceConnectionTitle<Brand: View>: View {
     }
 }
 
-/// Pastille d'état compacte (12 pt) : point coloré + un mot ("Reconnecting" ou "Offline").
+/// Compact status beside a title (12 pt): a colored dot and one word ("Reconnecting" or "Offline").
 struct MobileConnectionPill: View {
     let level: ConnectionPresence.Level
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -117,8 +117,10 @@ struct MobileConnectionPill: View {
                 .foregroundStyle(T3M.muted)
                 .lineLimit(1)
         }
-        .padding(.leading, 4).padding(.trailing, 8)
-        .frame(height: 22)
-        .background(Capsule().fill(T3M.mutedDecor.opacity(0.12)))
+        // No capsule (minimal list, 2026-12-19): a dot and one muted word beside the title, with
+        // a 44 pt tap target that opens Computers.
+        .padding(.horizontal, 4)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }

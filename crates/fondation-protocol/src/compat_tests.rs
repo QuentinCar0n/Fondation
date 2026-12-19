@@ -94,7 +94,23 @@ fn environment_extensions_are_additive() {
         a.extensions,
         vec![ExtensionDescriptor {
             id: "simulators".into(),
-            version: "1.2.0".into()
+            version: "1.2.0".into(),
+            enabled: true,
+            builtin: false,
         }]
     );
+}
+
+#[test]
+fn extension_enabled_defaults_true_for_old_peers() {
+    let old = serde_json::json!({ "id": "dev.fondation.echo", "version": "0.1.0" });
+    let (a, b) = decode_both::<ExtensionDescriptor>(old);
+    assert!(a.enabled && b.enabled);
+    assert!(!a.builtin && !b.builtin);
+    let new = serde_json::json!({
+        "id": "dev.fondation.jumpspace", "version": "1.0.0", "enabled": false, "builtin": true,
+    });
+    let (a, _) = decode_both::<ExtensionDescriptor>(new.clone());
+    assert!(!a.enabled && a.builtin);
+    assert_eq!(serde_json::to_value(&a).unwrap(), new);
 }

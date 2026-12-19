@@ -1,0 +1,27 @@
+[package]
+name = "fondation-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The core runtime. It knows no extension by name: it hosts them through the extension
+# registry of `ext_host`. Never depends on bots, automations, usage, browser, stream,
+# jumpspace or jumpspace-policy.
+[dependencies]
+fondation-ext-api = { path = "../fondation-ext-api" }
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-store = { path = "../fondation-store" }
+axum.workspace = true
+semver = "1"
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tower = { workspace = true, features = ["util"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

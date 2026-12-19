@@ -115,6 +115,8 @@ pub struct Limits {
     pub providers: Option<ProviderLimits>,
     #[serde(default)]
     pub updates: Option<UpdatesPolicy>,
+    #[serde(default)]
+    pub extensions: Option<crate::ext_host_glue::ExtensionsLimits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

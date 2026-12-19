@@ -76,3 +76,20 @@ fn ext_schema_migration_is_idempotent() {
     assert_eq!(v, SCHEMA_VERSION);
     assert_eq!(stored_version(&conn, "demo").unwrap(), 2);
 }
+
+#[test]
+fn core_settings_are_apart_from_client_kv() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FondationStore::open(dir.path()).unwrap();
+    let key = "ext/dev.fondation.echo/enabled";
+    store.put_kv(key, &serde_json::json!(true), 1).unwrap();
+    assert_eq!(store.get_core_setting(key).unwrap(), None);
+    store
+        .put_core_setting(key, &serde_json::json!(false), 2)
+        .unwrap();
+    assert_eq!(
+        store.get_core_setting(key).unwrap(),
+        Some(serde_json::json!(false))
+    );
+    assert_eq!(store.get_kv(key).unwrap(), Some(serde_json::json!(true)));
+}

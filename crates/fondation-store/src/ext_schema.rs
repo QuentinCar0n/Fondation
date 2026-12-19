@@ -106,6 +106,34 @@ impl FondationStore {
         let conn = self.readers.get()?;
         Ok(f(&conn)?)
     }
+
+    /// A setting the core owns (an extension's enabled flag...). Stored as `core:{key}` in
+    /// `kv_settings`, out of reach of `/api/kv`, whose rows are `kv:{key}`.
+    pub fn get_core_setting(&self, key: &str) -> Result<Option<serde_json::Value>, StoreError> {
+        let conn = self.readers.get()?;
+        let json: Option<String> = conn
+            .query_row(
+                "SELECT json FROM kv_settings WHERE key = ?1",
+                params![format!("core:{key}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+    }
+
+    pub fn put_core_setting(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.conn.lock().execute(
+            "INSERT INTO kv_settings(key, json, updated_at) VALUES(?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
+            params![format!("core:{key}"), serde_json::to_string(value)?, now_ms],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

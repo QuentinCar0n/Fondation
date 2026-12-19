@@ -5,7 +5,7 @@
     "daemon_version": "0.9.0", "idle_rss_kb": 48211,
     "routes": ["ws://127.0.0.1:4317/ws", "ws://127.0.0.1:4317/ws-json"],
     "tailscale_ip": null, "quic_port": null, "capabilities": ["triage"],
-    "extensions": [{ "id": "simulators", "version": "1.2.0" }]
+    "extensions": [{ "id": "simulators", "version": "1.2.0", "enabled": true, "builtin": false }]
   },
   "projects": [
     {

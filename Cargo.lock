@@ -1254,13 +1254,16 @@ dependencies = [
 name = "fondation-ext-api"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "fondation-orchestrator",
  "fondation-protocol",
  "fondation-providers",
  "parking_lot 0.12.5",
  "semver",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "tokio-util",
  "toml",
 ]
 
@@ -1354,6 +1357,7 @@ dependencies = [
  "fondation-protocol",
  "fondation-providers",
  "fondation-pty",
+ "fondation-runtime",
  "fondation-store",
  "fondation-update",
  "fondation-usage",
@@ -1380,6 +1384,26 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "fondation-runtime"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "fondation-ext-api",
+ "fondation-protocol",
+ "fondation-store",
+ "parking_lot 0.12.5",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

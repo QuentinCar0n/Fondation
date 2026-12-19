@@ -12,6 +12,7 @@ public struct ThreadStatusStrip: View {
     /// Space under the line when it shows (none when it does not).
     let bottomInset: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     public init(store: FondationStoreViewModel, threadId: String, readOnly: Bool = false, bottomInset: CGFloat = 0) {
         self.store = store
@@ -54,6 +55,8 @@ public struct ThreadStatusStrip: View {
                     mark(line)
                     text(line)
                 }
+                // 44 pt tall target around the 32 pt capsule (hit region audit, scenario G2).
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -69,7 +72,10 @@ public struct ThreadStatusStrip: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 32)
-        .fondationGlass(Capsule())
+        // Opaque, not Liquid Glass: the line floats over the scrolling transcript, and on glass its
+        // text fell under the contrast minimum whatever its colour (XCUITest audit, scenario G2).
+        .background(Capsule().fill(Color(white: scheme == .dark ? 0.15 : 0.96)))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(scheme == .dark ? 0.14 : 0.1), lineWidth: 0.5))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.thread.statusLine")

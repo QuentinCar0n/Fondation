@@ -474,6 +474,34 @@ async function daemonStep(a, vars) {
     return { value: (await d.page(vars.thread)).items.length };
   }
   if (a.get) { const r = await d.get(a.get, a.headers ?? {}); vars[a.as ?? "response"] = r; return { value: r.status }; }
+  if (a.delete) {
+    // Generic DELETE. 404 counts as done (already gone), so a teardown can run after a failed setup.
+    const r = await d.http("DELETE", a.delete, a.body, a.headers ?? {});
+    vars[a.as ?? "response"] = r;
+    if (r.status >= 400 && r.status !== 404 && !a.optional) throw new StepError(`DELETE ${a.delete}: ${r.status} ${r.text}`);
+    return { value: r.status };
+  }
+  if (a.delete_bot !== undefined) {
+    // Bench cleanup: deletes bots (one id, a list, or "all") with their inbox, journal and pending
+    // approvals, so the next scenario starts with no bot. An id whose variable was never set (setup
+    // failed before it) is skipped; 404 counts as done.
+    const want = a.delete_bot === "all"
+      ? [(await d.get("/api/bots")).json ?? []].flat().map((b) => b?.id).filter(Boolean)
+      : [a.delete_bot].flat().filter((id) => typeof id === "string" && id && !id.includes("${"));
+    const done = [];
+    for (const id of want) {
+      // An approval still open on the bot's home thread stays open on the archived thread (the
+      // app's bell keeps counting it): deny it first.
+      const bot = (await d.get(`/api/bots/${encodeURIComponent(id)}`)).json;
+      const home = bot?.homeThreadId;
+      const open = home ? await pendingApproval(d, home) : null;
+      if (open) await d.dispatch({ type: "respond_approval", thread_id: home, request_id: open.kind.request_id, decision: { deny: { feedback: "bench cleanup" } } });
+      const r = await d.http("DELETE", `/api/bots/${encodeURIComponent(id)}`);
+      if (r.status >= 400 && r.status !== 404) throw new StepError(`DELETE /api/bots/${id}: ${r.status} ${r.text}`);
+      done.push(id);
+    }
+    return { value: done.length };
+  }
   throw new StepError(`unknown daemon step ${JSON.stringify(a)}`);
 }
 
@@ -694,6 +722,9 @@ async function runScenario(s, attempt) {
     try {
       if (await ctx.ios.ensureUp()) { say("iOS command server was down: restarted"); journal({ scenario: s.id, attempt, event: "ios_command_server_restarted" }); }
     } catch (e) { return { status: "BLOCKED", reason: `iOS command server down and restart failed: ${e.message}` }; }
+    // Every scenario starts in portrait: G5 rotates on purpose, and the Mac Device tab (L1) can
+    // rotate the shared simulator. A landscape leftover made G3 sample the wrong pixels.
+    await ctx.ios.cmd({ op: "rotate", orientation: "portrait" }).catch(() => {});
   }
   const evidence = [];
   try {

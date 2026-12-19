@@ -208,6 +208,13 @@ answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never a
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
 
+**Cleanup** (daemon steps). A scenario that creates state leaves none behind: its `teardown`
+undoes it. `delete: <path>` sends a DELETE to the bench daemon (404 counts as done, `optional`
+ignores other errors). `delete_bot: <id> | [<ids>] | "all"` denies an approval still open on
+the bot's home thread, then deletes the bot with its inbox and journal; an id whose variable was never set (setup failed before it) is
+skipped. J1 and J2 delete their bots, so G3 run after them audits the same screens as alone.
+Every iOS scenario also starts in portrait (the bench rotates the simulator back first).
+
 **UI score** (`--score`, nightly). `ui-grid.md` is applied by `claude -p` to the references
 only, three times in parallel. `ui-score.json` (version 2) keeps every grading (`runs`) and per
 capture the three sums, their median and the median of each criterion. The gate fails the run

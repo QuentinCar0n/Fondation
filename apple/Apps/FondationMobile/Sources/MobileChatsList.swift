@@ -518,7 +518,8 @@ struct MobileChatsListScreen: View {
             .scrollContentBackground(.hidden)
             .background(T3M.screen.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, 1)
-            .mobileSearch(text: $query, isPresented: $searching, prompt: sidebar ? "Search" : "Search threads")
+            .environment(\.mobileDefaultProviders, store.defaultProvidersByProject)
+            .modifier(MobileChatsSearch(phone: !sidebar, query: $query, searching: $searching, prompt: sidebar ? "Search" : "Search threads"))
             .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
             .sheet(isPresented: $showEnvironments) { environmentsSheet }
             .onSubmit(of: .search) { searchHistory.remember(query) }
@@ -776,14 +777,21 @@ struct MobileChatsListScreen: View {
         ToolbarItem(placement: .topBarTrailing) {
             // Usage ring (MobileUsageRing.swift) in the same item as Search: a fourth trailing item would
             // push the header buttons into the overflow menu on iPhone.
+            // iPhone (minimal list, 2026-12-19): two buttons at rest, More and New chat. Search is the
+            // field under the title (pull down, as in Mail) and a More item; the bell shows only
+            // while something waits for an answer, and Notifications stays in More.
             HStack(spacing: 14) {
-                Button { searchTaps += 1; searching = true } label: {
-                    Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
+                if sidebar {
+                    Button { searchTaps += 1; searching = true } label: {
+                        Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
+                    }
+                        .accessibilityLabel("Search threads")
+                        .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 }
-                    .accessibilityLabel(sidebar ? "Search threads" : "Search")
-                    .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
-                NoticeInboxButton(size: 16)
+                if sidebar || NoticeCenter.shared.needsYouCount > 0 {
+                    NoticeInboxButton(size: 16).transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
                 if sidebar {
                     // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
                     MobileRemoteDesktopButton(store: store)
@@ -791,6 +799,7 @@ struct MobileChatsListScreen: View {
                 } else {
                     // iPhone (NAV-7): Health, Mac screen, Archived, Select, Settings in one menu (MobileChatsHeader.swift).
                     MobileChatsMoreMenu(store: store, selecting: selecting,
+                                        onSearch: { searchTaps += 1; searching = true },
                                         onToggleSelect: { withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] } },
                                         onArchived: { showArchived = true }, history: searchHistory,
                                         showRecentSearches: uiMode == .advanced,
@@ -1725,13 +1734,8 @@ struct MobileListRow: View, Equatable {
         }
     }
 
-    /// formatWorkingDurationLabel: seconds under a minute, then minutes, then hours.
-    static func workingDuration(_ ms: Int64) -> String {
-        let s = max(0, ms / 1000)
-        if s < 60 { return "\(s)s" }
-        if s < 3600 { return "\(s / 60)m" }
-        return "\(s / 3600)h \((s % 3600) / 60)m"
-    }
+    /// formatWorkingDurationLabel: the shared coarse duration (ElapsedFormat.short).
+    static func workingDuration(_ ms: Int64) -> String { ElapsedFormat.short(Int(max(0, ms / 1000))) }
 }
 
 /// [ios-parity2] Fils dont l'objectif est actif (GET /api/threads/goals/active) : statut « Goal » au lieu de « Working ».

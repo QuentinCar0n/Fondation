@@ -98,7 +98,7 @@ impl TeamHost for RuntimeTeamHost {
     /// default provider, in Supervised mode and without a worktree.
     async fn create_room_thread(&self, title: &str) -> Result<String, String> {
         let rt = self.rt()?;
-        ensure_no_project(&rt, &default_root())?;
+        ensure_no_project(rt.core(), &default_root())?;
         let state = rt
             .store
             .load_orchestrator_state()

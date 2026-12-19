@@ -393,6 +393,13 @@ async function pendingApproval(d, tid) {
   const p = await d.page(tid).catch(() => null);
   return p?.items.find((i) => i.kind.type === "approval_request" && !i.kind.decision) ?? null;
 }
+/// The unanswered question (user_input_request) of `tid` on daemon `d`, or null.
+async function pendingQuestion(d, tid) {
+  const p = await d.page(tid).catch(() => null);
+  // An expired question keeps its item unanswered: the thread's open request says if it still waits.
+  if (p?.thread?.pending_request_kind !== "user_input") return null;
+  return p.items.find((i) => i.kind.type === "user_input_request" && i.kind.answer == null) ?? null;
+}
 /// Waits for a pending approval and keeps it pending for `holdMs` (nobody answers it here), so
 /// both apps show the card for captures. Fails when it does not open, or when something else
 /// answers it during the hold (an Auto-accept or Full access thread approves on its own: C1's
@@ -899,10 +906,10 @@ async function references() {
   const title = (key) => SEED_THREADS.find((t) => t.key === key).title;
   const screens = [
     { name: "markdown", thread: ctx.seed.threads.markdown, title: title("markdown"), expect: "fd.message.assistant" },
-    { name: "approval", thread: null, title: REF_APPROVAL_TITLE, expect: "fd.approval.card" }, // fresh, held pending (below)
+    { name: "approval", thread: null, title: REF_APPROVAL_TITLE, expect: "fd.approval.card", fresh: "approval" }, // fresh, held pending (below)
     { name: "error", thread: ctx.seed.threads.providerError, title: title("providerError"), expect: "fd.error.card" },
     { name: "plan", thread: ctx.seed.threads.plan, title: title("plan"), expect: "fd.plan.card" },
-    { name: "question", thread: ctx.seed.threads.question, title: title("question"), expect: "fd.question.card" },
+    { name: "question", thread: null, title: title("question"), expect: "fd.question.card", fresh: "question" }, // fresh, like approval
     { name: "running", thread: ctx.seed.threads.running, title: title("running"), expect: "fd.composer.stop" },
   ];
   const shots = [];
@@ -923,6 +930,22 @@ async function references() {
     if (!approvalId || !(await pendingApproval(ctx.daemon, approvalId))) approvalId = await approvalThread();
     return approvalId;
   };
+  // The seeded question expires the same way (the replay agent answers it itself after 300 s):
+  // the late passes (iOS dark AX, both Mac passes) showed no card. A fresh one when it is gone.
+  const questionThread = async () => {
+    const id = `thr_ref_question_${uid()}`;
+    await ctx.daemon.createThread({ id, project: "notes-app", title: title("question"), provider: "replay", mode: "supervised", worktree: false, model: null });
+    ctx.benchThreads.add(id);
+    await ctx.daemon.sendTurn(id, "/question which file?");
+    if (!(await waitFor(() => pendingQuestion(ctx.daemon, id), 10_000, 150))) throw new StepError(`no pending question on ${id} after 10000 ms`);
+    return id;
+  };
+  let questionId = ctx.seed.threads.question;
+  const heldQuestion = async () => {
+    if (!questionId || !(await pendingQuestion(ctx.daemon, questionId))) questionId = await questionThread();
+    return questionId;
+  };
+  const freshThread = (sc) => sc.fresh === "approval" ? heldApproval() : heldQuestion();
   const capture = async (device, drv, sc, file, label) => {
     const up = await drv.wait(sc.expect, 10_000);
     let wrong = null;
@@ -954,7 +977,7 @@ async function references() {
       for (const size of ["large", "accessibility-extra-large"]) {
         if (!O.device) { ctx.ios.setAppearance(appearance); ctx.ios.setContentSize(size); }
         for (const sc of screens) {
-          const thread = sc.thread ?? await heldApproval();
+          const thread = sc.thread ?? await freshThread(sc);
           // The app forces dark unless Settings > Appearance says System: set it for this launch
           // only, or every "light" reference was dark.
           await ctx.ios.launch([...direct, "-FONDATION_THREAD", thread, "-fondation.mobile.colorScheme", "system"]);
@@ -969,7 +992,7 @@ async function references() {
     for (const appearance of ["light", "dark"]) {
       await ctx.daemon.setSettings({ theme: appearance });
       for (const sc of screens) {
-        const thread = sc.thread ?? await heldApproval();
+        const thread = sc.thread ?? await freshThread(sc);
         await ctx.mac.quit();
         ctx.mac.env = { FONDATION_THREAD: thread };
         await ctx.mac.launch();

@@ -75,7 +75,8 @@ struct MobilePermissionNote: View {
                     Image(systemName: display.systemImage).font(.scaled(12, weight: .medium))
                     Text(display.chipTitle).font(.scaled(13, weight: .medium)).lineLimit(1)
                 }
-                .foregroundStyle(FTone.warning.color)
+                // T3M.warning: darker amber in light mode (FTone.warning failed the contrast audit, E2E G3).
+                .foregroundStyle(T3M.warning)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())

@@ -520,6 +520,8 @@ struct MobileEmbeddedChrome: ViewModifier {
     var titleLoading = false
     /// E2E contract: run state kind of the open thread (`fd.thread.status` value).
     var runStateKind = ""
+    /// Account of the thread, when its provider has more than one (ProviderAccountLookup.showsBadge).
+    var account: String? = nil
     /// [menus] iPhone "…" menu (design review NAV-6): Rename / Pin / Share, Model, Autonomy on top,
     /// Copy Link, Archive, Delete at the bottom (MobileThreadMenu.swift). nil on a draft.
     var menuTop: AnyView? = nil
@@ -563,7 +565,7 @@ struct MobileEmbeddedChrome: ViewModifier {
                     if !minimal { ToolbarItem(placement: .principal) {
                         MobileThreadHeaderTitle(title: title, subtitle: subtitle, projectName: projectName,
                                                 machine: machine, working: working, connected: connected,
-                                                titleLoading: titleLoading)
+                                                titleLoading: titleLoading, account: account)
                             .accessibilityIdentifier("fd.thread.title") // E2E contract
                             // E2E contract: status of the open thread, a container around the title element.
                             .accessibilityElement(children: .contain)
@@ -922,7 +924,7 @@ struct MobileThreadHeaderTitle: View {
     let working: Bool
     let connected: Bool
     var titleLoading = false
-    @State private var breathe = false
+    var account: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -948,14 +950,14 @@ struct MobileThreadHeaderTitle: View {
                 } else if !subtitle.isEmpty {
                     Text(subtitle).lineLimit(1)
                 }
-                if working || !connected {
+                if let account { Text("· \(account)").lineLimit(1) }
+                // A steady green dot while a turn runs and the Mac answers (minimal thread, 2026-12-19).
+                // Offline is said once, by the capsule above the composer; a breathing amber dot here
+                // repeated it and moved for nothing.
+                if working && connected {
                     Circle()
-                        .fill(!connected ? T3M.warning : T3M.emerald)
+                        .fill(T3M.emerald)
                         .frame(width: 6, height: 6)
-                        .opacity(breathe ? 0.35 : 1)
-                        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: breathe)
-                        // Reduce Motion: a steady dot, no breathing.
-                        .onAppear { breathe = !UIAccessibility.isReduceMotionEnabled }
                         .padding(.leading, 2)
                         .transition(.scale.combined(with: .opacity))
                 }

@@ -959,6 +959,14 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     public var deviceApproval: String?
     /// Kept so a save from this app never resets the daemon's preview tunnel switch.
     public var enablePreviewTunnel: Bool?
+    /// "offer" | "switch" | "wait": what happens when an account reaches its limit.
+    public var accountLimitAction: String?
+
+    /// Settings > Accounts > When an account reaches its limit.
+    public var limitAction: String {
+        get { accountLimitAction ?? "offer" }
+        set { accountLimitAction = newValue }
+    }
 
     /// Settings > Sharing & access > Approve new devices.
     public var deviceApprovalMode: String {
@@ -969,6 +977,7 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case deviceApproval = "device_approval"
         case enablePreviewTunnel = "enable_preview_tunnel"
+        case accountLimitAction = "account_limit_action"
         case keepAwakeWhileWorking = "keep_awake_while_working"
         case streamReasoning = "stream_reasoning"
         case autoCaptureCheckpoints = "auto_capture_checkpoints"

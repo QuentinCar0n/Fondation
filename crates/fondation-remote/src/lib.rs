@@ -504,6 +504,7 @@ impl FondationRuntime {
             active_schedules,
             uptime_secs: self.started_at.elapsed().as_secs(),
             undecodable_rows: fondation_store::undecodable_rows_skipped(),
+            search_rebuilding: self.store.search_rebuilding(),
         }
     }
 

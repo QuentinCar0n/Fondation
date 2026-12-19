@@ -513,11 +513,64 @@ fn dispatch_or_exit(
 }
 
 /// A CLI command: a store that cannot open is reported on stderr and the process exits 1.
+/// It fills a missing search index and seeds known accounts before returning, as before.
 fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
-    try_init_runtime(data_dir, port).unwrap_or_else(|e| {
+    let rt = try_init_runtime(data_dir, port).unwrap_or_else(|e| {
         eprintln!("fondationd: {e}");
         std::process::exit(1);
-    })
+    });
+    if let Err(e) = rt.store.rebuild_search_if_pending() {
+        tracing::warn!(error = %e, "search_index_rebuild_failed");
+    }
+    seed_known_claude_accounts(&rt.store);
+    rt
+}
+
+/// Claude accounts T3 already knows ("Claude", "Claude Augura"), created once.
+fn seed_known_claude_accounts(store: &FondationStore) {
+    let Some(home) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|_| !replay_only())
+    else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let created = fondation_remote::provider_accounts::seed_claude_accounts(store, &home, now);
+    if !created.is_empty() {
+        tracing::info!(count = created.len(), "claude_accounts_seeded");
+    }
+}
+
+/// Boot work that used to run before the listener was bound (plan task 1.9, audit C9). It
+/// runs on the blocking pool, so `/api/health` answers while it goes on:
+/// - the search index refill from SQLite (`/api/diagnostics` says `search_rebuilding`);
+/// - the Claude accounts T3 already knows, created once;
+/// - SEC2: provider variable values an older build kept in clear move to the Keychain.
+fn spawn_boot_work(store: Arc<FondationStore>) {
+    tokio::task::spawn_blocking(move || {
+        // Test hook: holds the refill so a test sees the daemon answer during it.
+        if let Some(ms) = std::env::var("FONDATION_TEST_SEARCH_REBUILD_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|_| store.search_rebuilding())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        let t0 = Instant::now();
+        match store.rebuild_search_if_pending() {
+            Ok(true) => tracing::info!(
+                duration_ms = t0.elapsed().as_millis() as u64,
+                "search_index_rebuilt"
+            ),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "search_index_rebuild_failed"),
+        }
+        seed_known_claude_accounts(&store);
+        fondation_remote::secret_providers::env_values::migrate_clear_values(&store);
+    });
 }
 
 /// Opens identity, store and assets. Never panics: the daemon reports a store it cannot open
@@ -525,27 +578,15 @@ fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
 fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>, String> {
     let identity = HostIdentity::load_or_create(&data_dir.join("identity.json"))
         .map_err(|e| format!("cannot load the host identity: {e}"))?;
+    // A missing search index is refilled after the listener is bound (`spawn_boot_work`).
     let store = Arc::new(
-        FondationStore::open(data_dir).map_err(|e| format!("cannot open the database: {e}"))?,
+        FondationStore::open_deferring_search(data_dir)
+            .map_err(|e| format!("cannot open the database: {e}"))?,
     );
     let assets = Arc::new(
         AssetStore::new(data_dir.join("assets"))
             .map_err(|e| format!("cannot open the asset store: {e}"))?,
     );
-    // Claude accounts T3 already knows ("Claude", "Claude Augura"), created once.
-    if let Some(home) = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|_| !replay_only())
-    {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        let created = fondation_remote::provider_accounts::seed_claude_accounts(&store, &home, now);
-        if !created.is_empty() {
-            tracing::info!(count = created.len(), "claude_accounts_seeded");
-        }
-    }
     // T3 model manifest: our cached copy wins over the bundled one and T3's when newer.
     fondation_providers::model_catalog::set_cache_path(data_dir.join("model-manifest.json"));
     // Claude sessions get deny rules for the daemon's credential files (SEC1).
@@ -724,8 +765,6 @@ async fn async_main() {
             // just-moved folder and the turn failed ("Can't access working directory").
             fondation_remote::worktree_migration::migrate_legacy_worktrees(&rt);
             fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
-            // SEC2: provider variable values an older build kept in clear move to the Keychain.
-            fondation_remote::secret_providers::env_values::migrate_clear_values(&rt.store);
             // SIGTERM and SIGINT run the clean shutdown below, not the browser's exit handler.
             fondation_remote::restart_resume::claim_exit_signals();
             let boot_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -767,6 +806,7 @@ async fn async_main() {
                     std::process::exit(2);
                 }
             };
+            spawn_boot_work(Arc::clone(&rt.store));
             let lock = data_dir_lock.expect("server mode holds the data directory lock");
             spawn_sidecar_writer(
                 Arc::clone(&lock),

@@ -2154,6 +2154,9 @@ pub struct DiagnosticsReport {
     /// Stored rows the daemon skipped because it could not decode them (0 when healthy).
     #[serde(default)]
     pub undecodable_rows: u64,
+    /// The search index is being refilled from the database after boot (results partial).
+    #[serde(default)]
+    pub search_rebuilding: bool,
 }
 
 // ── Diff & Terminal Grid Types ──

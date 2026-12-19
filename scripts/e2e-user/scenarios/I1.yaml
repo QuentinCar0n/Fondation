@@ -1,0 +1,33 @@
+id: I1
+title: Add an account, then start a thread on it
+persona: P1
+lane: [nightly]
+steps:
+  # The bench daemon is replay-only: a replay account stands in for a second Claude account.
+  - daemon: { post: "/api/accounts", body: { provider: "replay", label: "Work" }, as: acct }
+  - check: { daemon: "vars.acct.json.kind == 'managed' && vars.acct.json.instance_id.startsWith('acc_')" }
+  - daemon: { get: "/api/accounts", as: list }
+  - check: { daemon: "vars.list.json.length == 2 && vars.list.json[0].kind == 'main'" }
+  - daemon: { create_thread: { title: "I1 on Work", provider: "${acct.json.instance_id}" } }
+  - daemon: { send: "/echo hello from Work" }
+  - wait: { daemon: "['completed','idle'].includes(run.state)", timeout_ms: 20000 }
+  - check: { daemon: "thread.provider_instance_id == vars.acct.json.instance_id" }
+  # Mac: Settings > Accounts lists it; the thread header names the account.
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
+  - mac: { visible: "fd.settings.accounts.row.${acct.json.id}", timeout_ms: 8000 }
+  - mac: { visible: "fd.settings.accounts.limitAction", timeout_ms: 3000 }
+  - mac: { screenshot: "I1-mac-accounts" }
+  - mac: { launch: true, env: {} }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.thread.account", timeout_ms: 8000 }
+  - mac: { screenshot: "I1-mac-thread" }
+  # iPhone: the thread opens and Settings > Providers lists the account.
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - ios: { screenshot: "I1-ios-thread" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Providers"] }
+  - ios: { visible: "fd.settings.accounts.row.${acct.json.id}", timeout_ms: 10000, optional: true }
+  - ios: { screenshot: "I1-ios-accounts" }
+teardown:
+  - daemon: { delete: "/api/accounts/${acct.json.id}", optional: true }
+  - mac: { launch: true, env: {} }

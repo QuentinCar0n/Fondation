@@ -1,0 +1,24 @@
+id: I2
+title: A thread paused on a usage limit continues with another account
+persona: P1
+lane: [nightly]
+steps:
+  - daemon: { settings: { account_limit_action: "offer" } }
+  - daemon: { post: "/api/accounts", body: { provider: "replay", label: "Backup" }, as: backup }
+  - daemon: { create_thread: { title: "I2 limit" } }
+  # Replay `/usagelimit`: the turn hits a usage limit after 6 s.
+  - daemon: { send: "/usagelimit" }
+  - wait: { daemon: "run.state == 'paused_usage_limit'", timeout_ms: 20000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 10000 }
+  - ios: { screenshot: "I2-ios-offer" }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 8000 }
+  - mac: { screenshot: "I2-mac-offer" }
+  - ios: { tap: "fd.limit.continueWith.${backup.json.id}" }
+  - wait: { daemon: "thread.provider_instance_id == vars.backup.json.instance_id", timeout_ms: 10000 }
+  - wait: { daemon: "run.state != 'paused_usage_limit'", timeout_ms: 10000 }
+  - check: { daemon: "count(items where kind=='system_notice') >= 1" }
+  - ios: { screenshot: "I2-ios-continued" }
+teardown:
+  - daemon: { delete: "/api/accounts/${backup.json.id}", optional: true }

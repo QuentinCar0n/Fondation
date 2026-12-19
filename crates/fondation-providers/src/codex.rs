@@ -20,6 +20,8 @@ use super::*;
 pub struct CodexAppServerAdapter {
     id: String,
     binary: PathBuf,
+    /// `CODEX_HOME` of an account instance; `None` keeps the inherited environment.
+    codex_home: Option<PathBuf>,
     running_pids: Arc<Mutex<HashMap<String, u32>>>,
     /// Stdin, Codex thread and turn of each running Fondation thread (approvals, Stop).
     live: Mutex<HashMap<String, CodexLive>>,
@@ -35,11 +37,27 @@ impl CodexAppServerAdapter {
         Self {
             id: id.into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("codex")),
+            codex_home: None,
             running_pids: Arc::new(Mutex::new(HashMap::new())),
             live: Mutex::new(HashMap::new()),
             approvals: Default::default(),
             catalog: Mutex::new(None),
         }
+    }
+
+    /// Reads `CODEX_HOME=<path>` from the instance args (`~` expands to $HOME).
+    pub fn with_home_from_args(mut self, args: &[String]) -> Self {
+        self.codex_home = codex_home_from_args(args);
+        self
+    }
+
+    /// `codex` with the instance's `CODEX_HOME` when it has one.
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(exe(&self.binary));
+        if let Some(home) = &self.codex_home {
+            cmd.env("CODEX_HOME", home);
+        }
+        cmd
     }
 
     /// Reads `codex debug models` again when the cached catalog is missing or older than 10 minutes.
@@ -54,7 +72,7 @@ impl CodexAppServerAdapter {
         }
         let out = tokio::time::timeout(
             std::time::Duration::from_secs(15),
-            Command::new(exe(&self.binary))
+            self.command()
                 .args(["debug", "models"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -98,7 +116,8 @@ impl CodexAppServerAdapter {
         tx: &mpsc::UnboundedSender<ProviderEvent>,
     ) -> Result<CodexRunEnd, ProviderError> {
         let efforts = self.supported_efforts(model);
-        let mut child = Command::new(exe(&self.binary))
+        let mut child = self
+            .command()
             .arg("app-server")
             .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
@@ -372,8 +391,10 @@ impl ProviderAdapter for CodexAppServerAdapter {
         self.refresh_catalog().await;
     }
     fn subscription_sharing(&self) -> Option<Option<String>> {
-        let home = std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
+        let home = self
+            .codex_home
+            .clone()
+            .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
         codex_chatgpt_sharing(&std::fs::read_to_string(home.join("auth.json")).ok()?)
     }
@@ -425,7 +446,8 @@ impl ProviderAdapter for CodexAppServerAdapter {
         }
     }
     async fn health_check(&self) -> (bool, Option<String>) {
-        match Command::new(exe(&self.binary))
+        match self
+            .command()
             .arg("--version")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -496,6 +518,16 @@ impl ProviderAdapter for CodexAppServerAdapter {
             end = self.run_codex_once(&mut req, &fallback, &tx).await?;
         }
         if let Some(f) = end.failure {
+            // A usage limit pauses the thread (like Claude's) instead of failing it. Codex gives
+            // no reset time here: one hour ahead, never "now" (an immediate resume would loop).
+            if f.code == "usage_limit" {
+                let _ = tx.send(ProviderEvent::UsageLimited {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                    reset_at_ms: now_ms() + 3_600_000,
+                });
+                return Ok(());
+            }
             let _ = tx.send(ProviderEvent::TurnFailed {
                 thread_id: req.thread_id,
                 run_id: req.run_id,
@@ -569,7 +601,8 @@ impl ProviderAdapter for CodexAppServerAdapter {
         &self,
         req: &CompactionRequest,
     ) -> Result<CompactionOutcome, ProviderError> {
-        let mut child = Command::new(exe(&self.binary))
+        let mut child = self
+            .command()
             .arg("app-server")
             .envs(req.env.iter().cloned())
             .current_dir(&req.cwd)
@@ -982,4 +1015,16 @@ impl CodexAppServerAdapter {
     pub fn open_approvals(&self, thread_id: &str) -> usize {
         self.approvals.open_count(thread_id)
     }
+}
+
+/// `CODEX_HOME=<path>` entry of a Codex instance's args, `~/` expanded.
+pub fn codex_home_from_args(args: &[String]) -> Option<PathBuf> {
+    let raw = args
+        .iter()
+        .find_map(|a| a.strip_prefix("CODEX_HOME="))?
+        .trim();
+    if raw.is_empty() {
+        return None;
+    }
+    Some(claude_session::expand_home(raw))
 }

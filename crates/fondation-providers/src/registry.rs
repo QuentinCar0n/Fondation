@@ -71,10 +71,15 @@ impl ProviderRegistry {
     }
 
     pub fn register_from_config(&self, cfg: &ProviderInstanceConfig) {
+        let key = if cfg.driver_kind == "codex" {
+            "CODEX_HOME="
+        } else {
+            "CLAUDE_CONFIG_DIR="
+        };
         let config_dir = cfg
             .args
             .iter()
-            .find_map(|a| a.strip_prefix("CLAUDE_CONFIG_DIR="))
+            .find_map(|a| a.strip_prefix(key))
             .map(|d| d.trim().to_string())
             .filter(|d| !d.is_empty());
         self.display.write().insert(
@@ -82,10 +87,10 @@ impl ProviderRegistry {
             InstanceDisplay {
                 label: Some(cfg.label.trim().to_string()).filter(|l| !l.is_empty()),
                 appearance: cfg.appearance.normalized(),
-                config_dir: if cfg.driver_kind == "claude" {
-                    config_dir.or_else(|| Some("~/.claude".into()))
-                } else {
-                    None
+                config_dir: match cfg.driver_kind.as_str() {
+                    "claude" => config_dir.or_else(|| Some("~/.claude".into())),
+                    "codex" => config_dir.or_else(|| Some("~/.codex".into())),
+                    _ => None,
                 },
                 config_driver: Some(cfg.driver_kind.clone()),
             },
@@ -105,10 +110,13 @@ impl ProviderRegistry {
                 }
                 Arc::new(a)
             }
-            "codex" => Arc::new(CodexAppServerAdapter::new(
-                cfg.instance_id.clone(),
-                cfg.binary_path.as_ref().map(PathBuf::from),
-            )),
+            "codex" => Arc::new(
+                CodexAppServerAdapter::new(
+                    cfg.instance_id.clone(),
+                    cfg.binary_path.as_ref().map(PathBuf::from),
+                )
+                .with_home_from_args(&cfg.args),
+            ),
             "replay" => Arc::new(ReplayAdapter::new(cfg.instance_id.clone())),
             "replay-alt" => Arc::new(ReplayAdapter::new_alt(cfg.instance_id.clone())),
             kind => {
@@ -240,7 +248,11 @@ impl ProviderRegistry {
                 .get(a.instance_id())
                 .cloned()
                 .unwrap_or_else(|| InstanceDisplay {
-                    config_dir: (a.driver_kind() == "claude").then(|| "~/.claude".to_string()),
+                    config_dir: match a.driver_kind() {
+                        "claude" => Some("~/.claude".to_string()),
+                        "codex" => Some("~/.codex".to_string()),
+                        _ => None,
+                    },
                     ..Default::default()
                 });
             let label = display

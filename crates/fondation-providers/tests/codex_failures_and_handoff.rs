@@ -63,6 +63,10 @@ for line in sys.stdin:
                   "params": {"error": err, "threadId": "cx-thread-1", "turnId": "turn-1", "willRetry": True}})
             send({"jsonrpc": "2.0", "method": "turn/completed",
                   "params": {"threadId": "cx-thread-1", "turn": {"id": "turn-1", "status": "failed", "error": err, "items": []}}})
+        elif mode == "usage_limit":
+            err = {"message": "You've hit your usage limit.", "codexErrorInfo": "usageLimitExceeded"}
+            send({"jsonrpc": "2.0", "method": "turn/completed",
+                  "params": {"threadId": "cx-thread-1", "turn": {"id": "turn-1", "status": "failed", "error": err, "items": []}}})
         elif mode == "exit":
             sys.exit(3)
         elif mode == "two_messages":
@@ -153,6 +157,36 @@ fn assistant_texts(events: &[ProviderEvent]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+#[tokio::test]
+async fn usage_limit_exceeded_pauses_instead_of_failing() {
+    let dir = temp_dir();
+    let before = wall_ms();
+    let events = run(&dir.0, "usage_limit", None).await;
+    let after = wall_ms();
+    let limited = events.iter().find_map(|e| match e {
+        ProviderEvent::UsageLimited { reset_at_ms, .. } => Some(*reset_at_ms),
+        _ => None,
+    });
+    let reset = limited.expect("usage limit reported");
+    assert!(
+        reset >= before + 3_600_000 && reset <= after + 3_600_000,
+        "{reset}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, ProviderEvent::TurnFailed { .. })),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]

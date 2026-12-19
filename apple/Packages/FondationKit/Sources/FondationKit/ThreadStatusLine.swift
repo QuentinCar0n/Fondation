@@ -60,10 +60,16 @@ public struct ThreadStatusLine: Equatable, Sendable {
         if let approval = openApproval(items) {
             return ThreadStatusLine(kind: .needsApproval, title: "Needs your OK", detail: approvalTarget(approval))
         }
+        // The daemon counts an open question in pending_approvals too, with the request kind
+        // "user_input": a question is not an approval ("Needs your OK" on a question, nightly E2E
+        // 2026-12-19, mac-ref-question).
+        if openQuestion(items) != nil || isQuestion(t) {
+            return ThreadStatusLine(kind: .needsAnswer, title: "Question for you")
+        }
         if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" {
             return ThreadStatusLine(kind: .needsApproval, title: "Needs your OK")
         }
-        if openQuestion(items) != nil || t.pendingRequestKind == "user_input" || rs.isAwaitingInput {
+        if rs.isAwaitingInput {
             return ThreadStatusLine(kind: .needsAnswer, title: "Question for you")
         }
         if rs.isWorking {
@@ -78,21 +84,30 @@ public struct ThreadStatusLine: Equatable, Sendable {
         return nil
     }
 
-    /// The line the strip above the composer draws. An open approval card on the page is already
-    /// the signal (one signal per state, design audit P0-3): the strip stays quiet until the card
-    /// is answered. Without the card on the page (another thread's page, a child thread), it shows.
+    /// The line the strip above the composer draws. An open approval or question card on the page is
+    /// already the signal (one signal per state, design audit P0-3): the strip stays quiet until the
+    /// card is answered. Without the card on the page (another thread's page, a child thread), it shows.
     public static func strip(thread: ThreadSummary?, items: [TurnItem], readOnly: Bool = false,
                              now: Date = .now) -> ThreadStatusLine? {
         guard let line = of(thread: thread, items: items, readOnly: readOnly, now: now) else { return nil }
         if line.kind == .needsApproval, openApproval(items) != nil { return nil }
+        // Same for an open question: its card above the composer asks it, the strip would only
+        // repeat it (status said three times on the Mac question screen, nightly E2E 2026-12-19).
+        if line.kind == .needsAnswer, openQuestion(items) != nil { return nil }
         return line
+    }
+
+    /// The thread waits on a question (the daemon also counts it in pending_approvals).
+    static func isQuestion(_ t: ThreadSummary) -> Bool {
+        t.pendingRequestKind == "user_input"
     }
 
     /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
     public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
         guard let t = thread else { return nil }
+        if isQuestion(t) { return "Type your answer" }
         if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" { return "Answer above, or type to redirect" }
-        if t.pendingRequestKind == "user_input" || t.runState.isAwaitingInput { return "Type your answer" }
+        if t.runState.isAwaitingInput { return "Type your answer" }
         return nil
     }
 

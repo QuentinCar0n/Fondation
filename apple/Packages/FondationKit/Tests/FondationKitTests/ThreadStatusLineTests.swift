@@ -91,6 +91,21 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.composerPlaceholder(Self.thread(run: ["kind": "running"])) == nil)
     }
 
+    @Test func questionCountedAsPendingIsStillAQuestion() {
+        // The daemon counts an open question in pending_approvals, with the kind "user_input".
+        let q = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.of(thread: q, items: [])?.kind == .needsAnswer)
+        #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")
+        #expect(ThreadStatusLine.composerPlaceholder(q) == "Type your answer")
+        // Its card on the page already asks it: the strip stays quiet.
+        let card = Self.item("q", ordinal: 3, ["type": "user_input_request", "request_id": "req2",
+                                               "title": "Which transport?"])
+        #expect(ThreadStatusLine.of(thread: q, items: [card])?.kind == .needsAnswer)
+        #expect(ThreadStatusLine.strip(thread: q, items: [card]) == nil)
+        // Without the card on the page, the strip is the only signal.
+        #expect(ThreadStatusLine.strip(thread: q, items: [])?.kind == .needsAnswer)
+    }
+
     @Test func failedAndReadOnly() {
         let f = Self.thread(run: ["kind": "failed", "message": "boom"])
         let line = ThreadStatusLine.of(thread: f, items: [])

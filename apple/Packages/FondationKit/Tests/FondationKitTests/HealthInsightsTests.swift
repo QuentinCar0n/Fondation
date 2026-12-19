@@ -66,6 +66,13 @@ struct HealthInsightsTests {
         #expect(HealthInsights.duration(minutes: 120) == "2 h")
     }
 
+    @Test func displaySentenceKeepsUnitsWithNumbers() {
+        let nb = "\u{00A0}"
+        #expect(HealthInsights.keepUnits("usual 7 h 27 min.") == "usual 7\(nb)h\(nb)27\(nb)min.")
+        #expect(HealthInsights.keepUnits("down: 57 bpm this week") == "down: 57\(nb)bpm this week")
+        #expect(HealthInsights.keepUnits("You walked 9% less") == "You walked 9% less")
+    }
+
     @Test func detailRangeMapping() {
         #expect(HealthDetailRange.day.range == .week)
         #expect(HealthDetailRange(.sixMonths) == .sixMonths)

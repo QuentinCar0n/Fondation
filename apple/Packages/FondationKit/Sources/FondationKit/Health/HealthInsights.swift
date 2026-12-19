@@ -16,6 +16,10 @@ public struct HealthInsight: Identifiable, Equatable, Sendable {
     /// Daily values for a sparkline, when the insight is a trend.
     public var trend: [Double]
     public var id: String { metric.rawValue }
+
+    /// The sentence for display: no-break spaces inside numbers with units ("7 h 27 min", "57 bpm"),
+    /// so a line never breaks between a number and its unit.
+    public var displaySentence: String { HealthInsights.keepUnits(sentence) }
 }
 
 /// A metric's latest value against its usual level, for the summary cards.
@@ -44,6 +48,13 @@ public enum HealthInsights {
         let pts = HealthMath.days(s.days(m), metric: m, from: start, to: end, calendar: cal)
         guard !pts.isEmpty else { return nil }
         return (pts.map(\.value).reduce(0, +) / Double(pts.count), pts.count)
+    }
+
+    /// No-break spaces between a number and its unit, and between "h" and the minutes after it.
+    public static func keepUnits(_ s: String) -> String {
+        var out = s.replacingOccurrences(of: #"(\d) (h|min|bpm|kg|steps|ms|kcal|sessions)\b"#, with: "$1\u{00A0}$2", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"\bh (\d)"#, with: "h\u{00A0}$1", options: .regularExpression)
+        return out
     }
 
     /// "40 min", "1 h 5 min".

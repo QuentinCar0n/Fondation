@@ -55,11 +55,12 @@ struct HealthTodayCard: View {
                             .foregroundStyle(it.metric.hue.ink(scheme))
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             if let v = it.value {
-                                DataCountingValue(v, format: it.metric.parts, numberFont: DataType.smallNumber, unitFont: DataType.caption)
+                                DataCountingValue(v, format: it.metric == .sleep ? it.metric.parts : { [DataValuePart($0.formatted(.number.precision(.fractionLength(0))))] },
+                                                  numberFont: DataType.smallNumber, unitFont: DataType.caption)
                             } else {
                                 Text("None yet").font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                             }
-                            Text("/ " + (it.metric == .sleep ? "\(Int(it.goal)) h" : it.metric.format(it.goal, unit: false)))
+                            Text("/ " + (it.metric == .sleep ? "\(Int(it.goal))\u{00A0}h" : it.metric.format(it.goal)))
                                 .font(DataType.caption)
                                 .foregroundStyle(DataSurface.secondary(scheme))
                         }
@@ -89,7 +90,7 @@ struct HealthHighlights: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: DataMetrics.gridSpacing, alignment: .top)],
                           alignment: .leading, spacing: DataMetrics.gridSpacing) {
                     ForEach(insights) { i in
-                        HighlightCard(title: i.metric.title, symbol: i.metric.symbol, hue: i.metric.hue, sentence: i.sentence,
+                        HighlightCard(title: i.metric.title, symbol: i.metric.symbol, hue: i.metric.hue, sentence: i.displaySentence,
                                       visual: visual(i)) { onOpen(i.metric) }
                     }
                 }
@@ -120,6 +121,7 @@ struct HealthMetricCard: View {
     let model: HealthModel
     let onOpen: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let latest = HealthInsights.latest(model.snapshot, metric, today: model.today)
@@ -128,14 +130,18 @@ struct HealthMetricCard: View {
         let values = Array(spark.map(\.value).suffix(metric.kind == .total ? 14 : 30))
         DataCard(title: metric.title, symbol: metric.symbol, hue: metric.hue,
                  timestamp: latest.map { HealthDates.label($0.date, bucket: .day) }, content: {
-            HStack(alignment: .bottom, spacing: 12) {
+            // Accessibility sizes: the chart goes under the number so the number keeps its width.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                                      : AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
+            layout {
                 MetricTile(value: latest?.value, format: metric.parts,
                            delta: latest.flatMap { l in l.usual.map { DataDelta(current: l.value, usual: $0, higherIsBetter: metric.higherIsBetter) } },
                            deltaLabel: "vs usual", emptyText: "No data")
                     .layoutPriority(1)
                 if values.count > 1 {
                     Sparkline(values, style: metric.kind == .total ? .bars : .line, hue: metric.hue)
-                        .frame(width: 112, height: 44)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 112)
+                        .frame(width: typeSize.isAccessibilitySize ? nil : 112, height: 44)
                 }
             }
         }, action: onOpen)

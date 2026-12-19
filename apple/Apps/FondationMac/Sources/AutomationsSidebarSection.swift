@@ -19,7 +19,8 @@ struct AutomationsSidebarSection: View {
 
     var body: some View {
         Group {
-            if automations.available {
+            // The Automations extension turned off in Settings > Extensions: no section (plan 3.6).
+            if automations.available && MainPage.automation.isAvailable {
                 VStack(spacing: 0) {
                     HStack(spacing: 6) {
                         Text("Automations").font(.system(size: 12, weight: .medium))

@@ -409,3 +409,136 @@ async fn a_link_back_token_has_the_access_of_the_link() {
     let r = full.get(&read).send().await.unwrap();
     assert!(r.status().is_success());
 }
+
+/// A client that sends `token` as its bearer.
+fn bearer(token: &str) -> reqwest::Client {
+    let mut h = reqwest::header::HeaderMap::new();
+    h.insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    reqwest::Client::builder()
+        .default_headers(h)
+        .build()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_relayed_link_back_token_has_the_access_of_the_link() {
+    let _serial = SERIAL.lock().await;
+    let (a, b, c) = (daemon().await, daemon().await, daemon().await);
+    link(&a, &b, "B").await;
+    link(&a, &c, "C").await;
+
+    // A asks B to link to C at read-only: C mints B a read-only token, not A's own.
+    let r = a
+        .http
+        .post(format!("{}/api/peers/{}/link-back", a.base, b.env_id))
+        .json(&json!({ "target": c.env_id, "access": "read-only" }))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{:?}", r.text().await);
+    let token = stored_token(&b, &c.env_id);
+    assert!(token.starts_with("fct_"));
+    assert_ne!(token, stored_token(&a, &c.env_id), "B never gets A's token");
+    let as_b = bearer(&token);
+    let read = format!("{}/api/peers", c.base);
+    let r = as_b.get(&read).send().await.unwrap();
+    assert!(r.status().is_success(), "{:?}", r.text().await);
+    let r = as_b
+        .post(format!("{}/api/threads/archive", c.base))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["code"], "scope_required", "{v}");
+    // B's read-only token cannot mint tokens of its own on C either.
+    let r = as_b
+        .post(format!("{}/api/peer-tokens/delegated", c.base))
+        .json(&json!({ "name": "X", "access": "full-access" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+
+    // C lists B's token under A; revoking A on C revokes B's token too.
+    let v: Value = c
+        .http
+        .get(format!("{}/api/pair/clients", c.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let clients = v["clients"].as_array().unwrap();
+    assert_eq!(clients.len(), 2, "{v}");
+    let label = |cl: &Value| cl["label"].as_str().unwrap().to_string();
+    assert!(
+        clients
+            .iter()
+            .any(|cl| label(cl).starts_with("Linked machine: B (via "))
+    );
+    let of_a = clients
+        .iter()
+        .find(|cl| !label(cl).starts_with("Linked machine:"))
+        .unwrap();
+    let r = c
+        .http
+        .delete(format!(
+            "{}/api/pair/clients/{}",
+            c.base,
+            of_a["id"].as_str().unwrap()
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+    let r = as_b.get(&read).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+}
+
+#[tokio::test]
+async fn a_relayed_link_back_to_an_older_daemon_falls_back_or_says_to_pair() {
+    let _serial = SERIAL.lock().await;
+    let (a, b) = (daemon().await, daemon().await);
+    link(&a, &b, "B").await;
+    // An older C: no route to mint a limited token (every path answers 404).
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let old = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(listener, axum::Router::new()).await.unwrap() });
+    let r = a
+        .http
+        .post(format!("{}/api/peers", a.base))
+        .json(&json!({
+            "environment_id": "env_old", "name": "Old", "endpoint": old,
+            "host_pubkey_b64": "", "status": "paired", "linked_at_ms": 1, "token": "fct_old",
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success());
+    let link_back = |access: &str| {
+        a.http
+            .post(format!("{}/api/peers/{}/link-back", a.base, b.env_id))
+            .json(&json!({ "target": "env_old", "access": access }))
+            .send()
+    };
+
+    // A lower level is refused, with a message to pair directly; B keeps no link.
+    let r = link_back("read-only").await.unwrap();
+    assert_eq!(r.status().as_u16(), 409);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["error"], "refused");
+    let detail = v["detail"].as_str().unwrap();
+    assert!(detail.contains("Pair B with Old directly"), "{detail}");
+    assert!(peers_of(&b).await.is_empty());
+
+    // Full access keeps the earlier behaviour: B gets the token A holds.
+    let r = link_back("full-access").await.unwrap();
+    assert!(r.status().is_success(), "{:?}", r.text().await);
+    assert_eq!(stored_token(&b, "env_old"), "fct_old");
+}

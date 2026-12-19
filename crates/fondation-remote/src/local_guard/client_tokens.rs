@@ -9,6 +9,9 @@
 //! The store is `<data>/client-tokens.json` (mode 0600). It keeps only the SHA-256 of each
 //! token, never the token itself: a copy of the file lets nobody in. Revoking a client deletes
 //! its row; its next request gets 401 and its open WebSockets are closed.
+//!
+//! A client may mint clients of its own for a machine it links (`peer_delegation.rs`): such a
+//! row names its `parent`, and revoking the parent revokes them too.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +43,9 @@ struct ClientRecord {
     created_at_ms: i64,
     #[serde(default)]
     last_used_ms: Option<i64>,
+    /// The client that minted this one for a machine it links: revoking it revokes this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -140,6 +146,17 @@ impl ClientTokens {
         label: &str,
         scopes: Vec<AuthScope>,
     ) -> std::io::Result<(String, ClientInfo)> {
+        self.create_with_parent(label, scopes, None)
+    }
+
+    /// Like [`Self::create`], for a client minted by the client `parent`: revoking `parent`
+    /// revokes it too.
+    pub fn create_with_parent(
+        &self,
+        label: &str,
+        scopes: Vec<AuthScope>,
+        parent: Option<&str>,
+    ) -> std::io::Result<(String, ClientInfo)> {
         let secret: [u8; 32] = rand::random();
         let token = format!("{TOKEN_PREFIX}{}", hex(&secret));
         let id_bytes: [u8; 8] = rand::random();
@@ -150,6 +167,7 @@ impl ClientTokens {
             token_sha256: sha256_hex(&token),
             created_at_ms: crate::now_ms(),
             last_used_ms: None,
+            parent: parent.map(String::from),
         };
         let info = info_of(&record);
         let mut st = self.state.lock();
@@ -195,21 +213,44 @@ impl ClientTokens {
         self.state.lock().clients.iter().map(info_of).collect()
     }
 
-    /// Deletes a client. `Ok(false)` when there is no such client.
+    /// Deletes a client and every client it minted, recursively. `Ok(false)` when there is no
+    /// such client.
     pub fn revoke(&self, id: &str) -> std::io::Result<bool> {
         let mut st = self.state.lock();
-        let Some(i) = st.clients.iter().position(|c| c.id == id) else {
+        if !st.clients.iter().any(|c| c.id == id) {
             return Ok(false);
-        };
-        let removed = st.clients.remove(i);
-        if let Err(e) = self.persist(&st.clients) {
-            st.clients.insert(i, removed);
-            return Err(e);
         }
-        if let Some(signal) = st.signals.remove(id) {
-            signal.cancel();
+        let mut gone = vec![id.to_string()];
+        let mut i = 0;
+        while i < gone.len() {
+            let parent = gone[i].clone();
+            for c in &st.clients {
+                if c.parent.as_deref() == Some(parent.as_str()) && !gone.contains(&c.id) {
+                    gone.push(c.id.clone());
+                }
+            }
+            i += 1;
+        }
+        let kept: Vec<ClientRecord> = st
+            .clients
+            .iter()
+            .filter(|c| !gone.contains(&c.id))
+            .cloned()
+            .collect();
+        self.persist(&kept)?;
+        st.clients = kept;
+        for id in &gone {
+            if let Some(signal) = st.signals.remove(id) {
+                signal.cancel();
+            }
         }
         Ok(true)
+    }
+
+    /// The client that minted `id`, when one did.
+    pub fn parent_of(&self, id: &str) -> Option<String> {
+        let st = self.state.lock();
+        st.clients.iter().find(|c| c.id == id)?.parent.clone()
     }
 
     fn persist(&self, clients: &[ClientRecord]) -> std::io::Result<()> {
@@ -336,6 +377,30 @@ mod tests {
         assert!(store.verify(&token).is_none());
         assert!(!store.revoke(&info.id).unwrap());
         assert!(ClientTokens::load(dir.path()).list().is_empty());
+    }
+
+    #[test]
+    fn revoking_a_client_revokes_the_clients_it_minted() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ClientTokens::load(dir.path());
+        let (_, a) = store.create("A", AuthScope::ALL.to_vec()).unwrap();
+        let scopes = vec![AuthScope::OrchestrationRead];
+        let (b_token, b) = store
+            .create_with_parent("B via A", scopes.clone(), Some(&a.id))
+            .unwrap();
+        let (d_token, _) = store
+            .create_with_parent("D via B", scopes.clone(), Some(&b.id))
+            .unwrap();
+        let (other, _) = store.create("phone", scopes).unwrap();
+        let b_grant = store.verify(&b_token).unwrap();
+        assert_eq!(store.parent_of(&b.id).as_deref(), Some(a.id.as_str()));
+        assert_eq!(store.parent_of(&a.id), None);
+        assert!(store.revoke(&a.id).unwrap());
+        assert!(b_grant.revoked.is_cancelled());
+        assert!(store.verify(&b_token).is_none());
+        assert!(store.verify(&d_token).is_none());
+        assert!(store.verify(&other).is_some());
+        assert_eq!(ClientTokens::load(dir.path()).list().len(), 1);
     }
 
     #[test]

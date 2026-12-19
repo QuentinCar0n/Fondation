@@ -901,8 +901,9 @@ pub fn route_capability(method: &Method, path: &str) -> Option<Capability> {
     if method == Method::GET && path.starts_with("/api/peers/") && path.contains("/threads/") {
         return Some(Capability::LinkedEnvironments);
     }
-    if path.starts_with("/api/peers/")
-        && (path.ends_with("/links") || path.ends_with("/link-back") || path.ends_with("/unlink"))
+    if (path.starts_with("/api/peers/")
+        && (path.ends_with("/links") || path.ends_with("/link-back") || path.ends_with("/unlink")))
+        || (post && path == crate::peer_delegation::PATH)
     {
         return Some(Capability::LinkedEnvironments);
     }
@@ -1322,6 +1323,10 @@ mod tests {
             Some(Capability::LinkedEnvironments)
         );
         assert_eq!(route_capability(&Method::DELETE, "/api/peers/e1"), None);
+        assert_eq!(
+            route_capability(&Method::POST, "/api/peer-tokens/delegated"),
+            Some(Capability::LinkedEnvironments)
+        );
         assert_eq!(
             route_capability(&Method::GET, "/api/pair"),
             Some(Capability::RemoteClients)

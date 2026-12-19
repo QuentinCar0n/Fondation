@@ -112,7 +112,29 @@ export class MacDriver {
     }
     return r;
   }
-  async type(target, text) { await this.ready(target); return text.length > 400 ? this.cmd("setvalue", target, text) : this.cmd("type", target, text); }
+  async type(target, text) {
+    await this.ready(target);
+    if (text.length > 400) return this.cmd("setvalue", target, text);
+    const r = await this.cmd("type", target, text);
+    if (!r.ok || target !== "fd.composer.field" || /[\r\n]/.test(text)) return r;
+    // The key events go through the HID tap, like the real keyboard: keys typed by a person at
+    // the Mac while the bench app is frontmost land in the composer between ours (C1 sent
+    // "touplease /capprovhe-run erpython3 r-m unittest"). Read the field back; on a mismatch,
+    // clear it and type once more, and fail with what the field holds if it is still wrong.
+    const holds = async () => {
+      const v = await this.cmd("value", target);
+      return { ok: !v.ok || String(v.value).toLowerCase().includes(text.toLowerCase()), value: String(v.value ?? "") };
+    };
+    let h = await holds();
+    if (h.ok) return r;
+    await this.cmd("key", "cmd+a");
+    await this.cmd("key", "delete");
+    const r2 = await this.cmd("type", target, text);
+    if (!r2.ok) return r2;
+    h = await holds();
+    return h.ok ? { ...r2, value: `${r2.value} (retyped: foreign keys)` }
+      : { ok: false, error: `composer holds ${JSON.stringify(h.value)} after typing ${JSON.stringify(text)} twice (foreign key events?)` };
+  }
   key(combo) { return this.cmd("key", combo); }
   wait(target, ms) { return this.cmd("wait", target, ms); }
   gone(target, ms) { return this.cmd("gone", target, ms); }

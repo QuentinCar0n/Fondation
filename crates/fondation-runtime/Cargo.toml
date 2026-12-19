@@ -30,6 +30,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+futures-util.workspace = true
+# Observability (server/observability.rs): trace layer, OTLP export.
+chrono.workspace = true
+reqwest.workspace = true
+tracing-subscriber.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
 

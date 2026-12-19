@@ -5,22 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fondation_runtime::{Caller, ExtensionRegistry, Policy};
-use serde::Deserialize;
 
 use crate::FondationRuntime;
 use crate::local_guard::{RequestAuth, current_request_auth};
 use crate::managed_policy::{self, PolicyState};
-
-/// `limits.extensions` of a managed policy. `deny`: these extensions are off and the user
-/// cannot turn them on. `allow`: these are on and the user cannot turn them off. `deny` wins.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtensionsLimits {
-    #[serde(default)]
-    pub allow: Option<Vec<String>>,
-    #[serde(default)]
-    pub deny: Option<Vec<String>>,
-}
 
 fn has(list: &Option<Vec<String>>, id: &str) -> bool {
     list.as_ref().is_some_and(|l| l.iter().any(|x| x == id))

@@ -22,8 +22,8 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::FondationRuntime;
-use crate::observability::scrub;
+use crate::CoreRuntime;
+use crate::server::observability::scrub;
 
 /// Under the data directory.
 pub const PANICS_DIR: &str = "diagnostics/panics";
@@ -239,7 +239,7 @@ pub fn export_value(data_dir: &Path) -> Value {
 }
 
 /// `GET /api/diagnostics/export`: the daemon's panics and log tails, redacted.
-pub async fn api_export(State(rt): State<Arc<FondationRuntime>>) -> Json<Value> {
+pub async fn api_export(State(rt): State<Arc<CoreRuntime>>) -> Json<Value> {
     let dir = rt.store.data_dir().to_path_buf();
     let v = tokio::task::spawn_blocking(move || export_value(&dir))
         .await

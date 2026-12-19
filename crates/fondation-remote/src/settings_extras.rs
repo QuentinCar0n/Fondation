@@ -14,7 +14,6 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use fondation_auth::PairingPayload;
-use fondation_protocol::AuthScope;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -90,44 +89,7 @@ fn ps_snapshot() -> Vec<ProcessRow> {
     }
 }
 
-/// Scopes behind T3's "Create link" permission checklist.
-pub fn scopes_for(names: &str) -> Vec<AuthScope> {
-    let mut out = Vec::new();
-    for n in names.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let add: &[AuthScope] = match n {
-            "read-only" => &[
-                AuthScope::OrchestrationRead,
-                AuthScope::DiagnosticsRead,
-                AuthScope::AccessRead,
-                AuthScope::FilesystemRead,
-                AuthScope::TerminalRead,
-            ],
-            "threads" => &[
-                AuthScope::OrchestrationRead,
-                AuthScope::OrchestrationOperate,
-                AuthScope::ReviewWrite,
-            ],
-            "terminals" => &[AuthScope::TerminalRead, AuthScope::TerminalOperate],
-            "files" => &[AuthScope::FilesystemRead, AuthScope::FilesystemWrite],
-            "source-control" => &[AuthScope::SourceControlWrite],
-            "settings" => &[
-                AuthScope::SettingsWrite,
-                AuthScope::ProvidersManage,
-                AuthScope::EnvironmentMaintain,
-            ],
-            "preview" => &[AuthScope::PreviewOperate],
-            "access" => &[AuthScope::AccessRead, AuthScope::AccessWrite],
-            "all" => AuthScope::ALL,
-            _ => &[],
-        };
-        for s in add {
-            if !out.contains(s) {
-                out.push(*s);
-            }
-        }
-    }
-    out
-}
+pub use fondation_runtime::server::connection_scopes::scopes_for;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ResourceSample {
@@ -376,6 +338,7 @@ pub fn settings_extras_router(rt: Arc<FondationRuntime>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fondation_protocol::AuthScope;
 
     #[test]
     fn parses_ps_and_keeps_descendants_only() {

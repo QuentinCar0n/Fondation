@@ -1,9 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+mod accounts;
 mod device_approval;
 mod lenient;
 mod settings_patch;
 mod wire;
+pub use accounts::*;
 pub use device_approval::DeviceApproval;
 pub use lenient::lenient_scopes;
 #[cfg(test)]
@@ -422,6 +424,9 @@ pub struct ServerSettings {
     /// (Local preview). Off: they only show "<env> doesn't share its localhost".
     #[serde(default = "default_true")]
     pub enable_preview_tunnel: bool,
+    /// What happens when an account reaches its usage limit.
+    #[serde(default)]
+    pub account_limit_action: AccountLimitAction,
 }
 
 fn default_true() -> bool {
@@ -456,6 +461,7 @@ impl Default for ServerSettings {
             default_provider_instance_id: "claude-default".into(),
             default_runtime_mode: RuntimeMode::Auto,
             enable_preview_tunnel: true,
+            account_limit_action: AccountLimitAction::Offer,
         }
     }
 }

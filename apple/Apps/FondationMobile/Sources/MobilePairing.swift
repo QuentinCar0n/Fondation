@@ -66,9 +66,17 @@ struct MobilePairingHost: ViewModifier {
             if await store.pair(with: link) {
                 MobileEnvironmentStore.shared.syncCurrent(url: link.endpoint, label: nil)
                 await MobileThreadB2Scopes.shared.load(link.endpoint, force: true)
+                // A thread restored at launch (NAV-7) belongs to the Mac used before: left on top, it
+                // read "<Mac> is paused in Fondation" and hid the new Mac's chats. Show the list.
+                NotificationCenter.default.post(name: .mobilePairedMac, object: nil)
             } else {
                 failure = store.pairingNotice
             }
         }
     }
+}
+
+extension Notification.Name {
+    /// A pairing link was redeemed: the Chats stack goes back to the chat list (MobileNativeRoot).
+    static let mobilePairedMac = Notification.Name("fondation.mobile.pairedMac")
 }

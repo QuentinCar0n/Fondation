@@ -30,8 +30,12 @@ let package = Package(
             // FondationWidgetCore: FStatus, the one status vocabulary (re-exported).
             dependencies: ["FondationSpeech", "FondationHTTP", "FondationWidgetCore"],
             path: "Sources/FondationKit",
-            // Health suggestion card art (Mac and iOS).
-            resources: [.process("Health/HealthCards.xcassets")]
+            // Health suggestion card art (Mac and iOS); What's New pictures and release notes.
+            resources: [
+                .process("Health/HealthCards.xcassets"),
+                .process("WhatsNew/WhatsNew.xcassets"),
+                .process("WhatsNew/release-notes.json"),
+            ]
         ),
         .testTarget(
             name: "FondationKitTests",

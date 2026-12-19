@@ -7,6 +7,7 @@
 #   Rust files            -> cargo check --workspace
 #   FondationKit Swift    -> swift build in apple/Packages/FondationKit
 #   Any source file       -> scripts/check-file-size.sh
+#   VERSION, release notes -> scripts/check-release-notes.sh (warning)
 # The iOS and Mac apps are left to CI: an xcodebuild per commit takes minutes.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
@@ -78,6 +79,10 @@ fi
 if printf '%s\n' "$staged" | grep -q '^apple/Packages/FondationKit/'; then
   echo "pre-commit: swift build (FondationKit)"
   (cd "$src/apple/Packages/FondationKit" && swift build -q --scratch-path "$root/apple/Packages/FondationKit/.build")
+fi
+# VERSION or the release notes staged: warn when the What's New notes lag behind VERSION.
+if printf '%s\n' "$staged" | grep -qE '^(VERSION|apple/Packages/FondationKit/Sources/FondationKit/WhatsNew/release-notes\.json)$'; then
+  "$root/scripts/check-release-notes.sh"
 fi
 if printf '%s\n' "$staged" | grep -qE '\.(rs|swift)$'; then
   if [ "$src" = "$root" ]; then

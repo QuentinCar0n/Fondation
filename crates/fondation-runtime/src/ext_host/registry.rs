@@ -22,6 +22,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
+use super::approvals::ExtensionApprovals;
 use super::host_handle::now_epoch_ms;
 
 /// What managed policy says about one extension.
@@ -110,6 +111,7 @@ pub struct ExtensionRegistry {
     policy: RwLock<Arc<PolicyFn>>,
     caller: RwLock<Arc<CallerFn>>,
     root: CancellationToken,
+    approvals: RwLock<Arc<ExtensionApprovals>>,
 }
 
 fn enabled_key(id: &str) -> String {
@@ -128,7 +130,34 @@ impl ExtensionRegistry {
             policy: RwLock::new(Arc::new(|_| Policy::Allowed)),
             caller: RwLock::new(Arc::new(|| Caller::Remote)),
             root: CancellationToken::new(),
+            approvals: RwLock::new(Arc::new(ExtensionApprovals::new(None))),
         }
+    }
+
+    /// The approvals the host records (give the same value to the host's [`StoreHost`]).
+    pub fn set_approvals(&self, approvals: Arc<ExtensionApprovals>) {
+        *self.approvals.write() = approvals;
+    }
+
+    pub fn approvals(&self) -> Arc<ExtensionApprovals> {
+        Arc::clone(&self.approvals.read())
+    }
+
+    /// Answers an approval of extension `id` and hands the answer to the extension.
+    pub fn resolve_approval(&self, id: &str, request_id: &str, approved: bool) -> bool {
+        if self.approvals().resolve(id, request_id, approved).is_none() {
+            return false;
+        }
+        let ext = self
+            .slots
+            .read()
+            .iter()
+            .find(|s| s.ext.manifest().id == id)
+            .map(|s| Arc::clone(&s.ext));
+        if let Some(ext) = ext {
+            ext.on_approval(request_id, approved);
+        }
+        true
     }
 
     /// Managed policy, read on every decision. Call [`Self::reconcile`] after it changes.

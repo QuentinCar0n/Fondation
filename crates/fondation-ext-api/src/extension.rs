@@ -136,6 +136,9 @@ pub trait Extension: Send + Sync {
     /// Called when the extension is disabled, after `cancel` is cancelled.
     fn stop(&self) {}
 
+    /// The user answered an approval this extension asked for (`HostHandle::request_approval`).
+    fn on_approval(&self, _request_id: &str, _approved: bool) {}
+
     /// `running`, `stopped` or `tripped` for `/api/extensions`. In-process extensions follow
     /// their enabled state; the process adapter reports its own.
     fn run_state(&self, enabled: bool) -> &'static str {

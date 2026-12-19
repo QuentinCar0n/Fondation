@@ -451,6 +451,22 @@ impl Extension for ProcessExtension {
         }
     }
 
+    fn on_approval(&self, request_id: &str, approved: bool) {
+        let Ok(h) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let inner = Arc::clone(&self.inner);
+        let params = json!({
+            "seq": 0,
+            "event": {"type": "approval.resolved", "request_id": request_id, "approved": approved},
+        });
+        h.spawn(async move {
+            if let Err(e) = inner.call("event", params).await {
+                tracing::warn!(extension = %inner.manifest.id, error = ?e, "extension_approval_not_delivered");
+            }
+        });
+    }
+
     fn run_state(&self, enabled: bool) -> &'static str {
         if self.inner.tripped.load(Ordering::SeqCst) {
             "tripped"

@@ -304,6 +304,7 @@ public struct ApprovalTraceLine: View {
     let detail: String?
     let fontSize: CGFloat
     @State private var expanded = false
+    @Environment(\.colorScheme) private var scheme
 
     public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, fontSize: CGFloat = 12) {
         self.decision = decision
@@ -316,17 +317,20 @@ public struct ApprovalTraceLine: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(ApprovalWords.outcome(decision?.scope)).foregroundStyle(Color.secondary)
+                // Theme muted grey, not .secondary: in light mode .secondary is 3.4:1 on white and
+                // .secondary at 75 % is under 3:1 (E2E G2 light audit, 12 pt text). fgMuted is
+                // 4.5:1 or more on every theme background.
+                Text(ApprovalWords.outcome(decision?.scope)).foregroundStyle(T3.fgMuted(scheme))
                 if !action.isEmpty {
                     Text("· \(action)")
-                        .foregroundStyle(Color.secondary.opacity(0.75))
+                        .foregroundStyle(T3.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 if detail != nil {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: fontSize - 3, weight: .semibold))
-                        .foregroundStyle(Color.secondary.opacity(0.75))
+                        .foregroundStyle(T3.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
             }

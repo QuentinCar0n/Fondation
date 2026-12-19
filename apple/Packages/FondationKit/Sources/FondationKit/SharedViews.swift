@@ -1144,6 +1144,7 @@ private struct AssistantMessageActions: View {
     private var date: Date { Date(timeIntervalSince1970: TimeInterval(item.createdAtMs) / 1000) }
 
     @Environment(\.timelineMobileActions) private var mobile
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if mobile {
@@ -1163,9 +1164,10 @@ private struct AssistantMessageActions: View {
                 // T3 iOS ThreadFeed.tsx : ReadAloudButton après Fork.
                 ReadAloudMessageButton(text: text, mobile: true) { callbacks.onSpeakText(text) }
                 if item.createdAtMs > 0 {
-                    // Secondary, not tertiary: 12 pt tertiary failed the contrast audit (E2E G3).
+                    // Theme muted grey: 12 pt tertiary failed the contrast audit (E2E G3), and
+                    // .secondary is still 3.4:1 on white in light mode (E2E G2 light).
                     Text(TimestampFormat.current.time(date))
-                        .font(.system(size: 12)).foregroundStyle(.secondary).padding(.leading, 6)
+                        .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).padding(.leading, 6)
                 }
             }
             .padding(.leading, -8)

@@ -15,8 +15,9 @@ struct PanelSurfaceLauncher: View {
     /// Settings > Devices > Use devices: off removes Device from this list.
     @AppStorage(Pref.deviceHub) private var deviceHub = true
 
-    /// Surfaces listed: the four simple ones, then the advanced ones in advanced mode (PLAN 2.4).
-    private var listed: [RightSurface] { RightSurface.ordered(advanced: uiMode == .advanced).filter { $0 != .device || deviceHub } }
+    /// Surfaces listed: the four simple ones and Device (while "Use devices" is on), then the
+    /// advanced ones in advanced mode (PLAN 2.4). Same rule as the ⌥⌘ shortcuts.
+    private var listed: [RightSurface] { RightSurface.offered(advanced: uiMode == .advanced, deviceHub: deviceHub) }
     private var available: [RightSurface] { listed.filter { availability.reason($0) == nil } }
 
     var body: some View {
@@ -27,6 +28,8 @@ struct PanelSurfaceLauncher: View {
                 VStack(spacing: 2) {
                     ForEach(listed) { s in row(s) }
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("fd.panel.launcher")
             }
             .frame(maxWidth: 320)
             .padding(.horizontal, 24)
@@ -92,6 +95,7 @@ struct PanelSurfaceLauncher: View {
         .disabled(!on)
         .onHover { if $0 && on { highlight = s } }
         .help(reason ?? "\(s.displayTitle) (\(shortcut(s)))")
+        .accessibilityIdentifier("fd.panel.launcher.\(s.key)")
         .accessibilityHint(reason ?? "Shortcut \(shortcut(s)). Press \(letter(s)) to open.")
     }
 }
@@ -99,7 +103,8 @@ struct PanelSurfaceLauncher: View {
 // MARK: - Simple mode (docs/ui-simplification/PLAN.md, 2.4)
 
 extension RightSurface {
-    /// Hidden in simple mode: Pull request, Linked items, Device, Side chat, Subagents.
+    /// Hidden in simple mode: Pull request, Linked items, Side chat, Subagents. Device is advanced
+    /// too, but `offered` lists it in both modes while Settings > Devices > "Use devices" is on.
     var isAdvanced: Bool {
         switch self {
         case .diff, .files, .terminal, .browser: return false
@@ -124,5 +129,11 @@ extension RightSurface {
     /// Surfaces offered in the given mode, in display order.
     static func ordered(advanced: Bool) -> [RightSurface] {
         advanced ? displayOrder : displayOrder.filter { !$0.isAdvanced }
+    }
+
+    /// Surfaces of the "+" launcher and of the ⌥⌘ shortcuts (FondationKit `PanelSurfaceOffer`, tested).
+    static func offered(advanced: Bool, deviceHub: Bool) -> [RightSurface] {
+        PanelSurfaceOffer.offered(order: displayOrder, advancedMode: advanced, isAdvanced: { $0.isAdvanced },
+                                  device: .device, deviceHub: deviceHub)
     }
 }

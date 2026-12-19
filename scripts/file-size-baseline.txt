@@ -12,7 +12,7 @@ apple/Apps/FondationMobile/Sources/MobileMiscFiles.swift 1626
 apple/Apps/FondationMobile/Sources/MobileSettingsPages.swift 1785
 apple/Apps/FondationMobile/Sources/MobileShell.swift 2696
 apple/Packages/FondationKit/Sources/FondationKit/FondationAPI.swift 1996
-apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift 5327
+apple/Packages/FondationKit/Sources/FondationKit/SurfaceViews.swift 4287
 crates/fondation-bots/src/api.rs 2711
 crates/fondation-bots/src/channels/hub.rs 1588
 crates/fondation-bots/src/computer/gateway.rs 2611

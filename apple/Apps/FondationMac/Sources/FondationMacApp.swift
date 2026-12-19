@@ -266,6 +266,8 @@ struct FondationMacRootView: View {
     @AppStorage(Pref.projectOrder) private var projectOrder = "updated_at"
     @AppStorage(ManualProjectOrder.key) private var manualProjectOrder = ""
     @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
+    /// Settings > Devices > "Use devices": lists Device in the "+" launcher and enables ⌥⌘M.
+    @AppStorage(Pref.deviceHub) private var deviceHubOn = true
     @AppStorage(Pref.chatWidth) private var chatWidth = "comfortable"
     /// Settings > Chat > "Tool calls in chat": read by TimelineBlockCache; part of the rows key so a change redraws.
     @AppStorage(Pref.toolCallsInChat) private var toolCallsInChat = ToolCallsInChat.showAll.rawValue
@@ -3089,6 +3091,7 @@ struct FondationMacRootView: View {
                     .overlay(alignment: .trailing) {
                         PanelTabCloseButton(title: tabLabel(tab), visible: tabHovered) { closeTab(tab) }.padding(.trailing, 6)
                     }
+                    .accessibilityIdentifier("fd.panel.tab.\(tab.key)")
                     .simultaneousGesture(TapGesture(count: 2).onEnded { if tab == .device { renamingDeviceTab = true } })
                     .contextMenu {
                         PanelTabMenuItems(tab: tab, index: tabIndex, count: openTabs.count, actions: PanelTabMenuActions(
@@ -3115,10 +3118,10 @@ struct FondationMacRootView: View {
                 }
                 .layoutPriority(1)
                 // "+" collé aux onglets, comme le bouton d'ajout d'une barre d'onglets.
-                T3IconButton(icon: .plus, iconSize: 14, help: newTabHelp) { openBlankTab() }
+                T3IconButton(icon: .plus, iconSize: 14, help: newTabHelp) { openBlankTab() }.accessibilityIdentifier("fd.panel.newTab")
                 // Raccourcis ⌘⌥ + lettre, comme avant (boutons invisibles).
-                // Mode simple : pas de raccourci vers les surfaces avancées.
-                ForEach(RightSurface.allCases.filter { UIMode.isAdvanced || !$0.isAdvanced }) { s in
+                // Same surfaces as the "+" launcher: no advanced ones in simple mode, Device while "Use devices" is on.
+                ForEach(RightSurface.offered(advanced: UIMode.isAdvanced, deviceHub: deviceHubOn)) { s in
                     Button("") { open(s) }
                         .keyboardShortcut(KeyEquivalent(Character(s.shortcutLetter)), modifiers: [.command, .option])
                         .opacity(0).frame(width: 0, height: 0)
@@ -3224,6 +3227,7 @@ struct FondationMacRootView: View {
         }
         .contextMenu { Button("Close") { panelTabs.closeBlankTab() } }
         .accessibilityLabel("New tab")
+        .accessibilityIdentifier("fd.panel.tab.new")
         }
     }
 

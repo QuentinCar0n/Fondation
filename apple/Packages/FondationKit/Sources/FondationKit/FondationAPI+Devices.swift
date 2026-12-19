@@ -14,11 +14,17 @@ extension FondationStoreViewModel {
            let r = try? JSONDecoder().decode(DeviceDiscovery.self, from: d) {
             devices = r.devices
             deviceDiscoveryWarning = r.warning
+            deviceDiscoveryFailed = false
         } else if let (d, _) = try? await session.data(from: devicesBaseURL.appendingPathComponent("api/devices")),
                   let list = try? JSONDecoder().decode([DeviceInfo].self, from: d) {
             devices = list
             deviceDiscoveryWarning = nil
+            deviceDiscoveryFailed = false
+        } else {
+            // Keep the last list: a dropped request must not empty a panel the user is watching.
+            deviceDiscoveryFailed = true
         }
+        deviceDiscoveryDone = true
     }
 
     /// Démarre l'appareil ; renvoie le message d'erreur simctl éventuel.

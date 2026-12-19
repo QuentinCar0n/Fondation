@@ -90,6 +90,10 @@ public final class FondationStoreViewModel {
     public var openDeviceId: String?
     /// Avertissement de découverte ("Device discovery on This machine reported a warning.").
     public var deviceDiscoveryWarning: String?
+    /// Discovery could not reach the daemon at all (the panel shows an error, not "No simulators").
+    public var deviceDiscoveryFailed = false
+    /// The first discovery answered or failed: before it, the Device panel shows a loading state.
+    public var deviceDiscoveryDone = false
     public var deviceDetails: [String: DeviceDetail] = [:]
     public var deviceEvents: [String: [DeviceEvent]] = [:]
     public var previewTabs: [PreviewTabInfo] = []

@@ -7,7 +7,7 @@ use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 
 use super::*;
-use crate::presence::{Presence, presence_routes};
+use fondation_runtime::server::presence::{Presence, presence_routes};
 
 const DEV: (&str, &str) = ("dev-iphone", "Quentin's iPhone");
 
@@ -26,7 +26,7 @@ fn sign_b64(k: &SigningKey, message: &str) -> String {
 
 /// Registers `k` for the device, as the app does at its first connection.
 fn enroll(p: &Presence, device_id: &str, k: &SigningKey) {
-    let now = crate::now_ms();
+    let now = fondation_runtime::now_ms();
     let c = p.challenge("host", device_id, "desktop", now).unwrap();
     p.register(device_id, &pub_b64(k), &c.id, &sign_b64(k, &c.message), now)
         .unwrap();
@@ -35,7 +35,7 @@ fn enroll(p: &Presence, device_id: &str, k: &SigningKey) {
 /// A fresh `presence=` value signed by `k` for the device.
 fn proof(p: &Presence, device_id: &str, k: &SigningKey) -> String {
     let c = p
-        .challenge("host", device_id, "desktop", crate::now_ms())
+        .challenge("host", device_id, "desktop", fondation_runtime::now_ms())
         .unwrap();
     format!("{}.{}", c.id, sign_b64(k, &c.message))
 }
@@ -169,7 +169,7 @@ async fn revoking_a_device_forgets_its_presence_key() {
     assert!(
         !h.desk
             .presence()
-            .in_grace(DEV.0, "desktop", crate::now_ms())
+            .in_grace(DEV.0, "desktop", fondation_runtime::now_ms())
     );
 }
 
@@ -194,7 +194,7 @@ impl Routes {
     fn new() -> Routes {
         let dir = tempfile::tempdir().unwrap();
         let presence = Arc::new(Presence::load(dir.path().join("trusted_devices.json")));
-        let token = crate::local_guard::ensure_token(dir.path()).unwrap();
+        let token = fondation_runtime::server::local_guard::ensure_token(dir.path()).unwrap();
         Routes {
             dir,
             presence,
@@ -210,18 +210,27 @@ impl Routes {
         uri: &str,
         body: Value,
     ) -> (StatusCode, Value) {
-        let guard = Arc::new(crate::local_guard::Guard::for_data_dir(self.dir.path()));
+        let guard = Arc::new(fondation_runtime::server::local_guard::Guard::for_data_dir(
+            self.dir.path(),
+        ));
         let mut app = presence_routes(Arc::clone(&self.presence), "host".into()).layer(
-            axum::middleware::from_fn_with_state(guard, crate::local_guard::enforce),
+            axum::middleware::from_fn_with_state(
+                guard,
+                fondation_runtime::server::local_guard::enforce,
+            ),
         );
         if let Caller::Tunnel(device) = caller {
-            app = app.layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel));
+            app = app.layer(axum::middleware::from_fn(
+                fondation_runtime::server::local_guard::mark_tunnel,
+            ));
             if let Some(id) = device {
-                app = app.layer(axum::Extension(crate::local_guard::TunnelDevice {
-                    id: id.into(),
-                    name: "iPhone".into(),
-                    platform: "ios".into(),
-                }));
+                app = app.layer(axum::Extension(
+                    fondation_runtime::server::local_guard::TunnelDevice {
+                        id: id.into(),
+                        name: "iPhone".into(),
+                        platform: "ios".into(),
+                    },
+                ));
             }
         }
         let mut req = Request::builder()
@@ -295,7 +304,7 @@ async fn presence_routes_register_then_verify_through_the_tunnel() {
     assert_eq!(c["registered"], false);
     let message = c["message"].as_str().unwrap();
     assert!(message.starts_with(&format!("fondation-presence/1\nhost\n{}\ndesktop\n", DEV.0)));
-    assert!(c["expires_ms"].as_i64().unwrap() > crate::now_ms());
+    assert!(c["expires_ms"].as_i64().unwrap() > fondation_runtime::now_ms());
     let (code, v) = post(
         "/api/presence/register",
         json!({
@@ -313,7 +322,10 @@ async fn presence_routes_register_then_verify_through_the_tunnel() {
     });
     let (code, v) = post("/api/presence/verify", body.clone()).await;
     assert_eq!((code, v), (StatusCode::OK, json!({ "ok": true })));
-    assert!(r.presence.in_grace(DEV.0, "desktop", crate::now_ms()));
+    assert!(
+        r.presence
+            .in_grace(DEV.0, "desktop", fondation_runtime::now_ms())
+    );
     // Replayed: refused with the error code.
     let (code, v) = post("/api/presence/verify", body).await;
     assert_eq!(code, StatusCode::UNAUTHORIZED);

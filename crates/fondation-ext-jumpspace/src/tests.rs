@@ -246,33 +246,43 @@ async fn harness(o: Opts) -> Harness {
     let mut app = desktop_routes(Arc::clone(&desk));
     match o.path {
         Path::Local => {
-            app = app.layer(axum::middleware::from_fn(crate::local_guard::assume_token));
+            app = app.layer(axum::middleware::from_fn(
+                fondation_runtime::server::local_guard::assume_token,
+            ));
         }
         Path::LocalNoToken => {
             // The real guard on loopback, and no `Authorization` header.
-            let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
+            let guard = Arc::new(fondation_runtime::server::local_guard::Guard::for_data_dir(
+                dir.path(),
+            ));
             app = app.layer(axum::middleware::from_fn_with_state(
                 guard,
-                crate::local_guard::enforce,
+                fondation_runtime::server::local_guard::enforce,
             ));
         }
         Path::Tunnel(_) => {}
     }
     if let Path::Tunnel(device) = o.path {
         // As `cloud_relay`'s tunnel listener: the guard, the tunnel mark, the device.
-        let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
+        let guard = Arc::new(fondation_runtime::server::local_guard::Guard::for_data_dir(
+            dir.path(),
+        ));
         app = app
             .layer(axum::middleware::from_fn_with_state(
                 guard,
-                crate::local_guard::enforce,
+                fondation_runtime::server::local_guard::enforce,
             ))
-            .layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel));
+            .layer(axum::middleware::from_fn(
+                fondation_runtime::server::local_guard::mark_tunnel,
+            ));
         if let Some((id, name)) = device {
-            app = app.layer(axum::Extension(crate::local_guard::TunnelDevice {
-                id: id.into(),
-                name: name.into(),
-                platform: "ios".into(),
-            }));
+            app = app.layer(axum::Extension(
+                fondation_runtime::server::local_guard::TunnelDevice {
+                    id: id.into(),
+                    name: name.into(),
+                    platform: "ios".into(),
+                },
+            ));
         }
     }
     tokio::spawn(async move {
@@ -447,19 +457,23 @@ fn settings_default_off_and_persist() {
 async fn settings_are_refused_through_the_tunnel_and_without_the_token() {
     let dir = tempfile::tempdir().unwrap();
     let desk = Desktop::new(DesktopConfig::for_data_dir(dir.path()));
-    let guard = Arc::new(crate::local_guard::Guard::for_data_dir(dir.path()));
+    let guard = Arc::new(fondation_runtime::server::local_guard::Guard::for_data_dir(
+        dir.path(),
+    ));
     let guarded = |tunnel: bool| {
         let r = desktop_routes(Arc::clone(&desk)).layer(axum::middleware::from_fn_with_state(
             Arc::clone(&guard),
-            crate::local_guard::enforce,
+            fondation_runtime::server::local_guard::enforce,
         ));
         if tunnel {
-            r.layer(axum::middleware::from_fn(crate::local_guard::mark_tunnel))
+            r.layer(axum::middleware::from_fn(
+                fondation_runtime::server::local_guard::mark_tunnel,
+            ))
         } else {
             r
         }
     };
-    let api_token = crate::local_guard::ensure_token(dir.path()).unwrap();
+    let api_token = fondation_runtime::server::local_guard::ensure_token(dir.path()).unwrap();
     let put = |token: Option<&str>| {
         let mut b = Request::builder()
             .method("PUT")
@@ -729,7 +743,10 @@ fn peer_defaults_follow_the_path() {
     assert_eq!((w.fps, w.bitrate, w.scale), (60, 400_000, 0.25));
     assert_eq!(Via::from_auth(None), Via::Local);
     assert_eq!(
-        Via::from_auth(Some(crate::local_guard::RequestAuth::Tunnel)).as_str(),
+        Via::from_auth(Some(
+            fondation_runtime::server::local_guard::RequestAuth::Tunnel
+        ))
+        .as_str(),
         "tunnel"
     );
     assert_eq!(codec_of(Some("H264")), "h264");
@@ -1440,3 +1457,6 @@ fn every_router_of_a_data_dir_shares_one_desktop() {
 
 // Proof of presence (trusted devices with Face ID).
 mod presence;
+
+// Jumpspace through the extension host.
+mod extension;

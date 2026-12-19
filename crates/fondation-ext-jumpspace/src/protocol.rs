@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::local_guard::RequestAuth;
+use fondation_runtime::server::local_guard::RequestAuth;
 use fondation_stream::{Packet, STALE, Want};
 
 /// Longest `text` command forwarded, in characters (longer text is cut).

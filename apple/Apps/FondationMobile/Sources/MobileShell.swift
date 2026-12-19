@@ -2391,42 +2391,13 @@ enum MobilePage: String, Identifiable {
 }
 
 extension MobileSurface {
-    var key: String {
-        switch self {
-        case .diff: return "diff"
-        case .files: return "files"
-        case .terminal: return "terminal"
-        case .pr: return "pr"
-        case .browser: return "browser"
-        case .devices: return "devices"
-        case .sideChat: return "sideChat"
-        }
-    }
+    /// Persisted key (`FONDATION_SURFACE`), the registry descriptor's id.
+    var key: String { descriptor.id }
 
-    var icon: T3IconName {
-        switch self {
-        case .diff: return .fileDiff
-        case .files: return .files
-        case .terminal: return .squareTerminal
-        case .pr: return .gitPullRequest
-        case .browser: return .globe
-        case .devices: return .smartphone
-        case .sideChat: return .messages
-        }
-    }
+    var icon: T3IconName { T3IconName(rawValue: descriptor.t3Icon) ?? .files }
 
     /// Libellés des surfaces du panneau T3 ("Add panel surface").
-    var t3Label: String {
-        switch self {
-        case .diff: return "Diff"
-        case .files: return "Files"
-        case .terminal: return "Terminal"
-        case .pr: return "Pull request"
-        case .browser: return "Browser"
-        case .devices: return "Devices"
-        case .sideChat: return "Side chat"
-        }
-    }
+    var t3Label: String { descriptor.title }
 }
 
 // MARK: - Petits composants

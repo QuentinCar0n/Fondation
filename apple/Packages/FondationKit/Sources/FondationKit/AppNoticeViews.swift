@@ -212,6 +212,11 @@ public struct NoticeInboxButton: View {
     var center: NoticeCenter
     var size: CGFloat
 
+    /// Badge fill: a deep red. White on the system red (#FF3B30) read at 3.5:1, under the 4.5:1
+    /// a 10 pt count needs; the iOS accessibility audit (E2E G3) still flagged it at 5.4:1 on
+    /// #D70015. On #B00010 it reads at 7.4:1, and the fill still reads as red on light and dark.
+    static let badgeFillHex: UInt32 = 0xB00010
+
     public init(center: NoticeCenter = .shared, size: CGFloat = 14) {
         self.center = center
         self.size = size
@@ -220,28 +225,33 @@ public struct NoticeInboxButton: View {
     public var body: some View {
         let count = center.needsYouCount
         Button { center.toggleInbox() } label: {
-            Image(systemName: count > 0 ? "bell.badge" : "bell")
-                .symbolRenderingMode(count > 0 ? .palette : .monochrome)
-                .foregroundStyle(count > 0 ? Color.red : Color.primary, Color.primary)
+            // The plain bell: the count capsule is the badge. The symbol's own red dot sat under
+            // the capsule and lowered the count's contrast.
+            Image(systemName: "bell")
+                .foregroundStyle(Color.primary)
                 .font(.system(size: size, weight: .regular))
                 .symbolEffect(.bounce, value: count)
                 .frame(width: 28, height: 28)
-                .overlay(alignment: .topTrailing) {
-                    if count > 0 {
-                        Text("\(min(count, 99))")
-                            .font(.system(size: 9, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
-                            .background(Color.red, in: Capsule())
-                            .offset(x: 3, y: -1)
-                    }
-                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Notifications")
         .accessibilityLabel("Notifications")
         .accessibilityValue(count > 0 ? "\(count) waiting" : "")
+        // The badge draws over the button, outside its label: inside it, the count was a second
+        // text element under the button (the button's value already says "1 waiting").
+        .overlay(alignment: .topTrailing) {
+            if count > 0 {
+                Text("\(min(count, 99))")
+                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                    .background(T3.hex(NoticeInboxButton.badgeFillHex), in: Capsule())
+                    .offset(x: 3, y: -1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

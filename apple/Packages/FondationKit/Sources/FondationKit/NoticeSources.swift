@@ -103,6 +103,13 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
             if let d = Self.draft(before: before, after: t) { drafts.append(d) }
         }
         let live = Set(threads.map(\.id))
+        // A thread that left the list while waiting (archived, deleted, a deleted bot's home
+        // thread) waits for nobody any more: its request notice clears, or the bell counted it
+        // forever. Kinds kept across launches catch it on the next start too.
+        for (id, kind) in last.sorted(by: { $0.key < $1.key })
+        where !live.contains(id) && (kind == "awaiting_input" || kind == "awaiting_approval") {
+            resolved.append(NoticeKeys.attention(id))
+        }
         last = last.filter { live.contains($0.key) }
         return Change(drafts: drafts, resolved: resolved)
     }

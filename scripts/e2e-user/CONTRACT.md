@@ -200,7 +200,8 @@ the record) and the run gets a `REFS` row in FAIL. iOS: light and dark (simulato
 launched with `-fondation.mobile.colorScheme system`), sizes large and accessibility-extra-large.
 Mac: light and dark (the daemon's `theme` setting, restored after), named
 `mac-ref-<screen>-<light|dark>.png`. The approval reference uses a fresh supervised thread whose
-approval nobody answers (the seeded one expires after the replay agent's 300 s).
+approval nobody answers (the seeded one expires after the replay agent's 300 s); the bench
+denies it once the references are taken, so no later scenario sees it.
 
 **Holding an approval** (daemon steps). `respond_approval: <decision>` with `hold_ms: <n>` waits
 for the approval (`timeout_ms`, default 10 s), keeps it pending `n` ms, fails if anything else

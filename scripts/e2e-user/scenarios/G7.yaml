@@ -3,6 +3,10 @@ title: Minimal iPhone screens (home, chats, thread) at rest and with the Mac off
 persona: P6
 lane: [nightly]
 devices: [ios]
+# The standard iPhone only: "iPhone Duo" puts the status bar, the navigation bar buttons and the
+# tab bar on a rail along the trailing edge of its wide screen (SpringBoard does the same), so a
+# Duo lane reports G7 BLOCKED instead of shots that do not show the user's phone.
+simulators: [iPhone]
 # Design pass 2026-12-19 ("too crowded"): the home shows the greeting, one context line and the
 # composer; the chats header has two buttons (More, New chat), search is the field under the title;
 # the offline state is one slim capsule with Retry (tap opens Computers) and a running thread reads

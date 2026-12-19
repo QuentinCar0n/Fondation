@@ -784,6 +784,12 @@ async function runScenario(s, attempt) {
     if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)" };
   }
   if (s.mode === "pairing" && !O.pairing) return { status: "BLOCKED", reason: "needs --pairing (nightly lane)" };
+  // `simulators: [iPhone]`: design shots judged as the user's phone. "iPhone Duo" draws the
+  // system chrome (status bar, navigation bar buttons, tab bar) on a rail along the trailing
+  // edge of its wide screen, SpringBoard included, so its captures say nothing about an iPhone.
+  if (needs.includes("ios") && s.simulators && !O.device && !s.simulators.includes(SIMULATOR)) {
+    return { status: "BLOCKED", reason: `runs on ${s.simulators.join(", ")} only (this lane: ${SIMULATOR})` };
+  }
   if (needs.includes("ios") && ctx.ios) {
     try {
       if (await ctx.ios.ensureUp()) { say("iOS command server was down: restarted"); journal({ scenario: s.id, attempt, event: "ios_command_server_restarted" }); }

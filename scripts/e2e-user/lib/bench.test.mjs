@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import os from "node:os";
 import path from "node:path";
 import { decodePng, diffFraction, encodePng, isBlank } from "./png.mjs";
-import { acquireDirLock, agentsLockDirs, aggregateScores, buildFreshness, crashBelongs, crashOwner, criteriaSum, lanePort, lastDurations, median, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./bench.mjs";
+import { acquireDirLock, agentsLockDirs, describeOwner, lockStaleReason, readLockOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, criteriaSum, lanePort, lastDurations, median, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./bench.mjs";
 
 const sleep = () => Promise.resolve();
 function picture(w, h, paint) {
@@ -150,6 +150,49 @@ test("acquireDirLock waits for the holder, releaseDirLock frees it", async () =>
   assert.equal(polls, 3);
   assert.equal(releaseDirLock(dir), true);
   assert.equal(releaseDirLock(dir), false);
+});
+
+test("acquireDirLock records its owner and releaseDirLock removes the file with the dir", async () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fd-lock-test-")), "l.lock");
+  await acquireDirLock(dir, { sleep, owner: { out: "/tmp/out" } });
+  const o = readLockOwner(dir);
+  assert.equal(o.pid, process.pid);
+  assert.equal(o.out, "/tmp/out");
+  assert.ok(o.startedAt && typeof o.command === "string");
+  assert.match(describeOwner(o), new RegExp(`held by pid ${process.pid} since .*out /tmp/out`));
+  // A waiter names the holder.
+  await assert.rejects(acquireDirLock(dir, { sleep, maxWaitMs: 0 }), new RegExp(`held by pid ${process.pid}`));
+  assert.equal(releaseDirLock(dir), true);
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("acquireDirLock takes over a lock whose owner pid is gone, never a live one", async () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fd-lock-test-")), "l.lock");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "owner.json"), JSON.stringify({ pid: 999999, startedAt: "2026-12-19T08:00:00Z", command: "run.mjs", out: "/x" }));
+  assert.equal(lockStaleReason(dir, { alive: () => true }), null);
+  assert.match(lockStaleReason(dir, { alive: () => false }), /pid 999999 is gone/);
+  const stale = [];
+  await acquireDirLock(dir, { sleep, maxWaitMs: 0, alive: (pid) => pid !== 999999, onStale: (i) => stale.push(i) });
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].owner.pid, 999999);
+  assert.equal(readLockOwner(dir).pid, process.pid);
+  assert.deepEqual(fs.readdirSync(path.dirname(dir)), ["l.lock"]); // the stale copy is gone
+  releaseDirLock(dir);
+});
+
+test("a lock without owner file is stale only once older than the limit", async () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fd-lock-test-")), "l.lock");
+  fs.mkdirSync(dir); // an agent's `until mkdir`
+  assert.equal(lockStaleReason(dir), null);
+  await assert.rejects(acquireDirLock(dir, { sleep, maxWaitMs: 0 }), /still held/);
+  const old = (Date.now() - 4 * 3600_000) / 1000;
+  fs.utimesSync(dir, old, old);
+  assert.match(lockStaleReason(dir), /no owner file, 24\d min old/);
+  const stale = [];
+  await acquireDirLock(dir, { sleep, maxWaitMs: 0, onStale: (i) => stale.push(i) });
+  assert.equal(stale.length, 1);
+  releaseDirLock(dir);
 });
 
 // ── Lanes ─────────────────────────────────────────────────────────────────────────────────────

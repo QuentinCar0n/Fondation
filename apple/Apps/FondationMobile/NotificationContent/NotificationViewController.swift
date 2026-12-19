@@ -6,8 +6,10 @@ import UserNotificationsUI
 
 // [IOS-3] Rich preview of an approval notification (long press or expand): who asks, the command
 // in monospace or the bot's screen with the target ringed, and "notes-app · MacBook Pro · 2 min ago".
-// Same hierarchy as the approval card ([CORE-1]). Reads only the notification: `userInfo` keys of
-// ApprovalNotificationPayload and the capture the app copied to the app group.
+// Same hierarchy as the approval card ([CORE-1]): calm grey header, amber only on the risk line
+// (destructive or outside the project, ApprovalSummary.risk) and on the ringed target. Reads only
+// the notification: `userInfo` keys of ApprovalNotificationPayload and the capture the app copied
+// to the app group.
 
 final class NotificationViewController: UIViewController, UNNotificationContentExtension {
     private var host: UIHostingController<ApprovalNotificationView>?
@@ -58,11 +60,13 @@ struct ApprovalNotificationView: View {
     let model: Model
     @Environment(\.colorScheme) private var scheme
 
-    /// [CORE-2] "Needs you" amber, the only one.
+    /// [CORE-2] The single amber (#9C5B00 light, #E0A030 dark): risk line and ringed target only.
     private var needsYou: Color {
         scheme == .dark ? Color(red: 0xE0 / 255, green: 0xA0 / 255, blue: 0x30 / 255)
-            : Color(red: 0xB7 / 255, green: 0x79 / 255, blue: 0x1F / 255)
+            : Color(red: 0x9C / 255, green: 0x5B / 255, blue: 0x00 / 255)
     }
+
+    private var risk: ApprovalSummary.Risk? { ApprovalSummary.risk(command: model.payload.command, path: nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -81,6 +85,12 @@ struct ApprovalNotificationView: View {
                     .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel("Command: \(command)")
             }
+            if let risk {
+                Label(risk.label, systemImage: risk.systemImage)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(needsYou)
+                    .accessibilityLabel("Warning: \(risk.label)")
+            }
             if let image = model.image { capture(image) }
             Text(model.context)
                 .font(.footnote)
@@ -95,12 +105,9 @@ struct ApprovalNotificationView: View {
         HStack(spacing: 10) {
             avatar
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Circle().fill(needsYou).frame(width: 7, height: 7)
-                    Text(ApprovalWords.header)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(needsYou)
-                }
+                Text(ApprovalWords.header)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Text(model.title)
                     .font(.headline)
                     .lineLimit(2)

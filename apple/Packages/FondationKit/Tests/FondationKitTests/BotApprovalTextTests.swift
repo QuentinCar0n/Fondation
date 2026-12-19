@@ -26,5 +26,7 @@ import Testing
         #expect(BotApprovalText.decisionLabel(.approveSession) == "Allowed for this session")
         #expect(BotApprovalText.decisionLabel(nil) == "Expired")
         #expect(BotApprovalText.decisionLabel(.deny(feedback: nil)) == "Declined")
+        // A bot card nobody answered in time closes as a decline with "timeout": it reads Expired.
+        #expect(BotApprovalText.decisionLabel(.deny(feedback: "timeout")) == "Expired")
     }
 }

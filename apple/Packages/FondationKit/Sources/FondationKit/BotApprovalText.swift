@@ -25,6 +25,6 @@ public enum BotApprovalText {
 
     /// Resolved card trace: "Allowed", "Allowed for this session", "Declined" or "Expired" ([CORE-1] words).
     public static func decisionLabel(_ decision: ApprovalDecisionValue?) -> String {
-        ApprovalWords.outcome(decision?.scope)
+        ApprovalWords.outcome(decision?.shownScope)
     }
 }

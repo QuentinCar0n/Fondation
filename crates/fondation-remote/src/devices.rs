@@ -81,7 +81,7 @@ fn clean_runtime(runtime: &str) -> String {
 
 /// Parse la sortie JSON de `simctl list devices available -j`. Seuls les simulateurs iOS
 /// (iPhone, iPad) sont gardés, comme la section "iOS Simulators" de T3.
-fn parse_device_list(json_bytes: &[u8]) -> Result<Vec<DeviceInfo>, String> {
+pub(crate) fn parse_device_list(json_bytes: &[u8]) -> Result<Vec<DeviceInfo>, String> {
     let val: Value = serde_json::from_slice(json_bytes).map_err(|e| e.to_string())?;
     let map = val
         .get("devices")

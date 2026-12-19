@@ -356,6 +356,8 @@ struct ThreadBannerStack: View {
                         detail: usageLimitDetail(t, now: now),
                         actions: others.map { a -> (String, () -> Void) in ("Continue with \(a.label)", { continueWith(t.id, a) }) } + usageLimitActions(t, now: now),
                         actionIds: others.map { "fd.limit.continueWith.\($0.id)" })
+                // Accounts added since launch (another device, Settings) are offered too.
+                .task(id: t.id) { await store.refreshProviderAccounts() }
         }
     }
 

@@ -142,6 +142,8 @@ struct MobileUsageLimitCard: View {
         .padding(12)
         .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(amber.opacity(0.25), lineWidth: 1))
+        // Accounts added since launch (another device, Settings) are offered too.
+        .task(id: thread.id) { await store.refreshProviderAccounts() }
     }
 
     /// Other accounts of the thread's provider, unless the limit setting is "Wait".

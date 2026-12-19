@@ -7,8 +7,10 @@ devices: [ios]
 # Ignored elements: the home greeting (serif text sampled while its glow breathes) and the table's
 # synthetic "Row n:" accessibility children (no real frame of their own).
 steps:
-  - ios: { launch: [] }
-  - ios: { tap: "#BackButton", optional: true, timeout_ms: 3000 }
+  # Open on launch: New chat, the home this audit is about (since NAV-7 a plain launch may
+  # reopen the last chat or the list, depending on the scenario before).
+  # No back tap: on that home the back button leads to the chat list (NAV-7).
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat"] }
   # The greeting fades in: audit once the appear animation is over.
   - sleep: 2500
   - ios: { screenshot: "G3-home" }

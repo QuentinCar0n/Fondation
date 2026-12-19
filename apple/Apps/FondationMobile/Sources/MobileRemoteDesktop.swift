@@ -105,13 +105,14 @@ struct MobileRemoteDesktopEntry: View {
                 Button { open = true } label: { row(s) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows and controls the Mac's screen")
+                    .accessibilityIdentifier("fd.jumpspace.computers")
             } else {
                 Color.clear.frame(height: 0)
             }
         }
         .task(id: store.baseURL) { await model.reload(store) }
         .fullScreenCover(isPresented: $open, onDismiss: { Task { await model.reload(store) } }) {
-            RemoteDesktopView(store: store) { open = false }
+            RemoteDesktopView(store: store) { open = false }.accessibilityIdentifier("fd.jumpspace.view")
         }
     }
 

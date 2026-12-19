@@ -48,6 +48,8 @@ struct ShellBanner: View {
     /// Détail long repliable (T3 ThreadErrorBanner → ExpandableText, « Show full error »).
     var expandableDetail: String? = nil
     var actions: [(String, () -> Void)] = []
+    /// Accessibility ids of the actions, by position (missing ones get none).
+    var actionIds: [String] = []
     var onDismiss: (() -> Void)? = nil
     var dismissLabel = "Dismiss"
     /// Texte discret avant les actions (T3 : temps écoulé depuis la demande d'arrêt).
@@ -79,7 +81,7 @@ struct ShellBanner: View {
         if let trailingText {
             Text(trailingText).font(.system(size: 12)).monospacedDigit().foregroundStyle(T3.fgMuted(scheme))
         }
-        ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
+        ForEach(Array(actions.enumerated()), id: \.offset) { i, a in
             Button(action: a.1) {
                 Text(a.0).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 9).frame(height: 24)
@@ -87,6 +89,7 @@ struct ShellBanner: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(a.0)
+            .accessibilityIdentifier(actionIds.indices.contains(i) ? actionIds[i] : "")
         }
     }
 
@@ -348,8 +351,11 @@ struct ThreadBannerStack: View {
     @ViewBuilder private func usageLimitBanner(_ t: ThreadSummary) -> some View {
         if t.runState.isPausedLimit {
             let now = Int64(state.tick.timeIntervalSince1970 * 1000)
+            let others = continueOptions(t)
             ShellBanner(tone: .warning, icon: "gauge.with.dots.needle.100percent", title: "Usage limit reached",
-                        detail: usageLimitDetail(t, now: now), actions: usageLimitActions(t, now: now))
+                        detail: usageLimitDetail(t, now: now),
+                        actions: others.map { a -> (String, () -> Void) in ("Continue with \(a.label)", { continueWith(t.id, a) }) } + usageLimitActions(t, now: now),
+                        actionIds: others.map { "fd.limit.continueWith.\($0.id)" })
         }
     }
 
@@ -381,6 +387,23 @@ struct ThreadBannerStack: View {
             }
         }
         return actions
+    }
+
+    /// Other accounts of the thread's provider, unless the limit setting is "Wait".
+    private func continueOptions(_ t: ThreadSummary) -> [ProviderAccount] {
+        guard ContinueOptions.showsOffers(limitAction: store.settings?.limitAction ?? "offer") else { return [] }
+        return ContinueOptions.accounts(threadInstance: t.providerInstanceId, accounts: store.providerAccounts, now: state.tick)
+    }
+
+    private func continueWith(_ id: String, _ a: ProviderAccount) {
+        Task { @MainActor in
+            do {
+                try await store.continueThread(threadId: id, accountId: a.id)
+                await store.refreshShell()
+            } catch {
+                ToastCenter.shared.show(.error, "Could not continue with \(a.label)")
+            }
+        }
     }
 
     private func setAutoResume(_ id: String, _ on: Bool) {

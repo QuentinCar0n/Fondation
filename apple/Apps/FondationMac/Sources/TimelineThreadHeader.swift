@@ -20,6 +20,7 @@ struct TimelineThreadHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SubagentLineageDivider(store: store, thread: page.thread)
+            ThreadAccountChip(store: store, instanceId: page.thread.providerInstanceId)
             if page.thread.linkOrigin == "workflow" {
                 HStack { Spacer(); WorkflowThreadLinkChip(threadId: page.thread.id) }
             }

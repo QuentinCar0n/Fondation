@@ -178,6 +178,21 @@ public enum ProviderRecipesQuoting {
 /// Colors offered for a new account, in order (the daemon picks the first unused one).
 public enum ProviderAccountColors {
     public static let palette = ["#3b82f6", "#22c55e", "#f59e0b", "#ef4444", "#a855f7", "#14b8a6", "#ec4899", "#64748b"]
+
+    /// Spoken name of a palette color (VoiceOver reads it instead of the hex code).
+    public static func name(_ hex: String) -> String {
+        switch hex.lowercased() {
+        case "#3b82f6": return String(localized: "Blue")
+        case "#22c55e": return String(localized: "Green")
+        case "#f59e0b": return String(localized: "Amber")
+        case "#ef4444": return String(localized: "Red")
+        case "#a855f7": return String(localized: "Purple")
+        case "#14b8a6": return String(localized: "Teal")
+        case "#ec4899": return String(localized: "Pink")
+        case "#64748b": return String(localized: "Slate")
+        default: return String(localized: "Custom color")
+        }
+    }
 }
 
 /// The store's account list, for views that get no store (the Mac and iOS model pickers).

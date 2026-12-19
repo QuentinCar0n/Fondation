@@ -80,7 +80,7 @@ private struct MobileAccountEditSheet: View {
                                     .frame(width: 44, height: 44)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(hex)
+                            .accessibilityLabel(ProviderAccountColors.name(hex))
                             .accessibilityAddTraits(color == hex ? .isSelected : [])
                         }
                     }

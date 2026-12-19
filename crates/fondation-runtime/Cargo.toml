@@ -18,6 +18,11 @@ fondation-providers = { path = "../fondation-providers" }
 fondation-pty = { path = "../fondation-pty" }
 fondation-store = { path = "../fondation-store" }
 axum.workspace = true
+base64.workspace = true
+# Proof of presence (server/presence.rs): Secure Enclave P-256 ECDSA signatures from the devices.
+p256 = { version = "0.14", features = ["ecdsa"] }
+rand.workspace = true
+sha2.workspace = true
 semver = "1"
 parking_lot.workspace = true
 serde.workspace = true
@@ -31,6 +36,9 @@ tracing.workspace = true
 [features]
 # Honour test-only environment switches in a release build (fondation-remote forwards it).
 test-faults = []
+# Test helpers of the request guard (mark_tunnel, assume_token, app_request) for the tests of
+# other crates. Only dev-dependencies turn it on.
+test-support = []
 
 [dev-dependencies]
 tempfile.workspace = true

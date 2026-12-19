@@ -1532,6 +1532,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let bots_routes = bots_glue::install(&rt, None);
     // Bundled extensions (assembly.rs), mounted with `extension_routes`: automations at
     // `/api/automations` (docs/automations/SPEC.md).
+    // Before the extensions: Jumpspace reads the Connect service when it builds its routes.
+    ext_host_glue::register_connect_info(&rt);
     assembly::register_bundled(&rt);
     let workflows_routes =
         workflows_labs::workflows_labs_router(Some(Arc::new(workflows_labs::RuntimeAgentHost {

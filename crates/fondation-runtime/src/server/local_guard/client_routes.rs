@@ -343,7 +343,14 @@ mod tests {
 
     #[test]
     fn grants_are_checked_against_the_need() {
-        let read_only = grant(&crate::settings_extras::scopes_for("read-only"));
+        // `settings_extras::scopes_for("read-only")` in fondation-remote.
+        let read_only = grant(&[
+            AuthScope::OrchestrationRead,
+            AuthScope::DiagnosticsRead,
+            AuthScope::AccessRead,
+            AuthScope::FilesystemRead,
+            AuthScope::TerminalRead,
+        ]);
         let all = grant(AuthScope::ALL);
         let p = Method::POST;
         assert!(refusal(&Method::GET, "/api/shell", &read_only).is_none());

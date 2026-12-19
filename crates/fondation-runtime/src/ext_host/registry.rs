@@ -134,6 +134,11 @@ impl ExtensionRegistry {
         }
     }
 
+    /// The host's shared services (`HostHandle::services`), to register typed services in.
+    pub fn host_services(&self) -> &fondation_ext_api::Slots {
+        self.host.slots()
+    }
+
     /// The approvals the host records (give the same value to the host's [`StoreHost`]).
     pub fn set_approvals(&self, approvals: Arc<ExtensionApprovals>) {
         *self.approvals.write() = approvals;

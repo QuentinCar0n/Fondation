@@ -410,20 +410,7 @@ pub(crate) fn sign(rt: &FondationRuntime, msg: &[u8]) -> String {
 }
 
 pub(crate) fn machine_name() -> String {
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("HOST"))
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| {
-            std::process::Command::new("scutil")
-                .args(["--get", "ComputerName"])
-                .output()
-                .ok()
-                .and_then(|o| String::from_utf8(o.stdout).ok())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "This Mac".into())
-        })
+    fondation_runtime::sys::machine_name()
 }
 
 // ── Local HTTP API (never reachable through the relay) ──

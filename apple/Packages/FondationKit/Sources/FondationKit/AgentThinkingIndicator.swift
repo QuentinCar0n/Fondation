@@ -303,9 +303,7 @@ public struct AgentWorkingRow: View {
             }
     }
 
-    public static func format(_ s: Int) -> String {
-        s < 60 ? "\(s)s" : s < 3600 ? "\(s / 60)m \(s % 60)s" : "\(s / 3600)h \((s % 3600) / 60)m"
-    }
+    public static func format(_ s: Int) -> String { ElapsedFormat.timer(s) }
 
     static func tokens(_ n: Int) -> String {
         n < 1000 ? "\(n)" : String(format: "%.1fk", Double(n) / 1000)

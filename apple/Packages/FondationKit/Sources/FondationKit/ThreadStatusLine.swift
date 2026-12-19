@@ -23,12 +23,23 @@ public struct ThreadStatusLine: Equatable, Sendable {
     public let detail: String?
     /// Start of the run, for the Working timer.
     public let startedAt: Date?
+    /// The thread was working when the Mac was last reachable. Nothing proves it still is, so the
+    /// line says so quietly instead of counting hours ("Working · 48h 25m" with the Mac offline).
+    public let stale: Bool
 
-    public init(kind: Kind, title: String, detail: String? = nil, startedAt: Date? = nil) {
+    public init(kind: Kind, title: String, detail: String? = nil, startedAt: Date? = nil, stale: Bool = false) {
         self.kind = kind
         self.title = title
         self.detail = detail
         self.startedAt = startedAt
+        self.stale = stale
+    }
+
+    /// The line as shown while the Mac cannot be reached: a running turn becomes "Last seen
+    /// working", with no timer and no step. Other lines are unchanged.
+    public func whenDisconnected(_ connected: Bool) -> ThreadStatusLine {
+        guard !connected, kind == .working else { return self }
+        return ThreadStatusLine(kind: .working, title: "Last seen working", stale: true)
     }
 
     /// Shared status ([CORE-2]); nil for the read-only line, which is not a status.

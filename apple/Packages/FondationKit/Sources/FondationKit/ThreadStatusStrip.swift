@@ -33,7 +33,7 @@ public struct ThreadStatusStrip: View {
     public var body: some View {
         // VoiceOver still hears "Needs your OK" when the card shows and the strip does not.
         let state = ThreadStatusLine.of(thread: thread, items: items, readOnly: readOnly)
-        let line = ThreadStatusLine.strip(thread: thread, items: items, readOnly: readOnly)
+        let line = ThreadStatusLine.strip(thread: thread, items: items, readOnly: readOnly)?.whenDisconnected(store.isConnected)
         Group {
             if let line {
                 content(line)
@@ -41,7 +41,7 @@ public struct ThreadStatusStrip: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: line?.kind)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: line)
         // Said once per change of state, never on each tick of the timer ([CORE-5]).
         .onChange(of: state.map { "\($0.kind.rawValue)|\($0.title)|\($0.detail ?? "")" }) { _, _ in
             guard let state else { return }
@@ -86,6 +86,8 @@ public struct ThreadStatusStrip: View {
     @ViewBuilder
     private func mark(_ line: ThreadStatusLine) -> some View {
         switch line.kind {
+        case .working where line.stale:
+            Circle().fill(Color.secondary).frame(width: 6, height: 6)
         case .working:
             WorkingGlyph(style: AgentThinkingIndicator.style(providerInstanceId: thread?.providerInstanceId ?? ""))
         case .needsApproval, .needsAnswer:
@@ -99,8 +101,8 @@ public struct ThreadStatusStrip: View {
 
     @ViewBuilder
     private func text(_ line: ThreadStatusLine) -> some View {
-        let titleColor: Color = line.kind.needsYou ? FStatus.needsYouColor : (line.kind == .failed ? .red : .primary)
-        if line.kind == .working, let start = line.startedAt {
+        let titleColor: Color = line.kind.needsYou ? FStatus.needsYouColor : (line.kind == .failed ? .red : (line.stale ? Color.primary.opacity(0.75) : .primary))
+        if line.kind == .working, !line.stale, let start = line.startedAt {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let elapsed = AgentWorkingRow.format(max(0, Int(ctx.date.timeIntervalSince(start))))
                 row(title: line.title, titleColor: titleColor, parts: [elapsed, line.detail].compactMap { $0 })

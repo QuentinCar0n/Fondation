@@ -2869,8 +2869,10 @@ struct FondationMacRootView: View {
                 ComposerAttachMenu(store: store, onAttached: { pendingAttachments += $0 },
                                    onFolder: { p in promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "@\(p) " },
                                    onConnectors: { openSettings(.connectors) },
-                                   onSkills: { promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "$" }) {
-                    T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme))
+                                   onSkills: { promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "$" },
+                                   permission: permissionBinding,
+                                   compaction: cx.compactionTokens(store).map { (cx: cx, tokens: $0) }) {
+                    T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme))
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(T3.fg(scheme).opacity(0.06)))
                         .contentShape(Circle())
@@ -2887,7 +2889,6 @@ struct FondationMacRootView: View {
                 Spacer(minLength: 8)
 
                 HStack(spacing: 8) {
-                    ComposerPermissionChip(mode: permissionBinding) // THR-3: always visible
                     ModelPickerButton(model: Binding(get: {
                         // T3 : dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
                         let t = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }
@@ -2930,7 +2931,6 @@ struct FondationMacRootView: View {
                     } else {
                         let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
                         let sendable = canSend || cx.isPaused(store)
-                        if let t = cx.compactionTokens(store) { CompactionToggle(cx: cx, tokens: t) }
                         Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: submitPrompt) } label: {
                             // Accent du thème quand l'envoi est possible, pastille neutre sinon.
                             T3Icon(name: .submit, size: 14, color: sendable ? T3.sendGlyph(scheme) : T3.fgMuted(scheme).opacity(0.8))

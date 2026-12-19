@@ -713,42 +713,6 @@ struct ReadOnlyComposerBar: View {
     }
 }
 
-// MARK: - Bascule de compaction
-
-struct CompactionToggle: View {
-    @Environment(\.colorScheme) private var scheme
-    @Bindable var cx: ComposerExtras
-    let tokens: Int
-
-    // Simple mode (PLAN 2.3): advanced; the next send compacts as set.
-    var body: some View { advancedBody.advancedOnly() }
-
-    @ViewBuilder private var advancedBody: some View {
-        let t = ComposerExtras.formatTokens(tokens)
-        let keep = cx.keepFullHistory
-        Button { cx.keepFullHistory.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: keep ? "archivebox" : "rectangle.compress.vertical")
-                    .font(.system(size: 12))
-                    .foregroundStyle(T3.fgMuted(scheme))
-                Text(keep ? "Keep" : "Compact").foregroundStyle(T3.fg(scheme).opacity(0.8))
-                Text(t).foregroundStyle(T3.fgMuted(scheme))
-            }
-            .font(.system(size: 14, weight: .medium))
-            .monospacedDigit()
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8).fill(keep ? .clear : T3.fg(scheme).opacity(0.06)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Compact \(t) tokens of history before sending")
-        .accessibilityValue(keep ? "off" : "on")
-        .help(keep ? "Next send keeps all \(t) tokens.\nClick to compact first"
-                   : "Next send compacts \(t) tokens first.\nClick to keep full history")
-    }
-}
-
 // MARK: - More composer controls
 
 /// Débordement de la disposition compacte : le menu des permissions.

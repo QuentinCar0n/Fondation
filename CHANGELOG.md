@@ -11,6 +11,8 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 ### Added
 
 - Several Claude and Codex accounts, chosen per thread, with a limit setting.
+- Settings > Extensions lists built-in extensions. Jumpspace is built in and on by default; turning
+  it off hides it on the Mac and the iPhone and never turns remote control on or off.
 - Release pipeline: GitHub Actions CI (`ci.yml`) and tag-driven releases (`release.yml`) with a
   universal macOS `fondationd`, Linux x86_64 and arm64 builds, a Developer ID signed and
   notarized macOS app in a DMG, SHA-256 checksums and a signed update manifest.

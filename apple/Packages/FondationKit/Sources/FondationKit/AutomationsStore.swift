@@ -46,7 +46,7 @@ public final class AutomationsStore {
 
     public var needsReviewTotal: Int { automations.reduce(0) { $0 + $1.needsReview } }
 
-    private func reset() {
+    public func reset() {
         automations = []; details = [:]; runs = [:]; reports = [:]; stopped = false; available = false; loadedBase = nil
     }
 
@@ -278,5 +278,14 @@ public final class AutomationsStore {
             lastError = error.localizedDescription
             return nil
         }
+    }
+}
+
+// The Automations extension's store (plan task 3.9): reset and attached through `ExtensionStores`.
+extension AutomationsStore: ExtensionStore {
+    public static let extensionId = KnownExtension.automations
+
+    public func attach(_ core: FondationStoreViewModel) {
+        if api !== core { api = core }
     }
 }

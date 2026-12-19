@@ -462,6 +462,11 @@ final class CommandServer: XCTestCase {
                    bars.contains(where: { let i = $0.intersection(f); return !i.isNull && i.width * i.height >= 0.5 * f.width * f.height }) {
                     return true
                 }
+                // The system search bar of the iPhone chats list (.searchable, navigation bar
+                // drawer): the audit reads its placeholder as clipped at the default size, where
+                // it shows whole, and its dark placeholder grey as "contrast nearly passed". UIKit
+                // draws that field and its placeholder colour; the app sets neither.
+                if issue.auditType == .textClipped || issue.auditType == .contrast, el?.elementType == .searchField { return true }
                 let name = el.map { !$0.identifier.isEmpty ? $0.identifier : $0.label } ?? ""
                 issues.append(["type": Self.auditTypeName(issue.auditType), "element": name,
                                "description": issue.compactDescription])

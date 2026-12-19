@@ -1,0 +1,30 @@
+# Health redesign: review rounds
+
+Contract: `docs/design/2026-12-19-data-visual-language.md`. Screenshots:
+`design/e2e/2026-12-19-health-redesign/round-N/`.
+
+Two capture paths:
+- **Stills** (`FD_HEALTH_RENDER=<dir> swift test --filter HealthRenderTests`): every screen, phone and
+  Mac widths, light and dark, sample data. ImageRenderer draws system controls (segmented picker,
+  switches, borderless buttons) as a yellow placeholder and macOS ignores Dynamic Type, so stills
+  check layout, colour, type and charts, not controls or text scaling.
+- **Simulator and Mac app**: the real controls, the navigation bar and Dynamic Type, under the shared
+  E2E lock.
+
+## Round 1 (stills, 2026-12-19)
+
+Compared point by point with the contract.
+
+| Area | Gap | Fix |
+|---|---|---|
+| Colour | Today rings: steps and exercise are both Activity, so two orange rings side by side. | Rings are one category each: steps, sleep, mindful minutes (exercise when there is no mindfulness data). |
+| Type | Today legend read "12,947 steps / 10,000": the unit sat in the middle. | Number, then "/ 10,000 steps". |
+| Type | Sentences wrapped inside a duration ("7 h" on one line, "27 min" on the next). | No-break spaces inside every sleep duration and highlight duration. |
+| Colour | Sleep goal label "8 h 0 min". | Whole hours print as "8 h". |
+| Charts | Dimmed bars in dark mode read muddy brown at 40 %; avg and goal labels collided with bars. | Dimmed bars 50 % (dark) / 42 % (light); avg and goal labels on a card-coloured capsule. |
+| Charts | Sparkline lines were jagged polylines. | Smooth midpoint curves (no overshoot past the data). |
+| Surfaces | Mac Accounts: switches sat right after the label instead of the trailing edge. | Label stretches, switch on the trailing edge. |
+| Density | Agent reads were a plain list. | A timeline (time, dot in accent or red for refused, what was read). |
+| Dynamic Type | Metric cards keep the sparkline beside the number at accessibility sizes. | Chart moves under the number at accessibility sizes. |
+
+Not a gap: system controls show as placeholders in stills (checked on device in the next rounds).

@@ -54,15 +54,15 @@ struct HealthRenderTests {
                       out.appendingPathComponent("mac-\(name)-\(tag).png"))
             }
             if ["home", "steps-m", "setup"].contains(name) {
-                write(page(m, .phone, still).frame(width: 393, height: name == "home" ? 9000 : 5000), .light, .accessibility3,
-                      out.appendingPathComponent("phone-\(name)-ax3-light.png"))
+                write(page(m, .phone, still).frame(width: 393, height: name == "home" ? 8000 : 5000), .light, .accessibility3,
+                      out.appendingPathComponent("phone-\(name)-ax3-light.png"), scale: 1)
             }
         }
     }
 
-    private func write<V: View>(_ view: V, _ scheme: ColorScheme, _ size: DynamicTypeSize, _ url: URL) {
+    private func write<V: View>(_ view: V, _ scheme: ColorScheme, _ size: DynamicTypeSize, _ url: URL, scale: CGFloat = 2) {
         let r = ImageRenderer(content: view.environment(\.colorScheme, scheme).environment(\.dynamicTypeSize, size))
-        r.scale = 2
+        r.scale = scale
         guard let img = r.cgImage, let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(dest, img, nil)
         CGImageDestinationFinalize(dest)

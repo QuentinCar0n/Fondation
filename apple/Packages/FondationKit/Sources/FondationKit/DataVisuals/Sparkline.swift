@@ -41,7 +41,7 @@ public struct Sparkline: View {
                 let w = geo.size.width / CGFloat(max(values.count, 1))
                 ForEach(Array(pts.enumerated()), id: \.offset) { i, p in
                     RoundedRectangle(cornerRadius: min(1.5, w * 0.3))
-                        .fill(mark.opacity(i == pts.count - 1 ? 1 : 0.55))
+                        .fill(mark.opacity(i == pts.count - 1 ? 1 : (scheme == .dark ? 0.62 : 0.5)))
                         .frame(width: max(1, w * 0.62), height: max(1, geo.size.height - p.y))
                         .position(x: p.x, y: (geo.size.height + p.y) / 2)
                 }

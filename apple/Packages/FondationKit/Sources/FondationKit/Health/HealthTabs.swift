@@ -131,6 +131,7 @@ struct HealthAccountsTab: View {
                             Image(systemName: m.symbol).font(.system(.footnote, weight: .semibold)).foregroundStyle(m.hue.ink(scheme))
                                 .frame(width: 22).accessibilityHidden(true)
                             Text(m.title).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+                            Spacer(minLength: 8)
                         }
                     }
                     .tint(DataHue.accent.mark(scheme))
@@ -144,18 +145,17 @@ struct HealthAccountsTab: View {
                     Text("No reads yet.").font(.system(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
-                ForEach(model.snapshot.reads.prefix(40)) { r in
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(readTitle(r)).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
-                            Text(Date(timeIntervalSince1970: Double(r.atMs) / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute())
-                                 + (r.allowed ? "" : " · refused"))
-                                .font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
-                        }
-                        Spacer()
+                let reads = Array(model.snapshot.reads.prefix(40))
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(reads.enumerated()), id: \.element.id) { i, r in
+                        let at = Date(timeIntervalSince1970: Double(r.atMs) / 1000)
+                        TimelineRow(time: at.formatted(.dateTime.hour().minute()), title: readTitle(r),
+                                    detail: at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + (r.allowed ? "" : ", refused"),
+                                    hue: r.allowed ? .accent : .red, symbol: r.allowed ? "checkmark" : "xmark",
+                                    isFirst: i == 0, isLast: i == reads.count - 1)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
                 }
+                .padding(.horizontal, 16).padding(.vertical, 8)
             }
             HealthCard(title: "Privacy", symbol: "hand.raised.fill", hue: .mint) {
                 VStack(alignment: .leading, spacing: 12) {

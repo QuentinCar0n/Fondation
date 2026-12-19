@@ -1,8 +1,10 @@
 import FondationKit
 import SwiftUI
 
-/// Today tab of a bot (docs/bots/SPEC.md 13.7): what needs the user (cards with their buttons),
-/// what the bot did today on its own, and what comes next. The feed is `GET /api/bots/{id}/today`,
+/// Today tab of a bot (docs/bots/SPEC.md 13.7), in the data visual language
+/// (docs/design/2026-12-19-data-visual-language.md): the day at a glance (ring, needs you, now, next run,
+/// spend or queue), highlights and a timeline of what the bot did (it opens the conversation), then
+/// what needs the user (cards with their buttons) and what comes next. The feed is `GET /api/bots/{id}/today`,
 /// kept in `BotProactiveStore` and refreshed while the tab is open.
 struct BotTodayTab: View {
     @Bindable var store: FondationStoreViewModel
@@ -16,6 +18,7 @@ struct BotTodayTab: View {
     @State private var loaded = false
     @State private var enabling = false
     @State private var actionError: String?
+    @State private var cost: BotDayCost?
 
     private var feed: BotTodayFeed? { proactive.feed(bot.id) }
 
@@ -23,9 +26,9 @@ struct BotTodayTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if let feed {
+                    glanceSection(feed)
                     if !feed.proactive.enabled { offCard }
                     needsYouSection(feed)
-                    doneSection(feed)
                     comingUpSection(feed)
                 } else if loaded {
                     TodayEmpty(symbol: "wifi.slash", title: "Today is not available",
@@ -41,9 +44,9 @@ struct BotTodayTab: View {
                     Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
                 }
             }
-            .padding(.horizontal, compact ? 20 : 24).padding(.top, 20).padding(.bottom, 32)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, compact ? 20 : DataMetrics.pageMargin).padding(.top, 24).padding(.bottom, 32)
+            .frame(maxWidth: DataMetrics.maxContentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: proactive.needsYou(bot.id))
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: feed?.done)
         }
@@ -52,19 +55,60 @@ struct BotTodayTab: View {
             actionError = nil
             while !Task.isCancelled {
                 await proactive.refresh(bot.id, store: store)
+                if bot.engine.isNative { cost = try? await store.botCost(botId: bot.id) }
                 loaded = true
                 try? await Task.sleep(for: .seconds(20))
             }
         }
+        .background(DataSurface.page(scheme))
         // A turn ended: what it did shows at once.
         .onChange(of: bot.status) { _, _ in Task { await proactive.refresh(bot.id, store: store) } }
+    }
+
+    // MARK: Glance
+
+    /// "3 things need you" or "All clear", then the day at a glance next to the timeline (stacked in
+    /// the narrow inspector), then the highlights.
+    private func glanceSection(_ feed: BotTodayFeed) -> some View {
+        let items = proactive.needsYou(bot.id)
+        return TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let digest = BotDayDigest(feed: feed, needsYou: items, status: bot.status, cost: cost,
+                                      waitingElsewhere: MacBotStatus.homeCards(bot, store: store))
+            VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
+                if digest.waitingCount == 0 {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("All clear").font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
+                        Text(feed.proactive.enabled ? "\(bot.name) is keeping watch, \(BotProactiveText.nextCheck(feed, now: ctx.date))"
+                                                    : "\(bot.name) is keeping watch")
+                            .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    BotNeedsYouBanner(count: digest.waitingCount, sentence: digest.highlightItems(botName: bot.name, now: ctx.date)
+                        .first { $0.kind == .waiting }?.sentence)
+                }
+                let glance = BotGlanceCard(digest: digest, showsSpend: bot.engine.isNative, queued: bot.pending ?? 0,
+                                           updatedAt: feed.generatedAt > 0 ? feed.generatedAt : nil)
+                let timeline = BotDayTimelineCard(digest: digest, now: ctx.date, action: openConversation)
+                if compact {
+                    glance
+                    timeline
+                } else {
+                    HStack(alignment: .top, spacing: DataMetrics.gridSpacing) {
+                        glance.frame(maxWidth: .infinity)
+                        timeline.frame(maxWidth: .infinity)
+                    }
+                }
+                BotHighlights(digest: digest, botName: bot.name, columns: compact ? 1 : 3, now: ctx.date)
+            }
+        }
     }
 
     // MARK: Off
 
     private var offCard: some View {
         HStack(alignment: .top, spacing: 14) {
-            TodayTile(symbol: BotProactiveStyle.sparkle, tint: BotProactiveStyle.pink, size: 36)
+            TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Let \(bot.name) speak first").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.fg(scheme))
                 Text("A proactive bot checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you. Everything else stays a quiet check.")
@@ -102,8 +146,24 @@ struct BotTodayTab: View {
     private func needsYouSection(_ feed: BotTodayFeed) -> some View {
         let items = proactive.needsYou(bot.id)
         VStack(alignment: .leading, spacing: 8) {
-            TodayHeader(title: "Needs you", count: items.count)
-            if items.isEmpty {
+            let inChat = MacBotStatus.homeCards(bot, store: store) - items.count
+            TodayHeader(title: "Needs you", count: max(items.count, items.count + inChat))
+            if inChat > 0 {
+                // Cards the feed does not list (a provider's own approval requests): answered in the conversation.
+                HStack(spacing: 12) {
+                    TodayTile(symbol: "hand.raised.fill", tint: BotStyle.amber)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(inChat == 1 ? "An action waits in the conversation" : "\(inChat) actions wait in the conversation")
+                            .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
+                        Text("\(bot.name) waits for your OK.").font(.system(size: 12.5)).foregroundStyle(DataSurface.secondary(scheme))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    TodayButton("Open", primary: items.isEmpty) { openConversation() }
+                }
+                .padding(14)
+                .todayCard(scheme)
+            }
+            if items.isEmpty && inChat <= 0 {
                 TodayEmptyRow(symbol: "checkmark.circle", text: "Nothing waits for you.")
             } else {
                 ForEach(items) { item in
@@ -115,45 +175,6 @@ struct BotTodayTab: View {
                 }
             }
         }
-    }
-
-    // MARK: Done today
-
-    @ViewBuilder
-    private func doneSection(_ feed: BotTodayFeed) -> some View {
-        let items = feed.done
-        VStack(alignment: .leading, spacing: 8) {
-            TodayHeader(title: "Done today", count: items.count + (feed.quietChecks.count > 0 ? 1 : 0))
-            if items.isEmpty && feed.quietChecks.count == 0 {
-                TodayEmptyRow(symbol: "sun.min", text: feed.proactive.enabled
-                              ? "Nothing yet. The first check comes \(BotProactiveText.nextCheck(feed).replacingOccurrences(of: "next check ", with: ""))."
-                              : "Nothing yet today.")
-            }
-            ForEach(items) { item in
-                Button(action: openConversation) { DoneRow(item: item) }
-                    .buttonStyle(TodayPressStyle())
-                    .help("Open the conversation")
-            }
-            if feed.quietChecks.count > 0 { quietRow(feed.quietChecks) }
-        }
-    }
-
-    private func quietRow(_ q: BotTodayFeed.QuietChecks) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            TodayTile(symbol: "checkmark", tint: T3.textMuted(scheme))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(BotProactiveText.quietChecks(q.count)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme))
-                Text("Nothing worth bothering you").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-            }
-            Spacer(minLength: 8)
-            if let since = q.since {
-                Text("since \(BotProactiveText.clock(since))").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textDim(scheme))
-            }
-        }
-        .padding(14)
-        .todayCard(scheme)
-        .opacity(0.62)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Coming up
@@ -173,7 +194,7 @@ struct BotTodayTab: View {
             TodayHeader(title: "Coming up", count: nil)
             // Four tiles in a row; 2 x 2 in the page's narrow inspector.
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: compact ? 2 : 4), spacing: 8) {
-                StatTile(label: "Next check", value: feed.proactive.enabled ? (u.nextCheckAt.map(BotProactiveText.clock) ?? "—") : "Off",
+                StatTile(label: "Next check", value: feed.proactive.enabled ? (u.nextCheckAt.map(BotProactiveText.clock) ?? "None") : "Off",
                          symbol: "clock")
                 StatTile(label: briefing.0, value: briefing.1, symbol: "sun.horizon")
                 StatTile(label: "Follow-ups", value: BotProactiveText.followUps(u.loops), symbol: "arrow.uturn.backward")
@@ -325,53 +346,6 @@ private struct NeedsYouCard: View {
     }
 }
 
-/// One "Done today" row: a briefing, a message the bot sent first, or a finished turn.
-private struct DoneRow: View {
-    let item: BotDoneItem
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let tile = BotProactiveStyle.tile(item)
-        HStack(alignment: .top, spacing: 12) {
-            TodayTile(symbol: tile.symbol, tint: tile.tint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.kind == "proactive" ? "“\(item.title)”" : item.title)
-                    .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme))
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                if let sub = subtitle {
-                    Text(sub).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-                        .lineLimit(2).multilineTextAlignment(.leading)
-                }
-            }
-            Spacer(minLength: 8)
-            Text(BotProactiveText.clock(item.at)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textDim(scheme))
-        }
-        .padding(14)
-        .todayCard(scheme)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    private var subtitle: String? {
-        switch item.kind {
-        case "briefing":
-            return item.text.map(Self.oneLine)
-        case "proactive":
-            var s = "Proactive"
-            if let via = item.deliveredVia, via != .app { s += " · sent on \(via.label)" }
-            return s
-        default:
-            var s = "Turn"
-            if let src = item.source, !src.isEmpty { s += " · from \(src.capitalized)" }
-            return s
-        }
-    }
-
-    static func oneLine(_ s: String) -> String {
-        s.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "✦ ", with: "")
-    }
-}
-
 // MARK: - Pieces
 
 struct TodayHeader: View {
@@ -381,9 +355,9 @@ struct TodayHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+            Text(title).font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
             if let count, count > 0 {
-                Text("\(count)").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                Text("\(count)").font(DataType.smallNumber).foregroundStyle(DataSurface.secondary(scheme))
                     .contentTransition(.numericText())
             }
         }
@@ -501,12 +475,13 @@ struct TodayButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: primary ? .semibold : .medium))
-            .foregroundStyle(primary ? (scheme == .dark ? Color.black : Color.white) : T3.fg(scheme))
+            .foregroundStyle(primary ? (scheme == .dark ? Color.black : Color.white) : DataSurface.primary(scheme))
             .padding(.horizontal, 12)
             .frame(height: 26)
             .background(
                 Capsule()
-                    .fill(primary ? (scheme == .dark ? Color.white : Color.black) : T3.fg(scheme).opacity(scheme == .dark ? 0.09 : 0.06))
+                    // The main action carries the user's accent (Indigo by default), the others a quiet fill.
+                    .fill(primary ? DataHue.accent.mark(scheme) : DataSurface.primary(scheme).opacity(scheme == .dark ? 0.09 : 0.06))
             )
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -515,29 +490,18 @@ struct TodayButtonStyle: ButtonStyle {
     }
 }
 
-/// Whole-row press feedback for the tappable "Done today" rows.
-private struct TodayPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.99 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.2, dampingFraction: 0.8), value: configuration.isPressed)
-    }
-}
-
 private struct TodayCardModifier: ViewModifier {
     let scheme: ColorScheme
     let tint: Color?
 
     func body(content: Content) -> some View {
+        // Solid data card (DataVisuals): fill, 0.5 pt hairline; a tint adds a faint wash on top.
         content
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(tint.map { $0.opacity(scheme == .dark ? 0.08 : 0.05) } ?? T3.fg(scheme).opacity(scheme == .dark ? 0.035 : 0.02))
-            )
+            .dataCardSurface(scheme)
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(tint.map { $0.opacity(0.28) } ?? T3.border(scheme).opacity(scheme == .dark ? 0.7 : 0.9), lineWidth: 1)
+                RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)
+                    .fill(tint.map { $0.opacity(scheme == .dark ? 0.08 : 0.05) } ?? .clear)
+                    .allowsHitTesting(false)
             )
     }
 }

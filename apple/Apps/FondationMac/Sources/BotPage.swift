@@ -30,6 +30,12 @@ enum MacBotStatus {
         return BotProactiveStore.shared.needsYouCount(bot.id) > 0
     }
 
+    /// Cards waiting in the bot's home thread (its pending approvals, open cards of the shown thread).
+    static func homeCards(_ bot: Bot, store: FondationStoreViewModel) -> Int {
+        let home = store.shell?.activeThreads.first { $0.id == bot.homeThreadId }
+        return max(BotApprovalQueue.openCards(bot, page: store.currentPage).count, BotSidebarItem.make(bot: bot, homeThread: home).unread)
+    }
+
     static func word(_ bot: Bot, store: FondationStoreViewModel) -> BotStatusWord {
         BotStatusWord.of(bot, waiting: waiting(bot, store: store), allStopped: store.botsStopped)
     }

@@ -28,10 +28,13 @@ struct BotJournalTab: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                if !entries.isEmpty {
+                    BotJournalSummaryCard(summary: BotJournalSummary(entries), filtered: turnFilter != nil).padding(.bottom, 20)
+                }
                 if !queue.isEmpty { queueSection.padding(.bottom, 20) }
                 HStack(spacing: 10) {
-                    Text("Actions").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                    Text("Actions").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                     Spacer()
                     turnMenu
                 }
@@ -39,11 +42,16 @@ struct BotJournalTab: View {
                 if entries.isEmpty {
                     emptyState
                 } else {
-                    ForEach(entries) { e in
-                        BotJournalRow(entry: e, thumbURL: e.hasThumb ? store.botThumbURL(e.id) : nil,
-                                      running: e.inboxId == activeInboxId)
-                        Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                    // The actions on one solid card, hairlines between rows (data visual language).
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
+                            if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5) }
+                            BotJournalRow(entry: e, thumbURL: e.hasThumb ? store.botThumbURL(e.id) : nil,
+                                          running: e.inboxId == activeInboxId)
+                        }
                     }
+                    .padding(.horizontal, 14)
+                    .dataCardSurface(scheme)
                     if hasMore {
                         Button { Task { await loadPage(reset: false) } } label: {
                             HStack(spacing: 6) {
@@ -59,10 +67,11 @@ struct BotJournalTab: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(24)
             .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
+        .background(DataSurface.page(scheme))
         .scrollIndicators(.automatic)
         .task(id: bot.id) {
             await loadDetail()
@@ -84,7 +93,7 @@ struct BotJournalTab: View {
     private var queueSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text("Queue").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                 Text("\(queue.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
             }
             .padding(.bottom, 8)

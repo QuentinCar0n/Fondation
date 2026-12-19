@@ -66,3 +66,18 @@ clears the last card; VoiceOver reads the rings as one element ("Steps, 129 perc
 
 Not done on device this round: Records and Accounts (the back navigation missed between captures);
 both were checked as stills in rounds 1 and 2.
+
+## Round 4 (Mac app renderer, 2026-12-19)
+
+Captures: `round-4-mac/` (the Mac app's own `FONDATION_RENDER_HEALTH` pass: Home, empty Home, opt-in,
+Accounts, Steps, Sleep, Resting heart rate and Weight details, the sidebar row, light and dark) and
+`round-4-mac/after/` (Accounts after the fix). Pages sit on the layered page / card backgrounds
+(#141415 / #1C1C1E in dark) and follow the user's accent.
+
+| Area | Gap | Fix |
+|---|---|---|
+| Density | Mac Accounts: the agent read timeline rows drifted about 80 pt apart; the rail line stretched each row to the card's spare height. | Timeline rows keep their own height. |
+
+Checked, no gap: Home (two-column highlights, metric grid by category, Today goals in a row), the
+empty state with its two-step explainer, the opt-in page, the sleep month chart with the goal label in
+the gutter, the stage breakdown.

@@ -1250,6 +1250,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fondation-ext-api"
+version = "0.1.0"
+dependencies = [
+ "fondation-orchestrator",
+ "fondation-protocol",
+ "fondation-providers",
+ "parking_lot 0.12.5",
+]
+
+[[package]]
 name = "fondation-git"
 version = "0.1.0"
 dependencies = [

@@ -1382,7 +1382,7 @@ mod tests {
         let mut events = 0usize;
         while let Some(ev) = rx.recv().await {
             events += 1;
-            if events % 100 == 0 {
+            if events.is_multiple_of(100) {
                 tokio::time::sleep(std::time::Duration::from_millis(1)).await;
             }
             if let ProviderEvent::ItemUpserted(item) = ev

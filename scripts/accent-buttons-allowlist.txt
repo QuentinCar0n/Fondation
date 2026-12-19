@@ -9,6 +9,4 @@ apple/Apps/FondationMobile/Sources/MobileWhatsNewSheet.swift 2 # fixed indigo, l
 apple/Apps/FondationMac/Sources/MacWhatsNew.swift 1 # fixed indigo, label MacWhatsNewTone.onIndigo (ink in dark)
 apple/Apps/FondationMobile/Widgets/FondationTurnLiveActivity.swift 1 # widget (no FondationKit): amber fill, label FStatus.onNeedsYouColor
 # Owned by other work in progress: switch to fAccentProminentButton(), then drop the line.
-apple/Apps/FondationMac/Sources/BotScreenTab.swift 2 # Bots wave 2
-apple/Apps/FondationMobile/Sources/MobileBotChannels.swift 1 # Bots wave 2
 apple/Apps/FondationMobile/Sources/MobilePairingIntro.swift 1 # pairing intro, edited by another agent

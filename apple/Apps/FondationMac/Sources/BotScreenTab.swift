@@ -57,7 +57,7 @@ struct BotScreenTab: View {
         switch bot.status {
         case .paused:
             Button { run { await store.resumeBot(bot.id) } } label: { Label("Resume", systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent)
+                .fAccentProminentButton(glass: false)
                 .disabled(busy || store.botsStopped)
         case .idle, .working, .waitingApproval:
             Button { run { await store.pauseBot(bot.id) } } label: { Label("Take control", systemImage: "hand.raised") }
@@ -66,7 +66,7 @@ struct BotScreenTab: View {
                 .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
         case .blocked:
             Button { run { await store.resumeBot(bot.id) } } label: { Label("Try again", systemImage: "arrow.clockwise") }
-                .buttonStyle(.borderedProminent)
+                .fAccentProminentButton(glass: false)
                 .disabled(busy || store.botsStopped)
                 .help("Once the permission is granted in System Settings, let the bot work again")
         default:

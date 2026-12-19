@@ -184,7 +184,7 @@ struct MobileBotChannels: View {
                     Spacer(minLength: 8)
                     if let uid = sender.userId {
                         Button("Allow") { Task { await allow(uid) } }
-                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .fAccentProminentButton(glass: false).controlSize(.small)
                             .disabled(busy.contains(Self.telegram))
                             .accessibilityLabel("Allow \(sender.name)")
                     }

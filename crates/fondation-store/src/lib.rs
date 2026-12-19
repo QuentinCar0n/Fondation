@@ -1,5 +1,6 @@
 mod bot_team;
 pub mod bots;
+pub mod ext_schema;
 pub mod migrations;
 pub mod queue_ops;
 mod read_pool;

@@ -41,6 +41,22 @@ type observability struct {
 	apnsSum    float64
 
 	readyFailures atomic.Int64
+
+	// Crash reports (diagnostics.go): reports received and newly stored, requests rejected
+	// by reason (diagReasons), reports purged after the retention period.
+	diagReceived atomic.Int64
+	diagStored   atomic.Int64
+	diagRejected [8]atomic.Int64
+	diagPurged   atomic.Int64
+}
+
+// diagnosticsRejected counts one refused POST /diagnostics under its reason.
+func (o *observability) diagnosticsRejected(reason string) {
+	for i, r := range diagReasons {
+		if r == reason {
+			o.diagRejected[i].Add(1)
+		}
+	}
 }
 
 func newObservability() *observability {
@@ -154,6 +170,16 @@ func (s *Server) writeMetrics(w io.Writer) {
 		configured = 1
 	}
 	metric("fondation_account_push_configured", "gauge", "1 when the APNs key is configured.", configured)
+
+	// Crash reports.
+	metric("fondation_account_diagnostics_reports_received_total", "counter", "Crash and hang reports accepted by POST /diagnostics.", float64(s.obs.diagReceived.Load()))
+	metric("fondation_account_diagnostics_reports_stored_total", "counter", "Accepted reports that were new (a resent report is stored once).", float64(s.obs.diagStored.Load()))
+	name = "fondation_account_diagnostics_rejected_total"
+	fmt.Fprintf(w, "# HELP %s POST /diagnostics requests refused, by reason.\n# TYPE %s counter\n", name, name)
+	for i, reason := range diagReasons {
+		fmt.Fprintf(w, "%s{reason=%q} %d\n", name, reason, s.obs.diagRejected[i].Load())
+	}
+	metric("fondation_account_diagnostics_reports_purged_total", "counter", "Reports deleted after the 30-day retention.", float64(s.obs.diagPurged.Load()))
 
 	// HTTP: requests by route and status (errors are status 5xx), latency, in flight.
 	s.obs.http.WriteText(w, metricsPrefix)

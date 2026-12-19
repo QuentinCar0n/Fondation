@@ -37,6 +37,7 @@ type Server struct {
 	webauthn *webauthn.WebAuthn
 	relay    *relay.Hub
 	connect  *connectState
+	diag     *diagnosticsState
 	http     *http.Client
 	now      func() time.Time
 	obs      *observability
@@ -75,6 +76,7 @@ func New(cfg config.Config, db *pgxpool.Pool, log zerolog.Logger, sender mail.Se
 	}
 	s.relay = relay.NewHub(relayAuth{s}, log)
 	s.initConnect()
+	s.initDiagnostics()
 	return s, nil
 }
 
@@ -96,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /favicon.svg", serveStatic("image/svg+xml", faviconSVG))
 	mux.HandleFunc("GET /apple-touch-icon.png", serveStatic("image/png", appleTouchIcon))
 	mux.HandleFunc("GET /v1/updates/{channel}/{file}", s.updates)
+	mux.HandleFunc("POST /diagnostics", s.receiveDiagnostics) // crash reports, see diagnostics.go
 
 	mux.HandleFunc("POST /v1/auth/email/start", s.limited(s.emailStart))
 	mux.HandleFunc("POST /v1/auth/email/verify", s.limited(s.emailVerify))

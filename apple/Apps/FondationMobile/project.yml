@@ -57,6 +57,10 @@ targets:
         INFOPLIST_FILE: InfoExtra.plist
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Enregistrer une image d'une réponse dans Photos."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Afficher vos photos récentes pour les joindre à un message."
+        # "Share crash reports" endpoint (Info.plist FondationDiagnosticsUploadURL, Debug and
+        # Release): POST /diagnostics on the account service, AccountStore.builtInServiceURL.
+        # See docs/release/crash-reports.md.
+        FONDATION_DIAGNOSTICS_UPLOAD_URL: "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/diagnostics"
         # Version: single source is the VERSION file at the repository root
         # (scripts/release/bump-version.sh rewrites these two lines).
         MARKETING_VERSION: "0.1.0"

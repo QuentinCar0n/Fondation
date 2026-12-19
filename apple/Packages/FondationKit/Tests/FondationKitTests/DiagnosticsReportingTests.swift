@@ -160,6 +160,36 @@ import Testing
         await up.setFail(false)
         #expect(await DiagnosticsSharing.uploadPending(using: up, crashes: [], events: events, sentFile: sent) == 1)
     }
+
+    struct Refusing: DiagnosticsUploader {
+        let code: Int
+        func upload(_ body: Data) async throws { throw HTTPDiagnosticsUploader.UploadError.status(code) }
+    }
+
+    @Test func aPermanentRefusalDropsTheBatchButRateLimitOr404KeepsIt() async {
+        let sent = FileManager.default.temporaryDirectory.appendingPathComponent("sent-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: sent) }
+        let events = [DiagnosticEventRecord(id: "e1", kind: .hang, timestamp: .now, appVersion: "1", build: "1",
+                                            summary: "Hang", frames: [], detail: "{}")]
+        #expect(await DiagnosticsSharing.uploadPending(using: Refusing(code: 429), crashes: [], events: events, sentFile: sent) == 0)
+        #expect(await DiagnosticsSharing.uploadPending(using: Refusing(code: 404), crashes: [], events: events, sentFile: sent) == 0)
+        #expect(!DiagnosticsSharing.loadSent(sent).contains("e1"))
+        #expect(await DiagnosticsSharing.uploadPending(using: Refusing(code: 413), crashes: [], events: events, sentFile: sent) == 0)
+        #expect(DiagnosticsSharing.loadSent(sent).contains("e1"))
+    }
+
+    @Test func reportsStayWithinTheServerLimits() {
+        let huge = String(repeating: "é", count: 100_000)
+        let r = CrashDiagnosticRecord(id: "c", timestamp: .now, appVersion: "1", build: "1", reason: huge,
+                                      frames: Array(repeating: huge, count: 50), detail: huge, source: "ips")
+        let rep = DiagnosticsUploadPayload.Report(crash: r)
+        #expect(rep.detail.utf8.count <= DiagnosticsUploadPayload.Report.maxDetailBytes)
+        #expect(rep.summary.utf8.count <= DiagnosticsUploadPayload.Report.maxSummaryBytes)
+        #expect(rep.frames.count == DiagnosticsUploadPayload.Report.maxFrames)
+        #expect(rep.frames.allSatisfy { $0.utf8.count <= DiagnosticsUploadPayload.Report.maxFrameBytes })
+        #expect(rep.detail.hasSuffix("...[cut]"))
+        #expect(DiagnosticsUploadPayload.Report.cut("short", to: 64) == "short")
+    }
 }
 
 @Suite struct DiagnosticsExportTests {

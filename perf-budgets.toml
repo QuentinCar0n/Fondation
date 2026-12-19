@@ -6,6 +6,10 @@
 # Measured 2026-12-17 on an Apple Silicon Mac, release build, 3 passes (max kept):
 #   boot 64 ms, state load 9 ms, idle RSS 53.5 MiB, idle CPU 0.02 %, binary 26.7 MiB.
 # Budget = max + 20 %. Timings also get x2 for the slower, shared CI runner.
+#
+# Measured 2026-12-19 after the extension host and the bundled Jumpspace extension (phase 5,
+# one pass): boot 31 ms, state load 2.1 ms, idle RSS 46.4 MiB, idle CPU 0.01 %, binary
+# 28.4 MiB. No budget changed.
 
 [budgets]
 # Throwaway data directory to a running runtime (store open, migrations, search index).

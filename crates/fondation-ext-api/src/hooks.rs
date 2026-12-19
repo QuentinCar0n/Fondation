@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use fondation_orchestrator::OrchestratorState;
-use fondation_protocol::{DomainEvent, OrchestrationCommand, OutboxEffect};
+use fondation_protocol::{
+    CommandEnvelope, CommandReceipt, DomainEvent, OrchestrationCommand, OutboxEffect,
+};
 use fondation_providers::SessionMcp;
 
 /// What a turn hook knows about the turn about to start.
@@ -52,9 +54,24 @@ pub enum Intercept {
     Handled,
 }
 
-/// Sees a user message before the core starts a turn for it.
+/// Sees a user message, or a whole command, before the core decides it.
 pub trait MessageInterceptor: Send + Sync {
-    fn intercept(&self, thread_id: &str, text: &str) -> Intercept;
+    /// A user message about to start a turn.
+    fn intercept(&self, _thread_id: &str, _text: &str) -> Intercept {
+        Intercept::Pass
+    }
+
+    /// A whole command, before the dispatch lock. `Some(Ok(receipt))`: the extension handled
+    /// it (for example a message into a bot's inbox) and the core decides nothing;
+    /// `Some(Err(reason))`: refused with the wire string clients know; `None`: the core goes
+    /// on. `internal` is true for commands an extension's own runtime dispatches.
+    fn intercept_command(
+        &self,
+        _envelope: &CommandEnvelope,
+        _internal: bool,
+    ) -> Option<Result<CommandReceipt, String>> {
+        None
+    }
 }
 
 /// What a [`TurnDecorator`] gives one turn.
@@ -222,6 +239,24 @@ impl Hooks {
             }
         }
         Intercept::Pass
+    }
+
+    /// The interceptors, in registration order, for a caller that runs them without holding
+    /// the hooks lock (an interceptor may dispatch a command itself).
+    pub fn interceptors(&self) -> Vec<Arc<dyn MessageInterceptor>> {
+        self.interceptors.clone()
+    }
+
+    /// The first interceptor that answers a command wins (see
+    /// [`MessageInterceptor::intercept_command`]).
+    pub fn intercept_command(
+        &self,
+        envelope: &CommandEnvelope,
+        internal: bool,
+    ) -> Option<Result<CommandReceipt, String>> {
+        self.interceptors
+            .iter()
+            .find_map(|i| i.intercept_command(envelope, internal))
     }
 
     /// `id` starts with a project prefix an extension reserved.

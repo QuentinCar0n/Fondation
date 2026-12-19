@@ -491,7 +491,7 @@ fn report_thread(cmd: &OrchestrationCommand) -> Option<&str> {
 /// and automation runs (`automations_glue`) all use it.
 ///
 /// Held in-process through IOKit, not by a `caffeinate` child: that child, spawned while another
-/// thread ran `Command::output` (`git` in `thread_branch::fill_initial_branch`), inherited both
+/// thread ran `Command::output` (`git` in `fondation_runtime::thread::branch::fill_initial_branch`), inherited both
 /// ends of the output pipe and kept it open for the whole turn, so the read blocked the
 /// dispatch until the turn ended (found by `fondationd bench`, 2026-12-17).
 pub struct KeepAwake(#[allow(dead_code)] Option<power::Assertion>);

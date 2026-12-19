@@ -8,6 +8,7 @@
 
 mod command_ring;
 pub mod core;
+pub mod dispatch;
 pub mod ext_host;
 pub mod server;
 pub mod sys;
@@ -17,6 +18,7 @@ pub use core::{
     CommandOutputHub, CoreRuntime, DAEMON_VERSION, LocationIndex, ONE_TIME_SCHEDULES_CAPABILITY,
     TRIAGE_CAPABILITY, ThreadLocation, environment_capabilities,
 };
+pub use dispatch::{DispatchExecutor, DispatchNotes};
 pub use ext_host::{
     CallError, Caller, ConnectInfo, ExtensionApprovals, ExtensionEntry, ExtensionRegistry,
     HostServicesExt, PendingApproval, Policy, ProcessError, ProcessExtension, RegistryError,

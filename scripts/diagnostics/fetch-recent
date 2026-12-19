@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Prints the crash and hang reports the apps sent to the account service (POST /diagnostics).
+#   scripts/diagnostics/fetch-recent [--days N] [--limit N] [--kind KIND] [--full] [--json]
+# --days     reports received in the last N days (default 7; the service keeps 30)
+# --limit    at most N reports, newest first (default 50)
+# --kind     crash, hang, cpuException, diskWriteException or dailyMetrics
+# --full     also print each report's detail (sanitized MetricKit JSON or .ips text), one
+#            report per block
+# --json     one JSON object per line instead of the table
+#
+# Database: DIAGNOSTICS_DATABASE_URL when set (a local copy: the docker-compose database is
+# postgres://fondation:local-dev-only@127.0.0.1:55432/account?sslmode=disable), otherwise the
+# Key Vault secret database-url read with `az` (signed in, vault fondacct-kv-6sjx2f). The Azure
+# Postgres firewall only admits Azure services: open it for your address first, and close it
+# after (commands in docs/release/crash-reports.md). Read only: this script never writes.
+set -euo pipefail
+
+DAYS=7
+LIMIT=50
+KIND=""
+FULL=0
+JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --days) DAYS="$2"; shift 2 ;;
+    --limit) LIMIT="$2"; shift 2 ;;
+    --kind) KIND="$2"; shift 2 ;;
+    --full) FULL=1; shift ;;
+    --json) JSON=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+case "$DAYS$LIMIT" in *[!0-9]*) echo "--days and --limit take a number" >&2; exit 2 ;; esac
+case "$KIND" in ""|crash|hang|cpuException|diskWriteException|dailyMetrics) ;; *) echo "unknown kind: $KIND" >&2; exit 2 ;; esac
+
+command -v psql >/dev/null || { echo "psql is missing (brew install libpq)" >&2; exit 1; }
+URL="${DIAGNOSTICS_DATABASE_URL:-}"
+if [ -z "$URL" ]; then
+  command -v az >/dev/null || { echo "set DIAGNOSTICS_DATABASE_URL, or install and sign in to az" >&2; exit 1; }
+  URL="$(az keyvault secret show --vault-name fondacct-kv-6sjx2f -n database-url --query value -o tsv)"
+fi
+
+if [ "$JSON" = 1 ]; then
+  SELECT="SELECT json_build_object('received_at', received_at, 'platform', platform, 'app_version', app_version,
+            'os_version', os_version, 'report', CASE WHEN :full = 1 THEN body ELSE body - 'detail' END)"
+else
+  SELECT="SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS received_utc, platform,
+            app_version, os_version, body->>'kind' AS kind, body->>'build' AS build,
+            left(body->>'summary', 80) AS summary, array_to_string(ARRAY(SELECT jsonb_array_elements_text(body->'frames') LIMIT 3), ' | ') AS top_frames
+            $( [ "$FULL" = 1 ] && echo ", body->>'detail' AS detail" || true )"
+fi
+
+# Values go through psql variables, never into the SQL text.
+PGCONNECT_TIMEOUT=10 psql "$URL" -X -q -v ON_ERROR_STOP=1 -v days="$DAYS" -v lim="$LIMIT" -v kind="$KIND" -v full="$FULL" \
+  $( [ "$JSON" = 1 ] && echo "-A -t" ) $( [ "$JSON$FULL" = 01 ] && echo "-x" ) <<SQL
+SET default_transaction_read_only = on;
+$SELECT
+FROM diagnostic_reports
+WHERE received_at > now() - make_interval(days => :days)
+  AND (:'kind' = '' OR body->>'kind' = :'kind')
+ORDER BY received_at DESC
+LIMIT :lim;
+SQL

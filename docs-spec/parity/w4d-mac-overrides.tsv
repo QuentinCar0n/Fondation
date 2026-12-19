@@ -1,0 +1,57 @@
+id	statut	preuve	note
+t3:c88c197f21703ff3	prouvé	code:apple/Apps/FondationMac/Sources/Palette.swift:77	entrée de palette pour la requête tapée, ouvre le moteur de recherche par défaut du Mac (x-web-search://)
+t3:c1e21a2592faaa88	prouvé	code:apple/Apps/FondationMac/Sources/Palette.swift:427	invite vide de la recherche dans le projet
+t3:b22081731a91c44d	prouvé	code:apple/Apps/FondationMac/Sources/Palette.swift:495	recherche plafonnée à 200 correspondances par le démon
+t3:aecd9dc9516169d2	prouvé	code:apple/Apps/FondationMac/Sources/Palette.swift:357	nom accessible du sélecteur de fichiers (⌘P)
+t3:d31763024acacb68	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:200	thread link_origin delegate-remote ; le démon ne nomme pas la machine d'origine : « another machine »
+t3:a351ebbdcf1a3f7a	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:365	écran Thread unavailable
+t3:eb1ec0903b8ed338	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:452	dialogue Move thread to another machine
+t3:d50466100b38d76a	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:456	même dialogue, état sans machine liée
+t3:ed5a32eddd489a9d	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:466	lien appairé (status paired) pas encore relié
+t3:b0a2aea74890dbd9	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:466	lien hors ligne
+t3:f042fc0f38af7e57	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:678	Update everything : mise à jour de l'app via Sparkle (AppUpdater)
+t3:f938bb483eb3d189	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:685	Update everything : le serveur redémarre en dernier
+t3:aca4c889e5db3cb9	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:693	threads en cours au moment du redémarrage
+t3:b3ca03ce18aecae6	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:742	compte à rebours annulable avant redémarrage (DaemonSupervisor.restartOwnedDaemon)
+t3:a7be9c004ebea0fa	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:745	serveur pas revenu 2 min après le redémarrage
+t3:e57d9acafee56822	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:698	copie DaemonSupervisor.relaunchCommand (DaemonLauncher.swift)
+t3:e0f68c2e11d6a0a1	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:749	redémarrage du serveur local
+t3:c8b5aa11f271a13f	prouvé	code:apple/Apps/FondationMac/Sources/Toasts.swift:268	SlowRequestWatch : requête /api/health ou /api/shell sans réponse en 10 s
+t3:b08f0a4eb88f4f02	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:877	onboarding : dossiers refusés par /api/sources/import (skipped)
+t3:b56e9401514cd4dd	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:883	onboarding : échec de l'import au Start
+t3:a8ee96b0bd7d584c	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:651	onboarding : pendant Start
+t3:e15b25bd53fb80a4	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:663	
+t3:e0d076c5eb27f9e9	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:356	Open terminal de l'installation d'un agent
+t3:c5425ea5ecdf5fcf	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:1241	connexion d'agent par code d'appareil (Codex)
+t3:f1163af4ee00a757	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:1262	le flux suit la sortie de la commande de connexion
+t3:d06020f3ae92e53d	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:1266	connexion par code collé (Claude)
+t3:dda722035074c27b	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:272	étapes Install / Sign in d'un agent
+t3:cf0f6af764c149e2	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:715	commande fondationd au lieu de t3
+t3:a561dea696a57dbd	diff-voulue	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:787	Fondation app for iPhone and iPad : pas d'app Android
+t3:b089e0792d542bed	diff-voulue	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:798	Fondation ne collecte aucune donnée d'usage : pied de page sans opt-out
+t3:b33f35083757b42c	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeView.swift:798	lien privacy policy du pied de page
+t3:d932b7ebd3eaf0d5	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:40	étape Fondation Connect de l'onboarding (WelcomeConnectSection, WelcomeView)
+t3:a8a2b3f10923f3d5	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:43	service de compte injoignable (GET v1/auth/providers)
+t3:d555ef79e7e50037	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:46	relance la vérification
+t3:b625d6ba3be34a56	prouvé	code:apple/Apps/FondationMac/Sources/WelcomeConnectSection.swift:60	connexion par code e-mail dans l'onboarding, puis app iPhone
+t3:a25aa3b0fd78e5ae	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:250	libellé composé, non vu par le script
+t3:f3eaa973466fdb02	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:171	libellé composé, non vu par le script
+t3:dc6557ee6c13281b	prouvé	code:apple/Apps/FondationMac/Sources/UseInAnotherAppSheet.swift:204	code d'appairage à usage unique, compte à rebours
+t3:a774184c3c531c9b	impossible		quota de tunnels lié à l'abonnement T3 Chat
+t3:be7772d0ebb06b2d	impossible		quota de tunnels lié à l'abonnement T3 Chat
+t3:b50f44cd6c5c9bfa	impossible		abonnement T3 Chat
+t3:ac298836b1483a1a	impossible		confirmation sur t3.chat
+t3:c62b030942233a2e	impossible		lien de compte T3 Chat
+t3:a9af05b578d4140b	diff-voulue		distribution WSL : Windows seulement
+t3:b6c07ff58fac32f9	diff-voulue		client web T3 ; l'app Mac est native, pas de session navigateur
+t3:d9f4dc4452ea2a59	diff-voulue		API presse-papiers du navigateur ; NSPasteboard toujours disponible sur Mac
+t3:e4492a691453dc80	diff-voulue		app web hébergée de T3 et presse-papiers du navigateur
+t3:ed2bb78baf496744	diff-voulue		app web hébergée de T3 ; Fondation appaire l'app iPhone par QR
+t3:a70625f38285bc8f	diff-voulue		client relais téléchargé par T3 ; le relais Fondation est intégré (AccountRelayTunnel)
+t3:a6d3f13cd3487e36	diff-voulue		client relais téléchargé par T3 ; le relais Fondation est intégré (AccountRelayTunnel)
+t3:f08afb1daf7281d0	diff-voulue		routeur web T3 ; l'app native n'a pas d'URL de page
+t3:a76e3ae104cb075e	diff-voulue		routeur web T3 (page 404)
+t3:ae659281075cedc6	diff-voulue		client web ou mobile sans environnement ; l'app Mac lance son propre démon (DaemonLauncher.swift)
+t3:bc8ab792af1d656f	diff-voulue		même écran web sans environnement
+t3:c65de112b48a66ed	diff-voulue		même écran web sans environnement
+t3:b10f802fa3f8a882	prouvé	code:apple/Apps/FondationMac/Sources/ShellViews.swift:335	bannière Message not sent (sendTurnFailure) : connexion perdue ou demande en attente

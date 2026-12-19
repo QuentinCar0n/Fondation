@@ -1,0 +1,20 @@
+id: B1
+title: Composer, complétions @fichier, $skill, /plan
+persona: P2
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "B1 completions" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { type: "fd.composer.field", text: "@calc" }
+  - mac: { visible: "calc.py", timeout_ms: 3000 }
+  - mac: { key: "return" }
+  - mac: { value: "fd.composer.field", equals: "@calc.py ", timeout_ms: 2000 }
+  - mac: { key: "cmd+a" }
+  - mac: { key: "delete" }
+  - mac: { type: "fd.composer.field", text: "/pla" }
+  - mac: { visible: "/plan", timeout_ms: 3000 }
+  - mac: { screenshot: "B1-slash" }
+  - mac: { key: "esc" }
+  - mac: { key: "cmd+a" }
+  - mac: { key: "delete" }

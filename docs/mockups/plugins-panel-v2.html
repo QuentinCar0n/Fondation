@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--acc:#ff4f9a;--acc2:#a855f7}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",var(--font-sans),sans-serif;-webkit-font-smoothing:antialiased}
+.label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground,#8a8a93);margin:28px 4px 10px;font-weight:600}
+.label:first-child{margin-top:2px}
+
+/* ---------- window ---------- */
+.win{position:relative;border-radius:14px;overflow:hidden;display:flex;height:468px;background:#0e0e10;color:#ededf2;font-size:12.5px;
+  box-shadow:0 0 0 .5px rgba(255,255,255,.08),0 30px 60px -20px rgba(0,0,0,.6)}
+.chat{width:236px;flex:none;display:flex;flex-direction:column;padding:14px 16px 14px;background:#121214;border-right:.5px solid rgba(255,255,255,.06)}
+.lights{display:flex;gap:7px;margin-bottom:18px}.lights i{width:11px;height:11px;border-radius:50%;display:block}
+.u{align-self:flex-end;background:#232328;border-radius:16px 16px 4px 16px;padding:8px 12px;line-height:1.4;max-width:94%;color:#f1f1f4}
+.step{display:flex;align-items:center;gap:8px;margin-top:10px;color:#9b9ba5;font-size:11.5px}
+.step .ic{width:18px;height:18px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;background:linear-gradient(160deg,#3b82f6,#1d4ed8)}
+.step.now{color:#f1f1f4}
+.step .sp{width:10px;height:10px;border-radius:50%;border:1.5px solid rgba(255,79,154,.3);border-top-color:var(--acc);margin-left:auto}
+.a{margin-top:12px;line-height:1.55;color:#c9c9d1}
+.composer{margin-top:auto;border-radius:16px;background:#1a1a1e;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.07);padding:11px 12px;color:#5f5f69;display:flex;align-items:center}
+.composer .s{margin-left:auto;width:24px;height:24px;border-radius:12px;background:#2a2a30;display:grid;place-items:center;color:#777;font-size:12px}
+
+/* ---------- stage ---------- */
+.stage{flex:1;min-width:0;position:relative;overflow:hidden;
+  background:radial-gradient(120% 80% at 50% 0%,#1b1b22 0%,#0c0c0e 60%)}
+.stage::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.05) 1px,transparent 1px);background-size:18px 18px;mask-image:radial-gradient(ellipse at center,#000 30%,transparent 75%)}
+.top{position:absolute;top:12px;left:14px;right:14px;display:flex;align-items:center;gap:8px;z-index:3}
+.apps{display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(30,30,36,.6);backdrop-filter:blur(20px);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.08)}
+.app{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff;position:relative;opacity:.55}
+.app.on{opacity:1;box-shadow:0 0 0 1.5px rgba(255,255,255,.9)}
+.app .d{position:absolute;bottom:-5px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:2px;background:#fff}
+.agentpill{display:flex;align-items:center;gap:7px;padding:6px 11px 6px 8px;border-radius:20px;font-size:11.5px;font-weight:550;color:#fff;
+  background:linear-gradient(90deg,rgba(255,79,154,.22),rgba(168,85,247,.18));box-shadow:inset 0 0 0 .5px rgba(255,120,180,.4);backdrop-filter:blur(20px)}
+.agentpill .o{width:16px;height:16px;border-radius:8px;background:conic-gradient(from 0deg,var(--acc),var(--acc2),var(--acc));display:grid;place-items:center;font-size:8px}
+.top .sp{flex:1}
+.ghost{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#cfcfd6;background:rgba(30,30,36,.6);backdrop-filter:blur(20px);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.08);font-size:13px}
+
+/* floating app window */
+.appwin{position:absolute;left:26px;right:26px;top:58px;bottom:74px;border-radius:12px;overflow:hidden;background:#1c1c20;
+  box-shadow:0 0 0 .5px rgba(255,255,255,.12),0 24px 50px -10px rgba(0,0,0,.75),0 0 80px -20px rgba(255,79,154,.18)}
+.titlebar{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#232327;border-bottom:.5px solid rgba(0,0,0,.5);font-size:10.5px;color:#a3a3ad}
+.titlebar i{width:8px;height:8px;border-radius:50%;display:block;background:#4a4a52}
+.titlebar .t{flex:1;text-align:center;margin-right:30px}
+.canvas{position:absolute;top:26px;left:0;right:0;bottom:0}
+.canvas svg{width:100%;height:100%;display:block}
+
+/* agent cursor */
+.cur{position:absolute;z-index:4;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
+.cur .tag{position:absolute;left:16px;top:16px;white-space:nowrap;padding:3px 8px;border-radius:9px;font-size:10.5px;font-weight:600;color:#fff;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.halo{position:absolute;z-index:3;border-radius:50%;box-shadow:0 0 0 2px var(--acc),0 0 0 8px rgba(255,79,154,.18),0 0 24px rgba(255,79,154,.5)}
+
+/* bottom capsule */
+.capsule{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px;border-radius:16px;z-index:3;
+  background:rgba(28,28,34,.72);backdrop-filter:blur(24px) saturate(1.4);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.1),0 10px 30px rgba(0,0,0,.5)}
+.cb{height:30px;padding:0 11px;border-radius:11px;display:flex;align-items:center;gap:6px;color:#e4e4ea;font-size:12px;white-space:nowrap}
+.cb.i{width:30px;padding:0;justify-content:center}
+.cb.p{background:#fff;color:#111;font-weight:600}
+.sep{width:.5px;height:18px;background:rgba(255,255,255,.12);margin:0 2px}
+.facts{display:flex;white-space:nowrap;align-items:center;gap:10px;padding:0 8px;font-size:11px;color:#a8a8b2}
+.facts b{color:#ededf2;font-weight:600}
+.ok{color:#4ade80}
+
+/* small frames */
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.mini{position:relative;height:380px;border-radius:14px;overflow:hidden;background:radial-gradient(120% 80% at 50% 0%,#1b1b22 0%,#0c0c0e 60%);color:#ededf2;font-size:12px;
+  box-shadow:0 0 0 .5px rgba(255,255,255,.08),0 30px 60px -20px rgba(0,0,0,.6)}
+.sleep{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}
+.blurshot{position:absolute;left:22px;right:22px;top:56px;bottom:110px;border-radius:12px;overflow:hidden;filter:blur(10px) saturate(.6);opacity:.35}
+.bigicon{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;font-size:22px;font-weight:800;color:#fff;position:relative;z-index:2;
+  background:linear-gradient(160deg,#60a5fa,#1d4ed8);box-shadow:0 12px 30px -6px rgba(37,99,235,.6),inset 0 1px 0 rgba(255,255,255,.3)}
+.sleep h4{margin:16px 0 4px;font-size:15px;font-weight:650;position:relative;z-index:2}
+.sleep p{margin:0;color:#9b9ba5;line-height:1.45;max-width:230px;position:relative;z-index:2}
+.wake{margin-top:16px;display:flex;gap:8px;position:relative;z-index:2}
+.pillbtn{height:30px;padding:0 14px;border-radius:15px;display:flex;align-items:center;font-size:12px;font-weight:600;background:#fff;color:#111}
+.pillbtn.g{background:rgba(255,255,255,.08);color:#ededf2;font-weight:500;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.1)}
+.zero{position:absolute;bottom:16px;left:0;right:0;text-align:center;font-size:10.5px;color:#6b6b75}
+
+.sheet{position:absolute;left:10px;right:10px;bottom:10px;border-radius:16px;padding:14px;z-index:5;
+  background:rgba(26,26,31,.82);backdrop-filter:blur(30px) saturate(1.5);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.1),0 -10px 40px rgba(0,0,0,.5)}
+.grab{width:34px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);margin:-6px auto 10px}
+.sh{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}.sh b{font-size:13.5px}.sh span{color:#8b8b95;font-size:11px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tile{border-radius:11px;padding:9px 10px;background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.06)}
+.tile .k{font-size:10px;color:#8b8b95}.tile .v{font-size:15px;font-weight:650;margin-top:3px;letter-spacing:-.2px}
+.chg{margin-top:8px;display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#c9c9d1}
+.chg div{display:flex;gap:8px;align-items:center}
+.chg i{width:16px;height:16px;border-radius:8px;display:grid;place-items:center;font-style:normal;font-size:9px;flex:none}
+.acts{display:flex;gap:6px;margin-top:12px}
+.notes{margin-top:14px;font-size:12.5px;line-height:1.6;color:var(--foreground)}
+.notes b{font-weight:600}
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <pattern id="pour" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#0f3a26"/><rect width="3" height="6" fill="#124430"/>
+    </pattern>
+    <symbol id="pcb" viewBox="0 0 520 300">
+      <rect width="520" height="300" fill="#141418"/>
+      <g opacity=".08" stroke="#fff" stroke-width=".5">
+        <path d="M0 50H520M0 100H520M0 150H520M0 200H520M0 250H520M65 0V300M130 0V300M195 0V300M260 0V300M325 0V300M390 0V300M455 0V300"/>
+      </g>
+      <rect x="40" y="30" width="440" height="240" rx="18" fill="url(#pour)" stroke="#d6c26a" stroke-width="1.5"/>
+      <g fill="none" stroke="#e2b33c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M70 70H170L200 100H300"/>
+        <path d="M70 90H160L190 120H260L280 140V190"/>
+        <path d="M300 100H360L380 80H440"/>
+        <path d="M300 115H350L372 137V200L392 220H440"/>
+        <path d="M120 240H220L240 220H300"/>
+        <path d="M120 225H200L215 210V170"/>
+      </g>
+      <g fill="none" stroke="#e2b33c" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" opacity=".95">
+        <path d="M60 250V150L80 130"/>
+        <path d="M455 60V250"/>
+      </g>
+      <g fill="none" stroke="#5aa0ff" stroke-width="2.4" stroke-linecap="round" opacity=".8">
+        <path d="M170 160H230L250 180H330L350 160H420"/>
+        <path d="M150 190H215"/>
+      </g>
+      <rect x="208" y="80" width="88" height="58" rx="4" fill="#0b0b0d" stroke="#e8e8ea" stroke-width=".8"/>
+      <text x="252" y="114" fill="#d0d0d6" font-size="11" text-anchor="middle" font-family="Menlo,monospace">U2</text>
+      <g fill="#e8c45a">
+        <rect x="200" y="86" width="8" height="4"/><rect x="200" y="96" width="8" height="4"/><rect x="200" y="106" width="8" height="4"/><rect x="200" y="116" width="8" height="4"/><rect x="200" y="126" width="8" height="4"/>
+        <rect x="296" y="86" width="8" height="4"/><rect x="296" y="96" width="8" height="4"/><rect x="296" y="106" width="8" height="4"/><rect x="296" y="116" width="8" height="4"/><rect x="296" y="126" width="8" height="4"/>
+      </g>
+      <rect x="400" y="140" width="52" height="40" rx="4" fill="#0b0b0d" stroke="#e8e8ea" stroke-width=".8"/>
+      <text x="426" y="164" fill="#d0d0d6" font-size="10" text-anchor="middle" font-family="Menlo,monospace">J1 USB</text>
+      <g fill="#e8c45a"><rect x="350" y="64" width="9" height="12" rx="1.5"/><rect x="366" y="64" width="9" height="12" rx="1.5"/></g>
+      <text x="362" y="58" fill="#cfcfd6" font-size="8" text-anchor="middle" font-family="Menlo,monospace">C7</text>
+      <g fill="#e8c45a"><rect x="96" y="196" width="12" height="8" rx="1.5"/><rect x="96" y="210" width="12" height="8" rx="1.5"/><rect x="330" y="230" width="8" height="12" rx="1.5"/><rect x="344" y="230" width="8" height="12" rx="1.5"/></g>
+      <g fill="#141418" stroke="#e2b33c" stroke-width="2"><circle cx="200" cy="100" r="4"/><circle cx="280" cy="190" r="4"/><circle cx="372" cy="200" r="4"/><circle cx="215" cy="170" r="4"/><circle cx="330" cy="180" r="4"/></g>
+      <g fill="#141418" stroke="#cfcfd6" stroke-width="1.5"><circle cx="62" cy="52" r="7"/><circle cx="458" cy="52" r="7"/><circle cx="62" cy="248" r="7"/><circle cx="458" cy="248" r="7"/></g>
+      <text x="56" y="285" fill="#7c7c86" font-size="9" font-family="Menlo,monospace">ULTRA-LOCK  rev C  ·  52 × 38 mm</text>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="label">Vivant — l'agent travaille dans KiCad</div>
+<div class="win">
+  <div class="chat">
+    <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="u">Corrige le DRC de la carte du verrou et exporte les Gerber pour JLCPCB.</div>
+    <div class="step"><span class="ic">Ki</span>DRC · 3 errors found</div>
+    <div class="step now"><span class="ic">Ki</span>Moving C7 away from USB<span class="sp"></span></div>
+    <div class="a">C7 est à 0,12 mm de la paire USB. Je le décale de 0,4 mm, puis je relance le DRC.</div>
+    <div class="composer">Reply…<span class="s">↑</span></div>
+  </div>
+  <div class="stage">
+    <div class="top">
+      <div class="apps">
+        <div class="app on" style="background:linear-gradient(160deg,#60a5fa,#1d4ed8)">Ki<span class="d"></span></div>
+        <div class="app" style="background:linear-gradient(160deg,#f87171,#b91c1c)">Fc</div>
+        <div class="app" style="background:linear-gradient(160deg,#fdba74,#ea580c)">Bl</div>
+        <div class="app" style="background:linear-gradient(160deg,#3f3f46,#111)">Ab</div>
+      </div>
+      <div class="agentpill"><span class="o">✦</span>Claude is editing</div>
+      <span class="sp"></span>
+      <span class="ghost">⤢</span>
+    </div>
+    <div class="appwin">
+      <div class="titlebar"><i></i><i></i><i></i><span class="t">ultra-lock.kicad_pcb — PCB Editor</span></div>
+      <div class="canvas"><svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><use href="#pcb"/></svg></div>
+    </div>
+    <div class="halo" style="left:calc(26px + (100% - 52px) * .668 - 14px);top:120px;width:40px;height:40px"></div>
+    <div class="cur" style="left:calc(26px + (100% - 52px) * .668 + 14px);top:146px">
+      <svg width="16" height="18" viewBox="0 0 16 18"><path d="M1 1l13 7-6 1.5L5 16z" fill="#fff" stroke="#111" stroke-width="1"/></svg>
+      <span class="tag">✦ C7 → +0.4 mm</span>
+    </div>
+    <div class="capsule">
+      <div class="facts"><span>DRC <b>3</b> → <b class="ok">0</b></span><span>BOM <b>34</b></span></div>
+      <span class="sep"></span>
+      <div class="cb i">◎</div><div class="cb i">⎙</div>
+      <div class="cb p">Take control</div>
+    </div>
+  </div>
+</div>
+
+<div class="label">Endormi · 0 Mo &nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp; Inspecteur (glisser vers le haut)</div>
+<div class="row2">
+  <div class="mini">
+    <div class="blurshot"><svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%"><use href="#pcb"/></svg></div>
+    <div class="sleep">
+      <div class="bigicon">Ki</div>
+      <h4>KiCad is asleep</h4>
+      <p>Last opened 2 h ago · ultra-lock rev C. It wakes when you or an agent need it.</p>
+      <div class="wake"><span class="pillbtn">Wake KiCad</span><span class="pillbtn g">Open on Mac</span></div>
+    </div>
+    <div class="zero">0 MB · 0% CPU while asleep</div>
+  </div>
+  <div class="mini">
+    <div class="top" style="left:12px;right:12px">
+      <div class="apps"><div class="app on" style="background:linear-gradient(160deg,#60a5fa,#1d4ed8)">Ki<span class="d"></span></div></div>
+      <span class="sp"></span><span class="ghost">⤢</span>
+    </div>
+    <div class="appwin" style="left:14px;right:14px;top:54px;bottom:200px"><div class="titlebar"><i></i><i></i><i></i><span class="t">PCB Editor</span></div><div class="canvas"><svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><use href="#pcb"/></svg></div></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="sh"><b>ultra-lock rev C</b><span>2 layers · 52 × 38 mm</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="k">DRC</div><div class="v ok">0</div></div>
+        <div class="tile"><div class="k">ERC</div><div class="v ok">Clean</div></div>
+        <div class="tile"><div class="k">BOM</div><div class="v">$6.20</div></div>
+      </div>
+      <div class="chg">
+        <div><i style="background:rgba(74,222,128,.15);color:#4ade80">✓</i>C7 moved 0.4 mm from USB pair</div>
+        <div><i style="background:rgba(74,222,128,.15);color:#4ade80">✓</i>Power tracks widened to 0.4 mm</div>
+      </div>
+      <div class="acts"><span class="pillbtn g">Simulate</span><span class="pillbtn">Export Gerbers</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <b>Ce qui change :</b> la fenêtre de l'app flotte sur une scène sombre avec un léger halo, comme un appareil dans le panneau Device. Les commandes vivent dans une capsule en verre en bas. Les apps branchées forment un petit dock en haut à gauche. Le curseur de l'agent garde un halo rose et une étiquette sur ce qu'il fait. Endormie, l'app laisse un aperçu flou, son icône et « Wake » : 0 Mo. Les infos utiles (DRC, BOM, changements) remontent dans un inspecteur en verre qu'on glisse vers le haut.
+</div>
+</body></html>

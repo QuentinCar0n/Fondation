@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Connecteurs d'appareil (MobileConnectors.swift) : demandés seulement quand l'utilisateur
+	     active un connecteur. -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Let the agents you run read the calendars you choose, when you turn on the Calendar connector.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Let the agents you run read your reminders, when you turn on the Reminders connector.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Let the agents you run search your contacts after you approve each search, when you turn on the Contacts connector.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Let the agents you run know your location while Fondation is open, approximately or precisely as you choose.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Let the agents you run read a daily summary of the health types you choose, after you approve each read.</string>
+	<key>NSFinancialDataUsageDescription</key>
+	<string>Let the agents you run read account balances you choose, when you turn on the Finances connector.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.ultra.fondation.account</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fondation</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Shared content</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.image</string>
+				<string>public.text</string>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
+	<!-- Live Activity locale d'un tour en cours (MSTurnActivity, sans push APNs). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<!-- Notifications locales : relecture des fils en arrière-plan (MSNotifier.refreshTaskId). -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.ultra.fondation.mobile.notify-refresh</string>
+	</array>
+	<!-- "Share crash reports" endpoint (docs/release/crash-reports.md). Empty: sharing off. -->
+	<key>FondationDiagnosticsUploadURL</key>
+	<string>$(FONDATION_DIAGNOSTICS_UPLOAD_URL)</string>
+</dict>
+</plist>

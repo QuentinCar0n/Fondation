@@ -1,0 +1,4581 @@
+import AppKit
+import FondationKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Native macOS frosted transparent sidebar backing (`NSVisualEffectView(material: .sidebar)`).
+struct TranslucentSidebarView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+@main
+struct FondationMacApp: App {
+    // SwiftUI builds these values lazily, during the first view update: nothing here may run a
+    // hook, spin the run loop or set other state (see `init` and `scheduleDebugLaunchHooks`).
+    @State private var store = FondationStoreViewModel()
+    @State private var supervisor = DaemonSupervisor()
+    @State private var voice = VoiceController()
+
+    /// Captures de parité : l'app tourne en arrière-plan, App Nap gèlerait le rendu des mises à jour asynchrones.
+    private static let captureActivity: NSObjectProtocol? = {
+        let env = ProcessInfo.processInfo.environment
+        guard env.keys.contains(where: { $0.hasPrefix("FONDATION_") && $0 != "FONDATION_REPLAY_FIXTURES" }) else { return nil }
+        return ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "parity capture")
+    }()
+
+    init() {
+        // First: Release builds drop FONDATION_* test hooks before anything reads them.
+        ReleaseEnvironmentGuard.apply()
+        AccountKeychain.runSelfTestIfRequested() // Debug only, inert without FONDATION_KEYCHAIN_SELFTEST; no UI
+        #if DEBUG
+        Self.scheduleDebugLaunchHooks()
+        #endif
+        CrashDiagnosticsCollector.shared.start() // MetricKit crashes, kept locally (Settings > Diagnostics > Crashes)
+        _ = Self.relaunchPlace
+        // Debug only, inert without FONDATION_AUTOMATIONS_SNAPSHOT; runs before SwiftUI builds the scene.
+        #if DEBUG
+        AutomationsSnapshot.runIfRequested()
+        #endif
+        _ = Self.captureActivity
+        // T3 (Chromium) dessine le texte sans lissage renforcé : même rendu, traits plus fins.
+        // Réglage "Font smoothing" (activé par défaut, comme T3). Sur un écran 1x (pas Retina),
+        // ces traits fins perdent un pixel sur deux et le texte paraît flou : on garde alors le
+        // lissage de macOS. Pris en compte au lancement.
+        let thin = UserDefaults.standard.object(forKey: Pref.fontSmoothing) as? Bool ?? true
+        let maxScale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        if thin && maxScale >= 2 {
+            UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])
+        }
+    }
+
+    /// The thread that was open when the previous run crashed or was killed (nil after a clean quit).
+    private static let relaunchPlace = LaunchSession.shared.begin()
+
+    #if DEBUG
+    /// Design-check renders, inert without their variable. They draw offscreen, may spin the run
+    /// loop, then quit. They run once launching has finished: an App or @State initializer runs
+    /// inside a SwiftUI view update, where they abort the app (AttributeGraph "setting value
+    /// during update", crash of 2026-12-15). `scripts/check-debug-hooks.sh` enforces this.
+    private static func scheduleDebugLaunchHooks() {
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification,
+                                                   object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                SidebarAccountBarSnapshots.runIfRequested() // inert without FONDATION_RENDER_ACCOUNT_BAR
+                WordmarkHeroSnapshots.runIfRequested() // inert without FONDATION_RENDER_WORDMARK_HERO
+                HealthSnapshots.runIfRequested() // inert without FONDATION_RENDER_HEALTH
+                SettingsSnapshots.runIfRequested() // inert without FONDATION_RENDER_SETTINGS
+                WhatsNewSnapshots.runIfRequested() // inert without FONDATION_RENDER_WHATS_NEW
+            }
+        }
+    }
+    #endif
+
+    var body: some Scene {
+        // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
+        WindowGroup("Fondation", id: BotsRouter.mainWindowId) {
+            FondationMacRootView(store: store, supervisor: supervisor, voice: voice)
+                .protocolCompatibilityBanner(store) // other device too old or too new (FondationKit WireCompatibility.swift)
+                .modifier(AppFontsRoot()) // Settings > Appearance: text size and fonts (AppFontsRoot.swift)
+                .frame(minWidth: 1120, minHeight: 700)
+                .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
+                .macWhatsNew() // release notes once per edition, Help > What's New (MacWhatsNew.swift)
+                .task {
+                    // Lecture à voix haute hébergée : un refus du fournisseur ou une clé absente devient un toast.
+                    VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
+                    ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
+                    // Daemon relaunched after a crash, possibly on a new port: point the store at it.
+                    supervisor.onDaemonRelaunched = { [store] url in store.reconnect(to: url) }
+                    MacTimelineRestore.arm(Self.relaunchPlace) // and back to where the reader was in it
+                    store.restore(Self.relaunchPlace) // after a crash: back to the thread that was open
+                    if ProcessInfo.processInfo.environment["FONDATION_NEWTHREAD"] == "1" {
+                        store.selectedThreadId = nil
+                        store.draftRequested = true
+                    } else if let tid = ProcessInfo.processInfo.environment["FONDATION_THREAD"] {
+                        store.selectedThreadId = tid
+                    }
+                    if let url = await supervisor.ensureDaemonRunning(), url.absoluteString != store.baseURL.absoluteString {
+                        store.reconnect(to: url)
+                    } else {
+                        store.startSync()
+                    }
+                    _ = AppUpdater.shared
+                    ThreadNotifier.shared.start(store)
+                    // [notices] Centre unique : appareils à approuver (compte et appairage), connexion,
+                    // bannière en haut, cloche et notification système avec boutons (AppNoticeSources, FondationKit).
+                    AppNoticeSources.start(store: store) { [store] in store.shell?.environment.name ?? Host.current().localizedName ?? "this Mac" }
+                    // Garde anti auto-approbation : clics du helper (FOND) et du bureau à distance (FDSK) ignorés ;
+                    // Always allow et l'approbation d'un appareil demandent Touch ID ou le mot de passe.
+                    HelperEventGuard.install()
+                    NoticeCenter.shared.confirmOwner = { reason in await OwnerAuthentication.confirm(reason: reason) }
+                    RemoteDesktopRequests.shared.start(store) // demande de contrôle du Mac : notification et bandeau Always allow / Allow once / Deny
+                    SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
+                    BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)
+                    // [browser] "Prendre la main" ouvre le panneau Browser sur l'onglet ; notification d'intervention.
+                    PreviewStreamRouter.open = { tab in
+                        ServerBrowserSelection.requestedTabId = tab
+                        NotificationCenter.default.post(name: .fondationOpenInPreviewBrowser, object: nil)
+                    }
+                    BrowserInterventionNotifier.shared.start(store)
+                    // Thème de l'app partagé avec l'iPhone (KV settings.appTheme du démon).
+                    try? await Task.sleep(for: .seconds(1))
+                    await store.pullTheme()
+                    // Préférences de l'app importées de T3 (`fondationd import-t3-settings` ou un autre appareil).
+                    await T3ClientPrefs.sync(store, platform: "mac")
+                }
+                .onChange(of: store.selectedThreadId) { _, id in LaunchSession.shared.remember(threadId: id, baseURL: store.baseURL) }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    LaunchSession.shared.endCleanly()
+                    supervisor.shutdownIfOwned()
+                }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1871, height: 1113)
+        .commands {
+            FondationCommands()
+            BotsCommands(store: store) // [menus] Bots menu (BotsMenus.swift)
+            CheckForUpdatesCommand()
+            WhatsNewCommand() // Help > What's New in Fondation (MacWhatsNew.swift)
+        }
+
+        WindowGroup("Surface", id: "popout-surface", for: String.self) { $surfaceName in
+            let surface = RightSurface(rawValue: surfaceName ?? "Diff") ?? .diff
+            VStack(spacing: 0) {
+                HStack {
+                    Label(surface.rawValue, systemImage: surface.icon)
+                        .font(.headline)
+                    Spacer()
+                }
+                .padding(12)
+                Divider()
+                switch surface {
+                case .diff:
+                    DiffInspectorView(store: store) { comment in
+                        Task { await store.sendTurn(text: comment) }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("fd.diff.view")
+                case .files:
+                    FilesExplorerView(store: store) { quote in
+                        Task { await store.sendTurn(text: quote) }
+                    }
+                case .terminal:
+                    LiveTerminalView(store: store)
+                case .pullRequest, .linkedItems:
+                    PullRequestsSurfaceView(store: store) { issue in
+                        if let pid = store.activeProject?.id {
+                            Task {
+                                let tid = await store.createThread(projectId: pid, title: "#\(issue.number) \(issue.title)")
+                                await store.sendTurn(text: "Résoudre l'issue #\(issue.number) (\(issue.url)) : \(issue.title)", threadId: tid)
+                            }
+                        }
+                    }
+                case .browser:
+                    BrowserPreviewView()
+                case .device:
+                    DeviceSurfaceView(store: store)
+                case .sideChat:
+                    SideChatView(store: store)
+                case .subagents:
+                    SubagentsPanelView(store: store, subagents: SubagentsPanelView.testSubagents, onOpenInMainView: { _ in }, onClose: {})
+                }
+            }
+            .frame(minWidth: 560, minHeight: 520)
+        }
+
+        Settings {
+            FondationSettingsView(store: store)
+        }
+
+        BotsMenuBarExtra(store: store)
+    }
+}
+
+struct FondationMacRootView: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appFonts) private var appFonts
+    @Environment(\.openWindow) private var openWindow
+    @Bindable var store: FondationStoreViewModel
+    let supervisor: DaemonSupervisor
+    let voice: VoiceController
+
+    /// Composer text: held by an @Observable model read at body time only inside the composer subtree
+    /// and the sidebar draft row, so a keystroke does not re-evaluate this `body` (ComposerDraftModel.swift).
+    @State private var composerDraft = ComposerDraftModel()
+    private var promptText: String {
+        get { composerDraft.text }
+        nonmutating set { composerDraft.text = newValue }
+    }
+    private var promptBinding: Binding<String> { Bindable(composerDraft).text }
+    @State private var selectedProvider = "claude-default"
+    @State private var selectedModel = "Default"
+    @State private var selectedMode = "auto"
+    @State private var planMode = false
+    @State private var pendingAttachments: [AssetRef] = []
+    @ObservedObject private var threadDrafts = ThreadDraftStore.shared
+    @State private var draftHovered = false
+    @State private var sidebarFileDropTargeted = false
+
+    @State private var openTabs: [RightSurface] = [.diff]
+    @State private var rightSurface: RightSurface = .diff
+    @State private var showRightPanel = true
+    @State private var showSidebar = true
+    @State private var showEnvCard = true
+    /// Carte de détails du thread montrée à la demande quand le panneau droit est ouvert : la carte
+    /// permanente est alors masquée, le bouton la fait apparaître sous lui comme un popover.
+    /// FONDATION_OPEN_MENU=envcard : ouverte au lancement (captures).
+    @State private var envCardPeek = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "envcard"
+    /// Cadres globaux du bouton panelList et de la zone de contenu : la carte à la demande s'aligne sous le bouton.
+    @State private var envCardButtonFrame: CGRect = .zero
+    @State private var envCardHostFrame: CGRect = .zero
+    @FocusState private var paletteFocused: Bool
+    @State private var showSearchSheet = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "palette"
+    /// T3 UseInAnotherAppDialog (UseInAnotherAppSheet.swift).
+    @State private var showUseInAnotherApp = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "mcp"
+    @State private var showSettledDrawer = ProcessInfo.processInfo.environment["FONDATION_SETTLED_OPEN"] == "1"
+    /// Folded project folders and the Chats section, kept across launches (as the iOS list).
+    @AppStorage("sidebar.collapsedFolders") private var collapsedFoldersCSV = ""
+    private var collapsedProjects: Set<String> {
+        get { Set(collapsedFoldersCSV.split(separator: ",").map(String.init)) }
+        nonmutating set { collapsedFoldersCSV = newValue.sorted().joined(separator: ",") }
+    }
+    @State private var searchQuery = ""
+    @State private var newBranchName = ""
+    @State private var didApplyLaunchState = false
+    @State private var showSettings = false
+    @State private var searchActive = false
+    @State private var showWorkingDrawer = false
+    @State private var flatOverride = false
+    @State private var browserTitle: String?
+    private let launchBrowserURL = ProcessInfo.processInfo.environment["FONDATION_BROWSER_URL"].flatMap(URL.init(string:))
+    @FocusState private var searchFocused: Bool
+    @AppStorage(Pref.boringSidebar) private var boringSidebar = false
+    @AppStorage(LabsW3.boringMultilineKey) private var boringMultiline = false
+    @AppStorage(SidebarRowLayout.key) private var sidebarRowLayoutJSON = ""
+    @AppStorage("pref.workingSection") private var workingSection = true
+    @AppStorage("pref.confirmDelete") private var confirmDelete = true
+    @AppStorage(Pref.navPRs) private var navPRs = true
+    @AppStorage(Pref.navIssues) private var navIssues = true
+    /// Simple or advanced interface (About > Show advanced settings). Simple hides Issues,
+    /// Automations, the health dot and the advanced row actions (docs/ui-simplification/PLAN.md, lot 4).
+    @UIModeSetting private var uiMode
+    private var advancedUI: Bool { uiMode == .advanced }
+    @AppStorage(Pref.projectOrder) private var projectOrder = "updated_at"
+    @AppStorage(ManualProjectOrder.key) private var manualProjectOrder = ""
+    @AppStorage(Pref.sendShortcut) private var sendShortcut = "enter"
+    /// Settings > Devices > "Use devices": lists Device in the "+" launcher and enables ⌥⌘M.
+    @AppStorage(Pref.deviceHub) private var deviceHubOn = true
+    @AppStorage(Pref.chatWidth) private var chatWidth = "comfortable"
+    /// Settings > Chat > "Tool calls in chat": read by TimelineBlockCache; part of the rows key so a change redraws.
+    @AppStorage(Pref.toolCallsInChat) private var toolCallsInChat = ToolCallsInChat.showAll.rawValue
+    @AppStorage(Pref.composerContext) private var composerContext = false
+    @AppStorage(Pref.panelAnimationMs) private var panelAnimationMs = 0
+    @AppStorage(Pref.defaultModel) private var prefDefaultModel = ""
+    @AppStorage(Pref.defaultEffort) private var prefDefaultEffort = "medium"
+    @AppStorage(Pref.defaultWorkspace) private var prefDefaultWorkspace = "local"
+    @AppStorage(OnboardingKeys.completed) private var onboarded = false
+
+    // Composer T3
+    @State private var modelId: String? = nil
+    /// Thread (ou "draft") pour lequel l'utilisateur a choisi le modèle dans le sélecteur (ComposerSendTarget).
+    @State private var modelPickedFor: String? = nil
+    /// Dépôts git du projet du brouillon (T3 "Repositories in the new worktree").
+    @State private var draftRepositories: [ProjectRepository] = []
+    @State private var effort = "medium"
+    @State private var fast = false
+    @State private var ultracode = false
+    @State private var useWorktree = false
+    @State private var dictation = DictationController()
+    @State private var dictationBase = ""
+    /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
+    @State private var dictationThreadId: String?? = .none
+    @State private var draftProjectId: String?
+
+    // Carte env
+    /// Onglet vierge « New tab » ouvert par le "+" : liste des surfaces, remplacé par le choix.
+    /// FONDATION_OPEN_MENU=surfaces : ouvert et actif au lancement (captures).
+    @State private var showBlankTab = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "surfaces"
+    @State private var blankTabActive = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "surfaces"
+    /// Open flags of the root's popovers (Projects scope, editor, branch pickers): read only inside
+    /// `PopoverFlagHost`, so opening one does not re-evaluate this whole view (SidebarIsolation.swift).
+    @State private var popovers = ShellPopoverFlags()
+    @State private var showCommitSheet = false
+    @State private var commitMessage = ""
+    @State private var showAddScript = false
+    @State private var showPreviousAgents = false
+    @State private var envModel = EnvCardModel()
+    @AppStorage(ThreadDetailsLayout.itemsKey) private var tdItems = ""
+    @AppStorage(ThreadDetailsLayout.orderKey) private var tdOrder = ""
+    @State private var scriptsRevision = 0
+
+    // Pages plein écran (pied de sidebar) et navigation
+    @State private var page: MainPage?
+    /// Bot page (BotPage.swift): the bot shown and its open tab.
+    @State private var selectedBotId: String?
+    @State private var botTab: BotTab = .conversation
+    /// Automation page (AutomationPage.swift): the automation shown and its open tab.
+    @State private var selectedAutomationId: String?
+    @State private var automationTab: AutomationTab = .overview
+    @State private var showAddProject = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "addproject"
+    @State private var addSource: AddProjectSource?
+    /// Palette Add project ouverte en choix de dossier ("Use folder"), ex. Move thread to project > Choose folder.
+    @State private var useFolderAction: ((String) -> Void)?
+    @State private var showWelcome = false
+    @State private var welcomeGate = SetupGuideLaunchGate() // cached guess, then the live shell settles it
+    @State private var backStack: [String] = []
+    @State private var forwardStack: [String] = []
+    @State private var pendingDelete: ThreadSummary?
+    @State private var paletteQuery = ""
+    @State private var navigatingHistory = false
+    @State private var renamingThreadId: String?
+    @State private var renameText = ""
+    /// Sidebar row hover: @Observable model read at body time only inside the row hosts (SidebarIsolation.swift).
+    @State private var sidebarHover = SidebarHoverModel()
+    private var hoveredThreadId: String? {
+        get { sidebarHover.hoveredThreadId }
+        nonmutating set { sidebarHover.hoveredThreadId = newValue }
+    }
+    /// Timeline row callbacks, created once so rows stay equal across passes (TimelineRowActions.swift).
+    @State private var rowActions = TimelineRowActions()
+    /// Archive en deux clics (Settings > General > Archive confirmation) : fil armé par le premier clic.
+    @State private var archiveArmedId: String?
+    @State private var snoozes = ThreadSnoozeStore()
+    @State private var showFind = false
+    @State private var findText = ""
+    @State private var findIndex = 0
+    @State private var closedTabs: [RightSurface] = []
+    /// Onglet Device en cours de renommage ("Device tab name") et nom choisi (PanelTabStrip.swift).
+    @State private var renamingDeviceTab = false
+    @AppStorage("panel.deviceTabName") private var deviceTabName = ""
+    @State private var browserMuted = false
+    @State private var showSnoozedDrawer = false
+    // Sidebar T3
+    @State private var sb = SidebarState()
+    @State private var customSnoozeIds: [String]?
+    @State private var groupDialog: GroupDialogState?
+    @State private var pendingBulkDelete: [String]?
+    @State private var draggingThreadId: String?
+    @State private var collapsedGroups: Set<String> = []
+    @State private var sections = SidebarSectionState()
+    /// Horloge de la sidebar : fait passer les threads de Snoozed à "Woke" sans action.
+    /// Held by an @Observable model ticked by SidebarListHost and read at body time only inside the
+    /// sidebar list, so a tick does not re-evaluate this `body` (SidebarIsolation.swift).
+    @State private var sidebarClock = SidebarClockModel()
+    private var sidebarNow: Date { sidebarClock.now }
+    @FocusState private var renameFocused: Bool
+    @AppStorage(Pref.confirmArchive) private var confirmArchive = true
+    @State private var triggers = ComposerTriggerController()
+    @State private var queued = QueuedMessagesStore()
+    @State private var stash = StashStore()
+    @State private var cx = ComposerExtras()
+    @AppStorage(Pref.followUpBehavior) private var followUp = "steer"
+    // Shell T3 : raccourcis, palette, dialogues, bannières (Palette.swift, ShellCommands.swift, ShellViews.swift)
+    @State private var keyRouter = ShellKeyRouter()
+    @State private var banners = ShellBannerState()
+    @State private var showFilePicker = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "filepicker"
+    @State private var showProjectSearch = ProcessInfo.processInfo.environment["FONDATION_OPEN_MENU"] == "projectsearch"
+    @State private var pickerFromPalette = false
+    @State private var paletteStart: String?
+    @State private var rightMaximized = false
+    @State private var moveThread: ThreadSummary?
+    @State private var continueThread: ThreadSummary?
+    /// T3 "Share with guest…" (Labs > Guest links) : feuille de création du lien invité, et état invité du fil ouvert.
+    @State private var guestShareThread: ThreadSummary?
+    @State private var guestMonitor = GuestShareMonitor()
+    @AppStorage(Pref.guestLinks) private var guestLinksOn = false
+    /// T3 AddProjectToMachineDialog (menu Run on > Add to another machine). FONDATION_OPEN_DIALOG=addToMachine l'ouvre (preuve).
+    @State private var addToMachine = ProcessInfo.processInfo.environment["FONDATION_OPEN_DIALOG"] == "addToMachine"
+    @State private var hoverCardId: String?
+    @State private var scrollTarget: String?
+    /// Hauteur des bannières et du composer flottant posés sur le bas du fil.
+    @State private var floatingComposerInset: CGFloat = 0
+    /// SwiftUI timeline: the reader is at the end, so a growing reply keeps the view there (TimelineFollow).
+    @State private var timelineFollowsEnd = true
+    @State private var minimapState = TimelineMinimapState()
+    /// Jumps into the AppKit timeline and its "Scroll to end" state (TimelineAppKit.swift).
+    @State private var timelineController = MacTimelineController()
+    @State private var headerRenaming = false
+    @State private var savedDraft: (text: String, projectId: String?)?
+    @State private var sidebarDragStart: Double?
+    @AppStorage("fondation.sidebar.width") private var sidebarWidthPref: Double = 255
+
+    private var sidebarWidth: CGFloat { CGFloat(min(420, max(200, sidebarWidthPref))) }
+    private let rightWidth: CGFloat = 539
+
+    private var preferredScheme: ColorScheme? {
+        switch store.settings?.theme {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+    }
+
+    private var translucent: Bool { store.settings?.translucentSidebar ?? true }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if showSidebar {
+                sidebar
+                    // Leading-aligned and clipped: a too-wide row must never push the whole column off both edges.
+                    .frame(width: sidebarWidth, alignment: .leading)
+                    .clipped()
+                    .background {
+                        if translucent {
+                            // Light: the .sidebar material samples the desktop behind the window, so a dark
+                            // wallpaper (or a system in Dark mode) turned it a flat muddy grey that clashed
+                            // with the light canvas and dulled the traffic lights. A veil of the theme's light
+                            // sidebar color keeps a hint of vibrancy on a light surface, like T3 light.
+                            ZStack {
+                                TranslucentSidebarView()
+                                if scheme == .light { T3.sidebarOpaque(scheme).opacity(0.86) }
+                            }
+                            .ignoresSafeArea()
+                        } else {
+                            T3.sidebarOpaque(scheme).ignoresSafeArea()
+                        }
+                    }
+                Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1).ignoresSafeArea()
+                    .overlay { sidebarResizeHandle }
+            }
+
+            if !(rightMaximized && showRightPanel && !botInspectorShown) {
+            chatColumn
+                .frame(maxWidth: .infinity)
+                .background(T3.canvas(scheme).ignoresSafeArea())
+                // La carte à la demande ne vit qu'avec le panneau droit ouvert.
+                .onChange(of: showRightPanel) { _, open in
+                    if !open { envCardPeek = false }
+                    // [bots] Opening the right panel on a bot's page closes its live surface.
+                    if open && botInspectorShown { BotPaneState.shared.pane = nil }
+                    // Rouvert après la fermeture du dernier onglet : revenir sur Diff plutôt qu'un panneau vide.
+                    if open && openTabs.isEmpty && !showBlankTab { openTabs = [.diff]; rightSurface = .diff }
+                }
+            }
+
+            if botInspectorShown, let botId = selectedBotId {
+                // [bots] BOT-1: a bot's Today, Screen or Journal takes the right panel's place.
+                Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1).ignoresSafeArea()
+                BotInspectorPanel(store: store, botId: botId) { botTab = .settings }
+                    .frame(width: BotInspectorPanel.width)
+                    .background(T3.canvas(scheme).ignoresSafeArea())
+                    .transition(.move(edge: .trailing))
+            } else if showRightPanel {
+                Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1).ignoresSafeArea()
+                rightPanel
+                    .frame(width: rightMaximized ? nil : rightWidth)
+                    .frame(maxWidth: rightMaximized ? .infinity : rightWidth)
+                    .background(T3.canvas(scheme).ignoresSafeArea())
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showSidebar)
+        .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showRightPanel)
+        .ignoresSafeArea()
+        .t3PopoverHost()
+        .blur(radius: showAddProject || showSearchSheet ? 2 : 0)
+        .overlay {
+            if showSettings {
+                ZStack {
+                    Color.black.opacity(0.8).ignoresSafeArea()
+                        .onTapGesture { showSettings = false }
+                    GeometryReader { geo in
+                        T3SettingsView(store: store) { showSettings = false }
+                            .frame(width: max(0, min(1280, geo.size.width - 80)), height: max(0, min(960, geo.size.height - 120)))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
+        }
+        .overlay {
+            // T3 : Usage est une modale 1280x960 centrée qui assombrit toute la fenêtre, comme Settings.
+            // UsagePage se positionne elle-même au centre de la fenêtre ; son bouton fermer poste "back".
+            if page == .usage {
+                ZStack {
+                    Color.black.opacity(0.8).ignoresSafeArea()
+                        .onTapGesture { page = nil }
+                    UsagePage(store: store)
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
+        }
+        .overlay {
+            // Palette ⌘K de T3 : même dialogue que "Add project", fond noir 64 %.
+            if showSearchSheet {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.64).ignoresSafeArea()
+                        .onTapGesture { showSearchSheet = false }
+                    GeometryReader { geo in
+                        CommandPaletteView(root: paletteSections, onQuery: { q in if !q.isEmpty { await store.search(q) } },
+                                           onClose: { showSearchSheet = false }, start: paletteStart.flatMap(paletteSubmenu))
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, (geo.size.height * 0.25).rounded())
+                    }
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .overlay { shellOverlays }
+        .sheet(isPresented: $showUseInAnotherApp) {
+            UseInAnotherAppSheet(store: store, onClose: { showUseInAnotherApp = false },
+                                 onManageAccess: { showUseInAnotherApp = false; openSettings(.sharing) })
+        }
+        .overlay { WorktreeLayoutApprovalOverlay() }
+        .overlay {
+            // T3 : dialogue "Add project" centré sur fond assombri, pas une feuille macOS.
+            if showAddProject {
+                ZStack(alignment: .top) {
+                    // T3 : fond noir 64 % flouté, dialogue centré horizontalement, haut à 25 % de la fenêtre.
+                    Color.black.opacity(0.64).ignoresSafeArea()
+                        .onTapGesture { showAddProject = false; addSource = nil }
+                    GeometryReader { geo in
+                        AddProjectSheet(store: store, initialSource: addSource, onAdded: { added in
+                            Task { await store.refreshProjectContext(projectId: added.projectId) }
+                            draftProjectId = added.projectId
+                        }, onClose: { showAddProject = false; addSource = nil; useFolderAction = nil }, onUseFolder: useFolderAction)
+                        .fixedSize()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, (geo.size.height * 0.25).rounded())
+                    }
+                    Button("") { showAddProject = false; addSource = nil }
+                        .keyboardShortcut(.cancelAction)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                }
+                .ignoresSafeArea()
+                .transition(.opacity)
+            }
+        }
+        .overlay {
+            if let ids = customSnoozeIds {
+                CustomSnoozeDialog(count: ids.count, onSnooze: { d in snooze(ids, until: d); customSnoozeIds = nil },
+                                   onEditOptions: { customSnoozeIds = nil; openSettings(.threads) },
+                                   onClose: { customSnoozeIds = nil })
+            } else if let g = groupDialog {
+                ThreadGroupDialog(renaming: g.renaming, onSave: { name in
+                    if let old = g.renaming { collapsedGroups.remove(old) }
+                    setGroup(g.ids, name); groupDialog = nil
+                }, onClose: { groupDialog = nil })
+            }
+        }
+        .overlay {
+            if showWelcome {
+                WelcomeView(store: store) { onboarded = true; showWelcome = false }
+                    .background(T3.canvas(scheme))
+                    .ignoresSafeArea()
+            }
+        }
+        .background(WindowChromeConfigurator())
+        .preferredColorScheme(preferredScheme)
+        // Accent unique (palette d'accent ou thème) : liens, contrôles système, sélections.
+        .tint(T3.accent(scheme))
+        .sheet(isPresented: $showCommitSheet) {
+            CommitSheet(message: $commitMessage, onCommit: {
+                commitCurrent(push: false)
+            }, onCommitAndPush: {
+                commitCurrent(push: true)
+            }, changeSummary: store.gitStatus.map { "\($0.dirtyFiles) changed files" })
+        }
+        .sheet(isPresented: $showAddScript) {
+            AddProjectScriptSheet { script in
+                if let pid = store.activeProject?.id { ProjectScriptStore(projectId: pid).upsert(script); scriptsRevision += 1 }
+                showAddScript = false
+            }
+        }
+        .sheet(item: $guestShareThread) { t in // T3 GuestShareDialog
+            GuestShareCreateView(store: store, threadId: t.id) {
+                guestShareThread = nil
+                Task { await guestMonitor.refresh(store) }
+            }
+        }
+        .sheet(item: Bindable(envModel).editingScript) { script in
+            AddProjectScriptSheet(initial: script) { edited in
+                if let pid = store.activeProject?.id { ProjectScriptStore(projectId: pid).upsert(edited); scriptsRevision += 1 }
+                envModel.editingScript = nil
+            }
+        }
+        .alert("Delete thread \"\(pendingDelete?.title ?? "")\"?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+            Button("Delete", role: .destructive) {
+                if let t = pendingDelete { Task { await store.deleteThread(t.id) } }
+                pendingDelete = nil
+            }
+        } message: { Text("This permanently clears conversation history for this thread.") }
+        .alert(pendingBulkDelete?.count ?? 0 > 1 ? "Delete \(pendingBulkDelete?.count ?? 0) threads?" : "Delete thread \"\(pendingBulkDelete.flatMap { ids in visibleThreads.first { $0.id == ids.first } ?? store.settledThreads.first { $0.id == ids.first } }?.title ?? "")\"?",
+               isPresented: Binding(get: { pendingBulkDelete != nil }, set: { if !$0 { pendingBulkDelete = nil } })) {
+            Button("Cancel", role: .cancel) { pendingBulkDelete = nil }
+            Button("Delete", role: .destructive) {
+                if let ids = pendingBulkDelete { sb.selection.subtract(ids); Task { for id in ids { await store.deleteThread(id) } } }
+                pendingBulkDelete = nil
+            }
+        } message: { Text(pendingBulkDelete?.count ?? 0 > 1 ? "This permanently clears conversation history for these threads." : "This permanently clears conversation history for this thread.") }
+        .task(id: store.baseURL) { await sb.migrateLegacyArchived(store); await store.refreshArchivedThreads() }
+        .onReceive(NotificationCenter.default.publisher(for: ProjectsSettingsPage.togglePinNotification)) { n in if let id = n.object as? String { sb.toggleProjectPin(id) } }
+        .onReceive(NotificationCenter.default.publisher(for: ScheduledSettingsPage.openThreadNotification)) { n in
+            if let id = n.object as? String { showSettings = false; store.selectedThreadId = id }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: T3SettingsView.openWelcomeNotification)) { _ in
+            showSettings = false; showWelcome = true; welcomeGate.settle()
+        }
+        .onAppear {
+            if !prefDefaultModel.isEmpty, modelId == nil { modelId = prefDefaultModel }
+            effort = prefDefaultEffort
+            useWorktree = prefDefaultWorkspace == "worktree"
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationCommand)) { note in
+            handleCommand(note.object as? String ?? "")
+        }
+        // "Open file in preview browser" (aperçu de fichier HTML) : ouvre l'onglet Browser.
+        .onReceive(NotificationCenter.default.publisher(for: .fondationOpenInPreviewBrowser)) { _ in
+            showRightPanel = true
+            open(.browser)
+        }
+        // Menu T3 d'un lien de fichier / d'une image dans une réponse (FondationKit FileLinkCommands).
+        .onReceive(NotificationCenter.default.publisher(for: .fondationFileLinkCommand)) { note in
+            FileLinkCommandHandler.handle(note, store: store, openFile: { path in
+                let root = store.activeProject?.rootPath ?? ""
+                showRightPanel = true; open(.files)
+                if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : path) } }
+            }, openDiff: { showRightPanel = true; open(.diff) }, openBrowser: { showRightPanel = true; open(.browser) })
+        }
+        // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
+        .modifier(ProactivePanelOpener(store: store) { open($0) })
+        .modifier(ScreenReaderSupport(store: store)) // Settings > Chat > Screen reader
+        .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
+        .onChange(of: store.selectedThreadId) { old, new in
+            if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
+            navigatingHistory = false
+            if let new, let bot = store.bots.first(where: { $0.homeThreadId == new }) {
+                // A bot's home thread (notification, search, history) opens on its page.
+                if !(page == .bot && selectedBotId == bot.id) {
+                    selectedBotId = bot.id
+                    botTab = .conversation
+                    page = .bot
+                }
+            } else if new != nil {
+                page = nil
+            }
+            shellThreadChanged(from: old, to: new)
+            guestMonitor.watch(store, threadId: new)
+        }
+        .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
+        .onAppear { applyLaunchStateIfNeeded() }
+        .botsSheetHost(store: store) { openBot($0, tab: $1) } // New bot and helper permissions sheets
+        // Bots menu (menu bar): the bot whose page is open gets Today, Screen, Journal and Pause.
+        .onChange(of: page == .bot ? selectedBotId : nil, initial: true) { _, id in MacBotFocus.shared.botId = id }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationBotDeleted)) { n in
+            if page == .bot, selectedBotId == n.object as? String { closeBot() }
+        }
+        .onChange(of: store.isConnected) { _, _ in applyLaunchStateIfNeeded(); settleWelcomeGuide() }
+        .onChange(of: store.shell?.activeThreads) { _, threads in
+            let working = threads?.contains(where: { $0.runState.isWorking }) ?? false
+            supervisor.updateKeepAwake(isWorking: working, enabled: store.settings?.keepAwakeWhileWorking ?? true)
+            applyLaunchStateIfNeeded()
+        }
+    }
+
+    /// Permet de figer un état d'écran pour les captures de parité (FONDATION_THREAD, FONDATION_SURFACE, FONDATION_ENV_CARD).
+    /// First live shell from the daemon: it decides the guide, not the cache (SetupGuideLaunchGate).
+    private func settleWelcomeGuide() {
+        guard !onboarded, store.isConnected, !store.shellIsStale,
+              let show = welcomeGate.live(hasProjects: !(store.shell?.projects.isEmpty ?? true)) else { return }
+        showWelcome = show
+    }
+
+    private func applyLaunchStateIfNeeded() {
+        guard !didApplyLaunchState, store.shell != nil else { return }
+        didApplyLaunchState = true
+        let env = ProcessInfo.processInfo.environment
+        if let s = env["FONDATION_SURFACE"], let surf = RightSurface.allCases.first(where: { $0.key == s }) {
+            if !openTabs.contains(surf) { openTabs.append(surf) }
+            rightSurface = surf
+        }
+        // FONDATION_TABS=terminal,files,... : ouvre d'autres onglets (captures de la barre d'onglets).
+        for key in (env["FONDATION_TABS"] ?? "").split(separator: ",") {
+            if let surf = RightSurface.allCases.first(where: { $0.key == String(key) }), !openTabs.contains(surf) {
+                openTabs.append(surf)
+            }
+        }
+        if env["FONDATION_ENV_CARD"] == "0" { showEnvCard = false }
+        if env["FONDATION_RIGHT"] == "0" { showRightPanel = false }
+        // Ouvert après la première présentation : ouvert pendant le lancement, la fenêtre restait à 0×0 hors écran.
+        if env["FONDATION_SETTINGS"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { showSettings = true } }
+        if let d = env["FONDATION_FLOAT_DEVICE"] { store.floatingDeviceId = d }
+        if let q = env["FONDATION_SEARCH"] {
+            searchActive = true; searchQuery = q
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { searchFocused = true }
+            if !q.isEmpty { Task { await store.search(q) } }
+        }
+        if env["FONDATION_FLAT"] == "1" { flatOverride = true }
+        // First-run guide: shown until finished or skipped, resumed after a quit half way (FondationKit SetupProgress.swift).
+        if env["FONDATION_WELCOME"] == "1" { showWelcome = true; welcomeGate.settle() }
+        else if !onboarded { showWelcome = welcomeGate.initial(cachedHasProjects: store.shell.map { !$0.projects.isEmpty }); settleWelcomeGuide() }
+        if let pg = env["FONDATION_PAGE"] {
+            page = MainPage(rawValue: pg)
+            // La restauration du dernier fil (selectedThreadId) remet page à nil : réappliquer après.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { page = MainPage(rawValue: pg) }
+        }
+        // FONDATION_BOT=<id> FONDATION_BOT_TAB=today|conversation|screen|journal|settings: a bot's page (captures).
+        if let bid = env["FONDATION_BOT"] {
+            let tab = BotTab(rawValue: env["FONDATION_BOT_TAB"] ?? "") ?? .conversation
+            openBot(bid, tab: tab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openBot(bid, tab: tab) }
+        }
+        if env["FONDATION_NEWTHREAD"] == "1" {
+            store.selectedThreadId = nil; store.currentPage = nil
+            // Captures : brouillon « No project » (sélecteur de projet sous le titre).
+            if env["FONDATION_DRAFT_NO_PROJECT"] == "1" { startDraftWithoutProject() }
+            return
+        }
+        if let tid = env["FONDATION_THREAD"] {
+            Task {
+                try? await Task.sleep(for: .milliseconds(900))
+                await store.loadThread(tid)
+                if let pid = store.selectedThread?.projectId {
+                    await store.refreshProjectContext(projectId: pid)
+                    await store.refreshGit(projectId: pid)
+                }
+            }
+        }
+    }
+
+    // ── Sidebar (structure T3, fond transparent macOS) ──
+    // T3 récent : liste plate de cartes. Épinglés puis actifs (sans en-têtes hors glisser-déposer),
+    // étagères Working / Snoozed / Settled poussées en bas, lignes fines pour Snoozed et Settled.
+
+    /// Wordmark texte bicolore : « Fondation » en couleur forte, « Ultra » à l'accent du thème. Pas de logo.
+    /// Même vue que les écrans vides (FondationWordmark, FondationKit).
+    private func wordmark(size: CGFloat, ultra: Bool = true) -> some View {
+        FondationWordmark(size: size, ultra: ultra)
+    }
+
+    private func sidebarTitleRow(size: CGFloat, arrows: Bool) -> some View {
+        HStack(spacing: 2) {
+            Button { page = nil; startDraft() } label: {
+                wordmark(size: size).padding(.leading, 2)
+            }
+            .buttonStyle(.plain)
+            .help("Fondation home")
+            .accessibilityLabel("Fondation home")
+            Spacer(minLength: 4)
+            NoticeInboxButton(size: 13) // [notices] cloche : ce qui attend une réponse
+            if arrows {
+                ChromeIcon(symbol: "arrow.left", size: 12) { goBack() }
+                    .disabled(backStack.isEmpty)
+                    .opacity(backStack.isEmpty ? 0.4 : 1)
+                    .help("Go back (⌘[)")
+                ChromeIcon(symbol: "arrow.right", size: 12) { goForward() }
+                    .disabled(forwardStack.isEmpty)
+                    .opacity(forwardStack.isEmpty ? 0.4 : 1)
+                    .help("Go forward (⌘])")
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Ligne titre : feux (système) + toggle + nom + navigation
+            HStack(spacing: 2) {
+                Spacer().frame(width: 82)
+                T3IconButton(icon: .sidebarLeft, help: "Toggle sidebar (⌘B)") { showSidebar.toggle() }
+                // T3 : le logo ramène à l'accueil (nouveau brouillon).
+                // Wordmark complet « Fondation Ultra » toujours : si la place manque, les flèches
+                // retour/avance disparaissent (⌘[ et ⌘] restent), puis le texte rétrécit.
+                ViewThatFits(in: .horizontal) {
+                    sidebarTitleRow(size: 14, arrows: true)
+                    sidebarTitleRow(size: 13, arrows: true)
+                    sidebarTitleRow(size: 14, arrows: false)
+                    sidebarTitleRow(size: 13, arrows: false)
+                    sidebarTitleRow(size: 12, arrows: false)
+                    sidebarTitleRow(size: 11, arrows: false)
+                }
+            }
+            .frame(height: 52)
+            .padding(.trailing, 10)
+
+            sidebarSearchRow
+            // Primary nav: Health (MacHealthPage.swift), like the Claude app's sidebar item.
+            SidebarHealthNavRow(active: columnPage == .health) { page = columnPage == .health ? nil : .health }
+
+            GeometryReader { geo in
+                ScrollView {
+                    // Own `body` and clock timer: a tick re-evaluates the list, not the window.
+                    SidebarListHost(clock: sidebarClock) {
+                        sidebarListContent
+                    }
+                    .frame(minHeight: geo.size.height, alignment: .top)
+                }
+                .scrollIndicators(.never)
+            }
+
+            // Ligne d'alerte (mémoire, fournisseurs, mise à jour, connexion), seulement s'il y a une action.
+            SidebarHealthFooter(store: store, onOpenProviders: { openSettings(.providers) },
+                                onRestartDaemon: { Task { if let url = await supervisor.ensureDaemonRunning() { store.reconnect(to: url) } } }, placement: .banner)
+            // Pied : les raccourcis restent toujours là, même sur une page (PR, Issues). Pas de ligne
+            // "Back" : l'icône de la page ouverte est mise en avant et la referme au second clic ;
+            // Échap, ⌘[ ou un clic sur un thread ramènent aussi au thread.
+            HStack(spacing: 4) {
+                // T3 : boutons 32 x 32, icônes lucide 16 en 8B8B8B, pas de 36.
+                T3IconButton(icon: .settings, size: 32, help: "Settings (⌘,)", restColor: T3.hex(0x8B8B8B)) { showSettings = true }
+                if navPRs {
+                    T3IconButton(icon: .pullRequests, active: columnPage == .pullRequests, size: 32, help: "Pull requests", restColor: T3.hex(0x8B8B8B)) {
+                        page = columnPage == .pullRequests ? nil : .pullRequests
+                    }
+                }
+                if navIssues && advancedUI {
+                    T3IconButton(icon: .issues, active: columnPage == .issues, size: 32, help: "Issues", restColor: T3.hex(0x8B8B8B)) {
+                        page = columnPage == .issues ? nil : .issues
+                    }
+                }
+                if let u = sb.undo {
+                    SidebarUndoPill(undo: u) { runUndo() }.transition(.opacity)
+                }
+                Spacer(minLength: 0)
+                // Témoin de santé quand tout va bien (un point) ; les alertes ont leur ligne au-dessus.
+                SidebarHealthFooter(store: store, onOpenProviders: { openSettings(.providers) },
+                                    onRestartDaemon: { Task { if let url = await supervisor.ensureDaemonRunning() { store.reconnect(to: url) } } }, placement: .indicator)
+                    .advancedOnly()
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 10)
+            .frame(height: 40)
+            // Barre de compte pleine largeur (SidebarAccountBar.swift) et son menu.
+            SidebarAccountBar(openSettings: { openSettings($0) }, openUsage: { page = .usage },
+                              appearance: currentAppearance, setAppearance: { setAppearance($0) },
+                              limitsBase: store.baseURL)
+                // Réglages > Account > Usage (mode simple) ouvre la page Usage.
+                .onReceive(NotificationCenter.default.publisher(for: T3SettingsView.openUsageNotification)) { _ in page = .usage }
+        }
+        .background {
+            // Échap vide la multi-sélection (T3).
+            if !sb.selection.isEmpty {
+                Button("") { sb.selection = []; sb.anchorId = nil }.keyboardShortcut(.cancelAction).opacity(0)
+            } else if columnPage != nil, page != .bot {
+                // Échap referme la page (PR, Issues) et rend le thread, sans ligne "Back" dans la sidebar.
+                Button("") { page = nil }.keyboardShortcut(.cancelAction).opacity(0)
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: sb.undo?.id)
+        // T3 (desktop) : déposer des dossiers sur la sidebar les ajoute comme projets.
+        .onDrop(of: [.fileURL], isTargeted: $sidebarFileDropTargeted) { addDroppedFolders($0) }
+        .overlay { if sidebarFileDropTargeted { SidebarFolderDropOverlay() } }
+        .task { await runSidebarDropInject() }
+    }
+
+    /// Recherche + sélecteur de portée "Projects" + nouveau thread (T3 : 28 pt chacun, accolés).
+    private var sidebarSearchRow: some View {
+        HStack(spacing: 0) {
+            if searchActive {
+                HStack(spacing: 6) {
+                    T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme))
+                    TextField("Search", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(T3.body)
+                        .focused($searchFocused)
+                        .accessibilityLabel("Search threads")
+                        .accessibilityIdentifier("fd.sidebar.search")
+                        .onSubmit {
+                            sb.rememberSearch(searchQuery)
+                            if let hit = sidebarSearchHits.first { open(hit) }
+                        }
+                        .onExitCommand { closeSearch() }
+                        .onChange(of: searchQuery) { _, val in
+                            if !val.isEmpty { Task { await store.search(val) } }
+                        }
+                    if searchQuery.isEmpty && !sb.recentSearches.isEmpty {
+                        Menu {
+                            ForEach(sb.recentSearches, id: \.self) { q in
+                                Button(q) { searchQuery = q; Task { await store.search(q) } }
+                            }
+                            Divider()
+                            Button("Clear search history") { searchQuery = ""; sb.clearSearchHistory() }
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath").font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                                .frame(width: 20, height: 20).contentShape(Rectangle())
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                        .help("Recent searches")
+                    }
+                    if !searchQuery.isEmpty {
+                        Button { searchQuery = ""; searchFocused = true } label: {
+                            T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help("Clear thread search")
+                    }
+                }
+                .foregroundStyle(T3.text(scheme))
+                .padding(.leading, 8).padding(.trailing, 4)
+                .frame(height: 32)
+                .background(T3.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(searchFocused ? T3.focusRing(scheme) : T3.fieldBorder(scheme), lineWidth: 1))
+                .onChange(of: searchFocused) { _, f in if !f && searchQuery.isEmpty { searchActive = false } }
+            } else {
+                Button {
+                    searchActive = true
+                    DispatchQueue.main.async { searchFocused = true }
+                } label: {
+                    HStack(spacing: 8) {
+                        T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme))
+                        Text("Search")
+                            .font(.system(size: 14))
+                            .foregroundStyle(T3.fgMuted(scheme))
+                        Spacer()
+                    }
+                    .padding(.leading, 8)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Same id as the field it opens: press it, then type into it.
+                .accessibilityIdentifier("fd.sidebar.search")
+            }
+            // Project scope filter: advanced. In simple mode it shows only while a scope set in
+            // advanced mode is active, so the list can always go back to all projects.
+            if advancedUI || sb.scope != "all" {
+            PopoverFlagHost(flags: popovers, flag: \.scope) { scopeOpen in
+            Button { scopeOpen.wrappedValue.toggle() } label: {
+                Group {
+                    if let p = scopedProject {
+                        T3ProjectBadge(name: p.name, size: 16)
+                    } else if sb.scope == "none" {
+                        RoundedRectangle(cornerRadius: 3).strokeBorder(T3.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.3, dash: [2, 2])).frame(width: 14, height: 14)
+                    } else {
+                        T3Icon(name: .folder, size: 16, color: scopeOpen.wrappedValue ? T3.fg(scheme) : T3.fgMuted(scheme))
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .background(scopeOpen.wrappedValue ? T3.fg(scheme).opacity(scheme == .dark ? 0.06 : 0.07) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Projects")
+            .accessibilityLabel("Projects")
+            .t3Popover(isPresented: scopeOpen, id: "sidebar-scope", placement: .belowLeading, gap: 5) {
+                ProjectScopeMenu(projects: (store.shell?.projects ?? []).filter { !$0.isBotProject }, state: sb,
+                                 onAddProject: { showAddProject = true },
+                                 onProjectSettings: { _ in showSettings = true },
+                                 onClose: { popovers.scope = false })
+            }
+            }
+            }
+            T3IconButton(icon: .newThread, help: !advancedUI ? "New chat (⌘N)" : store.activeProject == nil ? "New thread (⌘N)" : "New thread (⌘N)\nNew thread in current project: Shift+click") {
+                // T3 : Maj-clic = nouveau thread dans le projet courant.
+                if NSEvent.modifierFlags.contains(.shift), let pid = store.activeProject?.id { startDraft(projectId: pid) } else { startDraft() }
+            }
+            .accessibilityIdentifier("fd.sidebar.newThread")
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: 48)
+    }
+
+    @ViewBuilder
+    private var sidebarListContent: some View {
+        if store.shell == nil {
+            Text(store.isConnected ? "No projects" : "Connecting to fondationd…")
+                .font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+        } else if !searchQuery.isEmpty {
+            let hits = sidebarSearchHits
+            ForEach(hits) { cardRow($0) }
+            let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
+            if !messageHits.isEmpty {
+                sectionLabel("In messages")
+                ForEach(messageHits.prefix(12)) { h in
+                    if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
+                        Button { sb.rememberSearch(searchQuery); open(t) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(h.threadTitle).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+                        }
+                        .buttonStyle(T3RowButtonStyle())
+                        .padding(.horizontal, 8)
+                    }
+                }
+            }
+            if hits.isEmpty && messageHits.isEmpty {
+                Text("No matching threads").font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+            }
+        } else if boringSidebar && !flatOverride {
+            // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
+            // Pinned, Chats without a project, then Projects (3 latest chats each), Snoozed and Settled below.
+            draftRow
+            automationsSection
+            botsSection
+            if !pinnedThreads.isEmpty { sectionLabel("Pinned") }
+            ForEach(pinnedThreads) { cardRow($0) }
+            let standalone = activeThreads.filter { ThreadListOrder.isStandalone($0, knownProjects: Set(sidebarProjects.map(\.id))) }
+            if !standalone.isEmpty { chatsSection(standalone) }
+            // Only projects with a conversation in progress get a folder (a scoped or drafting project stays).
+            let folders = sidebarProjects.filter { p in
+                (sb.scope == "all" || sb.scope == p.id)
+                    && (sb.scope == p.id || draftProjectId == p.id || activeThreads.contains { $0.projectId == p.id })
+            }
+            if !folders.isEmpty { sectionLabel("Projects") }
+            ForEach(folders) { project in
+                projectSection(project, threads: activeThreads.filter { $0.projectId == project.id })
+            }
+            Spacer(minLength: 12)
+            sidebarShelves
+        } else {
+            automationsSection
+            botsSection
+            if store.shell != nil && sidebarProjects.isEmpty && pinnedThreads.isEmpty && activeThreads.isEmpty {
+                // T3 : état vide sans projet, bouton "Add project".
+                SidebarEmptyProjects { showAddProject = true }
+            } else if pinnedThreads.isEmpty && activeThreads.isEmpty && workingThreads.isEmpty && snoozedThreads.isEmpty {
+                // T3 : « No active threads in X » s'il reste des threads réglés, sinon « No threads in X yet ».
+                let scopedName = scopedProject?.name ?? "No project"
+                let hasSettled = store.settledThreads.contains { sb.scope == "all" || $0.projectId == sb.scope }
+                Text(sb.scope == "all" ? "No threads yet" : (hasSettled ? "No active threads in \(scopedName)" : "No threads in \(scopedName) yet"))
+                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .frame(maxWidth: .infinity).frame(height: 64)
+                if sb.scope != "all" {
+                    Button("Show all projects") { sb.scope = "all" }.buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).frame(maxWidth: .infinity)
+                }
+            }
+            draftRow
+            if draggingThreadId != nil { sectionLabel("Pinned", target: true).onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "pinned") } }
+            // Les groupes épinglés gardent leur en-tête (menu "Unpin group").
+            ForEach(grouped(pinnedThreads), id: \.key) { entry in
+                if let name = entry.group {
+                    groupHeader(name, threads: entry.threads)
+                    if !collapsedGroups.contains(name) { ForEach(entry.threads) { cardRow($0) } }
+                } else {
+                    ForEach(entry.threads) { cardRow($0) }
+                }
+            }
+            if draggingThreadId != nil { sectionLabel("Active", target: true).onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "active") } }
+            ForEach(groupedActive, id: \.key) { entry in
+                if let name = entry.group {
+                    groupHeader(name, threads: entry.threads)
+                    if !collapsedGroups.contains(name) { ForEach(entry.threads) { cardRow($0) } }
+                } else {
+                    ForEach(entry.threads) { cardRow($0) }
+                }
+            }
+            Spacer(minLength: 12)
+            sidebarShelves
+        }
+    }
+
+    /// Étagères du bas : Working (si activée et non vide), Snoozed (si non vide), Settled (toujours).
+    @ViewBuilder
+    private var sidebarShelves: some View {
+        if workingSection && !workingThreads.isEmpty {
+            shelfHeader("Working", count: workingThreads.count, expanded: showWorkingDrawer) { showWorkingDrawer.toggle() }
+            if showWorkingDrawer { ForEach(workingThreads) { cardRow($0) } }
+        }
+        if !snoozedThreads.isEmpty {
+            shelfHeader("Snoozed", count: snoozedThreads.count, expanded: showSnoozedDrawer) { showSnoozedDrawer.toggle() }
+            if showSnoozedDrawer { ForEach(snoozedThreads) { slimRow($0, kind: .snoozed) } }
+        }
+        shelfHeader("Settled", count: settledShownCount, expanded: showSettledDrawer) {
+            showSettledDrawer.toggle()
+            if showSettledDrawer { Task { await store.refreshSettledThreads() } }
+        }
+        .onDrop(of: [.text], isTargeted: nil) { dropThread($0, onto: nil, section: "settled") }
+        .contextMenu {
+            Button("Archive settled") { archiveSettled() }.disabled(settledShownCount == 0)
+            Button("Show archived threads") { openSettings(.archive) }
+        }
+        // An open Settled drawer follows settles made elsewhere (auto-settle, another client) live.
+        .task(id: store.shell?.settledCount) { if showSettledDrawer { await store.refreshSettledThreads() } }
+        .task(id: store.shell != nil) { await sb.migrateLegacyAutoSettleOptOut(store) }
+        if showSettledDrawer {
+            let homes = botHomeThreadIds
+            let settled = store.settledThreads.filter { inScope($0) && !isBotProject($0.projectId) && !homes.contains($0.id) }
+            if settled.isEmpty {
+                Text("No settled threads").font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 18).frame(height: 30)
+            }
+            ForEach(settled.prefix(sections.settledLimit)) { slimRow($0, kind: .settled) }
+            SettledMoreRow(state: sections, loaded: settled.count,
+                           total: max(settled.count, settledShownCount)) {
+                await SidebarSectionState.loadSettled(store)
+            }
+            if !settled.isEmpty {
+                ArchiveShelfButton(title: "Archive settled", icon: "archivebox") { archiveSettled() }
+            }
+        }
+        if !store.archivedThreadIds.isEmpty {
+            ArchiveShelfButton(title: "Archived", icon: "archivebox", count: store.archivedThreadIds.count) { openSettings(.archive) }
+        }
+    }
+
+    private func shelfHeader(_ title: String, count: Int, expanded: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack {
+                Text(title).font(T3.small)
+                Spacer()
+                Text("\(count)").font(T3.small)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 9.5, weight: .semibold))
+            }
+            .foregroundStyle(T3.text(scheme))
+            .padding(.horizontal, 18)
+            .frame(height: 33)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Automations section (AutomationsSidebarSection.swift), above the bots.
+    private var automationsSection: some View {
+        AutomationsSidebarSection(store: store, activeId: page == .automation ? selectedAutomationId : nil) { openAutomation($0.id) }
+            .advancedOnly()
+    }
+
+    /// Bots section (BotsSidebarSection.swift), above the projects.
+    private var botsSection: some View {
+        BotsSidebarSection(store: store, activeBotId: page == .bot ? selectedBotId : nil) { openBot($0.id) }
+    }
+
+    private func sectionLabel(_ t: String, target: Bool = false) -> some View {
+        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).frame(height: 26)
+            .background(target ? T3.fg(scheme).opacity(0.04) : .clear)
+    }
+
+    /// En-tête de groupe T3 (SidebarThreadGroup) : repli, nom, compte, menu "Group actions".
+    private func groupHeader(_ name: String, threads: [ThreadSummary]) -> some View {
+        let collapsed = collapsedGroups.contains(name)
+        let ids = threads.map(\.id)
+        return HStack(spacing: 6) {
+            Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
+            Text(name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+            Text("\(threads.count)").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+            Spacer()
+            Menu { groupMenu(name, ids: ids) } label: {
+                T3Icon(name: .more, size: 14, color: T3.fgMuted(scheme)).frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Group actions for \(name)")
+        }
+        .foregroundStyle(T3.text(scheme))
+        .padding(.leading, 18).padding(.trailing, 12).frame(height: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { if collapsed { collapsedGroups.remove(name) } else { collapsedGroups.insert(name) } }
+        .contextMenu { groupMenu(name, ids: ids) }
+        // T3 : déposer un thread sur l'en-tête d'un groupe l'y range.
+        .onDrop(of: [.text], isTargeted: nil) { dropOnGroup($0, name: name) }
+    }
+
+    private func dropOnGroup(_ providers: [NSItemProvider], name: String) -> Bool {
+        guard let p = providers.first else { return false }
+        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let id = obj as? String else { return }
+            DispatchQueue.main.async {
+                draggingThreadId = nil
+                if visibleThreads.first(where: { $0.id == id })?.groupName != name { setGroup([id], name) }
+            }
+        }
+        return true
+    }
+
+    /// FONDATION_SIDEBAR_DROP (test) : rejoue des dépôts par les mêmes gestionnaires que `.onDrop`.
+    private func runSidebarDropInject() async {
+        for step in SidebarDropInject.steps {
+            try? await Task.sleep(for: SidebarDropInject.delay)
+            let t = step.target
+            if t == "folders" { _ = addDroppedFolders(step.providers) }
+            else if t.hasPrefix("group:") { _ = dropOnGroup(step.providers, name: String(t.dropFirst(6))) }
+            else if t.hasPrefix("row:"), let row = visibleThreads.first(where: { $0.id == String(t.dropFirst(4)) }) {
+                _ = dropThread(step.providers, onto: row, section: row.pinned == true ? "pinned" : "active")
+            } else { _ = dropThread(step.providers, onto: nil, section: t) }
+        }
+    }
+
+    @ViewBuilder
+    private func groupMenu(_ name: String, ids: [String]) -> some View {
+        let threads = ids.compactMap { id in visibleThreads.first { $0.id == id } }
+        Button("New thread in group") { startDraft(projectId: threads.first?.projectId) }
+        let allPinned = threads.allSatisfy { $0.pinned == true }
+        Button(allPinned ? "Unpin group" : "Pin group") { setPinned(ids, !allPinned) }
+        Button("Settle group") { settle(ids) }
+        // T3 : "Wake group" quand le groupe contient des threads en snooze.
+        let sleeping = visibleThreads.filter { $0.groupName == name && isSnoozed($0) }
+        if !sleeping.isEmpty { Button("Wake group") { sleeping.forEach { wake($0.id) } } }
+        Menu("Snooze group") { snoozeChoices(ids) }
+        Divider()
+        Button("Rename group") { groupDialog = GroupDialogState(ids: ids, renaming: name) }
+        Button("Ungroup threads") { Task { for id in ids { await SidebarAPI.setGroup(store.baseURL, id, "") }; await store.refreshShell() } }
+    }
+
+    // ── Données de la sidebar ──
+
+    /// Page affichée dans la colonne centrale. Usage est une modale (overlay), pas une page de colonne.
+    private var columnPage: MainPage? { page == .usage || page == .bot ? nil : page }
+
+    private var visibleThreads: [ThreadSummary] {
+        (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true && !store.archivedThreadIds.contains($0.id) && !isBotProject($0.projectId) && !botHomeThreadIds.contains($0.id) }
+    }
+
+    private var scopedProject: Project? {
+        guard sb.scope != "all", sb.scope != "none" else { return nil }
+        return store.shell?.projects.first { $0.id == sb.scope }
+    }
+
+    private func inScope(_ t: ThreadSummary) -> Bool {
+        switch sb.scope {
+        case "all": return true
+        case "none": return !(store.shell?.projects.contains { $0.id == t.projectId } ?? false)
+        default: return t.projectId == sb.scope
+        }
+    }
+
+    private var nowMs: Int64 { Int64(sidebarNow.timeIntervalSince1970 * 1000) }
+    private func isSnoozed(_ t: ThreadSummary) -> Bool { (t.snoozedUntilMs ?? 0) > nowMs }
+    /// Réveillé d'un snooze et pas encore vu : badge "Woke" (T3).
+    private func isWoke(_ t: ThreadSummary) -> Bool { (t.snoozedUntilMs ?? .max) <= nowMs }
+
+    private var scopedThreads: [ThreadSummary] { visibleThreads.filter(inScope) }
+    private var snoozedThreads: [ThreadSummary] {
+        scopedThreads.filter(isSnoozed).sorted { ($0.snoozedUntilMs ?? 0) < ($1.snoozedUntilMs ?? 0) }
+    }
+    private var workingThreads: [ThreadSummary] {
+        workingSection && !(boringSidebar && !flatOverride) ? scopedThreads.filter { !isSnoozed($0) && $0.runState.isWorking && $0.pinned != true } : []
+    }
+    private var pinnedThreads: [ThreadSummary] {
+        sb.orderPinned(scopedThreads.filter { !isSnoozed($0) && $0.pinned == true })
+    }
+    /// Avec la section Working active, les threads en cours quittent la liste principale (comportement T3).
+    private var activeThreads: [ThreadSummary] {
+        let working = Set(workingThreads.map(\.id))
+        return sb.orderActive(scopedThreads.filter { !isSnoozed($0) && $0.pinned != true && !working.contains($0.id) })
+    }
+    /// Actifs regroupés : un groupe apparaît à la place de son thread le plus récent.
+    private var groupedActive: [(key: String, group: String?, threads: [ThreadSummary])] { grouped(activeThreads) }
+    private func grouped(_ active: [ThreadSummary]) -> [(key: String, group: String?, threads: [ThreadSummary])] {
+        var out: [(key: String, group: String?, threads: [ThreadSummary])] = []
+        var seen = Set<String>()
+        // Thread groups are advanced: in simple mode every thread is its own row, no group header.
+        let groups = advancedUI
+        for t in active {
+            if groups, let g = t.groupName, !g.isEmpty, g != "subagents" {
+                guard !seen.contains(g) else { continue }
+                seen.insert(g)
+                out.append((key: "g:" + g, group: g, threads: active.filter { $0.groupName == g }))
+            } else {
+                out.append((key: t.id, group: nil, threads: [t]))
+            }
+        }
+        return out
+    }
+    private var existingGroups: [String] {
+        Array(Set(visibleThreads.compactMap(\.groupName).filter { !$0.isEmpty && $0 != "subagents" })).sorted()
+    }
+    /// Ordre affiché, pour la sélection Maj-clic.
+    private var orderedSidebarIds: [String] {
+        (pinnedThreads + activeThreads + (showWorkingDrawer ? workingThreads : []) + (showSnoozedDrawer ? snoozedThreads : [])).map(\.id)
+    }
+
+    /// T3 NoProjectsHero : aucun projet et aucun brouillon "sans projet" démarré.
+    private var showNoProjectsHero: Bool { store.shell != nil && sidebarProjects.isEmpty && draftProjectId == nil && store.selectedThreadId == nil && columnPage == nil }
+
+    private var sidebarProjects: [Project] {
+        let ps = (store.shell?.projects ?? []).filter { !$0.isNoProject && !$0.isBotProject }
+        switch projectOrder {
+        case "created_at": return ps
+        case "manual": return ManualProjectOrder.apply(ps, csv: manualProjectOrder)
+        // "Last user message": latest thread activity, the order the phone shows too.
+        default: return ThreadListOrder.projectsByActivity(store.shell, settled: store.settledThreads).filter { !$0.isNoProject && !$0.isBotProject }
+        }
+    }
+
+    private var sidebarSearchHits: [ThreadSummary] {
+        let q = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        let names = Dictionary((store.shell?.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        return scopedThreads.filter {
+            $0.title.localizedCaseInsensitiveContains(q) || (names[$0.projectId] ?? "").localizedCaseInsensitiveContains(q)
+        }
+        .sorted { $0.updatedAtMs > $1.updatedAtMs }
+    }
+
+    /// Home thread of the bot whose page is open.
+    private var botHomeThreadId: String? { store.bots.first { $0.id == selectedBotId }?.homeThreadId }
+    /// [bots] A bot's page with one of its live surfaces open (BotInspector.swift).
+    private var botInspectorShown: Bool { page == .bot && selectedBotId != nil && BotPaneState.shared.pane != nil }
+
+    /// Settled count of the shelf: the bots' home threads are hidden (only the loaded ones are
+    /// known, the daemon leaves them out of its count too once it filters them).
+    private var settledShownCount: Int {
+        let homes = botHomeThreadIds
+        let botSettled = store.settledThreads.filter { isBotProject($0.projectId) || homes.contains($0.id) }.count
+        return max(0, Int(store.shell?.settledCount ?? UInt64(store.settledThreads.count)) - botSettled)
+    }
+
+    /// Title of a page in the column header; a bot page shows the bot's name.
+    private var columnPageTitle: String? {
+        if columnPage == .automation {
+            return AutomationsStore.shared.automations.first { $0.id == selectedAutomationId }?.name ?? columnPage?.title
+        }
+        guard columnPage == .bot else { return columnPage?.title }
+        return store.bots.first { $0.id == selectedBotId }?.name ?? columnPage?.title
+    }
+
+    /// Home threads of the known bots (a moved one may sit outside `prj_bot_`).
+    private var botHomeThreadIds: Set<String> { Set(store.bots.map(\.homeThreadId)) }
+
+    /// A bot's home thread: never settled, archived, deleted or moved by hand (the bot page shows it).
+    /// Only the bots' own home threads, as the daemon decides (`link_origin`): a fork or a subagent
+    /// thread in a `prj_bot_` project is an ordinary thread and keeps the full menu.
+    private func isBotHomeThread(_ id: String) -> Bool {
+        botHomeThreadIds.contains(id)
+    }
+
+    /// [bots] Design v4: on a bot's page, its approval cards in the thread (`MacBotApprovalItem`).
+    private var botApprovalItem: TimelineBotApprovalItem? {
+        guard page == .bot, let botId = selectedBotId else { return nil }
+        let store = store
+        return TimelineBotApprovalItem { item, _ in AnyView(MacBotApprovalItem(store: store, item: item, botId: botId)) }
+    }
+
+    /// Opens a bot's page: its home thread, with the bot's face, name and status in the header.
+    private func openBot(_ id: String, tab: BotTab? = nil) {
+        if let tab { botTab = tab } else if selectedBotId != id { botTab = .conversation }
+        selectedBotId = id
+        page = .bot
+        Task {
+            if !store.bots.contains(where: { $0.id == id }) { await store.loadBots() }
+            guard page == .bot, selectedBotId == id, let home = botHomeThreadId, !home.isEmpty,
+                  store.selectedThreadId != home else { return }
+            if let t = store.shell?.activeThreads.first(where: { $0.id == home }) { open(t) } else { await store.loadThread(home) }
+        }
+    }
+
+    /// Opens an automation's page (Overview tab when switching automation).
+    private func openAutomation(_ id: String) {
+        if selectedAutomationId != id { automationTab = .overview }
+        selectedAutomationId = id
+        page = .automation
+    }
+
+    private func closeAutomation() {
+        page = nil
+        selectedAutomationId = nil
+    }
+
+    /// The bot was deleted from its page.
+    private func closeBot() {
+        page = nil
+        selectedBotId = nil
+        store.selectedThreadId = nil
+        store.currentPage = nil
+    }
+
+    private func open(_ thread: ThreadSummary) {
+        snoozes.markRead(thread.id)
+        Task {
+            await store.loadThread(thread.id)
+            await store.refreshProjectContext(projectId: thread.projectId)
+            await store.refreshGit(projectId: thread.projectId)
+        }
+    }
+
+    /// Clic de ligne T3 : ⌘-clic ajoute/retire de la sélection, Maj-clic étend la plage, clic simple ouvre.
+    private func rowClick(_ thread: ThreadSummary) {
+        hoverCardId = nil
+        // Multi-selection (⌘-click, ⇧-click) belongs to the advanced interface.
+        let flags = advancedUI ? NSEvent.modifierFlags : []
+        if flags.contains(.command) {
+            if sb.selection.isEmpty, let cur = store.selectedThreadId, cur != thread.id { sb.selection.insert(cur) }
+            if sb.selection.contains(thread.id) { sb.selection.remove(thread.id) } else { sb.selection.insert(thread.id) }
+            sb.anchorId = thread.id
+        } else if flags.contains(.shift) {
+            let order = orderedSidebarIds
+            let anchor = sb.anchorId ?? store.selectedThreadId ?? thread.id
+            if let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: thread.id) {
+                sb.selection = Set(order[min(a, b)...max(a, b)])
+            }
+        } else {
+            sb.selection = []
+            sb.anchorId = thread.id
+            open(thread)
+        }
+    }
+
+    private func closeSearch() {
+        searchQuery = ""
+        searchActive = false
+        searchFocused = false
+    }
+
+    // ── Actions (serveur quand la route existe, sinon client) ──
+
+    private func setPinned(_ ids: [String], _ pinned: Bool) {
+        if !pinned, !SidebarConfirmations.confirmUnpin(titles: ids.map { id in visibleThreads.first { $0.id == id }?.title ?? "" }) { return }
+        let base = store.baseURL
+        Task {
+            var failed = false
+            for id in ids where !(await SidebarAPI.pin(base, id, pinned)) { failed = true }
+            if failed { ToastCenter.shared.show(.error, pinned ? "Failed to pin thread" : "Failed to unpin thread", description: "An error occurred.") }
+            await store.refreshShell()
+        }
+        if !pinned {
+            sb.notify("Unpinned", count: ids.count) { [store] in
+                var failed = false
+                for id in ids where !(await SidebarAPI.pin(base, id, true)) { failed = true }
+                if failed { ToastCenter.shared.show(.error, "Failed to pin thread", description: "An error occurred.") }
+                await store.refreshShell()
+            }
+        }
+    }
+
+    private func settle(_ ids: [String]) {
+        // A bot's home thread is never settled: the daemon refuses it and its message is shown.
+        // The Settle entries are hidden for it, so this is only reached from `/settle`.
+        let homes = ids.filter(isBotHomeThread)
+        if !homes.isEmpty {
+            Task {
+                for id in homes {
+                    guard let msg = await store.settleThreadReporting(id, settled: true) else { continue }
+                    ToastCenter.shared.show(.error, "Could not settle the thread", description: msg)
+                }
+            }
+        }
+        let ids = ids.filter { !homes.contains($0) }
+        guard !ids.isEmpty else { return }
+        Task { for id in ids { await store.settleThread(id, settled: true) } }
+        // t3.json `runOnSettle` : actions du projet lancées dans le worktree de chaque fil réglé.
+        ProjectSettleActions.run(store: store, threadIds: ids)
+        sb.selection.subtract(ids)
+        sb.notify("Settled", count: ids.count) { [store] in
+            var failed = false
+            for id in ids where !(await SidebarAPI.settle(store.baseURL, id, false)) { failed = true }
+            if failed { ToastCenter.shared.show(.error, "Failed to un-settle thread", description: "An error occurred.") }
+            await store.refreshShell(); await store.refreshSettledThreads()
+        }
+    }
+
+    private func snooze(_ ids: [String], until: Date) {
+        let base = store.baseURL
+        Task {
+            var failures = 0
+            for id in ids where !(await SidebarAPI.snooze(base, id, until: until)) { failures += 1 }
+            // T3 : « Failed to snooze threads », ou « Failed to snooze N thread(s) » si une partie a réussi.
+            if failures > 0 {
+                let title = failures == ids.count ? "Failed to snooze threads" : "Failed to snooze \(failures) \(failures == 1 ? "thread" : "threads")"
+                ToastCenter.shared.show(.error, title, description: "An error occurred.")
+            }
+            await store.refreshShell()
+        }
+        sb.selection.subtract(ids)
+        sb.notify("Snoozed", count: ids.count) { [store] in
+            for id in ids { await SidebarAPI.snooze(base, id, until: nil) }
+            await store.refreshShell()
+        }
+    }
+
+    private func wake(_ id: String) {
+        Task { await SidebarAPI.snooze(store.baseURL, id, until: nil); await store.refreshShell() }
+    }
+
+    /// T3 archiveThreads : le démon range les fils (`archived_at_ms`) et refuse un fil au travail.
+    private func archive(_ ids: [String]) {
+        sb.selection.subtract(ids)
+        Task {
+            let r = await store.archiveThreads(ids)
+            ArchiveFeedback.report(r, total: ids.count)
+            guard !r.done.isEmpty else { return }
+            let done = r.done
+            sb.notify("Archived", count: done.count) { [store] in _ = await store.archiveThreads(done, archived: false) }
+        }
+    }
+
+    /// T3 « Archive settled » : tous les fils réglés de la portée courante.
+    private func archiveSettled() {
+        let project = (sb.scope == "all" || sb.scope == "none") ? nil : sb.scope
+        // The daemon leaves the bots' home threads out of archive-settled.
+        Task {
+            let r = await store.archiveSettledThreads(projectId: project)
+            ArchiveFeedback.report(r, total: r.done.count + r.failures.count)
+            guard !r.done.isEmpty else { return }
+            let done = r.done
+            sb.notify("Archived", count: done.count) { [store] in _ = await store.archiveThreads(done, archived: false) }
+        }
+    }
+
+    private func regenerateTitles(_ ids: [String]) {
+        let base = store.baseURL
+        sb.regenerating.formUnion(ids)
+        Task {
+            var failed = 0
+            for id in ids {
+                let current = visibleThreads.first { $0.id == id }?.title
+                if let t = await SidebarAPI.suggestedTitle(base, id) {
+                    if t == current { ToastCenter.shared.show(.info, "Title kept", description: "The current title already fits this thread.") }
+                    else { await store.updateThread(threadId: id, title: t) }
+                } else { failed += 1 }
+                sb.regenerating.remove(id)
+            }
+            if failed > 0 { ToastCenter.shared.show(.error, "Failed to regenerate \(failed) of \(ids.count) thread titles") }
+        }
+    }
+
+    private func setGroup(_ ids: [String], _ name: String) {
+        Task { for id in ids { await SidebarAPI.setGroup(store.baseURL, id, name) }; await store.refreshShell() }
+    }
+
+    private func runUndo() {
+        guard let u = sb.undo else { return }
+        sb.undo = nil
+        Task { await u.run(); u.announceUndone() }
+    }
+
+    /// Glisser-déposer T3 : réordonner les épinglés, épingler/désépingler, déposer sur Settled pour régler.
+    private func dropThread(_ providers: [NSItemProvider], onto target: ThreadSummary?, section: String) -> Bool {
+        guard let p = providers.first else { return false }
+        _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let id = obj as? String else { return }
+            DispatchQueue.main.async { applyDrop(id, onto: target?.id, section: section) }
+        }
+        return true
+    }
+
+    private func applyDrop(_ id: String, onto target: String?, section: String) {
+        draggingThreadId = nil
+        guard let t = visibleThreads.first(where: { $0.id == id }) else { return }
+        switch section {
+        case "pinned":
+            sb.movePinned(id, before: target, current: pinnedThreads.map(\.id), store: store)
+            if t.pinned != true { Task { await store.updateThread(threadId: id, pinned: true) } }
+        case "settled":
+            settle([id])
+        default:
+            if t.pinned == true { setPinned([id], false) }
+            else if target != id { sb.moveActive(id, before: target, current: activeThreads.map(\.id), store: store) }
+        }
+    }
+
+    // ── Lignes ──
+
+    /// Thread card (52 pt by default, NAV-1): title + status/age, then project (machine only with several connected, provider logo in advanced mode). Hover: Snooze + Settle (and Unpin when pinned).
+    /// Each row is built in its own `body` (IsolatedSubtree): a hover re-evaluates that row only.
+    private func cardRow(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout? = nil) -> some View {
+        IsolatedSubtree { cardRowContent(thread, layoutOverride: layoutOverride) }
+    }
+
+    @ViewBuilder
+    private func cardRowContent(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout?) -> some View {
+        let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
+        let hovered = sidebarHover.isHovered(thread.id)
+        let projectName = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
+        // Mise en page T3 (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
+        SidebarCardLines(layout: layoutOverride ?? SidebarRowLayout.decodeCached(sidebarRowLayoutJSON), content: SidebarCardContent(
+            projectIcon: AnyView(ProjectBadge(name: projectName, size: 14)),
+            projectName: projectName,
+            title: { wrap in AnyView(
+                    HStack(spacing: 6) {
+                        if snoozes.isUnread(thread.id) {
+                            Circle().fill(T3.working).frame(width: 6, height: 6).help("Unread")
+                        }
+                        if renamingThreadId == thread.id {
+                            TextField("Thread title", text: $renameText)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13, weight: .medium))
+                                .focused($renameFocused)
+                                .onSubmit { commitRename(thread) }
+                                .onExitCommand { renamingThreadId = nil }
+                        } else {
+                            Text(sb.regenerating.contains(thread.id) ? "Regenerating…" : thread.title)
+                                .font(.system(size: 13, weight: snoozes.isUnread(thread.id) || selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? T3.textStrong(scheme) : T3.text(scheme))
+                                .lineLimit(wrap ? 2 : 1)
+                                .threadTitleFade(thread.title)
+                        }
+                    }
+            ) },
+            environment: store.peers.contains { $0.status == "connected" } ? (MacHostName.current ?? store.shell?.environment.name ?? "This machine") : nil,
+            branch: thread.branch,
+            agent: !advancedUI ? nil : AnyView({
+                let inst = store.providers.first { $0.instanceId == thread.providerInstanceId }
+                return ProviderAccountMark(name: inst?.label ?? thread.providerInstanceId, appearance: inst?.appearance ?? ProviderAppearance(), badgeSize: 9) {
+                    AgentLogo(id: inst?.logoKey ?? thread.providerInstanceId, label: inst?.label ?? thread.providerInstanceId, size: 12)
+                }
+            }()),
+            subagents: (store.shell?.activeThreads ?? []).reduce(into: 0) { n, t in if t.parentThreadId == thread.id && t.runState.isWorking { n += 1 } },
+            time: AnyView(HStack(spacing: 7) {
+                        // T3 : le bouton "Woke" garde sa place au survol, les actions s'ajoutent à côté.
+                        if isWoke(thread) {
+                            Button { wake(thread.id) } label: {
+                                HStack(spacing: 4) { Image(systemName: "alarm").font(.system(size: 11)); Text("Woke").font(.system(size: 12.5, weight: .medium)) }
+                                    .foregroundStyle(FondationPalette.amber)
+                            }
+                            .buttonStyle(.plain).help("Dismiss Woke notification")
+                        }
+                        if hovered && renamingThreadId != thread.id {
+                            HStack(spacing: 2) {
+                                if thread.pinned == true {
+                                    rowAction("pin.slash", "Unpin thread") { setPinned([thread.id], false) }
+                                }
+                                // Snooze and Settle: advanced interface only. Simple keeps Archive.
+                                if advancedUI {
+                                    Menu { snoozeChoices([thread.id]) } label: {
+                                        Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme)).frame(width: 22, height: 18).contentShape(Rectangle())
+                                    }
+                                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                                    .help("Snooze thread")
+                                    rowAction("checkmark.circle", "Settle thread") { settle([thread.id]) }
+                                }
+                                if !thread.runState.isWorking { archiveRowAction(thread) }
+                            }
+                        } else if isWoke(thread) {
+                            EmptyView()
+                        } else {
+                            HStack(spacing: 5) {
+                                if store.selectedThreadId != thread.id && threadDrafts.hasDraft(thread.id) { UnsentDraftIndicator() }
+                                if thread.pinned == true {
+                                    Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(T3.textMuted(scheme)).help("Pinned")
+                                }
+                                // T3 : indicateur de pression mémoire sur les threads qui tournent.
+                                if thread.runState.isWorking && HostHealth.shared.pressure {
+                                    let msg = "Using \(store.shell?.environment.rssMegabytes ?? "memory") while this machine is low on memory. Stopping it helps the rest."
+                                    Image(systemName: "memorychip").font(.system(size: 10)).foregroundStyle(FondationPalette.amber)
+                                        .help(msg).accessibilityLabel(msg)
+                                }
+                                ThreadStatusLabel(thread: thread)
+                            }
+                        }
+            })
+        ))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(selected ? T3.accentSoft(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        // Chat ouvert : contour + barre d'accent à gauche, visible d'un coup d'œil.
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(T3.accent(scheme).opacity(0.45), lineWidth: 1)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if selected {
+                Capsule().fill(T3.accent(scheme)).frame(width: 3).padding(.vertical, 12).offset(x: -5)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { startRename(thread) }
+        .onTapGesture { rowClick(thread) }
+        // T3 : la ligne est un bouton "<titre>, <projet>" (ex. "…, No project") pour l'accessibilité.
+        .background {
+            Button { rowClick(thread) } label: { Color.clear }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(thread.title), \(projectName)")
+                .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 2)
+        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: renamingThreadId == thread.id || draggingThreadId != nil || !advancedUI, projectName: projectName, base: store.baseURL))
+        .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
+        .onDrag {
+            draggingThreadId = thread.id
+            return NSItemProvider(object: thread.id as NSString)
+        }
+        // T3 handleThreadFileDrop : des fichiers lâchés sur la ligne ouvrent le thread et rejoignent son composer.
+        .onDrop(of: [.text, .fileURL], isTargeted: nil) { p in
+            SidebarFileDrop.hasFiles(p) ? SidebarFileDrop.attach(p) { sb.selection = []; sb.anchorId = thread.id; open(thread) }
+                : dropThread(p, onto: thread, section: thread.pinned == true ? "pinned" : "active")
+        }
+    }
+
+    enum SlimKind { case snoozed, settled, grouped }
+
+    /// Ligne fine T3 (36 pt) des étagères Snoozed / Settled.
+    private func slimRow(_ thread: ThreadSummary, kind: SlimKind) -> some View {
+        IsolatedSubtree { slimRowContent(thread, kind: kind) }
+    }
+
+    @ViewBuilder
+    private func slimRowContent(_ thread: ThreadSummary, kind: SlimKind) -> some View {
+        let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
+        let hovered = sidebarHover.isHovered(thread.id)
+        HStack(spacing: 6) {
+            Text(thread.title)
+                .font(T3.body)
+                .foregroundStyle(selected ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                .lineLimit(1)
+                .threadTitleFade(thread.title)
+                .accessibilityLabel("\(thread.title), \(store.shell?.projects.first { $0.id == thread.projectId }?.name ?? "No project")")
+            Spacer(minLength: 6)
+            switch kind {
+            case .snoozed:
+                if hovered {
+                    rowAction("sunrise", "Wake thread now") { wake(thread.id) }
+                } else if let ms = thread.snoozedUntilMs {
+                    HStack(spacing: 4) { Image(systemName: "clock").font(.system(size: 10)); Text(sidebarWakeLabel(ms)) }
+                        .font(.system(size: 12)).foregroundStyle(T3.working)
+                }
+            case .settled:
+                if hovered {
+                    HStack(spacing: 2) {
+                        rowAction("checkmark.circle", "Un-settle thread") { Task { await store.settleThread(thread.id, settled: false) } }
+                        archiveRowAction(thread)
+                    }
+                } else {
+                    Text(T3.relative(thread.settledAtMs ?? thread.updatedAtMs)).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                }
+            case .grouped:
+                if hovered && renamingThreadId != thread.id && advancedUI {
+                    GroupedRowHoverActions(snooze: { snoozeChoices([thread.id]) }, settle: { settle([thread.id]) })
+                } else {
+                    if store.selectedThreadId != thread.id && threadDrafts.hasDraft(thread.id) { UnsentDraftIndicator() }
+                    ThreadStatusLabel(thread: thread)
+                }
+            }
+        }
+        .padding(.leading, kind == .grouped ? 36 : 10)
+        .padding(.trailing, 10)
+        .frame(height: 34)
+        .background(selected ? T3.accentSoft(scheme) : (hovered ? T3.fg(scheme).opacity(0.04) : .clear))
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(alignment: .leading) {
+            if selected { Capsule().fill(T3.accent(scheme)).frame(width: 3).padding(.vertical, 8).offset(x: -5) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if kind == .settled { open(thread) } else { rowClick(thread) } }
+        // Same pressable element as the card row (clear button behind): E2E bench id and run state.
+        .background {
+            Button { if kind == .settled { open(thread) } else { rowClick(thread) } } label: { Color.clear }
+                .buttonStyle(.plain)
+                .accessibilityLabel(thread.title)
+                .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
+        }
+        .padding(.horizontal, 8)
+        .modifier(ThreadHoverPreview(thread: thread, hovered: sidebarHover.binding, card: $hoverCardId, suppressed: false,
+                                     projectName: store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project", base: store.baseURL))
+        .overlay { ShellMenuArea(items: { rowSMItems(thread) }) }
+    }
+
+    @ViewBuilder
+    private func projectSection(_ project: Project, threads: [ThreadSummary]) -> some View {
+        let collapsed = collapsedProjects.contains(project.id)
+        let toggle = { if collapsed { collapsedProjects.remove(project.id) } else { collapsedProjects.insert(project.id) } }
+        HStack(spacing: 0) {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                ProjectBadge(name: project.name)
+                Text(project.name)
+                    .font(T3.body)
+                    .foregroundStyle(T3.text(scheme))
+                    .lineLimit(1)
+                // Chat count and last activity, as the iOS project rows.
+                if !threads.isEmpty {
+                    Text("\(threads.count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                }
+                Spacer()
+                if let last = threads.map(\.updatedAtMs).max() {
+                    Text(T3.relative(last)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                }
+            }
+            .padding(.leading, 17)
+            .frame(height: 38)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        .accessibilityIdentifier("fd.sidebar.project.\(project.id)")
+        // "+" : nouveau chat dans ce projet, juste avant le chevron.
+        Button { startDraft(projectId: project.id) } label: {
+            Image(systemName: "plus").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+        .help("New chat in \(project.name)")
+        .accessibilityLabel("New chat in \(project.name)")
+        Button(action: toggle) {
+            Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 18, height: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(collapsed ? "Expand \(project.name)" : "Collapse \(project.name)")
+        }
+        .padding(.trailing, 15)
+        .modifier(ProjectReorderModifier(projectId: project.id, visible: sidebarProjects.map(\.id), enabled: projectOrder == "manual"))
+        .contextMenu {
+            Button("New chat") { startDraft(projectId: project.id) }
+            Button("Copy path") { copy(project.rootPath) }
+            Button(sb.isProjectPinned(project.id) ? "Unpin project" : "Pin project") { sb.toggleProjectPin(project.id) }
+            Button("Project settings") { showSettings = true }
+        }
+
+        if !collapsed {
+            // The 3 latest chats per project, then "Show N more" / "Show less" (iOS shows the same 3).
+            let expanded = sections.expandedProjects.contains(project.id)
+            ForEach(expanded ? threads : Array(threads.prefix(Self.folderPreview))) { t in folderRow(t) }
+            ProjectFolderMoreRow(state: sections, projectId: project.id, hidden: max(0, threads.count - Self.folderPreview))
+        }
+    }
+
+    static let folderPreview = 3
+    static let chatsPreview = 5
+    static let chatsFolderId = "__chats__"
+
+    /// Labs « Two-line folder rows » : le titre, puis les éléments de la carte réglés dans Appearance.
+    @ViewBuilder
+    private func folderRow(_ t: ThreadSummary) -> some View {
+        if boringMultiline { cardRow(t, layoutOverride: SidebarRowLayout.decodeCached(sidebarRowLayoutJSON).folderTwoLines) } else { slimRow(t, kind: .grouped) }
+    }
+
+    /// Chats without a project (the hidden "No project" one): a foldable section above the projects,
+    /// 5 latest chats then "Show N more", "+" starts a chat without a project.
+    @ViewBuilder
+    private func chatsSection(_ threads: [ThreadSummary]) -> some View {
+        let id = Self.chatsFolderId
+        let collapsed = collapsedProjects.contains(id)
+        HStack(spacing: 6) {
+            Button {
+                if collapsed { collapsedProjects.remove(id) } else { collapsedProjects.insert(id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Chats").font(.system(size: 12, weight: .medium))
+                    Text("\(threads.count)").font(.system(size: 12).monospacedDigit()).opacity(0.7)
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
+                    Spacer()
+                }
+                .frame(height: 26).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Chats, \(threads.count)")
+            .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+            Button { startDraftWithoutProject() } label: {
+                Image(systemName: "plus").font(.system(size: 11, weight: .medium)).frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("New chat without a project")
+            .accessibilityLabel("New chat without a project")
+        }
+        .foregroundStyle(T3.textMuted(scheme))
+        .padding(.leading, 18).padding(.trailing, 14)
+        if !collapsed {
+            let expanded = sections.expandedProjects.contains(id)
+            ForEach(expanded ? threads : Array(threads.prefix(Self.chatsPreview))) { t in folderRow(t) }
+            ProjectFolderMoreRow(state: sections, projectId: id, hidden: max(0, threads.count - Self.chatsPreview))
+        }
+    }
+
+    /// Action de survol « Archive thread » ; avec la confirmation, le premier clic arme (rouge, « Click again to archive »).
+    private func archiveRowAction(_ thread: ThreadSummary) -> some View {
+        let armed = archiveArmedId == thread.id
+        return Button {
+            if confirmArchive && !armed {
+                archiveArmedId = thread.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if archiveArmedId == thread.id { archiveArmedId = nil } }
+            } else {
+                archiveArmedId = nil
+                archive([thread.id])
+            }
+        } label: {
+            Image(systemName: "archivebox").font(.system(size: 11))
+                .foregroundStyle(armed ? T3.hex(0xF87171) : T3.textMuted(scheme))
+                .frame(width: 22, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(armed ? "Click again to archive" : "Archive thread")
+        .accessibilityLabel(armed ? "Click again to archive" : "Archive thread")
+    }
+
+    private func rowAction(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                .frame(width: 22, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    /// Presets de snooze (Settings › Threads › Snooze, triés) avec l'heure de réveil, "Indefinitely", puis "Custom…".
+    @ViewBuilder
+    private func snoozeChoices(_ ids: [String]) -> some View {
+        ForEach(SnoozeOption.sortedPresets) { opt in
+            Button { if let d = opt.t3Target() { snooze(ids, until: d) } } label: {
+                Text(opt.menuLabel())
+                Text(opt.whenLabel)
+            }
+        }
+        Button("Indefinitely") { snooze(ids, until: SidebarAPI.indefinitely) }
+        Divider()
+        Button("Custom…") { customSnoozeIds = ids }
+    }
+
+    private func startRename(_ thread: ThreadSummary) {
+        renameText = thread.title
+        renamingThreadId = thread.id
+        focusRenameField()
+    }
+
+    /// Le composer (NSTextView) garde le premier répondeur AppKit : on le libère avant de donner le focus au champ.
+    private func focusRenameField() {
+        DispatchQueue.main.async {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { renameFocused = true }
+        }
+    }
+
+    private func commitRename(_ thread: ThreadSummary) {
+        let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // T3 : un titre vide est refusé, le champ reste ouvert.
+        guard !t.isEmpty else { NSSound.beep(); return }
+        renamingThreadId = nil
+        guard t != thread.title else { return }
+        Task { await store.updateThread(threadId: thread.id, title: t) }
+    }
+
+    private func requestDelete(_ ids: [String]) {
+        // A bot's home thread goes only with its bot.
+        if ids.contains(where: isBotHomeThread) {
+            ToastCenter.shared.show(.info, "This conversation belongs to a bot", description: "Delete the bot in its Settings tab to remove it.")
+        }
+        let ids = ids.filter { !isBotHomeThread($0) }
+        guard !ids.isEmpty else { return }
+        if confirmDelete { pendingBulkDelete = ids } else { Task { for id in ids { await store.deleteThread(id) } } }
+    }
+
+    // ── Colonne centrale ──
+
+    /// Pages Issues / Pull requests : la page dessine sa barre unique (titre, recherche, contrôles).
+    private var activityPageOwnsHeader: Bool {
+        (columnPage == .issues || columnPage == .pullRequests) && !showNoProjectsHero
+    }
+
+    /// Boutons de l'en-tête repris dans la barre de ces pages.
+    private var activityHeaderSlots: ActivityHeaderSlots {
+        ActivityHeaderSlots(
+            leading: AnyView(Group {
+                if !showSidebar {
+                    Spacer().frame(width: 74)
+                    ChromeIcon(symbol: "sidebar.left", size: 13) { showSidebar.toggle() }
+                    NoticeInboxButton(size: 13) // [notices]
+                }
+            }),
+            trailing: AnyView(Group {
+                if !showRightPanel {
+                    T3IconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { showRightPanel = true }
+                }
+            })
+        )
+    }
+
+    private var chatColumn: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if !showSidebar {
+                    Spacer().frame(width: 76)
+                    ChromeIcon(symbol: "sidebar.left", size: 13) { showSidebar.toggle() }
+                    NoticeInboxButton(size: 13) // [notices] la cloche reste visible sans la barre latérale
+                }
+                if columnPage == nil, page != .bot, let project = (store.selectedThreadId == nil ? draftProject : store.activeProject) {
+                    // Brouillon : le projet choisi dans le titre (« What should we build in <projet>? »).
+                    // T3 : le fil d'Ariane projet ouvre les réglages du projet ; "+" = nouveau thread dans ce projet.
+                    Button { openSettings(.projects) } label: {
+                        HStack(spacing: 6) {
+                            T3ProjectBadge(name: project.name)
+                            Text(project.name)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(T3.fgMuted(scheme))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Project settings")
+                    .accessibilityLabel("Project settings for \(project.name)")
+                    if store.selectedThreadId != nil {
+                        Button { startDraft(projectId: project.id) } label: {
+                            T3Icon(name: .plus, size: 13, color: T3.fgMuted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("New thread in \(project.name)")
+                        .accessibilityLabel("New thread in \(project.name)")
+                    }
+                    Text("/")
+                        .font(.system(size: 14))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .padding(.horizontal, 4)
+                }
+                if page == .bot, let id = selectedBotId {
+                    // [bots] Design v4: the bot's face, name and live status; its settings open in a sheet.
+                    BotThreadHeader(store: store, botId: id, tab: $botTab, onDeleted: closeBot)
+                } else if let t = store.selectedThread, columnPage == nil {
+                    // T3 : fil d'Ariane parent quand le thread est un sous-agent ou une branche.
+                    if let pid = t.parentThreadId, let parent = store.shell?.activeThreads.first(where: { $0.id == pid }) {
+                        Button { open(parent) } label: {
+                            Text(parent.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open parent thread: \(parent.title)")
+                        .accessibilityLabel("Open parent thread: \(parent.title)")
+                        Text("/").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme)).padding(.horizontal, 4)
+                    }
+                    if headerRenaming {
+                        TextField("Thread title", text: $renameText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 14, weight: .medium))
+                            .frame(maxWidth: 360)
+                            .focused($renameFocused)
+                            .onAppear { focusRenameField() }
+                            .onSubmit {
+                                let v = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !v.isEmpty else { NSSound.beep(); return }
+                                headerRenaming = false
+                                if v != t.title { Task { await store.updateThread(threadId: t.id, title: v) } }
+                            }
+                            .onExitCommand { headerRenaming = false }
+                            // T3 : perdre le focus enregistre aussi (titre vide : abandon).
+                            .onChange(of: renameFocused) { was, now in
+                                guard was, !now, headerRenaming else { return }
+                                let v = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                headerRenaming = false
+                                if !v.isEmpty, v != t.title { Task { await store.updateThread(threadId: t.id, title: v) } }
+                            }
+                            .accessibilityLabel("Rename thread")
+                    } else {
+                        // Barre de titre : un bouton reçoit le clic ; clic simple = menu (après le délai de double-clic),
+                        // double-clic = renommage, clic droit = même menu (ShellRightClick).
+                        // E2E bench: the title is the label of the menu button; a container carries fd.thread.title.
+                        HStack(spacing: 0) {
+                            Button { ShellClickTimer.shared.click(single: { ShellMenu.popUpAtMouse(threadSMItems(t)) },
+                                                                  double: { renameText = t.title; headerRenaming = true }) } label: {
+                                Text(t.title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                                    .fixedSize()
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("More thread actions")
+                            .accessibilityIdentifier("fd.thread.menu")
+                            .onHover { inside in ShellRightClick.shared.provider = inside ? { threadSMItems(t) } : nil }
+                                .help("More thread actions")
+                        }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel(t.title)
+                        .accessibilityIdentifier("fd.thread.title")
+                    }
+                    if !headerRenaming, let origin = ThreadLinkBadge.label(for: t.linkOrigin) { ThreadLinkBadge(origin: origin) }
+                    if !headerRenaming, t.linkOrigin == "fork" { MacMergeBackButton(store: store, thread: t) { open($0) } } // T3 "Merge back to <parent>"
+                    if !headerRenaming { GuestShareBanner(monitor: guestMonitor, store: store).padding(.leading, 8) } // T3 GuestShareIndicator
+                } else {
+                    MainPageTitle(title: showNoProjectsHero || columnPage == .health ? "" : columnPageTitle ?? "New chat", isPullRequests: columnPage == .pullRequests && !showNoProjectsHero)
+                }
+                Spacer()
+                if page == .bot, let id = selectedBotId {
+                    BotPauseButton(store: store, botId: id) // BOT-2: Pause and Resume in the header
+                    BotPanePicker(store: store, botId: id)
+                    BotSettingsGear(tab: $botTab)
+                }
+                if columnPage == nil && page != .bot && !showNoProjectsHero {
+                    T3IconButton(icon: .panelList, active: envCardShown, help: "Toggle thread details panel (⌘⇧B)") {
+                        toggleThreadDetails()
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { envCardButtonFrame = $0 }
+                }
+                if !showRightPanel && !showNoProjectsHero && !botInspectorShown {
+                    // Pas de bouton terminal : le terminal est une surface du panneau droit (⌥⌘T, ⌘J).
+                    T3IconButton(icon: .panelRight, help: "Toggle right panel (⌘⌥B)") { showRightPanel = true }
+                }
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 12)
+            // Issues / Pull requests : titre, recherche et contrôles dans la barre de 52 pt de la page.
+            .frame(height: activityPageOwnsHeader ? 0 : 52)
+            .opacity(activityPageOwnsHeader ? 0 : 1)
+            .clipped()
+            .allowsHitTesting(!activityPageOwnsHeader)
+            .accessibilityHidden(activityPageOwnsHeader)
+
+            if page == .bot, let id = selectedBotId {
+                BotThreadIssueBar(store: store, botId: id)
+            }
+            ZStack(alignment: .topTrailing) {
+                if let page = columnPage {
+                    Group {
+                        switch page {
+                        case .pullRequests: PullRequestsPage(store: store, onAddProject: { showAddProject = true }, headerSlots: activityHeaderSlots)
+                        case .issues: IssuesPage(store: store, onAddProject: { showAddProject = true }, headerSlots: activityHeaderSlots, onStartThread: { iss in
+                            Task {
+                                let tid = await store.createThread(projectId: iss.projectId, title: "#\(iss.issue.number) \(iss.issue.title)")
+                                await store.sendTurn(text: "Fix issue #\(iss.issue.number) (\(iss.issue.url)): \(iss.issue.title)", threadId: tid)
+                            }
+                        })
+                        case .usage: EmptyView()
+                        case .workflows: WorkflowsPage(store: store)
+                        case .bot: EmptyView() // [bots] The bot's page is its thread (BotPage.swift).
+                        case .automation: AutomationPage(automationId: selectedAutomationId ?? "", tab: $automationTab, onClose: closeAutomation)
+                        case .health: MacHealthPage(store: store, onOpenThread: { t in self.page = nil; open(t) })
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Les fonds des pages débordent dans la zone sûre du titre et masquaient l'en-tête.
+                    .clipped()
+                } else if store.selectedThreadId == nil {
+                    if showNoProjectsHero { NoProjectsHero(onAdd: { showAddProject = true }, onStartWithout: startDraftWithoutProject) } else { newThreadView }
+                } else if store.shell != nil, store.selectedThread == nil,
+                          let sid = store.selectedThreadId, !store.settledThreads.contains(where: { $0.id == sid }) {
+                    // T3 : thread introuvable dans les environnements connectés.
+                    ThreadUnavailableView(onOpenEnvironments: { openSettings(.environments) })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    GeometryReader { geo in
+                        let (left, width) = newThreadColumn(full: geo.size.width)
+                        // Composer flottant (Claude, Codex ; même idiome que l'iPhone) : le fil prend toute la
+                        // hauteur et défile sous le composer, posé par-dessus avec un fondu vers le fond du thème.
+                        VStack(spacing: 0) {
+                            if showFind { findBar }
+                            ZStack(alignment: .bottom) {
+                                timeline(left: left, width: width)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    // [bots] A bot's approval cards are drawn in its thread (design v4).
+                                    .environment(\.timelineBotApprovalItem, botApprovalItem)
+                                VStack(spacing: 0) {
+                                    ThreadBannerStack(store: store, state: banners, children: childThreads,
+                                                      onOpenItem: { id in scrollTarget = id },
+                                                      onOpenThread: { open($0) },
+                                                      onOpenSettings: { openSettings($0) })
+                                        .frame(width: width)
+                                        .padding(.leading, left)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.bottom, 6)
+                                    ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding) { composerCore() }
+                                        .frame(width: width)
+                                        .padding(.leading, left)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.bottom, composerContext && store.selectedThread != nil ? 0 : 20)
+                                    if composerContext, let thread = store.selectedThread {
+                                        ComposerContextRow(thread: thread)
+                                            .frame(width: width).padding(.leading, left)
+                                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                                    }
+                                }
+                                .background(alignment: .bottom) {
+                                    // Fondu court, sous le composer seulement : au-dessus, le fil reste visible à
+                                    // travers le verre dépoli du composer.
+                                    LinearGradient(stops: [.init(color: T3.canvas(scheme).opacity(0), location: 0),
+                                                           .init(color: T3.canvas(scheme).opacity(0.9), location: 1)],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 34)
+                                        .allowsHitTesting(false)
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                    if abs(h - floatingComposerInset) > 0.5 { floatingComposerInset = h }
+                                }
+                            }
+                        }
+                    }
+                    // E2E bench (scripts/e2e-user/CONTRACT.md): the open thread and its run state.
+                    .accessibilityElement(children: .contain)
+                    .e2eMarker("fd.thread.view", value: store.selectedThreadId ?? "")
+                    .overlay(alignment: .topLeading) { E2EThreadStatusMarker(kind: store.selectedThread?.runState.kind ?? "") }
+                }
+
+                if showEnvCard && columnPage == nil && page != .bot && !showNoProjectsHero && !showRightPanel { // ne recouvre pas le panneau Diff
+                    environmentCard
+                        .padding(.top, 12)
+                        .padding(.trailing, 12)
+                } else if envCardPeek && showRightPanel && columnPage == nil && page != .bot && !showNoProjectsHero {
+                    // Panneau droit ouvert : la carte s'ouvre sous son bouton, par-dessus le fil, comme un popover.
+                    // Rendue dans l'arbre de la fenêtre (pas un NSPopover) pour que ses propres popovers
+                    // (sélecteur de branche) passent toujours par t3PopoverHost.
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { envCardPeek = false }
+                        .accessibilityHidden(true)
+                    Button("") { envCardPeek = false }
+                        .keyboardShortcut(.cancelAction)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
+                    // Coin haut droit de la carte à 7 pt sous le bouton, bord droit aligné sur le sien
+                    // (la carte remonte au-dessus du haut de la zone de contenu, jamais rognée par la barre).
+                    let anchored = envCardButtonFrame != .zero && envCardHostFrame != .zero
+                    let top = anchored ? envCardButtonFrame.maxY + 7 - envCardHostFrame.minY : 6
+                    let trailing = anchored ? max(8, envCardHostFrame.maxX - envCardButtonFrame.maxX) : 12
+                    environmentCard
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.16), radius: 18, y: 10)
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 2, y: 1)
+                        .padding(.trailing, trailing)
+                        .offset(y: top)
+                        .transition(.opacity.combined(with: .offset(y: -4)))
+                }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { envCardHostFrame = $0 }
+            .overlay(alignment: .bottomTrailing) {
+                if let dev = store.floatingDeviceId {
+                    FloatingDeviceView(store: store, deviceId: dev)
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 13)
+                }
+            }
+            .modifier(ComposerDropTarget(cx: cx, store: store, attachments: $pendingAttachments, prompt: promptBinding))
+        }
+    }
+
+    /// The page of the selected thread, nil while another thread's page is still loaded. `loadThread`
+    /// selects the thread at once and keeps the previous page until the new one (cached copy or daemon)
+    /// lands: showing it would rebuild the old thread under the new selection (iOS: MobileShell mainColumn).
+    private var shownPage: TimelinePage? {
+        guard let page = store.currentPage, page.thread.id == store.selectedThreadId else { return nil }
+        return page
+    }
+
+    private var findMatches: [String] {
+        let q = findText.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, let items = shownPage?.items else { return [] }
+        return items.filter { $0.searchableText.localizedCaseInsensitiveContains(q) }.map(\.id)
+    }
+
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(T3.textMuted(scheme))
+            TextField("Find in thread", text: $findText)
+                .textFieldStyle(.plain)
+                .onSubmit { findIndex += 1 }
+                .onExitCommand { showFind = false; findText = "" }
+            Text(findMatches.isEmpty ? "0/0" : "\(findIndex % findMatches.count + 1)/\(findMatches.count)")
+                .font(T3.small).foregroundStyle(T3.textMuted(scheme))
+            rowAction("chevron.up", "Previous match") { findIndex = max(0, findIndex - 1 + max(findMatches.count, 1)) }
+            rowAction("chevron.down", "Next match") { findIndex += 1 }
+            rowAction("xmark", "Close find") { showFind = false; findText = "" }
+        }
+        .padding(.horizontal, 12).frame(height: 34)
+        .background(T3.cardBg(scheme))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.cardBorder(scheme)))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 48).padding(.top, 6)
+    }
+
+    /// T3 : la colonne des messages suit exactement celle du composer (même bord gauche, même largeur, retrait 4).
+    private func timeline(left: CGFloat, width: CGFloat) -> some View {
+        ScrollViewReader { proxy in
+            Group {
+                if MacTimelineMode.appKit {
+                    // Perf: virtualized AppKit timeline (TimelineAppKit.swift), the default.
+                    MacTimelineCollection(model: appKitRows(left: left, width: width), controller: timelineController,
+                                          minimap: minimapState, bottomInset: floatingComposerInset,
+                                          loadAround: { tid, ordinal in Task { await store.loadThreadAround(tid, ordinal: ordinal) } })
+                } else {
+                    swiftUITimeline(left: left, width: width, proxy: proxy)
+                }
+            }
+            .coordinateSpace(.named(TimelineMinimapState.viewportSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { minimapState.viewportHeight = $0 }
+            // Minimap fixe : hors du contenu défilant, centrée dans la partie visible au-dessus du composer.
+            // Elle occupe x 26 à 46 et n'a de place que dans une gouttière d'au moins 48 pt.
+            .overlay(alignment: .leading) {
+                if left >= 48, let items = shownPage?.items, items.count > 2 {
+                    GeometryReader { g in
+                        TimelineMinimapOverlay(state: minimapState, items: items,
+                                               workingRunId: shownPage.flatMap { $0.thread.runState.isWorking ? $0.thread.runState.runId : nil },
+                                               maxHeight: max(80, g.size.height - floatingComposerInset - 24),
+                                               threadProvider: shownPage?.thread.providerInstanceId,
+                                               driverKind: { id in store.providers.first { $0.instanceId == id }?.driverKind ?? id }) { id, jump in
+                            // Glisser : suit le pointeur sans animation ; clic et chevrons : saut animé.
+                            self.jump(proxy, to: id, anchor: .top, animation: jump == .scrub ? nil : .snappy(duration: 0.3))
+                        }
+                        .frame(width: 20)
+                        .frame(maxHeight: max(80, g.size.height - floatingComposerInset))
+                        .padding(.leading, 26)
+                    }
+                    .allowsHitTesting(true)
+                }
+            }
+            .onChange(of: store.selectedThreadId) { _, _ in minimapState.reset() }
+            .onChange(of: shownPage?.items.count) { _, _ in
+                if ChatPerfFlags.legacy { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onAppear { if ChatPerfFlags.legacy { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: floatingComposerInset, initial: true) { _, h in minimapState.bottomInset = h }
+            .onChange(of: findIndex) { _, i in
+                if !findMatches.isEmpty {
+                    jump(proxy, to: findMatches[i % findMatches.count], anchor: .center, animation: .default)
+                }
+            }
+            .onChange(of: findText) { _, _ in
+                findIndex = 0
+                if let f = findMatches.first {
+                    jump(proxy, to: f, anchor: .center, animation: .default)
+                }
+            }
+            // Bannières "Open approval" / "Open question" : défilement jusqu'à l'élément.
+            .onChange(of: scrollTarget) { _, id in
+                guard let id else { return }
+                jump(proxy, to: id, anchor: .center, animation: .default)
+                scrollTarget = nil
+            }
+            .modifier(TimelineExtras(proxy: proxy, store: store, bottomInset: floatingComposerInset,
+                                     controller: MacTimelineMode.appKit ? timelineController : nil))
+        }
+    }
+
+
+    /// Jump to a row (minimap, find, banners): AppKit timeline, or the SwiftUI one through its proxy.
+    private func jump(_ proxy: ScrollViewProxy, to id: String, anchor: UnitPoint, animation: Animation?) {
+        if MacTimelineMode.appKit {
+            timelineController.scroll(to: id, anchor: anchor == .top ? .top : .center, animated: animation != nil)
+        } else {
+            TimelineTailWindow.shared.scroll(proxy, to: id, anchor: anchor, threadId: shownPage?.thread.id, animation: animation)
+        }
+    }
+
+    /// SwiftUI timeline (default, and `FONDATION_PERF_LEGACY=1`): lazy stack in a scroll view.
+    private func swiftUITimeline(left: CGFloat, width: CGFloat, proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            ZStack(alignment: .topLeading) {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if let page = shownPage {
+                        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+                        let blocks = TimelineBlockCache.blocks(page.items, workingRunId: workingRun)
+                        if TimelineTailWindow.shared.hidesEarlier(blocks, threadId: page.thread.id) {
+                            // Perf: rows above the render window (TimelinePerf.swift), added on demand.
+                            Button("Show earlier turns") { TimelineTailWindow.shared.showMore(blocks, threadId: page.thread.id) }
+                                .buttonStyle(.plain)
+                                .font(T3.small)
+                                .foregroundStyle(T3.textMuted(scheme))
+                                .frame(maxWidth: .infinity)
+                        } else if page.hasEarlier, let gap = page.gapBeforeOrdinal {
+                            Button("Load earlier turns") {
+                                Task { await store.loadThread(page.thread.id, includeDiff: false, beforeOrdinal: gap) }
+                            }
+                            .buttonStyle(.plain)
+                            .font(T3.small)
+                            .foregroundStyle(T3.textMuted(scheme))
+                            .frame(maxWidth: .infinity)
+                        }
+                        TimelineThreadHeader(store: store, page: page) { if !openTabs.contains(.terminal) { openTabs.append(.terminal) }; rightSurface = .terminal; showRightPanel = true }
+                        ForEach(TimelineTailWindow.shared.visible(blocks, threadId: page.thread.id)) { block in
+                            TimelineGapRow(store: store, block: block, items: page.items, threadId: page.thread.id)
+                            switch block {
+                            case .item(let item):
+                                if TimelineBlockCache.proactiveIds.contains(item.id) { ProactiveMessageBadge() }
+                                row(item, threadId: page.thread.id).id(item.id)
+                                    .minimapVisibility(minimapState, id: item.id)
+                            case .work(_, let items, let dur, let running):
+                                WorkedForRow(items: items, durationMs: dur, running: running) { it in
+                                    AnyView(row(it, threadId: page.thread.id).id(it.id))
+                                }
+                                .id(block.id)
+                                .minimapVisibility(minimapState, id: block.id)
+                            }
+                        }
+                        TimelineCompactingFooter(thread: page.thread)
+                        GuestPendingMessagesView(monitor: guestMonitor, store: store) // T3 GuestPendingMessages
+                        if AgentThinkingIndicator.shows(page) {
+                            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
+                            // With the running Claude hook under it ("Running Stop hook").
+                            ThreadWorkingIndicator(store: store, page: page,
+                                                   palette: .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme)))
+                                .frame(minHeight: 28, alignment: .leading)
+                                .accessibilityIdentifier("thinking-row")
+                        }
+                    } else {
+                        emptyState
+                    }
+                    // Réserve la hauteur du composer flottant : la dernière ligne reste lisible au-dessus.
+                    // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
+                    Color.clear.frame(height: max(1, floatingComposerInset + 12)).id("bottom")
+                }
+                .frame(width: max(0, width - 8), alignment: .leading)
+                .padding(.leading, left + 4)
+                .padding(.vertical, 16)
+                .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+                .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(shownPage))
+                .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
+                .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
+                .environment(\.timelineStore, store)
+                // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
+                .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                    AnyView(ProviderLogo(provider: driver, size: size))
+                })
+                // Barre d'actions toujours visible sous la seule dernière réponse ; les autres au survol.
+                .environment(\.timelineLatestAssistantId, shownPage.flatMap {
+                    TimelineLatestAssistant.id(items: $0.items, workingRunId: $0.thread.runState.isWorking ? $0.thread.runState.runId : nil)
+                })
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Minimap : repère des lignes, et position du contenu dans le ScrollView.
+            .coordinateSpace(.named(TimelineMinimapState.contentSpace))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TimelineMinimapState.viewportSpace)) } action: {
+                minimapState.contentTop = $0.minY
+                minimapState.contentHeight = $0.height
+            }
+        }
+        // Perf: the thread opens at its end without `scrollTo("bottom")`, which made the LazyVStack lay out
+        // every row above the end (200+ ms to open a long thread). Once open, TimelineFollow keeps it there
+        // as rows arrive (a `scrollTo` from the end, where the rows are already laid out).
+        // One scroll view per shown thread, so a newly opened thread always starts at its end. Keyed on the
+        // page, not the selection: keying on the selection rebuilt the old thread once more before its page came.
+        // `shownPage` is nil until the selected thread's page (cached or from the daemon) is loaded.
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .initialOffset)
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .alignment)
+        // Content size changes keep the offset; following the end is done by TimelineFollow below.
+        .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .top, for: .sizeChanges)
+        .id(ChatPerfFlags.legacy ? nil : shownPage?.thread.id)
+        .onScrollGeometryChange(for: TimelineFollow.Geometry.self) { TimelineFollow.geometry($0) } action: { old, new in
+            guard !ChatPerfFlags.legacy else { return }
+            let step = TimelineFollow.next(following: timelineFollowsEnd, old: old, new: new)
+            if timelineFollowsEnd != step.follow {
+                timelineFollowsEnd = step.follow
+                if !step.follow, let id = shownPage?.thread.id {
+                    TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: id)
+                }
+            }
+            if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
+        // A message sent from here: back to the end and follow the reply, as T3 does.
+        .onChange(of: store.lastLocalSend) { _, send in
+            guard !ChatPerfFlags.legacy, let send, send.threadId == shownPage?.thread.id else { return }
+            timelineFollowsEnd = true
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationJumpToThreadEnd)) { n in // [THR-1] status line tap
+            if (n.object as? String) == shownPage?.thread.id { timelineFollowsEnd = true; proxy.scrollTo("bottom", anchor: .bottom) } }
+        // Near the top: the next rows of the render window join the stack.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 1200 } action: { _, near in
+            guard near, let id = shownPage?.thread.id else { return }
+            TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: id)
+        }
+        .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators)
+    }
+
+    /// Environment every timeline row reads, set on each row of the AppKit timeline (its rows are hosted
+    /// outside this view tree, they do not inherit it).
+    private func timelineRowEnvironment<V: View>(_ v: V, page: TimelinePage?) -> some View {
+        let scheme = scheme
+        let store = store
+        return v
+            .environment(\.colorScheme, scheme)
+            .environment(\.appFonts, appFonts)
+            .environment(\.markdownTextStyle, appFonts.markdownStyle)
+            .tint(T3.accent(scheme))
+            .environment(\.timelineContext, TimelineContext(page: page))
+            .environment(\.timelineBotApprovalItem, page == nil ? nil : botApprovalItem)
+            .environment(\.markdownRunInTerminal, { cmd in TerminalRunQueue.run(cmd) })
+            .environment(\.planSaveToWorkspace, { path, content in
+                guard let pid = store.currentPage?.thread.projectId else { return }
+                Task { await PlanWorkspaceSave.save(store: store, projectId: pid, path: path, content: content) }
+            })
+            .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+            .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(page))
+            .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
+            .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
+            .environment(\.timelineStore, store)
+            .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
+                AnyView(ProviderLogo(provider: driver, size: size))
+            })
+            .environment(\.timelineLatestAssistantId, page.flatMap {
+                TimelineLatestAssistant.id(items: $0.items, workingRunId: $0.thread.runState.isWorking ? $0.thread.runState.runId : nil)
+            })
+    }
+
+    /// Rows of the AppKit timeline: the same views as the SwiftUI stack, one row per block, a few fixed rows.
+    private func appKitRows(left: CGFloat, width: CGFloat) -> MacTimelineRows {
+        var model = MacTimelineRows(threadId: shownPage?.thread.id)
+        model.columnLeft = left + 4
+        model.columnWidth = max(0, width - 8)
+        guard let page = shownPage else {
+            let failed = store.selectedThreadId.flatMap { store.threadLoadFailed($0) } != nil
+            model.head = [MacTimelineFixedRow(id: failed ? "load-failed" : "empty") { AnyView(timelineRowEnvironment(emptyState, page: nil)) }]
+            return model
+        }
+        let threadId = page.thread.id
+        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+        let info = TimelineBlockCache.rowInfo(page.items, workingRunId: workingRun)
+        let latest = TimelineLatestAssistant.id(items: page.items, workingRunId: workingRun)
+        let context = TimelineContext(page: page)
+        var key = Hasher()
+        key.combine(scheme == .dark)
+        key.combine(String(describing: T3.theme))
+        key.combine(String(describing: T3.accent(scheme)))
+        key.combine(context.running)
+        key.combine(context.checkpointOrdinals)
+        key.combine(context.unreadSteerIds)
+        key.combine(self.page == .bot ? selectedBotId : nil)
+        key.combine(TimelineDebug.workingRunId(page))
+        key.combine(store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
+        key.combine(toolCallsInChat)
+        key.combine(appFonts)
+        model.contextKey = key.finalize()
+
+        if page.hasEarlier, let gap = page.gapBeforeOrdinal {
+            model.head.append(MacTimelineFixedRow(id: "earlier", key: AnyHashable(gap)) {
+                AnyView(timelineRowEnvironment(
+                    Button("Load earlier turns") {
+                        Task { await store.loadThread(threadId, includeDiff: false, beforeOrdinal: gap) }
+                    }
+                    .buttonStyle(.plain)
+                    .font(T3.small)
+                    .foregroundStyle(T3.textMuted(scheme))
+                    .frame(maxWidth: .infinity), page: page))
+            })
+        }
+        model.head.append(MacTimelineFixedRow(id: "header", key: AnyHashable(page.thread)) {
+            AnyView(timelineRowEnvironment(TimelineThreadHeader(store: store, page: page) {
+                if !openTabs.contains(.terminal) { openTabs.append(.terminal) }
+                rightSurface = .terminal
+                showRightPanel = true
+            }, page: page))
+        })
+        model.blockIds = info.ids
+        model.content = { b in
+            let block = info.blocks[b]
+            return AnyView(timelineRowEnvironment(VStack(alignment: .leading, spacing: 18) {
+                TimelineGapRow(store: store, block: block, items: page.items, threadId: threadId)
+                blockView(block, threadId: threadId)
+            }, page: page))
+        }
+        model.token = { b in
+            switch info.blocks[b] {
+            case .item(let it):
+                return MacTimelineToken(items: [it], outputs: [it.kind.commandId.flatMap { store.commandOutputs[$0] }],
+                                        latest: it.id == latest, previousOrdinal: info.previousOrdinal(b))
+            case .work(_, let its, let dur, let running):
+                return MacTimelineToken(items: its, outputs: its.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
+                                        running: running, durationMs: dur, previousOrdinal: info.previousOrdinal(b))
+            }
+        }
+        model.ordinal = { info.firstOrdinal($0) }
+        model.version = { info.version($0) }
+        model.tail.append(MacTimelineFixedRow(id: "compacting", key: AnyHashable(page.thread.runState.kind)) {
+            AnyView(timelineRowEnvironment(TimelineCompactingFooter(thread: page.thread), page: page))
+        })
+        model.tail.append(MacTimelineFixedRow(id: "guest-pending", key: AnyHashable(threadId)) {
+            AnyView(timelineRowEnvironment(GuestPendingMessagesView(monitor: guestMonitor, store: store), page: page)) // T3 GuestPendingMessages
+        })
+        if AgentThinkingIndicator.shows(page) {
+            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
+            var thinkingKey = Hasher()
+            thinkingKey.combine(page.thread.id)
+            thinkingKey.combine(page.thread.providerInstanceId)
+            thinkingKey.combine(page.thread.runState.startedAtMs)
+            model.tail.append(MacTimelineFixedRow(id: "thinking", key: AnyHashable(thinkingKey.finalize())) {
+                AnyView(timelineRowEnvironment(
+                    // With the running Claude hook under it ("Running Stop hook").
+                    ThreadWorkingIndicator(store: store, page: page,
+                                           palette: .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme)))
+                        .frame(minHeight: 28, alignment: .leading)
+                        .accessibilityIdentifier("thinking-row"), page: page))
+            })
+        }
+        return model
+    }
+
+    /// One block of the timeline: a row, or a "Worked for" fold with its rows.
+    @ViewBuilder private func blockView(_ block: TimelineBlock, threadId: String) -> some View {
+        switch block {
+        case .item(let item):
+            if TimelineBlockCache.proactiveIds.contains(item.id) { ProactiveMessageBadge() }
+            row(item, threadId: threadId)
+        case .work(_, let items, let dur, let running):
+            WorkedForRow(items: items, durationMs: dur, running: running) { it in
+                AnyView(row(it, threadId: threadId).id(it.id))
+            }
+        }
+    }
+
+    /// Écran "nouveau thread" de T3 : question centrée, composer centré, ligne de contexte dessous.
+    private var draftProject: Project? {
+        if let id = draftProjectId, let p = store.shell?.projects.first(where: { $0.id == id }) { return p }
+        return store.activeProject
+    }
+
+    private var newThreadView: some View {
+        let project = draftProject
+        return GeometryReader { geo in
+            // T3 : largeur max 736, centrée ; si la carte environnement chevauche, le bloc se cale à 32 pt à sa gauche.
+            let (left, width) = newThreadColumn(full: geo.size.width)
+            // Bloc (titre 36 + 8 + sous-titre 24 + 16 + composer 112 + ligne 32) : haut du titre à 367 pt pour 1061 pt.
+            let top = max(24, (geo.size.height - 228) / 2 - 49.5)
+            VStack(spacing: 0) {
+                if cx.triage { TriageDraftHero() } else {
+                HStack(spacing: 0) {
+                    if project?.isNoProject == true {
+                        Text("What should we work on")
+                    } else {
+                    Text(project == nil ? "What should we build" : "What should we build in ")
+                    }
+                    if let project, !project.isNoProject {
+                        DraftProjectPicker(project: project, projects: sidebarProjects, shortcut: shortcutGlyph("chat.newWithoutProject"),
+                                           onPick: { draftProjectId = $0 }, onAdd: { showAddProject = true },
+                                           onStartWithout: startDraftWithoutProject)
+                    }
+                    Text("?")
+                }
+                .font(.system(size: 30))
+                .kerning(-0.75)
+                .foregroundStyle(T3.fg(scheme))
+                .frame(height: 36)
+                .padding(.bottom, 8)
+                NoProjectSubtitle(project: project, projects: sidebarProjects, shortcut: shortcutGlyph("chat.newWithoutProject"),
+                                  onPick: { draftProjectId = $0 }, onStartWithout: startDraftWithoutProject, onAdd: { showAddProject = true })
+                    .frame(height: 24)
+                    .padding(.bottom, 16)
+                }
+
+                ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding, newThread: true) { composerCore(newThread: true) }
+
+                HStack(spacing: 4) {
+                    WorkspaceMenuButton(useWorktree: $useWorktree, previous: store.previousWorktree(projectId: draftProject?.id))
+                        .task(id: draftProject?.id) {
+                            guard let pid = draftProject?.id else { draftRepositories = []; return }
+                            draftRepositories = (try? await CloneToMachineAPI.repositories(base: store.baseURL, projectId: pid)) ?? []
+                        }
+                    // T3 : "Repositories in the new worktree" pour un projet à plusieurs dépôts, en New worktree.
+                    if useWorktree, let pid = draftProject?.id, draftRepositories.count > 1 {
+                        WorktreeRepositoriesButton(projectId: pid, choices: draftRepositories)
+                    }
+                    Spacer(minLength: 4)
+                    PopoverFlagHost(flags: popovers, flag: \.newBranch) { open in
+                        Button { open.wrappedValue.toggle() } label: {
+                            ComposerFooterLabel(icon: .branch, text: store.gitStatus?.branch ?? "main", active: open.wrappedValue)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Branch: \(store.gitStatus?.branch ?? "main")")
+                        .t3Popover(isPresented: open, id: "newBranch", placement: .aboveTrailing) { branchPicker }
+                    }
+                    // Permission mode: shield chip in the composer row (ComposerPermissionChip, THR-3).
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .frame(height: 32)
+            }
+            .frame(width: width)
+            .padding(.leading, left)
+            .padding(.top, top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    /// T3 : `--chat-content-max-width` (46rem par défaut, 72rem en "wide", 100 % en "full"), gouttière
+    /// `ps-3 sm:ps-12`. La colonne suit la fenêtre et le panneau de droite ; la carte d'environnement ne la
+    /// rétrécit que lorsqu'elle est vraiment affichée (masquée quand le panneau de droite est ouvert).
+    private func newThreadColumn(full: CGFloat) -> (CGFloat, CGFloat) {
+        let gutter: CGFloat = full < 640 ? 24 : 48
+        let maxWidth = chatMaxWidth
+        var width = max(280, min(maxWidth, full - 2 * gutter))
+        var left = (full - width) / 2
+        let cardVisible = showEnvCard && !showRightPanel && columnPage == nil && !showNoProjectsHero
+        let cardLeft = full - 12 - 280
+        if cardVisible, left + width > cardLeft - 32 {
+            // Stay centered: narrow the column symmetrically so it clears the environment card.
+            let centered = 2 * (cardLeft - 32 - full / 2)
+            if centered >= 420 {
+                width = min(maxWidth, centered)
+                left = (full - width) / 2
+            } else {
+                // Very narrow window: fall back to T3's placement, left of the card.
+                let right = cardLeft - 32
+                width = max(320, min(maxWidth, right - 48))
+                left = right - width
+            }
+        }
+        return (left, width)
+    }
+
+    private var permissionBinding: Binding<PermissionMode> {
+        Binding(get: { PermissionMode(rawValue: selectedMode) ?? .auto }, set: { selectedMode = $0.rawValue })
+    }
+
+    private var branchPicker: some View {
+        BranchPickerList(
+            branches: store.gitRefs.filter { !$0.isRemote }.map(\.name),
+            current: store.gitStatus?.branch ?? "main",
+            onSwitch: { b in popovers.newBranch = false; popovers.envBranch = false; if let pid = draftProject?.id { Task {
+                if let e = await store.switchBranchReporting(projectId: pid, name: b) { ToastCenter.shared.show(.error, "Failed to switch ref.", description: e) }
+            } } },
+            onCreate: { b in popovers.newBranch = false; popovers.envBranch = false; if let pid = draftProject?.id { Task {
+                if let e = await store.createBranchReporting(projectId: pid, name: b) { ToastCenter.shared.show(.error, "Failed to create and switch ref.", description: e) }
+            } } }
+        )
+    }
+
+    private var chatMaxWidth: CGFloat {
+        switch chatWidth {
+        case "compact": return 600
+        case "wide": return 1152 // 72rem
+        case "full": return .greatestFiniteMagnitude
+        default: return 736 // 46rem, T3 --chat-content-max-width
+        }
+    }
+
+    private var accessLabel: String {
+        switch selectedMode {
+        case "supervised": return "Supervised"
+        case "auto_accept_edits": return "Auto-accept edits"
+        case "full_access": return "Full access"
+        default: return "Auto"
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        // D11: the open thread's page keeps failing: an error with Retry, not an empty timeline.
+        if let tid = store.selectedThreadId, let failure = store.threadLoadFailed(tid) {
+            ThreadLoadFailedView(message: failure.message) { Task { await store.retryThreadLoad() } }
+                .padding(.top, 160)
+        } else {
+            newThreadPrompt
+        }
+    }
+
+    private var newThreadPrompt: some View {
+        VStack(spacing: 8) {
+            Text("Start a new thread")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(T3.textStrong(scheme))
+            Text((UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands"))
+                .font(T3.body)
+                .foregroundStyle(T3.textMuted(scheme))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 220)
+    }
+
+    @ViewBuilder private func row(_ item: TurnItem, threadId: String) -> some View {
+        if item.kind.type == "error" { errorCard(item, threadId: threadId) } else { turnRow(item, threadId: threadId) }
+    }
+
+    /// Ligne d'échec compacte (FondationKit TimelineFailureRow) : compte qui a échoué, Retry, Details ;
+    /// "Switch account" ouvre les réglages des providers.
+    private func errorCard(_ item: TurnItem, threadId: String) -> some View {
+        TimelineFailureItemRow(item: item, onSwitchAccount: { openSettings(.providers) })
+            // E2E bench (scripts/e2e-user/CONTRACT.md): same id as the iOS failure row.
+            .accessibilityElement(children: .contain)
+            .e2eMarker("fd.error.card", value: item.kind.code ?? "")
+    }
+
+    /// Row equal on its data (StableTurnItemRow): unrelated root state changes skip its body. The
+    /// callbacks come from `rowActions`, built by `turnCallbacks` only when a row body really runs.
+    private func turnRow(_ item: TurnItem, threadId: String) -> some View {
+        rowActions.provider = { tid in turnCallbacks(threadId: tid) }
+        return StableTurnItemRow(
+            item: item,
+            liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
+            threadId: threadId,
+            actions: rowActions
+        )
+        .equatable()
+    }
+
+    /// Settings > Chat > "Open subagents and side chats in" (`Pref.openSubagentsIn`): a subagent or side
+    /// chat of the open thread shows in the right panel; ⌘-click and other threads open in the main view.
+    private func openChildThread(_ id: String) {
+        let child = childThreads.first { $0.id == id }
+        switch ChildThreadPlacement.placement(stored: UserDefaults.standard.string(forKey: Pref.openSubagentsIn), isChild: child != nil,
+                                              isSideChat: child?.isSideChat == true, commandHeld: NSEvent.modifierFlags.contains(.command)) {
+        case .mainView: Task { await store.loadThread(id) }
+        case .sideChatPanel: Task { await store.loadSideChat(id) }; open(.sideChat)
+        case .subagentsPanel: SubagentPanelRoute.shared.pendingId = id; open(.subagents)
+        }
+    }
+
+    private func turnCallbacks(threadId: String) -> TurnItemCallbacks {
+        TurnItemCallbacks(
+                onApprove: { reqId, mode, fb in Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) } },
+                onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },
+                onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
+                onApprovePlan: { itemId, approved, fb in Task { await store.approvePlan(itemId: itemId, approved: approved, feedback: fb) } },
+                onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
+                onOpenChildThread: { cid in openChildThread(cid) },
+                onOpenDiffFile: { _ in open(.diff) },
+                onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
+                onSpeakText: { txt in voice.speak(txt) },
+                onEditFromHere: { req in promptText = req.text; Task { await store.editFromHere(req) } },
+                onFork: { id in
+                    if let it = store.currentPage?.items.first(where: { $0.id == id }) { Task { await store.forkFromItem(it) } }
+                },
+                onReply: { quote in cx.replyQuote = quote },
+                onRequestAction: { act in Task { await store.respond(to: act, threadId: threadId) } },
+                onOpenFile: { path in
+                    let root = store.activeProject?.rootPath ?? ""
+                    let rel = path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : path
+                    open(.files)
+                    if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: rel) } }
+                },
+                // App MCP (T3) : "Send this message" accepté = message du thread, provider du thread conservé.
+                onSendMessage: { text in Task { await store.sendTurn(text: text, threadId: threadId) } }
+        )
+    }
+
+    // ── Composer T3 ──
+
+    private var modelLabel: String {
+        if let m = store.selectedThread?.modelId, !m.isEmpty { return m }
+        if let p = store.providers.first(where: { $0.instanceId == (store.selectedThread?.providerInstanceId ?? draftProvider(for: draftProject)) }) {
+            return p.defaultModel ?? p.label
+        }
+        return "Opus 5.5 Medium"
+    }
+
+    private func composerCore(newThread: Bool = false) -> some View {
+        let isWorking = store.selectedThread?.runState.isWorking == true
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                ComposerTriggerMenu(controller: triggers) { item in
+                    if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) }
+                } onViewInstructions: { path in NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                QueuedMessagesView(queue: queued, threadId: store.selectedThreadId, isWorking: isWorking,
+                    onEdit: { m in promptText = m.text; pendingAttachments = m.attachments },
+                    onSendNow: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } })
+                // Rangée de puces : envois en cours et pièces prêtes (MacAttachmentTray.swift).
+                MacAttachmentChipRow(attachments: pendingAttachments, store: store) { a in
+                    pendingAttachments.removeAll { $0 == a }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
+
+            TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(appFonts.prompt(14))
+                .lineSpacing(5.75)
+                .foregroundStyle(T3.fg(scheme))
+                .lineLimit(1...8)
+                .onSubmit {
+                    // The menu takes Return only when it has an entry to accept. With no match (an
+                    // unknown "/echo hi"), Return used to do nothing at all: the message is sent as typed.
+                    if triggers.isOpen && triggers.highlightedItem != nil { return }
+                    if PendingQuestion.submit(store, text: &promptText) { return }
+                    if sendShortcut == "cmdEnter" { ComposerCaret.insertNewline(into: promptBinding) } else { submitPrompt() }
+                }
+                .composerTriggerKeys(triggers, text: promptBinding, onBuiltin: runBuiltin)
+                .composerShiftReturnNewline(text: promptBinding)
+                .composerSuggestedPrompt(cx: cx, store: store, text: promptBinding)
+                .accessibilityLabel("Message \(store.selectedThread?.title ?? "New chat")")
+                .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
+                .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
+                .onChange(of: promptText) { _, t in
+                    triggers.update(text: t, store: store, projectId: store.activeProject?.id ?? draftProjectId)
+                }
+                .frame(minHeight: 43, alignment: .topLeading)
+                .padding(.horizontal, 16)
+                .padding(.top, 19)
+                .padding(.bottom, 8)
+
+            HStack(spacing: 0) {
+                ComposerAttachMenu(store: store, onAttached: { pendingAttachments += $0 },
+                                   onFolder: { p in promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "@\(p) " },
+                                   onConnectors: { openSettings(.connectors) },
+                                   onSkills: { promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "$" }) {
+                    T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme))
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(T3.fg(scheme).opacity(0.06)))
+                        .contentShape(Circle())
+                }
+                StashBadge(stash: stash,
+                    onStash: { if stash.stash(text: promptText, attachments: pendingAttachments) { promptText = ""; pendingAttachments = [] } },
+                    onRestore: { s in
+                        if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
+                            promptText = e.text; pendingAttachments = e.attachments
+                        }
+                    })
+                    .padding(.leading, 8)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 8) {
+                    ComposerPermissionChip(mode: permissionBinding) // THR-3: always visible
+                    ModelPickerButton(model: Binding(get: {
+                        // T3 : dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
+                        let t = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }
+                        return ComposerSendTarget.displayModel(picked: modelId, pickedExplicitly: modelPickedFor != nil && modelPickedFor == store.selectedThreadId,
+                                                               threadProvider: t?.providerInstanceId, threadModel: t?.modelId, providers: store.providers)
+                    }, set: { modelId = $0; modelPickedFor = store.selectedThreadId ?? "draft" }), effort: $effort, fast: $fast,
+                                      models: ModelOption.merged(with: store.providers),
+                                      ultracode: $ultracode, permission: permissionBinding,
+                                      multi: store.selectedThreadId == nil ? Binding(get: { cx.multiModels }, set: { cx.multiModels = $0 }) : nil,
+                                      setupProviders: store.providers.filter { !$0.available }.map(\.label),
+                                      providerStatuses: store.providers)
+                    // Récents du sélecteur partagés avec l'iPhone (KV du démon).
+                    .task(id: store.baseURL) { await ModelRecents.shared.sync(store) }
+
+                    DictationMicButton(controller: dictation, onWillStart: {
+                        dictation.baseURL = store.baseURL // moteurs Whisper local et cloud du démon
+                        dictation.projectId = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }?.projectId ?? draftProject?.id
+                        dictationBase = promptText.isEmpty ? "" : promptText + " "
+                        dictationThreadId = .some(store.selectedThreadId)
+                        // T3 "Esc discards" : le composer revient au texte d'avant la dictée.
+                        dictation.onDiscard = { writeDictation(dictationBase.hasSuffix(" ") ? String(dictationBase.dropLast()) : dictationBase) }
+                    }) { t in writeDictation(dictationBase + t) }
+                        .keyboardShortcut("d", modifiers: [.command, .shift])
+
+                    if PendingQuestion.current(store) != nil {
+                        ComposerSubmitAnswerButton(enabled: PendingQuestion.canSubmit(store, text: promptText)) { PendingQuestion.submit(store, text: &promptText) }
+                    } else if isWorking, let tid = store.selectedThreadId, promptText.isEmpty {
+                        Button { banners.stopRequestedAt[tid] = Date(); Task { await store.cancelRun(threadId: tid) } } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(T3.stop)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(".", modifiers: .command)
+                        .stopGenerationButtonStyle(stopping: banners.stopRequestedAt[tid] != nil)
+                        .accessibilityIdentifier("fd.composer.stop")
+                    } else {
+                        let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
+                        let sendable = canSend || cx.isPaused(store)
+                        if let t = cx.compactionTokens(store) { CompactionToggle(cx: cx, tokens: t) }
+                        Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: submitPrompt) } label: {
+                            // Accent du thème quand l'envoi est possible, pastille neutre sinon.
+                            T3Icon(name: .submit, size: 14, color: sendable ? T3.sendGlyph(scheme) : T3.fgMuted(scheme).opacity(0.8))
+                                .frame(width: 32, height: 32)
+                                .background(sendable ? T3.sendFill(scheme) : T3.fg(scheme).opacity(0.08))
+                                .clipShape(Circle())
+                                .overlay(Circle().strokeBorder(sendable ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1))
+                                .shadow(color: sendable ? T3.sendFill(scheme).opacity(0.35) : .clear, radius: 6, y: 2)
+                                .animation(.easeOut(duration: 0.15), value: sendable)
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(!sendable)
+                        .help(cx.sendHelp(store: store))
+                        .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing != nil, followUp: followUp))
+                        .accessibilityIdentifier("fd.composer.send")
+                        ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: submitPrompt) }
+                    }
+                }
+            }
+            .frame(height: 32)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
+        }
+        .onChange(of: isWorking) { _, working in
+            if !working, let tid = store.selectedThreadId {
+                banners.stopRequestedAt[tid] = nil
+                Task { await queued.drainIfIdle(threadId: tid, isWorking: false, store: store) }
+            }
+        }
+        // File d'attente tenue par fondationd : relue au changement de thread, de compteur ou d'état du tour.
+        .task(id: "\(store.selectedThreadId ?? "")|\(store.selectedThread?.queuedTurns ?? 0)|\(isWorking)") {
+            queued.attach(store)
+            if let tid = store.selectedThreadId { await queued.refresh(threadId: tid) }
+        }
+        // Verre dépoli (T3Chrome.swift) : le fil défile dessous, flouté mais deviné.
+        .frostedComposerSurface(radius: 16)
+        .composerAttachedDrawer(ComposerAttachedDrawer(
+            triggers: triggers,
+            onSelect: { item in if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) } },
+            onViewInstructions: { path in NSWorkspace.shared.open(URL(fileURLWithPath: path)) },
+            queue: queued, threadId: store.selectedThreadId, isWorking: isWorking,
+            onEditQueued: { m in promptText = m.text; pendingAttachments = m.attachments },
+            onSendQueued: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } },
+            stash: stash,
+            onRestore: { s in
+                if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
+                    promptText = e.text; pendingAttachments = e.attachments
+                }
+            },
+            pendingQuestion: PendingQuestion.current(store).map { ComposerPendingQuestionPanel(store: store, item: $0) }))
+    }
+
+    /// La carte de détails du thread est-elle visible ? Carte permanente panneau droit fermé,
+    /// carte à la demande (`envCardPeek`) panneau droit ouvert.
+    private var envCardShown: Bool { showRightPanel ? envCardPeek : showEnvCard }
+
+    /// Bouton et ⌘⇧B : sans panneau droit, bascule la carte permanente ; avec, ouvre ou ferme la carte
+    /// sous le bouton (la carte permanente y est masquée, le bouton semblait ne rien faire).
+    private func toggleThreadDetails() {
+        if showRightPanel { envCardPeek.toggle() } else { showEnvCard.toggle() }
+        if envCardShown, let pid = store.activeProject?.id { Task { await store.refreshGit(projectId: pid) } }
+    }
+
+    /// Montre la carte de détails, quel que soit l'état du panneau droit.
+    private func revealThreadDetails() {
+        if showRightPanel { envCardPeek = true } else { showEnvCard = true }
+    }
+
+    // ── Panneau droit : onglets T3 ──
+
+    /// ⌘J : ouvre le terminal, ou le referme s'il est déjà affiché (comme le tiroir T3).
+    private func toggleTerminal() {
+        if showRightPanel && rightSurface == .terminal { closeTab(.terminal) } else { open(.terminal) }
+    }
+
+    /// État des onglets du panneau droit vu comme un seul modèle (FondationKit `PanelTabsModel`,
+    /// testé) : fermer un onglet, même le dernier, ne ferme jamais le panneau.
+    private var panelTabs: PanelTabsModel<RightSurface> {
+        get {
+            PanelTabsModel(tabs: openTabs, active: rightSurface, blankTabShown: showBlankTab,
+                           blankTabActive: blankTabActive, closed: closedTabs, panelOpen: showRightPanel)
+        }
+        nonmutating set {
+            openTabs = newValue.tabs
+            rightSurface = newValue.active
+            showBlankTab = newValue.blankTabShown
+            blankTabActive = newValue.blankTabActive
+            closedTabs = newValue.closed
+            showRightPanel = newValue.panelOpen
+            if !newValue.panelOpen { rightMaximized = false }
+        }
+    }
+
+    /// Le dernier onglet fermé ferme aussi le panneau (PanelTabsModel).
+    private func closeTab(_ tab: RightSurface) {
+        guard openTabs.contains(tab) else { return }
+        panelTabs.close(tab, fallback: .diff)
+    }
+
+    /// ⌘W (rightPanel.close) : onglet actif, puis onglet vierge ; sur le panneau déjà vide, un second
+    /// ⌘W ferme le panneau (comme un navigateur ferme la fenêtre sans onglet), jamais la fenêtre.
+    private func closeActivePanelTab() -> Bool {
+        panelTabs.performClose(fallback: .diff)
+    }
+
+    /// "+" : un onglet vierge « New tab », actif, qui liste les surfaces (un seul à la fois).
+    private func openBlankTab() {
+        showBlankTab = true
+        blankTabActive = true
+        showRightPanel = true
+    }
+
+    private func closeBlankTab() {
+        showBlankTab = false
+        blankTabActive = false
+    }
+
+    private func reopenClosedTab() {
+        if let t = closedTabs.popLast() { open(t) }
+    }
+
+    private func open(_ s: RightSurface) {
+        // Choisir une surface depuis l'onglet vierge le remplace (il est toujours en dernière position).
+        if blankTabActive { closeBlankTab() }
+        if !openTabs.contains(s) { openTabs.append(s) }
+        rightSurface = s
+        showRightPanel = true
+    }
+
+    /// Libellé d'onglet T3 : titre de la page pour Browser, numéro pour Terminal.
+    private func tabLabel(_ tab: RightSurface) -> String {
+        switch tab {
+        case .browser:
+            guard let t = browserTitle else { return tab.displayTitle }
+            return t.count > 18 ? String(t.prefix(17)) + "…" : t
+        case .terminal: return "Terminal 1"
+        case .device: return deviceTabName.isEmpty ? tab.title : deviceTabName
+        default: return tab.displayTitle // « Changes », « Preview » (plan de simplification 2.4)
+        }
+    }
+
+    private var rightPanel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                PanelTabScroller(activeId: blankTabActive ? "tab-blank" : "tab-\(openTabs.firstIndex(of: rightSurface) ?? 0)") {
+                ForEach(Array(openTabs.enumerated()), id: \.element) { tabIndex, tab in
+                    // Survol tenu par l'onglet (HoverHost) : en @State de la racine, il réévaluait toute la fenêtre.
+                    HoverHost { tabHovered in
+                    Button { rightSurface = tab; blankTabActive = false } label: {
+                        HStack(spacing: 4) {
+                            T3Icon(name: tab.t3Icon, size: 12, color: isActiveTab(tab) ? T3.fg(scheme) : T3.fgMuted(scheme))
+                                .frame(width: 16, height: 16)
+                            if tab == .device && renamingDeviceTab {
+                                PanelTabRenameField(initial: tabLabel(tab)) { name in
+                                    if let name { deviceTabName = name.trimmingCharacters(in: .whitespaces) }
+                                    renamingDeviceTab = false
+                                }
+                            } else {
+                                Text(tabLabel(tab)).font(.system(size: 12)).lineLimit(1)
+                            }
+                            Color.clear.frame(width: 14, height: 14)
+                        }
+                        .foregroundStyle(isActiveTab(tab) ? T3.fg(scheme) : T3.fgMuted(scheme))
+                        .padding(.leading, 6)
+                        .padding(.trailing, 8)
+                        .frame(height: 28)
+                        .background(isActiveTab(tab) ? T3.fg(scheme).opacity(scheme == .dark ? 0.07 : 0.08) : tabHovered ? T3.fg(scheme).opacity(0.04) : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .trailing) {
+                        PanelTabCloseButton(title: tabLabel(tab), visible: tabHovered) { closeTab(tab) }.padding(.trailing, 6)
+                    }
+                    .accessibilityIdentifier("fd.panel.tab.\(tab.key)")
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { if tab == .device { renamingDeviceTab = true } })
+                    .contextMenu {
+                        PanelTabMenuItems(tab: tab, index: tabIndex, count: openTabs.count, actions: PanelTabMenuActions(
+                            openInMainView: tab == .sideChat ? {
+                                let t = store.sideChatPage?.thread
+                                closeTab(.sideChat)
+                                if let t { open(t) }
+                            } : nil,
+                            rename: { renamingDeviceTab = true },
+                            duplicate: nil,
+                            toggleMute: { browserMuted.toggle(); NotificationCenter.default.post(name: .fondationBrowserMute, object: browserMuted) },
+                            muted: browserMuted,
+                            close: { closeTab(tab) },
+                            closeOthers: { for t in openTabs where t != tab { closeTab(t) } },
+                            closeToRight: { if let i = openTabs.firstIndex(of: tab) { for t in openTabs[(i + 1)...] { closeTab(t) } } },
+                            closeAll: { for t in openTabs { closeTab(t) } }))
+                        Divider()
+                        Button("Open in separate window") { openWindow(id: "popout-surface", value: tab.rawValue) }
+                    }
+                    }
+                    .id("tab-\(tabIndex)")
+                }
+                    if showBlankTab { blankTabChip.id("tab-blank") }
+                }
+                .layoutPriority(1)
+                // "+" collé aux onglets, comme le bouton d'ajout d'une barre d'onglets.
+                T3IconButton(icon: .plus, iconSize: 14, help: newTabHelp) { openBlankTab() }.accessibilityIdentifier("fd.panel.newTab")
+                // Raccourcis ⌘⌥ + lettre, comme avant (boutons invisibles).
+                // Same surfaces as the "+" launcher: no advanced ones in simple mode, Device while "Use devices" is on.
+                ForEach(RightSurface.offered(advanced: UIMode.isAdvanced, deviceHub: deviceHubOn)) { s in
+                    Button("") { open(s) }
+                        .keyboardShortcut(KeyEquivalent(Character(s.shortcutLetter)), modifiers: [.command, .option])
+                        .opacity(0).frame(width: 0, height: 0)
+                }
+
+                Spacer(minLength: 8)
+                // Contrôles de fenêtre du panneau, groupés à droite : agrandir | panneau droit. Pas de bouton
+                // terminal : le terminal est déjà une surface de ce panneau (⌥⌘T, ⌘J restent actifs).
+                HStack(spacing: 2) {
+                    T3IconButton(icon: .maximize, active: rightMaximized, iconSize: 15,
+                                 help: rightMaximized ? "Restore panel size" : "Maximize panel (\(shortcutGlyph("rightPanel.toggleMaximized")))") {
+                        rightMaximized.toggle()
+                    }
+                    Rectangle().fill(T3.fgMuted(scheme).opacity(0.25)).frame(width: 1, height: 16).padding(.horizontal, 4)
+                    T3IconButton(icon: .panelRight, active: true, iconSize: 15, help: "Toggle right panel (⌘⌥B)") { showRightPanel = false }
+                        .keyboardShortcut("\\", modifiers: .command)
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            .overlay(alignment: .bottom) { Rectangle().fill(T3.fgMuted(scheme).opacity(0.12)).frame(height: 1) }
+
+            Group {
+                if openTabs.isEmpty || blankTabActive {
+                    PanelSurfaceLauncher(availability: PanelSurfaceAvailability(store: store)) { open($0) }
+                } else {
+                switch rightSurface {
+                case .linkedItems:
+                    PullRequestsSurfaceView(store: store, linkedOnly: true) { _ in }
+                case .diff:
+                    DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("fd.diff.view")
+                case .files:
+                    FilesExplorerView(store: store) { quote in promptText += quote }
+                case .terminal:
+                    LiveTerminalView(store: store, onAddToChat: { txt in promptText += (promptText.isEmpty ? "" : "\n") + txt })
+                case .pullRequest:
+                    PullRequestsSurfaceView(store: store) { issue in
+                        if let pid = store.activeProject?.id {
+                            Task {
+                                let tid = await store.createThread(projectId: pid, title: "#\(issue.number) \(issue.title)")
+                                await store.sendTurn(text: "Fix issue #\(issue.number): \(issue.title)", threadId: tid)
+                            }
+                        }
+                    }
+                case .browser:
+                    // [browser] Onglet du navigateur du démon : flux T3 (ServerBrowserPanel.swift).
+                    ServerBrowserPanel(store: store) {
+                        BrowserPreviewView(initialURL: launchBrowserURL, showDeviceToolbar: launchBrowserURL != nil) { browserTitle = $0 }
+                    }
+                case .device:
+                    DeviceSurfaceView(store: store, onClose: { closeTab(.device) })
+                        .modifier(DeviceSourcesSync(store: store)) // ssh:// sources listed by the daemon
+                case .sideChat:
+                    // Fermer le side chat ferme son onglet, jamais le panneau (même s'il était le dernier).
+                    SideChatView(store: store, onClose: { closeTab(.sideChat) }, onAddToChat: { mention in promptText += mention }, onOpenInMainView: { t in
+                        closeTab(.sideChat)
+                        open(t)
+                    })
+                case .subagents:
+                    SubagentsPanelView(store: store, subagents: childThreads.filter { $0.isSideChat != true } + SubagentsPanelView.testSubagents,
+                                       onOpenInMainView: { t in open(t) }, onClose: { closeTab(.subagents) })
+                }
+                }
+            }
+            // Une surface plus large que le panneau reste à l'intérieur (alignée à gauche, rognée)
+            // au lieu de se centrer et de passer sous le fil à gauche.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(openTabs.isEmpty ? "Workspace panel" : "Workspace panel: \(blankTabActive ? "New tab" : tabLabel(rightSurface))")
+    }
+
+    private var newTabHelp: String {
+        let g = shortcutGlyph("rightPanel.new")
+        return g.isEmpty ? "New tab" : "New tab (\(g))"
+    }
+
+    private func isActiveTab(_ tab: RightSurface) -> Bool { !blankTabActive && rightSurface == tab }
+
+    /// Onglet vierge « New tab » : même gabarit que les autres onglets, croix au survol, ⌘W le ferme.
+    private var blankTabChip: some View {
+        HoverHost { blankTabHovered in
+        Button { blankTabActive = true } label: {
+            HStack(spacing: 4) {
+                T3Icon(name: .plus, size: 12, color: blankTabActive ? T3.fg(scheme) : T3.fgMuted(scheme)).frame(width: 16, height: 16)
+                Text("New tab").font(.system(size: 12)).lineLimit(1)
+                Color.clear.frame(width: 14, height: 14)
+            }
+            .foregroundStyle(blankTabActive ? T3.fg(scheme) : T3.fgMuted(scheme))
+            .padding(.leading, 6)
+            .padding(.trailing, 8)
+            .frame(height: 28)
+            .background(blankTabActive ? T3.fg(scheme).opacity(scheme == .dark ? 0.07 : 0.08) : blankTabHovered ? T3.fg(scheme).opacity(0.04) : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            PanelTabCloseButton(title: "New tab", visible: blankTabHovered || blankTabActive) { panelTabs.closeBlankTab() }.padding(.trailing, 6)
+        }
+        .contextMenu { Button("Close") { panelTabs.closeBlankTab() } }
+        .accessibilityLabel("New tab")
+        .accessibilityIdentifier("fd.panel.tab.new")
+        }
+    }
+
+    // ── Carte Environnement flottante (signature T3) ──
+
+    /// Ligne de la carte environnement T3 : bouton 32 pt, marge 10, icône 18, texte 13/500 à 80 %.
+    private func envRow<Icon: View, Trailing: View>(
+        _ title: String,
+        detail: String? = nil,
+        @ViewBuilder icon: () -> Icon,
+        @ViewBuilder trailing: () -> Trailing,
+        action: @escaping () -> Void = {}
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                icon().frame(width: 18, height: 18)
+                HStack(spacing: 6) {
+                    Text(title).foregroundStyle(T3.controlFg(scheme)).lineLimit(2)
+                    if let detail { Text(detail).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
+                }
+                .font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 6)
+                trailing()
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 8)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(T3RowButtonStyle())
+    }
+
+    private func envIcon(_ name: T3IconName, size: CGFloat = 16) -> some View {
+        T3Icon(name: name, size: size, color: T3.fgMuted(scheme))
+    }
+
+    private var environmentCard: some View {
+        let order = ThreadDetailsLayout.order(tdOrder).filter { envBlockShown($0) }
+        var sections: [[ThreadDetailsBlock]] = []
+        for b in order {
+            if let last = sections.last?.last, let g = b.group, last.group == g { sections[sections.count - 1].append(b) } else { sections.append([b]) }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { i, sec in
+                if i > 0 { Rectangle().fill(scheme == .dark ? T3.cardDivider : T3.divider(scheme)).frame(height: 1) }
+                VStack(spacing: 0) {
+                    ForEach(sec) { b in
+                        envBlock(b)
+                            .overlay(alignment: .topLeading) {
+                                ThreadDetailsMoveHandle(block: b, orderCSV: $tdOrder, visible: envModel.hovered == b).offset(x: -9)
+                            }
+                            .onHover { if $0 { envModel.hovered = b } else if envModel.hovered == b { envModel.hovered = nil } }
+                            .onDrop(of: [.text], delegate: ThreadDetailsDropDelegate(target: b, orderCSV: $tdOrder))
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            }
+            if sections.isEmpty {
+                Text("Right-click to choose what to show").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    .frame(maxWidth: .infinity).padding(12)
+            }
+        }
+        .frame(width: 278)
+        .padding(1)
+        .background(scheme == .dark ? T3.surfaceDark : T3.hex(0xFFFFFF))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(T3.hairline(scheme), lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contextMenu { ThreadDetailsChooseMenu(itemsCSV: $tdItems, orderCSV: $tdOrder) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Thread details")
+        .task(id: store.selectedThreadId) {
+            if ProcessInfo.processInfo.environment["FONDATION_ENV_NO_SCAN"] != "1" {
+                envModel.servers = await LocalServerScanner.scan(daemonPort: store.baseURL.port, configuredURLs: projectScripts.compactMap(\.previewURL))
+            }
+            if store.schedules.isEmpty { await store.refreshAdminData() }
+            if store.pullRequests.isEmpty, let pid = store.activeProject?.id { await store.refreshPullRequestsAndIssues(projectId: pid) }
+        }
+    }
+
+    private func envItem(_ i: ThreadDetailsItem) -> Bool { ThreadDetailsLayout.isVisible(i, csv: tdItems) }
+
+    private var envLinkedPR: PullRequestSummary? {
+        let branch = store.gitStatus?.branch ?? store.selectedThread?.branch
+        return store.pullRequests.first { $0.headRef == branch && !envModel.stoppedWatching.contains($0.number) }
+    }
+
+    private var envLinkedIssues: [IssueSummary] {
+        guard let tid = store.selectedThreadId else { return [] }
+        let nums = ThreadLinkedIssues.numbers(tid)
+        return store.issues.filter { nums.contains($0.number) }
+    }
+
+    private var envAutomations: [ScheduledTask] {
+        guard let pid = store.activeProject?.id else { return [] }
+        return store.schedules.filter { $0.projectId == pid && ($0.lastThreadId == nil || $0.lastThreadId == store.selectedThreadId) }
+    }
+
+    private var envParentThread: ThreadSummary? {
+        guard let p = store.selectedThread?.parentThreadId else { return nil }
+        return (store.shell?.activeThreads ?? []).first { $0.id == p } ?? store.settledThreads.first { $0.id == p }
+    }
+
+    private var envTodos: [TodoEntryDTO] {
+        store.currentPage?.items.last { $0.kind.type == "todo_list" }?.kind.items ?? []
+    }
+
+    /// Un bloc n'occupe la carte que s'il est coché et a quelque chose à montrer (comme T3).
+    private func envBlockShown(_ b: ThreadDetailsBlock) -> Bool {
+        switch b {
+        case .environment: return envItem(.environment)
+        case .openIn: return envItem(.openIn)
+        case .scripts: return envItem(.scripts)
+        case .branch: return envItem(.branch)
+        case .git: return envItem(.gitActions) || envItem(.changes)
+        case .repositories: return store.selectedThreadId.map { !ThreadRepositories.list($0).isEmpty } ?? false || ProcessInfo.processInfo.environment["FONDATION_ENV_REPOS"] == "1"
+        case .servers: return envItem(.servers) && !envModel.servers.isEmpty
+        case .automations: return envItem(.automations) && !envAutomations.isEmpty
+        case .relationships:
+            return (envItem(.lineage) && (envParentThread != nil || childThreads.contains { $0.isSideChat != true }))
+                || (envItem(.sideChats) && childThreads.contains { $0.isSideChat == true })
+        case .tasks: return envItem(.tasks)
+        case .usage: return envItem(.usage)
+        case .context: return envItem(.context)
+        case .machineLoad: return envItem(.machineLoad)
+        }
+    }
+
+    @ViewBuilder
+    private func envBlock(_ b: ThreadDetailsBlock) -> some View {
+        let pid = store.activeProject?.id
+        let thread = store.selectedThread
+        let dirty = (store.gitStatus?.dirtyFiles ?? 0) > 0
+        let ahead = (store.gitStatus?.ahead ?? 0) > 0
+        let hasRemote = store.gitRefs.contains { $0.isRemote }
+        let branch = store.gitStatus?.branch ?? thread?.branch ?? "main"
+        let machine = MacHostName.current ?? store.shell?.environment.name ?? "Mac"
+        switch b {
+        case .environment:
+            HStack(spacing: 0) {
+                envRow(machine) {
+                    envIcon(.laptop, size: 18)
+                } trailing: {
+                    envIcon(.folder)
+                } action: {
+                    if let p = store.activeProject { NSWorkspace.shared.open(URL(fileURLWithPath: p.rootPath)) }
+                }
+                .accessibilityLabel("Run context: \(machine), \(thread?.worktreePath != nil ? "Worktree" : (store.selectedThreadId == nil && useWorktree ? "New worktree" : "Current checkout"))")
+                .contextMenu { EnvCardPathMenu(path: thread?.worktreePath ?? store.activeProject?.rootPath) }
+                EnvRunOnMenu(machine: machine, peers: store.peers.map(\.name), isDraft: store.selectedThreadId == nil,
+                             useWorktree: $useWorktree, worktreePath: thread?.worktreePath,
+                             previous: store.selectedThreadId == nil ? store.previousWorktree(projectId: store.activeProject?.id) : nil,
+                             onAddMachine: { addToMachine = true })
+            }
+        case .openIn:
+            HStack(spacing: 0) {
+                envRow("Open in VS Code") {
+                    VSCodeLogo().frame(width: 16, height: 16)
+                } trailing: {
+                    EmptyView()
+                } action: {
+                    if let pid { Task { await store.openInEditor(projectId: pid) } }
+                }
+                .keyboardShortcut("o", modifiers: .command)
+                .disabled(EnvSSHRoute.remoteName(store) != nil)
+                .help(EnvSSHRoute.remoteName(store).map { EnvSSHRoute.hint($0) } ?? "Open in VS Code")
+                PopoverFlagHost(flags: popovers, flag: \.editor) { showEditorMenu in
+                Button { showEditorMenu.wrappedValue.toggle() } label: {
+                    envIcon(.chevronDown).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(T3RowButtonStyle())
+                .help("Choose editor")
+                .accessibilityLabel("Choose editor")
+                .t3Popover(isPresented: showEditorMenu, id: "editor", placement: .belowTrailing) {
+                    T3MenuList(width: 262) {
+                        if let remote = EnvSSHRoute.remoteName(store) { EnvSSHRouteHintRow(environment: remote) } else {
+                        T3MenuListRow(title: "VS Code", shortcut: "⌘O") { VSCodeLogo() } action: {
+                            popovers.editor = false
+                            if let pid { Task { await store.openInEditor(projectId: pid) } }
+                        }
+                        T3MenuListRow(title: "Finder") { FinderLogo() } action: {
+                            popovers.editor = false
+                            if let p = store.activeProject { NSWorkspace.shared.open(URL(fileURLWithPath: p.rootPath)) }
+                        }
+                        T3MenuListRow(title: "Terminal") { envIcon(.terminal) } action: {
+                            popovers.editor = false
+                            if let p = store.activeProject { openInTerminalApp(p.rootPath) }
+                        }
+                        }
+                    }
+                }
+                }
+            }
+        case .scripts:
+            let scripts = projectScripts
+            if let primary = scripts.first {
+                HStack(spacing: 0) {
+                    envRow(primary.name) {
+                        envIcon(.terminal)
+                    } trailing: {
+                        if let k = primary.keybinding { Text(k).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme)) }
+                    } action: { runScript(primary) }
+                    .accessibilityLabel("Run \(primary.name)")
+                    .contextMenu {
+                        Button("Edit \(primary.name)") { envModel.editingScript = primary }
+                        Button("Delete action", role: .destructive) {
+                            if let pid { ProjectScriptStore(projectId: pid).remove(id: primary.id); scriptsRevision += 1 }
+                        }
+                    }
+                    EnvScriptActionsMenu(scripts: scripts,
+                                         importable: EnvScriptActionsMenu.importable(root: store.activeProject?.rootPath, existing: scripts),
+                                         onRun: { runScript($0) },
+                                         onEdit: { envModel.editingScript = $0 },
+                                         onAdd: { showAddScript = true },
+                                         onImport: { s in if let pid { ProjectScriptStore(projectId: pid).upsert(s); scriptsRevision += 1 } })
+                }
+            } else {
+                envRow("Add project script") { envIcon(.plus, size: 14) } trailing: { EmptyView() } action: { showAddScript = true }
+            }
+        case .branch:
+            VStack(spacing: 0) {
+                PopoverFlagHost(flags: popovers, flag: \.envBranch) { open in
+                    envRow(branch) {
+                        envIcon(.branch)
+                    } trailing: {
+                        envIcon(.chevronDown)
+                    } action: {
+                        open.wrappedValue.toggle()
+                    }
+                    .t3Popover(isPresented: open, id: "envBranch", placement: .belowTrailing) { branchPicker }
+                }
+                if let pr = envLinkedPR {
+                    EnvPullRequestRow(pr: pr,
+                                      onOpen: { ActivityRoute.open(.pullRequest, pr.number); page = .pullRequests },
+                                      onFix: { Task { await store.sendTurn(text: "Fix the review feedback on pull request #\(pr.number) (\(pr.url)).") } },
+                                      onMerge: { head in if let pid { Task { if let e = await store.mergePullRequest(projectId: pid, number: pr.number, expectedHeadSha: head) { ToastCenter.shared.show(.error, "Couldn't complete the merge action", description: e) } } } },
+                                      loadHead: { guard let pid else { return nil }; let d: PullRequestFullDetail? = try? await store.fetchPullRequestDetail(projectId: pid, number: pr.number); return d?.headOid },
+                                      onReady: { if let u = URL(string: pr.url) { NSWorkspace.shared.open(u) } },
+                                      onStopWatching: { envModel.stoppedWatching.insert(pr.number) })
+                }
+                EnvIssueRows(issues: envLinkedIssues) { i in ActivityRoute.open(.issue, i.number); page = .issues }
+            }
+        case .git:
+            VStack(spacing: 0) {
+                if envItem(.gitActions) {
+                    EnvGitActionsT3(store: store)
+                }
+                if envItem(.changes) {
+                    envRow("Changes", detail: dirty || !hasRemote ? "Uncommitted" : "vs origin/\(branch)") {
+                        envIcon(.fileDiff)
+                    } trailing: {
+                        HStack(spacing: 7) {
+                            Text("+\(thread?.diffAdded ?? 0)")
+                            Text("-\(thread?.diffRemoved ?? 0)")
+                        }
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(T3.fgMuted(scheme))
+                        .padding(.trailing, 3)
+                    } action: { open(.diff) }
+                    .accessibilityLabel("Changes: open Diff")
+                    .accessibilityIdentifier("fd.diff.open")
+                }
+            }
+        case .repositories:
+            EnvRepositoriesBlock(threadId: store.selectedThreadId ?? "draft",
+                                 primary: store.activeProject.map { ($0.name, branch) },
+                                 revision: Bindable(envModel).reposRevision)
+        case .servers:
+            EnvServersBlock(servers: envModel.servers) { s in
+                setenv("FONDATION_BROWSER_URL", s.url, 1)
+                open(.browser)
+            }
+        case .automations:
+            EnvAutomationsBlock(tasks: envAutomations,
+                                onRunNow: { t in Task { await store.runScheduleNow(t.id) } },
+                                onToggle: { t in Task { await store.setScheduleEnabled(t, enabled: !t.enabled) } },
+                                onManage: { openSettings(.scheduled) })
+        case .relationships:
+            EnvLineageBlock(parent: envParentThread, children: childThreads,
+                            showLineage: envItem(.lineage), showSideChats: envItem(.sideChats),
+                            onOpen: { open($0) },
+                            onStop: { c in Task { await store.cancelRun(threadId: c.id) } })
+        case .tasks:
+            EnvAgentTasksBlock(entries: envTodos)
+        case .usage:
+            EnvUsageLimitsBlock(providerId: store.selectedThread?.providerInstanceId ?? "claude-default") { page = .usage }
+        case .context:
+            EnvUsageBlock(title: "Context window", detail: store.selectedThread?.modelId ?? "No model", fill: nil) { page = .usage }
+        case .machineLoad:
+            EnvMachineLoadBlock()
+        }
+    }
+
+    // ── Shell T3 : palette ⌘K, raccourcis, dialogues globaux (Palette.swift, ShellCommands.swift, ShellViews.swift) ──
+
+    /// Ouvre la modale Settings, éventuellement sur une page (T3 `/settings/<slug>`).
+    private func openSettings(_ p: SettingsPage? = nil) {
+        if let p { setenv("FONDATION_SETTINGS_PAGE", p.slug, 1) } else { unsetenv("FONDATION_SETTINGS_PAGE") }
+        showSettings = true
+    }
+
+    /// Raccourci effectif d'une commande T3, en glyphes ("⌘N"), vide si aucun.
+    private func shortcutGlyph(_ command: String) -> String {
+        guard let kb = KeybindingCatalog.load().first(where: { KeybindingCatalog.baseCommand($0.command) == command }), !kb.shortcut.isEmpty else { return "" }
+        return KeybindingCatalog.glyphs(kb.shortcut)
+    }
+
+    private var currentAppearance: String { store.settings?.theme ?? "system" }
+    private func setAppearance(_ v: String) { store.serverBinding(\.theme, fallback: "system").wrappedValue = v }
+
+    /// Sous-menus de la palette ouvrables directement (⌘⌥A "Theme: Select").
+    private func paletteSubmenu(_ id: String) -> (title: String, sections: () -> [PaletteSection])? {
+        switch id {
+        case "theme": return (title: "Change theme", sections: { themeSections })
+        case "appearance": return (title: "Change appearance", sections: { appearanceSections })
+        case "newin": return (title: "New thread in...", sections: { newThreadInSections })
+        default: return nil
+        }
+    }
+
+    private var themeSections: [PaletteSection] {
+        let current = UserDefaults.standard.string(forKey: Pref.themeName) ?? "t3code"
+        return [PaletteSection(label: "Themes", items: ThemePreset.all.map { th in
+            PaletteEntry(id: "theme:" + th.id, title: th.name, icon: .star, badge: th.id == AccentPalette.canonicalID(current) ? "Current" : nil,
+                         kind: .action { UserDefaults.standard.set(th.id, forKey: Pref.themeName) })
+        })]
+    }
+
+    private var appearanceSections: [PaletteSection] {
+        let cur = currentAppearance
+        let modes: [(String, String)] = [("light", "Light"), ("dark", "Dark"), ("system", "System")]
+        return [PaletteSection(label: "Appearance", items: modes.map { m in
+            PaletteEntry(id: "appearance:" + m.0, title: m.1, icon: .zap, badge: cur == m.0 ? "Current" : nil, kind: .action { setAppearance(m.0) })
+        })]
+    }
+
+    private var newThreadInSections: [PaletteSection] {
+        [PaletteSection(label: "Projects", items: sidebarProjects.map { p in
+            PaletteEntry(id: "newin:" + p.id, title: p.name, description: "Local · " + p.rootPath, icon: .folder, project: (p.id, p.name),
+                         kind: .action { startDraft(projectId: p.id) })
+        })]
+    }
+
+    /// Racine de la palette T3 : Actions, Projects, Threads, puis Settings et Directories selon la requête.
+    private func paletteSections(_ q: String) -> [PaletteSection] {
+        let query = q.trimmingCharacters(in: .whitespaces)
+        if query.hasPrefix("/") || query.hasPrefix("~") {
+            let (base, dirs) = PaletteDirectories.list(query)
+            return [PaletteSection(label: "Directories", items: dirs.map { name in
+                let path = (base as NSString).appendingPathComponent(name)
+                return PaletteEntry(id: "dir:" + path, title: name, description: path, icon: .folder,
+                                    kind: .action { Task { await store.createProject(name: name, rootPath: path) } })
+            })]
+        }
+        // [menus] Design review NAV-4: Suggested, Create, Go to, Bots, View (PaletteGroups.swift), then Projects and Chats.
+        let ctx = PaletteGroupsContext(
+            draftProject: draftProject.map { ($0.id, $0.name) },
+            activeProject: store.activeProject.map { ($0.id, $0.name, sb.isProjectPinned($0.id)) },
+            hasThread: store.selectedThread != nil, workflows: UserDefaults.standard.bool(forKey: "pref.labs.workflows"),
+            glyph: { shortcutGlyph($0) }, newChatIn: { startDraft(projectId: $0) }, newChatInSections: { newThreadInSections },
+            newChatWithoutProject: { startDraftWithoutProject() }, newBot: { BotsRouter.shared.request(.newBot, openWindow: openWindow) },
+            newProject: { addSource = .newProject; showAddProject = true }, addProject: { addSource = nil; showAddProject = true },
+            triage: { startDraft(); cx.triage = true }, find: { showFind = true },
+            goToFile: { pickerFromPalette = true; showFilePicker = true }, searchContents: { pickerFromPalette = true; showProjectSearch = true },
+            open: { page = $0 }, settings: { openSettings($0) }, mcp: { showUseInAnotherApp = true },
+            themes: { themeSections }, appearances: { appearanceSections }, toggleProjectPin: { sb.toggleProjectPin($0) }, openBot: { openBot($0) })
+        var out = PaletteGroups.sections(ctx, store: store, query: query)
+        let projects = sidebarProjects.map { p in
+            PaletteEntry(id: "project:" + p.id, title: p.name, description: (p.id == draftProject?.id ? "Current · " : "") + "Local · " + p.rootPath,
+                         icon: .folder, project: (p.id, p.name), terms: [p.rootPath], kind: .action { startDraft(projectId: p.id) })
+        }.filter { $0.matches(query) }
+        if !projects.isEmpty { out.append(PaletteSection(label: "Projects", items: query.isEmpty ? Array(projects.prefix(5)) : projects)) }
+        let names = Dictionary((store.shell?.projects ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let full = Set(store.searchResults.map(\.threadId))
+        let threads = visibleThreads.sorted { $0.updatedAtMs > $1.updatedAtMs }
+            .filter { query.isEmpty || PaletteEntry(id: $0.id, title: $0.title, kind: .action {}).matches(query) || full.contains($0.id) }
+            .prefix(query.isEmpty ? 6 : 30)
+            .map { th in
+                PaletteEntry(id: "thread:" + th.id, title: th.title, icon: .messages, badge: names[th.projectId], terms: full.contains(th.id) ? [query] : [],
+                             kind: .action { open(th) })
+            }
+        if !threads.isEmpty { out.append(PaletteSection(label: query.isEmpty ? "Recent Chats" : "Chats", items: Array(threads))) }
+        // T3 : les fils archivés restent trouvables, avec le badge « Archived ».
+        if !query.isEmpty {
+            let archived = store.archivedThreads
+                .filter { PaletteEntry(id: $0.id, title: $0.title, kind: .action {}).matches(query) || full.contains($0.id) }
+                .prefix(20)
+                .map { th in
+                    PaletteEntry(id: "archived:" + th.id, title: th.title, description: names[th.projectId], icon: .messages, badge: "Archived",
+                                 terms: [query], kind: .action { open(th) })
+                }
+            if !archived.isEmpty { out.append(PaletteSection(label: "Archived Chats", items: Array(archived))) }
+        }
+        if !query.isEmpty {
+            let settings = PaletteSettingsIndex.entries.map { e in
+                PaletteEntry(id: "settings:" + e.page.slug + ":" + e.title, title: e.title, description: "Settings · " + e.page.rawValue, icon: .settings, terms: [e.page.rawValue],
+                             kind: .action { openSettings(e.page) })
+            }.filter { $0.matches(query) }
+            if !settings.isEmpty { out.append(PaletteSection(label: "Settings", items: Array(settings.prefix(8)))) }
+        }
+        return out
+    }
+
+    /// Dialogues du shell : file picker, recherche projet, déplacement, autre machine, toasts, maintien ⌘Q.
+    @ViewBuilder
+    private var shellOverlays: some View {
+        if showFilePicker || showProjectSearch {
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.64).ignoresSafeArea()
+                    .onTapGesture { showFilePicker = false; showProjectSearch = false; pickerFromPalette = false }
+                GeometryReader { geo in
+                    Group {
+                        if showFilePicker {
+                            FilePickerView(store: store, projectId: store.activeProject?.id ?? draftProject?.id, canGoBack: pickerFromPalette,
+                                           onOpen: { path in openProjectFile(path) },
+                                           onBack: { showFilePicker = false; pickerFromPalette = false; showSearchSheet = true },
+                                           onClose: { showFilePicker = false; pickerFromPalette = false })
+                        } else {
+                            ProjectSearchView(base: store.baseURL, projectId: store.activeProject?.id ?? draftProject?.id, canGoBack: pickerFromPalette,
+                                              onOpen: { path, _ in openProjectFile(path) },
+                                              onBack: { showProjectSearch = false; pickerFromPalette = false; showSearchSheet = true },
+                                              onClose: { showProjectSearch = false; pickerFromPalette = false })
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, (geo.size.height * 0.25).rounded())
+                }
+            }
+            .ignoresSafeArea()
+        }
+        if let t = moveThread {
+            MoveThreadDialog(thread: t, projects: sidebarProjects.filter { $0.id != t.projectId },
+                             onMove: { pid in moveThread = nil; moveThreadToProject(t, pid) },
+                             onChooseFolder: {
+                                 // T3 : la palette s'ouvre en "Choose a workspace folder", validée par "Use folder".
+                                 useFolderAction = { path in
+                                     Task {
+                                         await store.createProject(name: (path as NSString).lastPathComponent, rootPath: path)
+                                         if let p = store.shell?.projects.first(where: { $0.rootPath == path }) { moveThreadToProject(t, p.id) }
+                                     }
+                                 }
+                                 moveThread = nil; addSource = .localFolder; showAddProject = true
+                             },
+                             onContinueWithout: { moveThread = nil },
+                             onCheckAgain: { Task { await store.refreshShell() } },
+                             onClose: { moveThread = nil })
+        }
+        if addToMachine, let p = store.activeProject {
+            AddProjectToMachineDialog(project: p, sourceLabel: Host.current().localizedName ?? "This machine", sourceBase: store.baseURL,
+                                      machines: store.peers.filter { $0.status != "offline" },
+                                      onClose: { addToMachine = false },
+                                      onCloned: { peer, added in
+                                          addToMachine = false
+                                          ToastCenter.shared.show(.success, "Cloned to \(peer.name)", description: added.rootPath)
+                                      })
+        }
+        if let t = continueThread {
+            ContinueElsewhereDialog(thread: t, machines: store.peers,
+                                    onMove: { peer, _ in
+                                        continueThread = nil
+                                        ToastCenter.shared.show(.warning, "Could not move thread", description: "\(peer.name) cannot receive threads from this machine yet.")
+                                    },
+                                    onLinkMachine: { continueThread = nil; openSettings(.devices) },
+                                    onClose: { continueThread = nil })
+        }
+        FirstRunGate(store: store)
+        ToastHost()
+        NoticeSurfaceHost() // [notices] bannière en haut et panneau Notifications sous la cloche
+        QuitHoldOverlay()
+    }
+
+    private func openProjectFile(_ path: String) {
+        guard let pid = store.activeProject?.id ?? draftProject?.id else { return }
+        open(.files)
+        Task { await store.readFile(projectId: pid, path: path) }
+    }
+
+    /// Route shell du daemon (`crates/fondation-remote/src/shell.rs`).
+    private func shellPost(_ path: String, _ body: [String: Any] = [:]) async -> (ok: Bool, message: String?) {
+        var req = URLRequest(url: store.baseURL.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (data, resp) = try? await DaemonClient.shared.data(for: req), let http = resp as? HTTPURLResponse else { return (false, "The server did not answer.") }
+        let ok = (200..<300).contains(http.statusCode)
+        return (ok, ok ? nil : String(data: data, encoding: .utf8))
+    }
+
+    private func moveThreadToProject(_ t: ThreadSummary, _ projectId: String) {
+        let name = store.shell?.projects.first { $0.id == projectId }?.name ?? "project"
+        Task {
+            let r = await shellPost("api/shell/threads/\(t.id)/move", ["project_id": projectId])
+            await store.refreshShell()
+            if r.ok { ToastCenter.shared.show(.success, "Moved to \(name)") }
+            else { ToastCenter.shared.show(.error, "Could not move thread", description: r.message) }
+        }
+    }
+
+    private func turnIntoProject(_ t: ThreadSummary) {
+        Task {
+            let r = await shellPost("api/shell/threads/\(t.id)/turn-into-project")
+            await store.refreshShell()
+            if r.ok { ToastCenter.shared.show(.success, "Turned into project") }
+            else { ToastCenter.shared.show(.error, "Could not turn thread into project", description: r.message) }
+        }
+    }
+
+    /// Dépôt de dossiers sur la sidebar : chacun devient un projet.
+    private func addDroppedFolders(_ providers: [NSItemProvider]) -> Bool {
+        var any = false
+        for p in providers where p.hasItemConformingToTypeIdentifier("public.file-url") {
+            any = true
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                var dir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &dir) else { return }
+                // T3 SidebarFolderDrop : un fichier (pas un dossier) ne devient pas un projet ; dire où le lâcher.
+                guard dir.boolValue else { Task { @MainActor in SidebarFileDrop.toastFilesNotProjects() }; return }
+                Task { @MainActor in await store.createProject(name: url.lastPathComponent, rootPath: url.path) }
+            }
+        }
+        return any
+    }
+
+    /// Poignée de redimensionnement de la sidebar (T3 SidebarRail) : 200 à 420 pt, double-clic = largeur par défaut.
+    private var sidebarResizeHandle: some View {
+        Color.clear
+            .frame(width: 8)
+            .contentShape(Rectangle())
+            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { v in
+                    if sidebarDragStart == nil { sidebarDragStart = Double(sidebarWidth) }
+                    sidebarWidthPref = min(420, max(200, (sidebarDragStart ?? 255) + Double(v.translation.width)))
+                }
+                .onEnded { _ in sidebarDragStart = nil })
+            .onTapGesture(count: 2) { sidebarWidthPref = 255 }
+            .accessibilityElement()
+            .accessibilityLabel("Resize sidebar")
+            .accessibilityValue("\(Int(sidebarWidth))")
+            .accessibilityAdjustableAction { dir in
+                sidebarWidthPref = min(420, max(200, sidebarWidthPref + (dir == .increment ? 20 : -20)))
+            }
+    }
+
+    /// Contexte des clauses `when` T3 à partir du premier répondeur.
+    private func shellKeyContext() -> ShellKeyContext {
+        let r = NSApp.keyWindow?.firstResponder
+        let cls = r.map { String(describing: type(of: $0)) } ?? ""
+        let terminal = cls.localizedCaseInsensitiveContains("terminal") || (TerminalFocus.active && showRightPanel && rightSurface == .terminal)
+        // T3 previewFocus : la page, ou un champ du navigateur d'aperçu (adresse, recherche dans la page).
+        let browserField = ((r as? NSTextView)?.delegate as? NSTextField)?.placeholderString.map { ["Search or enter URL", "Find on page"].contains($0) } ?? false
+        let preview = cls.contains("WK") || cls.localizedCaseInsensitiveContains("webview") || (browserField && showRightPanel && rightSurface == .browser)
+        let editable = (r as? NSTextView)?.isEditable == true || r is NSTextField
+        return ShellKeyContext(flags: [
+            "terminalFocus": terminal, "previewFocus": preview, "editableFocus": editable && !terminal,
+            "composerFocus": editable && !terminal, "rightPanelOpen": showRightPanel, "usagePageOpen": page == .usage,
+            "draftThreadRoute": store.selectedThreadId == nil,
+            "turnRunning": store.selectedThread?.runState.isWorking ?? false,
+            "composerEmpty": promptText.isEmpty,
+            "modelPickerOpen": ModelPickerJump.shared.isOpen,
+        ])
+    }
+
+    private func installShellKeys() {
+        keyRouter.handle = { cmd in shellCommand(cmd) }
+        keyRouter.context = { shellKeyContext() }
+        // Les dialogues plein écran (Settings, Add project, palette, file picker) gèrent leur clavier eux-mêmes.
+        keyRouter.suspended = { showSettings || showAddProject || showWelcome }
+        keyRouter.scripts = { projectScripts }
+        keyRouter.install()
+        SlowRequestWatch.shared.start(base: { [store] in store.baseURL })
+        ShellRightClick.shared.install()
+        QuitShortcutGuard.shared.install()
+        Task { await ProviderUpdateToasts.run(store: store) }
+        // [notices] Demandes d'appairage : AppNoticeSources (FondationKit) remplace DeviceApprovalToasts.
+    }
+
+    private func shellThreadChanged(from old: String?, to new: String?) {
+        // T3 composerDraftStore : chaque thread garde son texte et ses pièces jointes non envoyés.
+        if old != new {
+            ThreadDraftStore.shared.save(threadId: old ?? ThreadDraftStore.newThreadKey, text: old == nil ? "" : promptText, attachments: pendingAttachments)
+            if old != nil { promptText = "" }
+            pendingAttachments = []
+            if let d = ThreadDraftStore.shared.take(threadId: new ?? ThreadDraftStore.newThreadKey) {
+                if new != nil { promptText = d.text }
+                pendingAttachments = d.attachments
+            }
+        }
+        // Brouillon T3 : le texte du nouveau thread survit à la navigation et reste listé dans la sidebar.
+        if old == nil, new != nil {
+            let text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { savedDraft = (text: promptText, projectId: draftProjectId); promptText = "" }
+        }
+        if new == nil, let d = savedDraft, promptText.isEmpty { promptText = d.text; if let p = d.projectId { draftProjectId = p } }
+        if let new, let b = store.shell?.activeThreads.first(where: { $0.id == new })?.branch, banners.threadBranch[new] == nil {
+            banners.threadBranch[new] = b
+        }
+        headerRenaming = false
+    }
+
+    /// Texte dicté : dans le composer si le thread d'origine est toujours ouvert, sinon dans le
+    /// brouillon de ce thread (jamais dans le thread ouvert entre-temps).
+    private func writeDictation(_ text: String) {
+        guard case .some(let origin) = dictationThreadId, origin != store.selectedThreadId else {
+            promptText = text
+            return
+        }
+        if let origin {
+            ThreadDraftStore.shared.save(threadId: origin, text: text, attachments: ThreadDraftStore.shared.attachments(origin))
+        } else {
+            savedDraft = (text: text, projectId: savedDraft?.projectId ?? draftProjectId)
+        }
+    }
+
+    private func discardDraft() {
+        savedDraft = nil
+        ThreadDraftStore.shared.save(threadId: ThreadDraftStore.newThreadKey, text: "", attachments: [])
+        if store.selectedThreadId == nil { pendingAttachments = [] }
+        if store.selectedThreadId == nil { promptText = "" }
+    }
+
+    /// Ordre de navigation Thread: Previous / Next / Jump (ordre affiché de la sidebar).
+    private var navigationOrder: [ThreadSummary] {
+        pinnedThreads + groupedActive.flatMap(\.threads) + (showWorkingDrawer ? workingThreads : [])
+    }
+
+    private func stepThread(_ d: Int) {
+        let list = navigationOrder
+        guard !list.isEmpty else { return }
+        let i = list.firstIndex { $0.id == store.selectedThreadId }.map { ($0 + d + list.count) % list.count } ?? (d > 0 ? 0 : list.count - 1)
+        open(list[i])
+    }
+
+    /// Commandes T3 (ids du catalogue Keybindings). Retourne false si la commande appartient à une autre vue.
+    @discardableResult
+    private func shellCommand(_ cmd: String) -> Bool {
+        let t = store.selectedThread
+        if cmd.hasPrefix("modelPicker.jump."), let n = Int(cmd.dropFirst("modelPicker.jump.".count)) {
+            return ModelPickerJump.shared.jump(n)
+        }
+        if cmd.hasPrefix("thread.jump."), let n = Int(cmd.dropFirst("thread.jump.".count)) {
+            let list = navigationOrder
+            guard list.indices.contains(n - 1) else { return false }
+            open(list[n - 1]); return true
+        }
+        if cmd.hasPrefix("script."), cmd.hasSuffix(".run") {
+            let id = cmd.dropFirst("script.".count).dropLast(".run".count)
+            guard let s = projectScripts.first(where: { $0.id.uuidString == id }) else { return false }
+            runScript(s); return true
+        }
+        switch cmd {
+        case "commandPalette.toggle":
+            if showFilePicker || showProjectSearch { showFilePicker = false; showProjectSearch = false }
+            paletteStart = nil; showSearchSheet.toggle()
+        case "filePicker.toggle": showSearchSheet = false; showProjectSearch = false; pickerFromPalette = false; showFilePicker.toggle()
+        case "projectSearch.toggle": showSearchSheet = false; showFilePicker = false; pickerFromPalette = false; showProjectSearch.toggle()
+        case "navigation.back": if page != nil { page = nil } else { goBack() }
+        case "navigation.forward": goForward()
+        case "thread.previous": stepThread(-1)
+        case "thread.next": stepThread(1)
+        case "chat.new": startDraft(projectId: store.activeProject?.id)
+        case "chat.newLocal": useWorktree = false; startDraft(projectId: store.activeProject?.id)
+        case "chat.newWithoutProject": startDraftWithoutProject()
+        case "pullRequest.copyNumber": if let pr = envLinkedPR { _ = shellCopy("#\(pr.number)", what: "PR number") }
+        case "editor.openFavorite": guard let pid = store.activeProject?.id else { return false }; Task { await store.openInEditor(projectId: pid) }
+        // File des messages : ⇧⌘↵ / ⌃↵ envoie le premier, ⌥↑ édite le dernier (T3).
+        case "thread.steerQueuedMessage":
+            guard let first = queued.messages(for: store.selectedThreadId).first else { return false }
+            let working = store.selectedThread?.runState.isWorking ?? false
+            Task { await queued.sendNow(first.id, store: store, isWorking: working) }
+        case "thread.editQueuedMessage":
+            guard promptText.isEmpty, let last = queued.messages(for: store.selectedThreadId).last, let e = queued.beginEdit(last.id) else { return false }
+            promptText = e.text; pendingAttachments = e.attachments
+        case "sidebar.toggle": showSidebar.toggle()
+        case "rightPanel.toggle": showRightPanel.toggle(); if !showRightPanel { rightMaximized = false }
+        case "rightPanel.toggleMaximized":
+            if !showRightPanel { showRightPanel = true }
+            rightMaximized.toggle()
+        case "rightPanel.close":
+            // Onglet actif, onglet vierge, puis le panneau vide lui-même (PanelTabsModel.performClose).
+            return closeActivePanelTab()
+        case "rightPanel.new":
+            guard showRightPanel else { return false }
+            openBlankTab()
+        case "threadPanel.toggle": toggleThreadDetails()
+        case "terminal.toggle": toggleTerminal()
+        case "terminal.open": showRightPanel = true; open(.terminal)
+        case "terminal.new": NotificationCenter.default.post(name: .fondationTerminalNew, object: nil)
+        case "terminal.split", "terminal.splitVertical", "terminal.close", "terminal.next", "terminal.previous": guard TerminalFocus.active else { return false }; NotificationCenter.default.post(name: TerminalShortcuts.name(cmd), object: nil)
+        case "diff.toggle": if showRightPanel && rightSurface == .diff { showRightPanel = false } else { open(.diff) }
+        case "preview.toggle": if showRightPanel && rightSurface == .browser { showRightPanel = false } else { open(.browser) }
+        case "preview.refresh", "preview.focusUrl", "preview.zoomIn", "preview.zoomOut", "preview.resetZoom", "preview.find":
+            guard showRightPanel, rightSurface == .browser else { return false }
+            NotificationCenter.default.post(name: .fondationPreviewCommand, object: cmd)
+        case "view.reopenClosed": reopenClosedTab()
+        case "usage.open": page = page == .usage ? nil : .usage
+        case "chat.find": guard t != nil else { return false }; showFind = true
+        case "thread.pin": guard let t else { return false }; setPinned([t.id], t.pinned != true)
+        case "thread.settle": guard let t, !isBotHomeThread(t.id) else { return false }; settle([t.id])
+        case "thread.archive": guard let t, t.isSideChat != true, !isBotHomeThread(t.id) else { return false }; archive([t.id])
+        case "thread.copyReference":
+            guard let t else { return false }
+            if shellCopy("[\(t.title)](fondation://thread/\(t.id))", what: "thread reference") { ToastCenter.shared.show(.success, "Copied thread reference") }
+        case "thread.undo":
+            guard sb.undo != nil else { return false }
+            runUndo()
+        case "theme.select": paletteStart = "theme"; showSearchSheet = true
+        case "appearance.cycle":
+            let order = ["light", "dark", "system"]
+            let i = order.firstIndex(of: currentAppearance) ?? 2
+            let next = order[(i + 1) % order.count]
+            setAppearance(next)
+            // T3 : toast « Appearance: System / Light / Dark » (1,5 s) après chaque cycle.
+            ToastCenter.shared.show(.info, ["light": "Appearance: Light", "dark": "Appearance: Dark"][next] ?? "Appearance: System")
+        case "themeEditor.toggle": openSettings(.appearance)
+        // Composer (T3 ⌘⇧G / ⌘⇧X / ⌘⇧E / ⌘⇧A / ⌘⇧H).
+        case "composer.branch":
+            if store.selectedThreadId == nil { popovers.newBranch.toggle() } else { revealThreadDetails(); popovers.envBranch.toggle() }
+        case "composer.previousWorktree":
+            guard store.selectedThreadId == nil else { return false }
+            if let p = store.previousWorktree(projectId: draftProject?.id) {
+                PreviousWorktreeChoice.shared.picked = p; useWorktree = false
+                ToastCenter.shared.show(.info, "Previous worktree: \(p.label)")
+            } else { ToastCenter.shared.show(.info, "No previous worktree") }
+        case "composer.workspace":
+            guard store.selectedThreadId == nil else { return false }
+            useWorktree.toggle()
+            ToastCenter.shared.show(.info, useWorktree ? "New worktree" : "Current checkout")
+        case "composer.effort", "modelPicker.toggle":
+            // One meaning for ⇧⌘E and ⇧⌘M: open the model and effort picker (ModelPickerButton).
+            NotificationCenter.default.post(name: .fondationModelPickerToggle, object: nil)
+        case "composer.mode":
+            planMode.toggle()
+            ToastCenter.shared.show(.info, planMode ? "Plan mode" : "Build mode")
+        case "composer.host": revealThreadDetails(); popovers.envBranch = false
+        case "composer.increaseEffort", "composer.decreaseEffort":
+            let levels = ["low", "medium", "high", "xhigh", "max"]
+            let i = (levels.firstIndex(of: effort) ?? 1) + (cmd == "composer.increaseEffort" ? 1 : -1)
+            effort = levels[max(0, min(levels.count - 1, i))]
+            ToastCenter.shared.show(.info, "Effort: \(effort.capitalized)")
+        case "composer.cycleHost":
+            // Une seule machine locale : le cycle revient sur elle (T3 passe à l'hôte suivant).
+            ToastCenter.shared.show(.info, "Host: \(store.shell?.environment.name ?? "This Mac")")
+        case "workspace.focusNext", "workspace.focusPrevious":
+            if cmd == "workspace.focusNext" { NSApp.keyWindow?.selectNextKeyView(nil) } else { NSApp.keyWindow?.selectPreviousKeyView(nil) }
+        // Ids du menu de l'app et des autres vues (anciens noms).
+        case "thread.regenerateTitle": guard let t else { return false }; regenerateTitles([t.id])
+        case "thread.stop": guard let t else { return false }; banners.stopRequestedAt[t.id] = Date(); Task { await store.cancelRun(threadId: t.id) }
+        case "rename": guard let t else { return false }; headerRenaming = true; renameText = t.title
+        case "pullRequests": page = .pullRequests
+        case "issues": page = .issues
+        case "welcome": showWelcome = true; welcomeGate.settle()
+        case "addProject": showAddProject = true
+        case "settings": openSettings()
+        default: return false
+        }
+        return true
+    }
+
+    // ── Menus natifs des lignes et de l'en-tête (ShellMenu.swift) ──
+
+    private func snoozeSMItems(_ ids: [String]) -> [SMItem] {
+        var items = SnoozeOption.sortedPresets.map { opt in
+            SMItem(title: opt.menuLabel(), detail: opt.whenLabel) { if let d = opt.t3Target() { snooze(ids, until: d) } }
+        }
+        items.append(SMItem(title: "Indefinitely") { snooze(ids, until: SidebarAPI.indefinitely) })
+        items.append(SMItem(title: "Custom…", separatorBefore: true) { customSnoozeIds = ids })
+        return items
+    }
+
+    private func copySMItems(_ thread: ThreadSummary) -> [SMItem] {
+        let base = store.baseURL
+        let root = store.shell?.projects.first(where: { $0.id == thread.projectId })?.rootPath
+        var items: [SMItem] = []
+        // [menus] Same text as Chat > Copy Link (`thread.copyReference`).
+        items.append(SMItem(title: "Link", icon: "link") {
+            if shellCopy("[\(thread.title)](fondation://thread/\(thread.id))", what: "thread reference") { ToastCenter.shared.show(.success, "Copied thread reference") }
+        })
+        // T3 useThreadActionMenu "copy-path" : sans chemin, toast « Path unavailable ».
+        items.append(SMItem(title: "Path", icon: "folder") {
+            if let path = thread.worktreePath ?? root { _ = shellCopy(path, what: "path") }
+            else { ToastCenter.shared.show(.error, "Path unavailable", description: "This thread does not have a workspace path to copy.") }
+        })
+        if let b = thread.branch, !b.isEmpty { items.append(SMItem(title: "Branch", icon: "arrow.triangle.branch") { _ = shellCopy(b, what: "branch") }) }
+        items.append(SMItem(title: "Transcript", icon: "message") { Task { _ = shellCopy(await SidebarAPI.transcript(base, thread.id), what: "thread") } })
+        items.append(SMItem(title: "Chat ID", icon: "number") { _ = shellCopy(thread.id, what: "thread ID") })
+        return items
+    }
+
+    private func groupSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        let newGroup = SMItem(title: "New group…", separatorBefore: true) { groupDialog = GroupDialogState(ids: [thread.id], renaming: nil) }
+        if let g = thread.groupName, !g.isEmpty, g != "subagents" {
+            let others = existingGroups.filter { $0 != g }.map { name in SMItem(title: name) { setGroup([thread.id], name) } }
+            return [SMItem(title: "Move to group", children: others + [newGroup]), SMItem(title: "Remove from group") { setGroup([thread.id], "") }]
+        }
+        if existingGroups.isEmpty { return [SMItem(title: "Add to group…") { groupDialog = GroupDialogState(ids: [thread.id], renaming: nil) }] }
+        return [SMItem(title: "Add to group", children: existingGroups.map { name in SMItem(title: name) { setGroup([thread.id], name) } } + [newGroup])]
+    }
+
+    // [menus] Design review NAV-2: grouped menus, macOS title case, no "thread" in the words (the UI
+    // says "chat"). Groups: find; state; name and place; elsewhere; copy and advanced; archive, delete.
+
+    private func renameAction(_ thread: ThreadSummary) {
+        if store.selectedThreadId == thread.id && hoveredThreadId != thread.id { renameText = thread.title; headerRenaming = true } else { startRename(thread) }
+    }
+
+    private func findSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        guard store.selectedThreadId == thread.id else { return [] }
+        return [SMItem(title: "Find in Chat", icon: "text.magnifyingglass", shortcut: shortcutGlyph("chat.find")) { showFind = true }]
+    }
+
+    private func pinSMItem(_ thread: ThreadSummary, separator: Bool) -> SMItem {
+        SMItem(title: thread.pinned == true ? "Unpin" : "Pin", icon: thread.pinned == true ? "pin.slash" : "pin",
+               shortcut: shortcutGlyph("thread.pin"), separatorBefore: separator) { setPinned([thread.id], thread.pinned != true) }
+    }
+
+    private func snoozeSMItem(_ thread: ThreadSummary) -> SMItem {
+        if isSnoozed(thread) { return SMItem(title: "Wake", icon: "clock") { wake(thread.id) } }
+        return SMItem(title: "Snooze", icon: "clock", enabled: !thread.runState.isWorking, children: snoozeSMItems([thread.id]))
+    }
+
+    /// Menu T3 d'un thread (`buildSidebarThreadMenuItems`), commun à la ligne et au titre de l'en-tête.
+    /// Menu of a bot's home thread: no Settle, Archive, Delete, Move, Continue, Turn into project
+    /// or project entries. The thread belongs to the bot and goes away only with it.
+    private func botHomeSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        let running = thread.runState.isWorking
+        var items = findSMItems(thread)
+        items.append(pinSMItem(thread, separator: true))
+        if !running { items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
+        items.append(snoozeSMItem(thread))
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
+        items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
+        return items
+    }
+
+    private func threadSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        if isBotHomeThread(thread.id) { return botHomeSMItems(thread) }
+        if !advancedUI { return simpleThreadSMItems(thread) }
+        let running = thread.runState.isWorking
+        var items = findSMItems(thread)
+        // State.
+        items.append(pinSMItem(thread, separator: true))
+        if !running { items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge") { snoozes.markUnread(thread.id) }) }
+        items.append(snoozeSMItem(thread))
+        items.append(SMItem(title: thread.settledAtMs != nil ? "Un-settle" : "Settle", icon: "checkmark.circle",
+                            shortcut: shortcutGlyph("thread.settle")) {
+            if thread.settledAtMs != nil { Task { await store.settleThread(thread.id, settled: false) } } else { settle([thread.id]) }
+        })
+        // Name and place.
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
+        let regen = sb.regenerating.contains(thread.id)
+        items.append(SMItem(title: regen ? "Regenerating…" : "Regenerate Title", icon: "arrow.clockwise", enabled: !regen) { regenerateTitles([thread.id]) })
+        items.append(SMItem(title: "Move to Project…", icon: "folder", enabled: !running) { moveThread = thread })
+        items.append(SMItem(title: "Organize", icon: "square.stack", children: groupSMItems(thread)))
+        // Elsewhere.
+        items.append(SMItem(title: "Continue on Another Machine…", icon: "laptopcomputer.and.arrow.down", separatorBefore: true) { continueThread = thread })
+        if guestLinksOn { // T3 canShareWithGuest : seulement avec Labs > Guest links
+            items.append(SMItem(title: "Share with Guest…", icon: "person.badge.plus") { guestShareThread = thread })
+        }
+        if let wt = thread.worktreePath, !wt.isEmpty, !(store.shell?.projects.contains { $0.rootPath == wt } ?? false) {
+            items.append(SMItem(title: "Turn into Project", icon: "folder.badge.plus", enabled: !running) { turnIntoProject(thread) })
+        }
+        if let b = thread.branch, !b.isEmpty, b != "main" {
+            items.append(SMItem(title: "New Chat on \(b)", icon: "square.and.pencil") { startDraft(projectId: thread.projectId) })
+        }
+        // Copy and advanced.
+        items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
+        items.append(SMItem(title: "Advanced", icon: "gearshape", children: advancedSMItems(thread)))
+        // Archive, delete.
+        items.append(SMItem(title: "Archive", icon: "archivebox", enabled: !running, separatorBefore: true,
+                            confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })
+        items.append(SMItem(title: confirmDelete ? "Delete…" : "Delete", icon: "trash", destructive: true) { requestDelete([thread.id]) })
+        return items
+    }
+
+    /// "Advanced" submenu: auto-settle, backup, project filter and settings.
+    private func advancedSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        var items: [SMItem] = []
+        let never = thread.autoSettleDisabledAtMs != nil
+        items.append(SMItem(title: "Auto-settle", icon: "timer", children: [
+            SMItem(title: "Follow Settings", checked: !never) { Task { await store.setThreadAutoSettle(thread.id, disabled: false) } },
+            SMItem(title: "Never", checked: never) { Task { await store.setThreadAutoSettle(thread.id, disabled: true) } },
+        ]))
+        // Fondation : sauvegarde des conversations (Réglages > Memory).
+        let memory = ConversationMemoryModel.shared
+        if memory.status == nil { Task { await memory.load(store.baseURL) } }
+        let excluded = memory.isThreadExcluded(thread.id)
+        items.append(SMItem(title: excluded ? "Include in Backup" : "Exclude from Backup", icon: excluded ? "externaldrive.badge.plus" : "externaldrive.badge.xmark") {
+            Task { await memory.setThreadExcluded(thread.id, !excluded) }
+        })
+        let pname = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
+        let pscope = store.shell?.projects.contains(where: { $0.id == thread.projectId }) == true ? thread.projectId : "none"
+        items.append(SMItem(title: sb.scope == pscope ? "Show All Projects" : "Filter by \(pname)", icon: "line.3.horizontal.decrease", separatorBefore: true) {
+            sb.scope = sb.scope == pscope ? "all" : pscope
+        })
+        items.append(SMItem(title: "Project Settings", icon: "gearshape") { openSettings(.projects) })
+        return items
+    }
+
+    /// Simple interface (docs/ui-simplification/PLAN.md 2.2): Pin, Rename, Archive, Delete.
+    /// Settle, Snooze, Move, Fork, Organize, Copy and the rest stay in the advanced menu above.
+    private func simpleThreadSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        let running = thread.runState.isWorking
+        var items = findSMItems(thread)
+        items.append(pinSMItem(thread, separator: true))
+        items.append(SMItem(title: "Rename…", icon: "pencil", separatorBefore: true) { renameAction(thread) })
+        items.append(SMItem(title: "Archive", icon: "archivebox", enabled: !running, separatorBefore: true,
+                            confirmTitle: confirmArchive ? "Click again to archive" : nil) { archive([thread.id]) })
+        items.append(SMItem(title: confirmDelete ? "Delete…" : "Delete", icon: "trash", destructive: true) { requestDelete([thread.id]) })
+        return items
+    }
+
+    /// Menu groupé T3 (multi-sélection).
+    private func bulkSMItems(_ ids: [String]) -> [SMItem] {
+        let n = ids.count
+        let threads = ids.compactMap { id in visibleThreads.first { $0.id == id } }
+        let anyPinned = threads.contains { $0.pinned == true }
+        let newGroup = SMItem(title: "New group…", separatorBefore: !existingGroups.isEmpty) { groupDialog = GroupDialogState(ids: ids, renaming: nil) }
+        return [
+            SMItem(title: anyPinned ? "Unpin (\(n))" : "Pin (\(n))") { setPinned(ids, !anyPinned) },
+            SMItem(title: "Snooze (\(n))", children: snoozeSMItems(ids)),
+            SMItem(title: "Settle (\(n))") { settle(ids) },
+            SMItem(title: "Mark as Unread (\(n))") { ids.forEach { snoozes.markUnread($0) } },
+            SMItem(title: "Regenerate Titles (\(n))") { regenerateTitles(ids) },
+            SMItem(title: "Add to Group", children: existingGroups.map { g in SMItem(title: g) { setGroup(ids, g) } } + [newGroup]),
+            SMItem(title: "Delete (\(n))…", destructive: true, separatorBefore: true) { requestDelete(ids) },
+        ]
+    }
+
+    private func rowSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        if advancedUI, sb.selection.count > 1 && sb.selection.contains(thread.id) { return bulkSMItems(Array(sb.selection)) }
+        return threadSMItems(thread)
+    }
+
+    /// Ligne brouillon T3 : nouveau thread non envoyé, menu Copy / Project settings / Discard draft.
+    /// Built in its own `body`: it previews the live composer text, so a keystroke re-evaluates it alone.
+    private var draftRow: some View {
+        IsolatedSubtree { draftRowContent }
+    }
+
+    @ViewBuilder
+    private var draftRowContent: some View {
+        let text = store.selectedThreadId == nil ? promptText : (savedDraft?.text ?? "")
+        let draftFiles = store.selectedThreadId == nil ? pendingAttachments.count : threadDrafts.attachments(ThreadDraftStore.newThreadKey).count
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draftFiles > 0 {
+            let preview = DraftPreview.text(prompt: text, attachmentCount: draftFiles)
+            let pid = store.selectedThreadId == nil ? draftProjectId ?? draftProject?.id : savedDraft?.projectId
+            let project = store.shell?.projects.first { $0.id == pid }
+            let selected = store.selectedThreadId == nil && page == nil
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    // T3 SidebarDraftBlock : crayon, projet, puis « Discard draft » (×) au survol.
+                    Image(systemName: "square.and.pencil").font(.system(size: 10, weight: .medium)).foregroundStyle(FondationPalette.amber).accessibilityHidden(true)
+                    ProjectBadge(name: project?.name ?? "No project")
+                    Text(project?.name ?? "No project").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                    Spacer(minLength: 6)
+                    Button { discardDraft() } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(T3.textMuted(scheme))
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Discard draft").accessibilityLabel("Discard draft")
+                    .opacity(draftHovered ? 1 : 0).allowsHitTesting(draftHovered)
+                }
+                .frame(height: 20)
+                Text(preview)
+                    .font(.system(size: 14)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+            }
+            .padding(10)
+            .background(selected ? T3.selectedRow(scheme) : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { startDraft(projectId: pid) }
+            .onHover { draftHovered = $0 }
+            .overlay {
+                ShellMenuArea(items: {
+                    var items: [SMItem] = []
+                    var copy: [SMItem] = []
+                    if let path = project?.rootPath { copy.append(SMItem(title: "Path", icon: "folder") { _ = shellCopy(path, what: "path") }) }
+                    if let b = store.gitStatus?.branch, !b.isEmpty { copy.append(SMItem(title: "Branch", icon: "arrow.triangle.branch") { _ = shellCopy(b, what: "branch") }) }
+                    if !copy.isEmpty { items.append(SMItem(title: "Copy", icon: "doc.on.doc", children: copy)) }
+                    items.append(SMItem(title: "Project settings", icon: "gearshape") { openSettings(.projects) })
+                    items.append(SMItem(title: "Discard draft", icon: "trash", destructive: true, separatorBefore: true) { discardDraft() })
+                    return items
+                })
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 2)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(DraftPreview.accessibilityLabel(preview: preview))
+            .accessibilityAddTraits(.isButton)
+        }
+    }
+
+    // ── Actions ──
+
+    private func submitPrompt() {
+        if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
+        let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
+        if cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
+
+        if queued.editing != nil {
+            queued.commitEdit(text: promptText, attachments: pendingAttachments)
+            promptText = ""; pendingAttachments = []; return
+        }
+        if let (cmd, arg) = ComposerBuiltinCommand.parse(trimmed), cmd == .side || cmd == .btw {
+            promptText = ""
+            open(.sideChat)
+            if !arg.isEmpty, let pid = store.activeProject?.id, let parent = store.selectedThreadId {
+                Task {
+                    let tid = await store.createThread(projectId: pid, title: String(arg.prefix(48)), isSideChat: true, parentThreadId: parent)
+                    await store.sendTurn(text: arg, threadId: tid)
+                }
+            }
+            return
+        }
+        if store.selectedThread?.runState.isWorking == true, let tid = store.selectedThreadId {
+            let msg = cx.applyReply(promptText), atts = pendingAttachments
+            promptText = ""; pendingAttachments = []
+            // T3 : avec « ⌘ + Enter » pour envoyer, l'inverse pour un message est ⌘ + Shift + Enter.
+            let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+            let alt = sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
+            // Provider picked for this thread while it works: a steer or a plain queued message
+            // would drop the switch. Sent as a turn, the daemon queues it with its provider and
+            // runs it there, with the handoff row, once the current turn ends.
+            let send = ComposerSendTarget.resolve(
+                threadProvider: store.selectedThread?.providerInstanceId,
+                pickedModel: modelId ?? selectedModel, pickedExplicitly: modelPickedFor == tid,
+                providers: store.providers, draftProvider: selectedProvider)
+            if let current = store.selectedThread?.providerInstanceId, send.provider != current {
+                Task {
+                    await store.sendTurn(text: msg, threadId: tid, attachments: atts, provider: send.provider, modelId: send.model,
+                                         runtimeMode: selectedMode, interactionMode: planMode ? "plan" : "default", effort: effort,
+                                         thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
+                                         fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
+                                         agent: ComposerTurnOptions.agent(model: send.model, store: store))
+                    if store.sendTurnFailure != nil { restoreUnsent(msg, atts) } // D7
+                    await queued.refresh(threadId: tid)
+                }
+                return
+            }
+            Task {
+                // D6: a follow-up the host did not take comes back to the composer (banner on the thread).
+                if await queued.submitFollowUp(text: msg, attachments: atts, threadId: tid,
+                                               behavior: .resolve(pref: followUp, alternate: alt), store: store) == nil {
+                    restoreUnsent(msg, atts)
+                }
+            }
+            return
+        }
+
+        // Local slash shortcuts
+        if trimmed == "/compact", let tid = store.selectedThreadId {
+            promptText = ""
+            Task { await store.compactThread(tid) }
+            return
+        }
+        if trimmed == "/fork", let tid = store.selectedThreadId {
+            promptText = ""
+            Task { await store.forkThread(tid) }
+            return
+        }
+        if trimmed == "/settle", let tid = store.selectedThreadId {
+            promptText = ""
+            if isBotHomeThread(tid) { settle([tid]); return }
+            Task { await store.settleThread(tid, settled: true) }
+            return
+        }
+
+        let msg = cx.applyReply(promptText)
+        let atts = pendingAttachments
+        promptText = ""
+        pendingAttachments = []
+        let sentFrom = store.selectedThreadId
+        Task {
+            var target = store.selectedThreadId
+            // T3 "Choose models" : un thread par modèle, chacun dans son worktree.
+            if target == nil, cx.multiModels.count > 1, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
+                await MultiModelSend.run(store: store, cx: cx, projectId: project.id, text: msg, attachments: atts,
+                                         fallbackProvider: draftProvider(for: project), runtimeMode: selectedMode,
+                                         interactionMode: planMode ? "plan" : "default")
+                return
+            }
+            if target == nil, let project = draftProject ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
+                // T3 : approbation des commandes de worktree du projet ; Cancel bloque et rend le message.
+                let wtScripts = useWorktree ? ProjectScriptStore.load(projectId: project.id).filter(\.runOnWorktreeCreate) : []
+                if !wtScripts.isEmpty, !(await WorktreeLayoutApproval.shared.ensure(projectId: project.id, projectTitle: project.name, scripts: wtScripts)) {
+                    promptText = msg; pendingAttachments = atts
+                    return
+                }
+                // Brouillon T3 : le thread naît au premier message, titré par ce message.
+                let title = String(msg.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+                if useWorktree, draftRepositories.count > 1 { await WorktreeRepositoriesAPI.save(base: store.baseURL, projectId: project.id, repositories: RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(project.id)).selected) }
+                target = await store.createThread(
+                    projectId: project.id,
+                    title: title.isEmpty ? "New chat" : title,
+                    provider: ComposerSendTarget.resolve(threadProvider: nil, pickedModel: modelId ?? selectedModel, pickedExplicitly: true,
+                                                         providers: store.providers, draftProvider: draftProvider(for: project)).provider,
+                    runtimeMode: selectedMode,
+                    interactionMode: planMode ? "plan" : "default",
+                    useWorktree: useWorktree,
+                    baseBranch: useWorktree && !WorktreeRepositoriesPrefs.base(project.id).isEmpty ? WorktreeRepositoriesPrefs.base(project.id) : nil
+                )
+                // D8: a refused create opened nothing: the message must not go to the unused id. It comes
+                // back to the composer and the failure shows.
+                if let failure = store.createThreadFailure {
+                    restoreUnsent(msg, atts)
+                    NoticeCenter.shared.post(AppNotice(id: "create-thread-failed:\(UUID().uuidString)", kind: .info,
+                                                       title: "Couldn't start the chat", body: failure))
+                    return
+                }
+                // T3 : dépôts choisis pour le worktree, repris par le bloc Repositories du thread.
+                if useWorktree, let target, draftRepositories.count > 1 {
+                    let sel = RepositorySelection.resolve(choices: draftRepositories, chosen: WorktreeRepositoriesPrefs.chosen(project.id)).selected
+                    ThreadRepositories.set(target, sel.filter { $0 != project.rootPath })
+                }
+                if let p = PreviousWorktreeChoice.shared.picked, let target { PreviousWorktreeChoice.shared.picked = nil; await store.bindWorktree(threadId: target, to: p) }
+                if !wtScripts.isEmpty, let target { Task { await WorktreeLayoutApproval.runWhenReady(store: store, threadId: target, scripts: wtScripts) } }
+            }
+            await cx.compactFirstIfNeeded(store: store, threadId: target)
+            // T3 : le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
+            let send = ComposerSendTarget.resolve(
+                threadProvider: store.shell?.activeThreads.first { $0.id == target }?.providerInstanceId ?? (target == store.selectedThreadId ? store.selectedThread?.providerInstanceId : nil),
+                pickedModel: modelId ?? selectedModel, pickedExplicitly: sentFrom == nil || modelPickedFor == sentFrom,
+                providers: store.providers, draftProvider: selectedProvider)
+            await store.sendTurn(
+                text: msg,
+                threadId: target,
+                attachments: atts,
+                provider: send.provider,
+                modelId: send.model,
+                runtimeMode: selectedMode,
+                interactionMode: planMode ? "plan" : "default",
+                effort: effort,
+                thinking: ComposerTurnOptions.thinking(model: send.model, store: store),
+                fastMode: ComposerTurnOptions.fastMode(model: send.model, store: store, fast: fast),
+                agent: ComposerTurnOptions.agent(model: send.model, store: store)
+            )
+            // D7: refused or not answered, the text and files come back (the thread's banner says why).
+            if target == nil || store.sendTurnFailure != nil { restoreUnsent(msg, atts) }
+        }
+    }
+
+    /// A message the host did not take returns to the composer, unless something new was typed there.
+    private func restoreUnsent(_ msg: String, _ atts: [AssetRef]) {
+        if promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { promptText = msg }
+        pendingAttachments = atts + pendingAttachments.filter { !atts.contains($0) }
+    }
+
+    /// Provider of a new thread in `project`: the project's default provider when the daemon offers
+    /// it (Project settings), else the composer's. Before, every new chat went to `claude-default`.
+    private func draftProvider(for project: Project?) -> String {
+        if let id = project?.defaultProviderInstanceId, !id.isEmpty,
+           store.providers.contains(where: { $0.instanceId == id && $0.available }) { return id }
+        return selectedProvider
+    }
+
+    private func createNewThread(useWorktree: Bool) {
+        // A bot project takes only its bot's threads (Task 23): never the default for a new thread.
+        if let project = store.activeProject.flatMap({ $0.isBotProject ? nil : $0 }) ?? store.shell?.projects.first(where: { !$0.isBotProject }) {
+            Task {
+                _ = await store.createThread(
+                    projectId: project.id,
+                    title: "Nouveau thread",
+                    provider: draftProvider(for: project),
+                    runtimeMode: selectedMode,
+                    interactionMode: planMode ? "plan" : "default",
+                    useWorktree: useWorktree
+                )
+            }
+        } else {
+            addProjectViaPanel()
+        }
+    }
+
+    private func addProjectViaPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Ajouter le projet"
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                await store.createProject(name: url.lastPathComponent, rootPath: url.path)
+            }
+        }
+    }
+
+    // ── Navigation, scripts, git, commandes ──
+
+    private func runBuiltin(_ c: ComposerBuiltinCommand) {
+        guard let tid = store.selectedThreadId else { if c == .clear { startDraft() }; return }
+        switch c {
+        case .model: break
+        case .clear: cx.freshSessionThreads.insert(tid)
+        case .compact: Task { await store.compactThread(tid) }
+        case .fork: Task { await store.forkThread(tid) }
+        case .settle: if isBotHomeThread(tid) { settle([tid]) } else { Task { await store.settleThread(tid, settled: true) } }
+        case .side, .btw:
+            // T3 : un side chat n'en ouvre pas d'autre.
+            if store.selectedThread?.isSideChat == true { _ = ToastCenter.shared.show(.info, "Side chats cannot start side chats.") } else { open(.sideChat) }
+        }
+    }
+
+    /// ⌥⌘N "New thread without a project" : brouillon dans le projet intégré "No project" du daemon.
+    private func startDraftWithoutProject() {
+        Task { if let id = await store.ensureNoProject() { startDraft(projectId: id) } }
+    }
+
+    private func startDraft(projectId: String? = nil) {
+        if let projectId { draftProjectId = projectId }
+        page = nil
+        store.selectedThreadId = nil
+        store.currentPage = nil
+        store.draftRequested = true
+    }
+
+    private func goBack() {
+        guard let prev = backStack.popLast() else { return }
+        if let cur = store.selectedThreadId { forwardStack.append(cur) }
+        navigatingHistory = true
+        Task { await store.loadThread(prev) }
+    }
+
+    private func goForward() {
+        guard let next = forwardStack.popLast() else { return }
+        if let cur = store.selectedThreadId { backStack.append(cur) }
+        navigatingHistory = true
+        Task { await store.loadThread(next) }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private var childThreads: [ThreadSummary] {
+        guard let tid = store.selectedThreadId else { return [] }
+        return (store.shell?.activeThreads ?? []).filter { $0.parentThreadId == tid }
+    }
+
+    private var projectScripts: [ProjectScript] {
+        _ = scriptsRevision
+        guard let pid = store.activeProject?.id else { return [] }
+        return ProjectScriptStore(projectId: pid).scripts
+    }
+
+    /// Lance un script de projet dans un terminal intégré, comme T3.
+    private func runScript(_ script: ProjectScript) {
+        guard let p = store.activeProject else { return }
+        let tid = "term_\(p.id)"
+        open(.terminal)
+        Task {
+            await store.openTerminal(terminalId: tid, cwd: p.rootPath)
+            await store.writeTerminal(terminalId: tid, input: script.command + "\r")
+            if let u = script.previewURL, !u.isEmpty { open(.browser) }
+        }
+    }
+
+    private func openInTerminalApp(_ path: String) {
+        let cfg = NSWorkspace.OpenConfiguration()
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") {
+            NSWorkspace.shared.open([URL(fileURLWithPath: path)], withApplicationAt: app, configuration: cfg)
+        }
+    }
+
+    private func commitCurrent(push: Bool) {
+        guard let pid = store.activeProject?.id else { return }
+        let msg = commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        showCommitSheet = false
+        commitMessage = ""
+        Task {
+            await store.gitCommit(projectId: pid, message: msg.isEmpty ? "Update" : msg)
+            if push { await store.gitPush(projectId: pid) }
+        }
+    }
+
+    private func handleCommand(_ cmd: String) {
+        if shellCommand(cmd) { return }
+        switch cmd {
+        case "newThread": startDraft()
+        case "palette": paletteStart = nil; showSearchSheet = true
+        case "toggleSidebar": showSidebar.toggle()
+        case "toggleRight": showRightPanel.toggle()
+        case "toggleTerminal": toggleTerminal()
+        case "toggleEnvCard": toggleThreadDetails()
+        case "back": if page != nil { page = nil } else { goBack() }
+        case "forward": goForward()
+        case "usage": page = .usage
+        case "pullRequests": page = .pullRequests
+        case "issues": page = .issues
+        case "workflows": page = .workflows
+        case "health": page = .health
+        case "addProject": showAddProject = true
+        case "find": if store.selectedThreadId != nil { showFind = true }
+        case "closeTab": _ = closeActivePanelTab()
+        case "reopenTab": reopenClosedTab()
+        case "rename": if let t = store.selectedThread { startRename(t) }
+        case "welcome": showWelcome = true; welcomeGate.settle()
+        case "help.open", "help.report", "help.contact": MacSupportCenter.shared.handle(cmd, store: store) // MacHelpSupport.swift
+        case "pin": if let t = store.selectedThread { setPinned([t.id], t.pinned != true) }
+        case "settle": if let t = store.selectedThread, !isBotHomeThread(t.id) { settle([t.id]) }
+        case "providerSettings": openSettings(.providers)
+        case "sharingSettings": openSettings(.sharing)
+        case "devicesSettings": openSettings(.devices)
+        case "scheduledSettings": openSettings(.scheduled)
+        case "keybindingsSettings": openSettings(.keybindings) // [menus] Help > Keyboard Shortcuts
+        // [menus] Chat > Autonomy: the composer's permission mode for the next send.
+        case let c where c.hasPrefix("permission:"):
+            if let m = PermissionMode(rawValue: String(c.dropFirst("permission:".count))) { selectedMode = m.rawValue }
+        case let c where c.hasPrefix("draftIn:"): startDraft(projectId: String(c.dropFirst(8)))
+        default: break
+        }
+    }
+
+    private func attachFileViaPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) {
+            Task {
+                if let ref = await store.uploadAttachment(
+                    filename: url.lastPathComponent,
+                    mime: "application/octet-stream",
+                    data: data
+                ) {
+                    pendingAttachments.append(ref)
+                }
+            }
+        }
+    }
+}

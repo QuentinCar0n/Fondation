@@ -1,0 +1,17 @@
+id: C2
+title: Approbation sur le Mac pendant que l'iPhone l'affiche
+persona: P3
+lane: [quick, nightly]
+steps:
+  - daemon: { create_thread: { title: "C2 approval", mode: "supervised" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - daemon: { send: "/approve deploy" }
+  - both: { visible: "fd.approval.approve", sla_ms: 1500 }
+  - mac: { press: "fd.approval.approve" }
+  - wait: { daemon: "approval.decision == 'approve_once'", timeout_ms: 2000 }
+  - ios: { value: "fd.approval.decision", equals: "approve_once", sla_ms: 1000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
+checks:
+  - both: { count: "no longer available", equals: 0 }
+  - check: { daemon: "count(items where kind=='approval_request') == 1", blocking: true }

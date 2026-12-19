@@ -1,0 +1,23 @@
+id: A4
+title: Lien d'appairage en lecture seule
+persona: P5
+lane: [nightly]
+mode: pairing
+devices: [ios]
+steps:
+  - daemon: { pair: { scopes: "read-only", label: "e2e-readonly" }, as: link }
+  - check: { daemon: "!vars.link.scopes.includes('orchestration-operate') && !vars.link.scopes.includes('terminal-operate')" }
+  - ios: { openURL: "${link.uri}" }
+  # L'app a échangé le ticket contre son jeton client (POST /api/pair/exchange) avant la relance.
+  - daemon: { wait_paired: "e2e-readonly", as: client }
+  - check: { daemon: "!vars.client.scopes.includes('orchestration:operate')" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { count: "fd.composer.send", equals: 0 }
+  - ios: { screenshot: "A4-readonly" }
+teardown:
+  # Les scénarios suivants reprennent un appairage complet.
+  - daemon: { pair: { scopes: "all", label: "e2e-restore" }, as: restore }
+  - ios: { openURL: "${restore.uri}" }
+  - daemon: { wait_paired: "e2e-restore" }
+  - ios: { launch: [] }

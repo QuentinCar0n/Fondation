@@ -1,0 +1,160 @@
+{
+  "build" : "Release",
+  "load_all_pages_ms" : 32703,
+  "loaded_items" : 9142,
+  "loaded_items_6_pages" : 485,
+  "memory_mb_after_scroll" : 650.5,
+  "memory_mb_long_all_pages" : 1233.3,
+  "memory_mb_long_first_page" : 132.30000000000001,
+  "older_page_ms" : {
+    "count" : 5,
+    "max" : 408.69999999999999,
+    "p50" : 233.5,
+    "p95" : 408.69999999999999
+  },
+  "open_long" : {
+    "data_ms" : 344,
+    "first_paint_ms" : 348.5,
+    "max_main_busy_ms" : 279.10000000000002,
+    "settled_ms" : 390.19999999999999
+  },
+  "open_short" : {
+    "data_ms" : 238,
+    "first_paint_ms" : 245.40000000000001,
+    "max_main_busy_ms" : 125.3,
+    "settled_ms" : 287.10000000000002
+  },
+  "platform" : "macOS Version 27.3 (Build 26C60)",
+  "refresh_hz" : 120,
+  "scroll_6_pages" : {
+    "content_height_pt" : 523618,
+    "duration_s" : 30,
+    "fps" : 89.599999999999994,
+    "frame_ms" : {
+      "count" : 2688,
+      "max" : 161.5,
+      "p50" : 8.3000000000000007,
+      "p95" : 18.600000000000001
+    },
+    "frames" : 2688,
+    "hitch_ratio_ms_per_s" : 252.5,
+    "hitches" : 243,
+    "hitches_over_16ms" : 78,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 10209,
+        "max" : 181,
+        "p50" : 0,
+        "p95" : 8
+      },
+      "passes" : 10209,
+      "passes_over_4ms" : 2605,
+      "passes_over_16ms" : 143,
+      "utilization_percent" : 88
+    },
+    "travelled_pt" : 180073,
+    "worst_frame_ms" : 161.5
+  },
+  "scroll_all" : {
+    "content_height_pt" : 10389591,
+    "duration_s" : 40,
+    "fps" : 85.5,
+    "frame_ms" : {
+      "count" : 3421,
+      "max" : 177.5,
+      "p50" : 8.3000000000000007,
+      "p95" : 24.100000000000001
+    },
+    "frames" : 3421,
+    "hitch_ratio_ms_per_s" : 284.5,
+    "hitches" : 444,
+    "hitches_over_16ms" : 155,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 11915,
+        "max" : 196.69999999999999,
+        "p50" : 0,
+        "p95" : 9.1999999999999993
+      },
+      "passes" : 11915,
+      "passes_over_4ms" : 2889,
+      "passes_over_16ms" : 255,
+      "utilization_percent" : 86.599999999999994
+    },
+    "travelled_pt" : 240031,
+    "worst_frame_ms" : 177.5
+  },
+  "scroll_first_page" : {
+    "content_height_pt" : 58386,
+    "duration_s" : 12.5,
+    "fps" : 97.299999999999997,
+    "frame_ms" : {
+      "count" : 1215,
+      "max" : 162.19999999999999,
+      "p50" : 8.3000000000000007,
+      "p95" : 13.6
+    },
+    "frames" : 1215,
+    "hitch_ratio_ms_per_s" : 188.40000000000001,
+    "hitches" : 65,
+    "hitches_over_16ms" : 34,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 4945,
+        "max" : 161.80000000000001,
+        "p50" : 0,
+        "p95" : 7.2000000000000002
+      },
+      "passes" : 4945,
+      "passes_over_4ms" : 1194,
+      "passes_over_16ms" : 43,
+      "utilization_percent" : 79.400000000000006
+    },
+    "travelled_pt" : 74872,
+    "worst_frame_ms" : 162.19999999999999
+  },
+  "stream" : {
+    "cpu_percent" : 82,
+    "fps" : 38,
+    "frame_ms" : {
+      "count" : 261,
+      "max" : 71.5,
+      "p50" : 17.600000000000001,
+      "p95" : 53.799999999999997
+    },
+    "frames" : 261,
+    "hitch_ratio_ms_per_s" : 678,
+    "hitches" : 144,
+    "hitches_over_16ms" : 129,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 1040,
+        "max" : 141.90000000000001,
+        "p50" : 0,
+        "p95" : 39.799999999999997
+      },
+      "passes" : 1040,
+      "passes_over_4ms" : 156,
+      "passes_over_16ms" : 128,
+      "utilization_percent" : 77.599999999999994
+    },
+    "memory_mb" : 218.59999999999999,
+    "reply_complete" : true,
+    "stream_mode" : "legacy",
+    "typing_queue_delay_ms" : {
+      "count" : 271,
+      "max" : 64.599999999999994,
+      "p50" : 12,
+      "p95" : 39
+    },
+    "wall_s" : 6.9000000000000004,
+    "worst_frame_ms" : 71.5,
+    "ws_kb" : 495.10000000000002
+  },
+  "switch_first_paint_ms" : {
+    "count" : 10,
+    "max" : 375.19999999999999,
+    "p50" : 341.80000000000001,
+    "p95" : 375.19999999999999
+  }
+}

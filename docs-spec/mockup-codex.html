@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ultra Code — Direction 1 : Style Codex (Palette Anthropic sobre)</title>
+<style>
+  :root, [data-theme="dark"] {
+    --rail: #232221;
+    --sb: #1E1D1C;
+    --bg: #171716;
+    --comp: #282725;
+    --bubble: #2A2927;
+    --hov: rgba(255, 255, 255, 0.055);
+    --act: rgba(255, 255, 255, 0.085);
+    --code: rgba(255, 255, 255, 0.065);
+    --b1: rgba(255, 255, 255, 0.075);
+    --b2: rgba(255, 255, 255, 0.12);
+    --t1: #ECEBE6;
+    --t2: #9E9B94;
+    --t3: #6B6862;
+    --acc: #D97757;
+    --send-bg: #ECEBE6;
+    --send-fg: #171716;
+    --add: #72C894;
+    --del: #E58376;
+    --warn: #E29D52;
+  }
+  [data-theme="light"] {
+    --rail: #EBE8E0;
+    --sb: #F3F1EB;
+    --bg: #FAF9F5;
+    --comp: #FFFFFF;
+    --bubble: #EFECE4;
+    --hov: rgba(20, 20, 19, 0.045);
+    --act: rgba(20, 20, 19, 0.075);
+    --code: rgba(20, 20, 19, 0.055);
+    --b1: rgba(20, 20, 19, 0.075);
+    --b2: rgba(20, 20, 19, 0.12);
+    --t1: #191918;
+    --t2: #66635C;
+    --t3: #9C988F;
+    --acc: #D97757;
+    --send-bg: #191918;
+    --send-fg: #FAF9F5;
+    --add: #226B42;
+    --del: #B23B2E;
+    --warn: #B86D24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+    background: var(--bg);
+    color: var(--t1);
+    -webkit-font-smoothing: antialiased;
+  }
+  svg { display: block; flex-shrink: 0; }
+  .mono { font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+  .app {
+    display: grid;
+    grid-template-columns: 48px 238px minmax(0, 1fr);
+    width: 100%;
+    min-height: 860px;
+    background: var(--bg);
+  }
+
+  /* 1. Narrow Icon Rail (Codex signature) */
+  .rail {
+    background: var(--rail);
+    border-right: 1px solid var(--b1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 46px 0 14px;
+    gap: 8px;
+    user-select: none;
+  }
+  .rail-btn {
+    width: 34px; height: 34px;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    color: var(--t2);
+    display: grid; place-items: center;
+    cursor: pointer;
+  }
+  .rail-btn:hover { background: var(--hov); color: var(--t1); }
+  .rail-btn.active {
+    background: var(--send-bg);
+    color: var(--send-fg);
+  }
+  .rail-sep { width: 18px; height: 1px; background: var(--b1); margin: 4px 0; }
+  .rail-foot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--acc); color: #FAF9F5;
+    font-size: 11px; font-weight: 600;
+    display: grid; place-items: center;
+  }
+
+  /* 2. Thread Sidebar (Codex signature) */
+  .sb {
+    background: var(--sb);
+    border-right: 1px solid var(--b1);
+    display: flex;
+    flex-direction: column;
+    padding: 12px 10px 14px;
+    user-select: none;
+  }
+  .sb-chrome {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 6px 14px;
+  }
+  .lights { display: flex; gap: 7px; }
+  .lights span { width: 11px; height: 11px; border-radius: 50%; }
+  .lr { background: #FF5F57; } .ly { background: #FEBC2E; } .lg { background: #28C840; }
+
+  .sb-brand-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 8px 12px;
+  }
+  .sb-brand {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 17px; font-weight: 600; letter-spacing: -0.02em; color: var(--t1);
+  }
+  .ibtn {
+    width: 26px; height: 26px; border-radius: 7px; border: none;
+    background: transparent; color: var(--t2);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .ibtn:hover { background: var(--hov); color: var(--t1); }
+
+  .sb-action {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 9px; border-radius: 8px;
+    font-size: 13px; color: var(--t2); cursor: pointer;
+  }
+  .sb-action:hover { background: var(--hov); color: var(--t1); }
+
+  .sb-lbl {
+    font-size: 11.5px; color: var(--t3);
+    padding: 14px 9px 5px; font-weight: 500;
+  }
+  .sb-proj {
+    display: flex; align-items: center; gap: 7px;
+    padding: 10px 9px 4px;
+    font-size: 12.5px; font-weight: 500; color: var(--t2);
+  }
+  .trow {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6.5px 9px; border-radius: 8px;
+    font-size: 13px; color: var(--t2); cursor: pointer; gap: 6px;
+  }
+  .trow:hover { background: var(--hov); color: var(--t1); }
+  .trow.act { background: var(--act); color: var(--t1); }
+  .trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trow-icons { display: flex; align-items: center; gap: 5px; color: var(--t3); flex-shrink: 0; }
+  .sb-ind { padding-left: 22px; }
+
+  /* 3. Main Chat Area (Codex signature) */
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    position: relative;
+  }
+  .topbar {
+    height: 44px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--b1);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .tb-title {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; font-weight: 500; color: var(--t1);
+  }
+  .tb-right { display: flex; align-items: center; gap: 4px; }
+
+  .chat-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    position: relative;
+  }
+
+  /* Codex signature left minimap ruler */
+  .minimap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    padding-left: 14px;
+    gap: 10px;
+    user-select: none;
+  }
+  .tick { width: 5px; height: 1.5px; border-radius: 1px; background: var(--t3); opacity: 0.4; }
+  .tick.cur { width: 10px; background: var(--t1); opacity: 0.9; }
+  .tick.med { width: 7px; opacity: 0.6; }
+
+  .feed {
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 26px 32px 20px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Codex horizontal hairline worked-for */
+  .worked-line {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 12.5px; color: var(--t3);
+    cursor: pointer; user-select: none;
+  }
+  .worked-line:hover { color: var(--t2); }
+  .worked-line::after {
+    content: ""; flex: 1; height: 1px; background: var(--b1);
+  }
+
+  .prose {
+    font-size: 14.5px; line-height: 1.65; color: var(--t1);
+    display: flex; flex-direction: column; gap: 11px;
+  }
+  .prose ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+  code {
+    font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+    font-size: 12.5px; background: var(--code); padding: 1.5px 5px; border-radius: 5px;
+  }
+
+  /* Codex right-aligned user bubble + timestamp underneath */
+  .u-wrap {
+    align-self: flex-end;
+    max-width: 76%;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  }
+  .ububble {
+    background: var(--bubble);
+    border-radius: 16px;
+    padding: 12px 16px;
+    font-size: 14px; line-height: 1.55; color: var(--t1);
+  }
+  .umeta {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--t3); padding-right: 4px;
+  }
+
+  /* Plain-text Codex tool steps (no boxes, no icons!) */
+  .steps {
+    display: flex; flex-direction: column; gap: 9px;
+    font-size: 13px; color: var(--t2);
+  }
+  .steps .dim { color: var(--t3); }
+
+  /* Floating Codex Composer */
+  .comp-area {
+    max-width: 720px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0 32px 18px 48px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .comp {
+    background: var(--comp);
+    border: 1px solid var(--b2);
+    border-radius: 20px;
+    padding: 14px 16px 11px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .comp-in { font-size: 14px; color: var(--t3); }
+  .comp-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12.5px;
+  }
+  .cb-l, .cb-r { display: flex; align-items: center; gap: 12px; }
+  .plain-ctrl {
+    display: inline-flex; align-items: center; gap: 5px;
+    color: var(--t2); cursor: pointer; font-size: 12.5px;
+  }
+  .plain-ctrl:hover { color: var(--t1); }
+  .perm-full { color: var(--warn); }
+  .ring {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid var(--b2); border-top-color: var(--acc);
+  }
+  .send-dot {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: none; background: var(--send-bg); color: var(--send-fg);
+    display: grid; place-items: center; cursor: pointer;
+  }
+
+  /* Whisper-quiet bottom strip under composer (from real Codex screenshot) */
+  .sub-strip {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 6px;
+    font-size: 12px; color: var(--t3);
+  }
+  .sub-item { display: inline-flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Narrow Left Icon Rail -->
+  <nav class="rail">
+    <button class="rail-btn active" title="Home">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    </button>
+    <button class="rail-btn" title="Threads">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h6"/></svg>
+    </button>
+    <button class="rail-btn" title="Automations">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </button>
+    <button class="rail-btn" title="Skills">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <div class="rail-sep"></div>
+    <button class="rail-btn" title="Pull Requests">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+    </button>
+    <button class="rail-btn" title="Apps &amp; Fleet">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </button>
+    <div class="rail-foot">
+      <button class="rail-btn" onclick="toggleTheme()" title="Clair / Sombre">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2"/></svg>
+      </button>
+      <div class="avatar">Q</div>
+    </div>
+  </nav>
+
+  <!-- Thread Sidebar -->
+  <aside class="sb">
+    <div class="sb-chrome">
+      <div class="lights"><span class="lr"></span><span class="ly"></span><span class="lg"></span></div>
+      <button class="ibtn" title="Masquer sidebar">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      </button>
+    </div>
+
+    <div class="sb-brand-row">
+      <span class="sb-brand">Ultra <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--t3)" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+      <div style="display:flex;gap:2px;">
+        <button class="ibtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+        <button class="ibtn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      </div>
+    </div>
+
+    <div class="sb-action">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <span>New thread</span>
+    </div>
+
+    <div class="sb-lbl">Pinned</div>
+    <div class="trow act">
+      <span class="trunc">QUIC transport · mobile resume</span>
+      <span class="trow-icons"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--acc)" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></svg></span>
+    </div>
+    <div class="trow">
+      <span class="trunc">Architecture ultrad · SQLite WAL</span>
+      <span class="trow-icons"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+    </div>
+
+    <div class="sb-lbl">Projects</div>
+    <div class="sb-proj">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>ultra-code</span>
+    </div>
+    <div class="trow sb-ind"><span class="trunc">Fix PTY screen grid diff</span></div>
+    <div class="trow sb-ind"><span class="trunc">Benchmarks 10 threads actifs</span></div>
+    <div class="trow sb-ind"><span class="trunc">Client ACP générique Rust</span></div>
+
+    <div class="sb-proj">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>ultra-os-swift</span>
+    </div>
+    <div class="trow sb-ind"><span class="trunc">UniFFI bindings SwiftUI</span></div>
+    <div class="trow sb-ind"><span class="trunc">Approbation Apple Watch</span></div>
+
+    <div class="sb-proj">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/></svg>
+      <span>relay-e2ee (VPS)</span>
+    </div>
+    <div class="trow sb-ind"><span class="trunc">Noise handshake &amp; APNs</span></div>
+  </aside>
+
+  <!-- Main Chat Pane -->
+  <main class="main">
+    <header class="topbar">
+      <div class="tb-title">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--t3)" stroke-width="1.75"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>QUIC transport · mobile resume</span>
+      </div>
+      <div class="tb-right">
+        <button class="ibtn" title="Plus"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
+        <button class="ibtn" title="Diff (+142 -38)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><circle cx="9" cy="9" r="2" fill="var(--bg)"/><circle cx="15" cy="15" r="2" fill="var(--bg)"/></svg></button>
+        <button class="ibtn" title="Ouvrir panneau"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="3" x2="15" y2="21"/></svg></button>
+      </div>
+    </header>
+
+    <div class="chat-body">
+      <div class="minimap" aria-hidden="true">
+        <span class="tick"></span><span class="tick"></span><span class="tick med"></span>
+        <span class="tick"></span><span class="tick"></span><span class="tick"></span>
+        <span class="tick med"></span><span class="tick"></span><span class="tick"></span>
+        <span class="tick"></span><span class="tick cur"></span><span class="tick"></span>
+        <span class="tick"></span><span class="tick med"></span><span class="tick"></span>
+      </div>
+
+      <div class="feed">
+        <div class="worked-line">
+          <span>Worked for 1m 18s ›</span>
+        </div>
+
+        <div class="prose">
+          <p>Le transport QUIC (<code>quinn</code>) est câblé sur le routeur binaire <code>postcard</code> + <code>zstd</code> d'<code>ultrad</code>. Les clients mobiles migrent entre Wi-Fi et 5G sans perdre l'abonnement actif, et la reprise rejoue uniquement les deltas après le dernier <code>seq_id</code>.</p>
+          <p>Empreinte mesurée sur Mac Studio : 11,4 Mo RSS à vide, démarrage à froid en 42 ms, 14 tests de transport passés.</p>
+        </div>
+
+        <div class="u-wrap">
+          <div class="ububble">Vérifie le timeout sur coupure 5G et lance le benchmark à 10 threads actifs pour comparer avec T3 Code.</div>
+          <div class="umeta">
+            <span>22:04</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </div>
+        </div>
+
+        <div class="worked-line">
+          <span>Working for 14s</span>
+        </div>
+
+        <!-- Plain text Codex steps: zero boxes, zero loud icons -->
+        <div class="steps">
+          <div>Explored <span class="dim">2 files</span></div>
+          <div>Ran <span class="dim">cargo test -p ultrad --lib transport</span></div>
+          <div>Ran <span class="dim">ultrad bench --threads 10 --soak 60s</span></div>
+          <div class="dim">Thinking</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="comp-area">
+      <div class="comp">
+        <div class="comp-in">Work with Ultra</div>
+        <div class="comp-bar">
+          <div class="cb-l">
+            <span class="plain-ctrl">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 5v14M5 12h14"/></svg>
+            </span>
+            <span class="plain-ctrl perm-full">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>Full access</span>
+            </span>
+          </div>
+          <div class="cb-r">
+            <span class="ring" title="Contexte 38%"></span>
+            <span class="plain-ctrl">
+              <span style="color:var(--t1);">Claude Opus 4.6</span>
+              <span style="color:var(--t3);">High</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </span>
+            <span class="plain-ctrl">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>
+            </span>
+            <button class="send-dot" title="Envoyer">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sub-strip mono">
+        <span class="sub-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          Local · 11 Mo ⌄
+        </span>
+        <span class="sub-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+          feat/quic-transport · <span style="color:var(--add);">+142</span> <span style="color:var(--del);">-38</span>
+        </span>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+  function toggleTheme() {
+    const h = document.documentElement;
+    h.setAttribute('data-theme', h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  }
+</script>
+</body>
+</html>

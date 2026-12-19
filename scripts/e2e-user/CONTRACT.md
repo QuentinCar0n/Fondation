@@ -1,0 +1,218 @@
+# E2E user bench: contract between the apps and the drivers
+
+Spec: `docs/superpowers/specs/2026-12-17-e2e-user-protocol-design.md`.
+
+The orchestrator (`scripts/e2e-user/run.mjs`) only knows the identifiers below. Each app sets
+them with `.accessibilityIdentifier(...)`. Same id on Mac and iOS when the element is the same.
+Where the table says "value", the element also sets `.accessibilityValue(...)` with that exact
+machine-readable string (it is what the oracle compares with the daemon), and only adds an
+identifier/value: no visible change, no layout change, no new text.
+
+## 1. Accessibility identifiers
+
+| Id | Element | Value |
+|---|---|---|
+| `fd.composer.field` | Composer text field / editor | current text |
+| `fd.composer.send` | Send button | |
+| `fd.composer.stop` | Stop button (while a run is active) | |
+| `fd.composer.mode` | Runtime mode picker (Supervised / Auto-accept / Full access) | `supervised` \| `auto` \| `full_access` |
+| `fd.composer.model` | Model / provider picker | provider instance id |
+| `fd.sidebar.newThread` | New thread / new chat button | |
+| `fd.sidebar.search` | Thread search field | |
+| `fd.sidebar.project.<projectId>` | Project row / header | |
+| `fd.sidebar.thread.<threadId>` | Thread row in the list | run state kind (`idle`, `running`, `awaiting_input`, `completed`, `failed`, `cancelled`...) |
+| `fd.thread.view` | Open thread screen (container) | thread id |
+| `fd.thread.status` | Run status indicator of the open thread (Working / Done...) | run state kind |
+| `fd.thread.title` | Title of the open thread | |
+| `fd.message.user` | Every user message bubble (one per message, repeated) | item id |
+| `fd.message.assistant` | Every assistant message | item id |
+| `fd.approval.card` | Pending approval card | request id |
+| `fd.approval.approve` | Approve (once) button | |
+| `fd.approval.decline` | Decline button | |
+| `fd.approval.decision` | Resolved approval label (after decision) | `approve_once` \| `approve_always` \| `decline` ... |
+| `fd.question.card` | Pending question card | request id |
+| `fd.plan.card` | Plan card | |
+| `fd.error.card` | Error row/card in the timeline | error code |
+| `fd.diff.open` | Button that opens the thread diff | |
+| `fd.diff.view` | Diff screen / panel | |
+| `fd.diff.file` | Each file row in the diff (repeated) | file path |
+| `fd.empty.addProject` | Primary action of the empty state (no project) | |
+| `fd.connection.banner` | Reconnecting / offline banner | |
+| `fd.settings.pairing.uri` | Mac Settings > About > Mobile app: pairing URI text (or its copy button) | the `fondation://pair?...` URI |
+| `fd.pair.manualField` | iOS pairing screen: manual URI field | |
+| `fd.pair.manualSubmit` | iOS pairing screen: connect button for the manual URI | |
+| `fd.pair.error` | iOS pairing screen: error message | |
+| `fd.thread.menu` | Thread actions menu button (rename, pin, archive...) | |
+| `fd.settings.view` | Mac Settings (container), shown while Settings is open | page slug (`general`...) |
+| `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |
+| `fd.whatsnew.title` / `.highlight` | Its title, its highlight card | |
+| `fd.whatsnew.section.<kind>` | Section header; `<kind>` = `new`, `improved`, `fixed` | |
+| `fd.whatsnew.item` | Every release-note row (repeated) | |
+| `fd.whatsnew.continue` / `.close` | Continue button, round close button | |
+| `fd.whatsnew.reopen` | Settings > About: "What's New in <version>" (reopens the sheet) | |
+| `fd.onboarding.checklist` | Mac first-run guide: the setup checklist (WelcomeSetupChecklist) | |
+| `fd.onboarding.step.<step>` | One checklist row; `<step>` = `service`, `agent`, `project`, `phone`, `firstChat`. Its label is `<title>, <state>` with state `done`, `to do now`, `later` or `skipped` (an AX group has no value on macOS: scenarios match the label, e.g. `Fondation service, done`) | |
+| `fd.onboarding.skip` | "Skip setup" button of the checklist | |
+| `fd.onboarding.skipConfirm` | "Skip setup" button of the confirmation that follows | |
+| `fd.onboarding.recheck` | "Re-check" button of the checklist | |
+| `fd.onboarding.phoneSkip` | "Skip" on the phone step (shown while it is the current step) | |
+| `fd.help.topic.<id>` | One help topic, Mac Help window (window title "Fondation Help", matched as `AXWindow\|Fondation Help`) and iOS Help page (FondationKit HelpTopics ids) | |
+| `fd.help.topicTitle` | Mac Help window: title of the open topic | |
+| `fd.help.report` | Report a problem (Mac Help window footer, iOS Help page) | |
+| `fd.help.contact` | Contact support (Mac Help window footer) | |
+| `fd.help.welcome` | Welcome guide (Mac Help window footer) | |
+| `fd.help.open` | iOS Settings > About: the Help row | |
+| `fd.help.page` | iOS Help page | |
+| `fd.onboarding.welcome` | iOS welcome screen (first launch, nothing paired) | |
+| `fd.onboarding.welcomeTitle` | iOS welcome title, the screen's one brand line | |
+| `fd.onboarding.welcomeStep.<n>` | iOS welcome steps in simple mode (1 to 3) | |
+| `fd.onboarding.signIn` | iOS welcome: Sign in to Fondation Connect | |
+| `fd.onboarding.pair` | iOS welcome: Pair this iPhone (simple mode) / Connect locally instead | |
+| `fd.onboarding.pairIntro` | iOS pairing explanation sheet (MobilePairingIntro): its title | |
+| `fd.onboarding.pairIntro.close` | Its Close button | |
+| `fd.pairIntro.scan` | Its "Scan the code on your Mac" button (opens the scanner) | |
+| `fd.pairIntro.address` | Its "Enter an address instead" button | |
+| `fd.panel.newTab` | Mac right panel: "+" button (opens a New tab) | |
+| `fd.panel.tab.new` | Mac right panel: the New tab chip | |
+| `fd.panel.tab.<key>` | Mac right panel: one open tab; `<key>` = `diff`, `files`, `terminal`, `browser`, `pr`, `linked`, `mdevice`, `sidechat`, `agents` | |
+| `fd.panel.launcher` | Mac New tab: the list of surfaces | |
+| `fd.panel.launcher.<key>` | Mac New tab: one surface row (same keys as the tabs) | |
+| `fd.panel.device.view` | Device panel (container) | |
+| `fd.panel.device.list` | Device panel: the simulator list | |
+| `fd.panel.device.row` | Device panel: each simulator row (repeated) | |
+| `fd.panel.device.open` / `fd.panel.device.start` | Open (booted) or Start (stopped) button of a row; its label is "Open <name>" / "Start <name>" | |
+| `fd.panel.device.refresh` | Device panel: Refresh devices | |
+| `fd.panel.device.loading` / `.empty` / `.error` | Device panel: first discovery running, no simulator on this Mac, daemon unreachable | |
+| `fd.panel.device.errorBanner` / `.actionError` | Device panel: short error sentence (list, open device) | |
+| `fd.panel.device.screen` | Open device: the live screen | `Live video` \| `Live frames` |
+| `fd.panel.device.connecting` | Open device: before the first frame | |
+| `fd.panel.device.back` / `.home` | Open device rail: back to the list, Home | |
+
+Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; that is how B3
+checks "one user message" in the UI.
+
+Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.completed YES`)
+unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
+first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
+
+Mac problem report: with `FONDATION_REPORT_DIR=<dir>` (Debug builds only) Help > Report a
+Problem writes its zip to `<dir>` and shows "Diagnostics file ready", instead of opening Mail,
+Finder or the browser. `checks/report-redacted.mjs <dir> <token file>` then fails on any token,
+key, email address or home folder left in it (A9).
+
+## 2. iOS command server (XCUITest)
+
+Target `FondationMobileUITests`, test `CommandServer/testCommandServer`. The test launches the app,
+then serves HTTP on `127.0.0.1:${E2E_COMMAND_PORT:-47931}` (the simulator shares the Mac's
+loopback). Runner environment (passed by xcodebuild as `TEST_RUNNER_<NAME>`):
+
+| Variable | Meaning |
+|---|---|
+| `E2E_COMMAND_PORT` | Port of the command server (default 47931). |
+| `E2E_DAEMON_URL` | Passed to the app as `-FONDATION_DAEMON_URL <url>` (Direct mode). |
+| `E2E_DAEMON_TOKEN_FILE` | Passed as `-FONDATION_DAEMON_TOKEN_FILE <path>`. |
+| `E2E_APP_ARGS` | Extra launch arguments, JSON array of strings. |
+| `E2E_SESSION_SECONDS` | Max life of the server (default 3600). |
+
+Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, answer
+`{"ok":bool,"ms":int,"value":...,"error":"..."}`. Commands run on the main thread, in order.
+
+| `op` | Fields | Does |
+|---|---|---|
+| `tap` | `id` or `label`, `index` (default 0), `timeout_ms` | Waits for the element to exist and be hittable, taps it. |
+| `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
+| `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
+| `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`) | Swipes on the element or the app. |
+| `wait` | `id` or `label`, `timeout_ms`, `gone` (bool) | Waits for existence (or disappearance). |
+| `query` | `id` or `label` | `{exists, count, hittable, label, value, frame}`; `count` = number of matches. |
+| `tree` | | `app.debugDescription` (the accessibility tree as text). |
+| `screenshot` | `name` | PNG of the screen, base64 in `value`. |
+| `background` | | Presses Home (app to background). |
+| `foreground` | | `app.activate()`. |
+| `terminate` | | `app.terminate()`. |
+| `launch` | `args` (array), `env` (object) | Relaunches the app with these extra arguments. |
+| `openURL` | `url` | Opens a URL (pairing link) in the app under test (`XCUIApplication.open`, which relaunches it): other Fondation builds on the device claim `fondation://` too. |
+| `quit` | | Ends the test (server stops). |
+| `audit` | | `app.performAccessibilityAudit()` (iOS 17+), issues collected without failing the test: `ok` = no issue, `value` = `[{type, element, description}]` (`element` = identifier, else label), `error` = `"<n> issues"`. |
+| `rotate` | `orientation` (`portrait`, `landscape`, `landscapeRight`, `upsideDown`) | Device orientation (G5). |
+| `allowNotifications` | none | Opens Settings › Notifications in the app, turns on Device Notifications and taps Allow on the system prompt; does nothing when already allowed (C5: `simctl privacy` has no notifications service). |
+| `notification` | `text`, `timeout_ms` | Finds a notification whose label contains `text` (banner, else Notification Center) and taps it (C5). |
+
+Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches every row); a
+`label` matches `label == text OR label CONTAINS text` (message text sits in one long label).
+
+## 3. Mac driver (`scripts/local/mac-ax.swift`)
+
+`mac-ax <pid> <command> ...`. A `<text>` that starts with `=` matches the AX identifier exactly
+(`=fd.composer.send`); otherwise it matches any element whose line contains the text.
+
+| Command | Does |
+|---|---|
+| `dump [depth]`, `press <text> [nth]`, `frame <text> [nth]`, `click x y`, `hover x y`, `esc`, `move x y` | Unchanged. |
+| `type <text> <string>` | Focuses the element (AXFocused, else click) and types the string with real key events. |
+| `setvalue <text> <string>` | Sets AXValue directly (fast path for long pastes). |
+| `key <combo>` | Real key events: `cmd+return`, `return`, `esc`, `cmd+n`, `cmd+k`, `up`, `tab`, `shift+tab`... |
+| `wait <text> <timeout_ms>` | Polls until the element exists; prints elapsed ms; exit 2 on timeout. |
+| `gone <text> <timeout_ms>` | Polls until no element matches; exit 2 on timeout. |
+| `value <text> [nth]` | Prints the element's AXValue (or title). |
+| `count <text>` | Prints the number of matching elements. |
+| `windowid [onscreen]` | Prints the CGWindowID of the app's largest window (for `screencapture -l`); with `onscreen`, an on-screen window or exit 2, never a hidden one. |
+| `serve` | Reads one JSON command per stdin line (`{"cmd":"press","args":["=fd.x"]}`), answers one JSON line each: avoids a process per step. |
+
+## 4. Running the bench: builds, locks, captures
+
+**Build path.** The bench builds into `E2E_BUILD_DIR`, default `/tmp/fd-e2e-build` (`mac/` and
+`ios/` DerivedData, `mac-ax`, and one `stamp-<mac|ios>.json` per app). It is a fixed path on
+purpose: it used to be under `os.tmpdir()`, and each sandboxed session has its own TMPDIR, so
+runs used different builds. It is not the agents' `/tmp/fd-agents-dd-*` folders: those build
+other bundle ids.
+
+**Which binary runs.** At start the bench prints, for the daemon, the Mac app and the iOS app,
+the exact executable path, its build time and the commit it was built from (from the stamp the
+bench writes after its own build: `HEAD` short hash, `-dirty` when `apple/` had uncommitted
+changes). It refuses to run (BUILD, BLOCKED, exit 2) when a Swift app was built before HEAD's
+latest Swift commit, unless `--reuse-build` is given. The stamp counts only for the binary it
+was written for (same mtime): an app rebuilt by someone else since is judged by its own mtime.
+
+**Locks.** Every agent wraps simulator and Mac test app use in
+`until mkdir /tmp/fd-agents-e2e.lock 2>/dev/null; do sleep 20; done; ( ... ); rmdir /tmp/fd-agents-e2e.lock`
+and every `xcodebuild` / `swift build` in the same with `/tmp/fd-agents-build.lock`. The bench
+does it itself: it takes `/tmp/fd-agents-e2e.lock` first (waiting for it, with a message once a
+minute), holds it for the whole run, build included, and takes `/tmp/fd-agents-build.lock`
+around its build only. Both are given back on every exit (end, error, crash, Ctrl-C, SIGTERM);
+only a SIGKILL leaves them, then `rmdir` them by hand once sure no run is alive. A caller that
+already holds a lock does not deadlock: the bench sees `mkdir <lock>` in the command line of a
+parent process (the usual `until mkdir ...; ( node run.mjs ... )` wrapper) and does not wait for
+it. Any other caller that holds one sets `E2E_LOCK_HELD=1` (or `E2E_BUILD_LOCK_HELD=1`). The pid files `/tmp/fd-e2e-user-<mac|sim-...>.lock` stay: one bench run per device.
+
+**Captures.** Every screenshot step and reference waits for the screen to settle: captures are
+repeated (up to 8, 400 ms apart) until two in a row show the same picture (under 0.2 % of the
+pixels differ, so a caret or a spinner still settles). A blank capture (one flat color: a window
+not drawn, a hidden window) never counts; still blank after 8 tries fails the step. The Mac
+capture is the app's largest on-screen window by id (`windowid onscreen`). `run.jsonl` has one
+`shot` row per capture (settled or not, tries, size).
+
+**References** (`--references`, nightly). Each reference waits for the element that proves its
+screen (`fd.message.assistant`, `fd.approval.card`, `fd.error.card`, `fd.plan.card`,
+`fd.question.card`, `fd.composer.stop`, `fd.settings.view`) and for `fd.thread.view` = the
+expected thread; without it the reference is not captured (a `-WRONG-SCREEN.png` is kept for
+the record) and the run gets a `REFS` row in FAIL. iOS: light and dark (simulator appearance,
+launched with `-fondation.mobile.colorScheme system`), sizes large and accessibility-extra-large.
+Mac: light and dark (the daemon's `theme` setting, restored after), named
+`mac-ref-<screen>-<light|dark>.png`. The approval reference uses a fresh supervised thread whose
+approval nobody answers (the seeded one expires after the replay agent's 300 s).
+
+**Holding an approval** (daemon steps). `respond_approval: <decision>` with `hold_ms: <n>` waits
+for the approval (`timeout_ms`, default 10 s), keeps it pending `n` ms, fails if anything else
+answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never answers: it waits
+for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
+in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
+
+**UI score** (`--score`, nightly). `ui-grid.md` is applied by `claude -p` to the references
+only, three times in parallel. `ui-score.json` (version 2) keeps every grading (`runs`) and per
+capture the three sums, their median and the median of each criterion. The gate fails the run
+when a capture's median is lower than its median in the previous run of the same lane (a
+previous score without medians is not compared).
+
+**Tests** of the pure helpers (PNG reading, settled capture, medians, build freshness, lock):
+`node --test scripts/e2e-user/lib/bench.test.mjs`.

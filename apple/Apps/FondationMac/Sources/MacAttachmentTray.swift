@@ -1,0 +1,308 @@
+import AppKit
+import FondationKit
+import QuickLook
+import SwiftUI
+import UniformTypeIdentifiers
+
+// Pièces jointes du composer Mac : une seule rangée de puces pour les envois en cours et les pièces prêtes.
+// Images en vignettes 64 pt, documents en cartes (icône teintée du type, nom, type et taille), anneau de
+// progression pendant l'envoi, coche verte qui s'efface, échec avec Retry, retrait à ressort et reflux de
+// la rangée, Quick Look au clic (barre d'espace aussi via quickLookPreview). Limites T3 partagées avec iOS
+// (FondationKit AttachmentLimits), affichées en ligne sous la rangée.
+
+/// Vignettes en mémoire et coches "envoyé" des pièces du brouillon.
+@MainActor @Observable
+final class MacAttachmentMedia {
+    static let shared = MacAttachmentMedia()
+    private(set) var thumbs: [String: NSImage] = [:]
+    private(set) var localFiles: [String: URL] = [:]
+    private(set) var justUploaded: Set<String> = []
+
+    func thumb(_ key: String) -> NSImage? { thumbs[key] }
+
+    func makeThumb(key: String, url: URL) async {
+        guard thumbs[key] == nil else { return }
+        let img = await Task.detached(priority: .userInitiated) { () -> NSImage? in
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 256,
+                      kCGImageSourceCreateThumbnailWithTransform: true
+                  ] as CFDictionary) else { return nil }
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }.value
+        if let img { thumbs[key] = img }
+    }
+
+    func localURL(_ a: AssetRef, store: FondationStoreViewModel) async -> URL? {
+        if let p = ComposerDebug.localPath(a) { return URL(fileURLWithPath: p) }
+        if let u = localFiles[a.hashBlake3], FileManager.default.fileExists(atPath: u.path) { return u }
+        let u = await store.downloadAssetForPreview(a)
+        if let u { localFiles[a.hashBlake3] = u }
+        return u
+    }
+
+    /// Envoi terminé : la vignette de l'envoi devient celle de la pièce, coche pendant 1,3 s.
+    func promote(entryKey: String, ref: AssetRef, url: URL) {
+        if let t = thumbs.removeValue(forKey: entryKey) { thumbs[ref.hashBlake3] = t }
+        localFiles[ref.hashBlake3] = url
+        justUploaded.insert(ref.hashBlake3)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.3))
+            _ = withAnimation(.easeOut(duration: 0.45)) { justUploaded.remove(ref.hashBlake3) }
+        }
+    }
+}
+
+struct MacAttachmentChipRow: View {
+    @Environment(\.colorScheme) private var scheme
+    let attachments: [AssetRef]
+    let store: FondationStoreViewModel
+    let onRemove: (AssetRef) -> Void
+    @State private var demo = ComposerDebug.attachments
+    @State private var uploads = AttachmentUploads.shared
+    @State private var previewURL: URL?
+    private var media = MacAttachmentMedia.shared
+
+    init(attachments: [AssetRef], store: FondationStoreViewModel, onRemove: @escaping (AssetRef) -> Void) {
+        self.attachments = attachments
+        self.store = store
+        self.onRemove = onRemove
+    }
+
+    private var all: [AssetRef] { attachments + demo }
+    private var identity: [String] { uploads.entries.map { $0.id.uuidString } + all.map(\.hashBlake3) }
+
+    static let transition: AnyTransition = .asymmetric(
+        insertion: .scale(scale: 0.3, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 16)),
+        removal: .scale(scale: 0.5).combined(with: .opacity))
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !identity.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(uploads.entries) { e in
+                            let key = "upload:\(e.id.uuidString)"
+                            MacAttachmentChip(filename: e.name, mime: e.mime, sizeBytes: e.sizeBytes, thumb: media.thumb(key),
+                                              phase: e.failed ? .failed : .uploading(e.progress),
+                                              onTap: { if e.failed { uploads.retry(e, store: store) } },
+                                              onRemove: { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { uploads.remove(e) } })
+                                .task(id: e.id) { if e.mime.hasPrefix("image/") { await media.makeThumb(key: key, url: e.url) } }
+                                .transition(Self.transition)
+                        }
+                        ForEach(all, id: \.hashBlake3) { a in
+                            MacAttachmentChip(filename: a.filename, mime: a.mime, sizeBytes: a.sizeBytes, thumb: media.thumb(a.hashBlake3),
+                                              phase: media.justUploaded.contains(a.hashBlake3) ? .done : .ready,
+                                              onTap: { Task { await preview(a) } },
+                                              onRemove: { withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { remove(a) } })
+                                .task(id: a.hashBlake3) {
+                                    guard a.mime.hasPrefix("image/"), let u = await media.localURL(a, store: store) else { return }
+                                    await media.makeThumb(key: a.hashBlake3, url: u)
+                                }
+                                .contextMenu {
+                                    Button("Quick Look") { Task { await preview(a) } }
+                                    Button("Remove", role: .destructive) { withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) { remove(a) } }
+                                }
+                                .transition(Self.transition)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .padding(.trailing, 10)
+                }
+                .scrollClipDisabled()
+                .defaultScrollAnchor(.trailing, for: .sizeChanges)
+            }
+            if let notice = uploads.notice {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Text(notice).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button { withAnimation { uploads.notice = nil } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.74), value: identity)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: uploads.notice)
+        .onChange(of: attachments.count, initial: true) { _, n in uploads.draftCount = n }
+        .quickLookPreview($previewURL)
+    }
+
+    private func remove(_ a: AssetRef) {
+        if demo.contains(a) { demo.removeAll { $0 == a } } else { onRemove(a) }
+    }
+
+    private func preview(_ a: AssetRef) async {
+        if let u = await media.localURL(a, store: store) { previewURL = u } else { NSSound.beep() }
+    }
+}
+
+struct MacAttachmentChip: View {
+    enum Phase: Equatable { case uploading(Double), failed, ready, done }
+    @Environment(\.colorScheme) private var scheme
+    let filename: String
+    let mime: String
+    let sizeBytes: UInt64
+    let thumb: NSImage?
+    let phase: Phase
+    let onTap: () -> Void
+    let onRemove: () -> Void
+    @State private var hover = false
+
+    private var kind: AttachmentKind { .of(filename: filename, mime: mime) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+
+    var body: some View {
+        Button(action: onTap) {
+            Group { kind == .image ? AnyView(imageBody) : AnyView(cardBody) }
+                .scaleEffect(hover ? 1.03 : 1)
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .accessibilityLabel(accessibilityText)
+        .overlay(shape.strokeBorder(phase == .failed ? Color.red.opacity(0.85) : Color.primary.opacity(0.12), lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            Button(action: onRemove) {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 18, height: 18).background(Color.black.opacity(0.7), in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .offset(x: 7, y: -7)
+            .opacity(hover || phase == .failed ? 1 : 0.85)
+            .accessibilityLabel("Remove \(filename)")
+        }
+        .onHover { h in withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { hover = h } }
+    }
+
+    private var helpText: String {
+        switch phase {
+        case .failed: "Upload failed. Click to retry."
+        case .uploading: "Uploading \(filename)"
+        default: filename
+        }
+    }
+
+    private var accessibilityText: String {
+        switch phase {
+        case let .uploading(p): "Uploading \(filename), \(Int(p * 100))%"
+        case .failed: "Retry upload for \(filename)"
+        case .ready, .done: kind == .image ? "Preview \(filename)" : "Preview \(filename)"
+        }
+    }
+
+    private var imageBody: some View {
+        ZStack {
+            if let thumb {
+                Image(nsImage: thumb).resizable().scaledToFill()
+            } else {
+                Color.primary.opacity(0.08)
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+            status(size: 26)
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(shape)
+    }
+
+    private var cardBody: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(kind.tint.opacity(0.16))
+                Image(systemName: kind.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(kind.tint)
+                status(size: 22).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .frame(width: 38, height: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(filename).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(phase == .failed ? Color.red : .secondary).lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            .frame(maxWidth: 140, alignment: .leading)
+        }
+        .padding(.leading, 9).padding(.trailing, 12)
+        .frame(height: 56)
+        .background(shape.fill(Color.primary.opacity(scheme == .dark ? 0.07 : 0.045)))
+        .contentShape(shape)
+    }
+
+    private var subtitle: String {
+        let badge = AttachmentKind.badge(filename: filename, mime: mime)
+        switch phase {
+        case let .uploading(p): return p > 0.02 ? "Uploading \(Int(p * 100))%" : "Uploading…"
+        case .failed: return "Failed · Click to retry"
+        case .ready, .done: return sizeBytes > 0 ? "\(badge) · \(AttachmentLimits.byteLabel(sizeBytes))" : badge
+        }
+    }
+
+    @ViewBuilder
+    private func status(size: CGFloat) -> some View {
+        switch phase {
+        case let .uploading(p):
+            ZStack { Color.black.opacity(0.38); MacProgressRing(progress: p).frame(width: size, height: size) }
+                .transition(.opacity)
+        case .failed:
+            ZStack {
+                Color.red.opacity(0.35)
+                Image(systemName: "arrow.clockwise").font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(.white)
+            }
+            .transition(.opacity)
+        case .done:
+            ZStack {
+                Color.black.opacity(0.22)
+                Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Color.green).font(.system(size: size * 0.85))
+            }
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+        case .ready:
+            EmptyView()
+        }
+    }
+}
+
+struct MacProgressRing: View {
+    let progress: Double
+    @State private var spin = false
+
+    var body: some View {
+        let known = progress > 0.02
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.28), lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: known ? min(progress, 1) : 0.28)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(known ? -90 : (spin ? 270 : -90)))
+                .animation(known ? .easeOut(duration: 0.3) : .linear(duration: 0.9).repeatForever(autoreverses: false),
+                           value: known ? progress : (spin ? 1 : 0))
+        }
+        .onAppear { spin = true }
+    }
+}
+
+enum MacAttachmentIntake {
+    /// Image collée : écrite dans un fichier temporaire pour suivre le même chemin d'envoi que les fichiers.
+    static func temporaryFile(data: Data, name: String) -> URL? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-paste/\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(name)
+        return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+    }
+
+    /// Fenêtre de choix "Photos…" : images et vidéos seulement, sélection multiple.
+    @MainActor static func pickPhotos() -> [URL] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image, .movie]
+        panel.message = "Choose photos to attach"
+        if let pics = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first { panel.directoryURL = pics }
+        return panel.runModal() == .OK ? panel.urls : []
+    }
+}

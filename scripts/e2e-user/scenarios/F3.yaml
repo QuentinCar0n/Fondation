@@ -1,0 +1,12 @@
+id: F3
+title: Balayage sur une ligne de fil (iPhone)
+persona: P1
+lane: [nightly]
+devices: [ios]
+steps:
+  - ios: { launch: [] }
+  - ios: { tap: "Chats", optional: true }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - ios: { swipe: "left", on: "fd.sidebar.thread.${seed.pinned}" }
+  - ios: { screenshot: "F3-swipe" }
+  - ios: { swipe: "right", on: "fd.sidebar.thread.${seed.pinned}" }

@@ -1,0 +1,252 @@
+// Boutons de droite du composer iOS, copiés de l'app native T3 :
+// ComposerDictationControl.tsx (micro), ComposerToolbar.tsx ComposerActionButton + SendActionButton
+// de ThreadComposer.tsx (Send / Queue / Steer now, Stop agent).
+import SwiftUI
+import UIKit
+import FondationKit
+
+/// Micro du composer : "Start dictation", "Stop voice input", "Preparing voice input" (roue).
+/// Appui court : bascule (un second appui valide). Appui maintenu : parler tant que le doigt reste posé.
+/// Pendant l'écoute : onde du micro (appui = valider), croix « Cancel dictation » et puce de langue
+/// (Auto / FR / EN). Le texte partiel s'écrit dans le champ (MSGlobalVoiceOwner).
+struct MobileDictationButton: View {
+    @Environment(\.colorScheme) private var scheme
+    let dictation: MobileDictation
+    var disabled = false
+    let onText: (String) -> Void
+    @AppStorage(DictationPrefs.language) private var language = DictationLanguage.auto.rawValue
+    @State private var pressStart: Date?
+    @State private var startedByPress = false
+
+    private var busy: Bool { dictation.preparing }
+    private var label: String {
+        busy ? "Preparing voice input" : (dictation.recording ? "Stop voice input" : "Start dictation")
+    }
+
+    var body: some View {
+        let state = dictation.voiceState
+        let active = state != .idle
+        // Même langage que le Mac : pastille en verre, ✕ et langue à gauche, onde au vrai niveau du micro.
+        HStack(spacing: 0) {
+            if active {
+                Button { dictation.cancel() } label: {
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                        .frame(width: 28, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel dictation")
+                .transition(.scale(scale: 0.5, anchor: .trailing).combined(with: .opacity))
+                if dictation.recording { languageChip.transition(.opacity) }
+            }
+            mic
+        }
+        .padding(.leading, active ? 4 : 0)
+        .background {
+            if active {
+                DictationPillBackground(state: state, levels: { dictation.levels }, tint: T3.accent(scheme))
+                    .padding(.vertical, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+            }
+        }
+        .animation(.dictationMorph, value: state)
+    }
+
+    private var mic: some View {
+        let state = dictation.voiceState
+        return ZStack {
+            if state == .idle {
+                Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            } else {
+                // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran (ProMotion compris).
+                DictationVoiceGlyph(state: state, levels: { dictation.levels }, tint: T3.accent(scheme),
+                                    bars: 7, barWidth: 3, spacing: 2.5, maxHeight: 18)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .frame(width: 44, height: 44) // zone de toucher 44 pt, alignée sur le bouton d'envoi
+        .contentShape(Rectangle())
+        .opacity(!busy && !dictation.recording && disabled ? 0.4 : 1)
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                guard pressStart == nil else { return }
+                pressStart = Date()
+                if !dictation.recording && !busy && !disabled {
+                    startedByPress = true
+                    dictation.start(onText: onText, onPartial: { MSGlobalVoice.shared.setLive($0) })
+                    Haptics.tap()
+                }
+            }
+            .onEnded { _ in
+                let held = pressStart.map { Date().timeIntervalSince($0) } ?? 0
+                pressStart = nil
+                if startedByPress {
+                    startedByPress = false
+                    // Maintenu : on relâche, on envoie. Appui court : l'écoute continue (bascule).
+                    if held >= 0.4 { dictation.stop() }
+                } else if dictation.recording {
+                    dictation.stop()
+                }
+            })
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(dictation.voiceState.accessibilityValue)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            if dictation.recording { dictation.stop() }
+            else if !busy && !disabled { dictation.start(onText: onText, onPartial: { MSGlobalVoice.shared.setLive($0) }) }
+        }
+        .accessibilityAction(named: "Cancel dictation") {
+            if busy || dictation.recording { dictation.cancel() }
+        }
+    }
+
+    private var languageChip: some View {
+        Menu {
+            Picker("Dictation language", selection: $language) {
+                ForEach(DictationLanguage.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+            }
+        } label: {
+            Text(language == "auto" ? "Auto" : language.uppercased())
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                .frame(minWidth: 26, minHeight: 40).contentShape(Rectangle())
+        }
+        .onChange(of: language) { _, v in dictation.session.setLanguage(DictationLanguage(rawValue: v) ?? .auto) }
+        .accessibilityLabel("Dictation language")
+    }
+}
+
+/// Onde du micro : barres arrondies qui suivent les derniers niveaux.
+struct MobileDictationWaveform: View {
+    let levels: [Float]
+    var color: Color
+    var bars = 5
+
+    var body: some View {
+        let recent = Array(levels.suffix(bars))
+        HStack(alignment: .center, spacing: 2.5) {
+            ForEach(0..<bars, id: \.self) { i in
+                let v = i < recent.count ? CGFloat(recent[i]) : 0
+                Capsule().fill(color).frame(width: 3, height: max(3, 18 * min(1, v)))
+            }
+        }
+        .animation(.linear(duration: 0.08), value: levels)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Suite d'un tour en cours : file d'attente ou réorientation (T3 FOLLOW_UP_ACTION_*).
+enum MobileFollowUp: String {
+    case queue, steer
+    var title: String { self == .queue ? "Queue" : "Steer now" }
+    /// Libellé du bouton d'envoi (T3 composerSendPresentation `ACTION_LABEL`) : "Queue" ou "Steer".
+    var sendLabel: String { self == .queue ? "Queue" : "Steer" }
+    var subtitle: String { self == .queue ? "Run after the current turn" : "Interrupt what the agent is doing" }
+    var icon: String { self == .queue ? "list.number" : "arrow.turn.left.up" }
+    var other: MobileFollowUp { self == .queue ? .steer : .queue }
+}
+
+/// Bouton d'action du composer : "Stop agent" (danger) quand l'agent travaille et que le brouillon est
+/// vide ; sinon envoi. Pendant un tour, l'envoi suit le réglage Follow-up et un appui long ouvre
+/// "Choose how to send this message" (Queue / Steer now).
+struct MobileComposerActionButton: View {
+    let working: Bool
+    let canSend: Bool
+    let followUp: MobileFollowUp
+    let onSend: (MobileFollowUp?) -> Void
+    let onStop: () -> Void
+    /// [ios-threads] T3 ThreadComposer: `accessibilityLabel={sendBlockedReason ?? sendLabel}`.
+    var blockedReason: String? = nil
+    /// Simple mode (PLAN 2.3): no Queue / Steer menu; a send during a turn follows the Follow-up setting.
+    @UIModeSetting private var uiMode
+
+    var body: some View {
+        if working, let blockedReason, blockedReason == "Saving…" {
+            // [threads-B1] T3 ThreadComposer: a queued edit being saved keeps a disabled send button labelled "Saving…".
+            circle(icon: "arrow.up", fill: T3M.control, tint: T3M.muted)
+                .accessibilityElement().accessibilityLabel(blockedReason).accessibilityAddTraits(.isButton)
+        } else if working && !canSend {
+            Button(action: onStop) {
+                circle(icon: "stop.fill", fill: T3M.dangerSoft, tint: T3M.danger)
+            }
+            .buttonStyle(MobileOpacityPress())
+            .accessibilityLabel("Stop agent")
+            .accessibilityIdentifier("fd.composer.stop") // E2E contract
+        } else if working && uiMode == .simple {
+            Button { onSend(nil) } label: {
+                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
+            }
+            .buttonStyle(MobileOpacityPress())
+            .accessibilityLabel(blockedReason ?? followUp.sendLabel)
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
+        } else if working {
+            Menu {
+                Section("Choose how to send this message") {
+                    ForEach([followUp, followUp.other], id: \.rawValue) { action in
+                        Button { onSend(action) } label: {
+                            Label {
+                                Text(action.title)
+                                Text(action.subtitle)
+                            } icon: {
+                                if action == followUp { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
+            } label: {
+                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
+            } primaryAction: {
+                onSend(nil)
+            }
+            .accessibilityLabel(blockedReason ?? followUp.sendLabel)
+            .accessibilityHint("Choose how to send this message")
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
+        } else {
+            Button { onSend(nil) } label: {
+                // Accent quand l'envoi est possible ; sinon disque neutre et flèche atténuée (état désactivé net).
+                circle(icon: "arrow.up", fill: canSend ? T3M.primary : T3M.fg.opacity(0.08),
+                       tint: canSend ? T3M.onPrimary : T3M.muted.opacity(0.55))
+            }
+            .buttonStyle(MobileOpacityPress())
+            .disabled(!canSend)
+            .accessibilityLabel(blockedReason ?? "Send")
+            .accessibilityIdentifier("fd.composer.send") // E2E contract
+        }
+    }
+
+    private func circle(icon: String, fill: Color, tint: Color) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 36, height: 36)
+            .background(fill, in: Circle())
+            .frame(width: 44, height: 44) // zone de toucher 44 pt, disque concentrique au composer (inset 4)
+            .contentShape(Circle())
+            .animation(MobileMotion.snappy, value: canSend)
+    }
+}
+
+struct MobileOpacityPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// ControlPill "Scroll to end" de T3, version calme : disque 32 en verre, touche 44, au bord droit.
+struct MobileScrollToEndButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(T3M.fg.opacity(0.8))
+                .frame(width: 32, height: 32)
+                .background(.regularMaterial, in: Circle())
+                .overlay(Circle().stroke(T3M.border.opacity(0.6), lineWidth: 0.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(MobileOpacityPress())
+        .accessibilityLabel("Scroll to end")
+    }
+}

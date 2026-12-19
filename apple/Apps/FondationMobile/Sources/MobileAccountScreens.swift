@@ -1,0 +1,924 @@
+import FondationKit
+import PhotosUI
+import SwiftUI
+
+// Fondation Account on iOS, T3 Connect parity (SPEC docs/account/SPEC.md 1.1).
+// Settings row "Fondation Account", sign-in, profile page (T3ConnectProfilePage), Machines
+// waiting to join (HostRequestsSection), Registered servers, the "Approve this device?" alert
+// and the Fondation Connect section of Environments (CloudEnvironmentRows).
+
+// MARK: - Settings row value
+
+@MainActor
+enum MobileAccountPresentation {
+    static func settingsValue(_ a: AccountStore) -> String {
+        // Keychain unreadable: the saved session is kept, so never "Sign in" here.
+        if a.unavailable != nil { return "Unavailable" }
+        #if DEBUG
+        if !a.isSignedIn && a.isEphemeralBuild { return "Dev build: not persisted" }
+        #endif
+        guard a.isSignedIn else { return "Sign in" }
+        guard let p = a.profile else { return "Checking" }
+        return p.email.isEmpty ? "Signed in" : p.email
+    }
+
+    static func hostStatus(_ h: AccountHostRecord, phase: AccountRelayTunnel.Phase?) -> String {
+        switch phase {
+        case .online?: return "Connected · Relay online"
+        case .connecting?: return "Available · Checking relay status..."
+        case .approvalRequired(let code, let host)?: return "Approve this device on \(host). It shows code \(code)."
+        case .failed(let m)?: return m + " On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`."
+        default: return h.online ? "Available · Relay online" : "Relay is offline: other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
+        }
+    }
+
+    // [connect] Saved environments opened through the relay remember their machine, so a machine
+    // deregistered elsewhere shows "It's no longer on your Fondation Connect account."
+    private static let hostKey = "fondation.mobile.connectHosts"
+
+    static func rememberHost(_ h: AccountHostRecord, url: String) {
+        var map = UserDefaults.standard.dictionary(forKey: hostKey) as? [String: String] ?? [:]
+        map[url] = h.id
+        UserDefaults.standard.set(map, forKey: hostKey)
+    }
+
+    /// Saved environments whose machine left the account (deregistered or revoked).
+    @MainActor static func orphans(_ hosts: [AccountHostRecord]) -> [MobileSavedEnvironment] {
+        let map = UserDefaults.standard.dictionary(forKey: hostKey) as? [String: String] ?? [:]
+        let ids = Set(hosts.map(\.id))
+        return MobileEnvironmentStore.shared.saved.filter { env in map[env.url].map { !ids.contains($0) } ?? false }
+    }
+}
+
+// MARK: - Screen
+
+struct MobileAccountScreen: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var account = AccountStore.shared
+
+    var body: some View {
+        Group {
+            if account.unavailable != nil {
+                MobileAccountUnavailable()
+            } else if !account.isSignedIn {
+                MobileAccountSignIn()
+            } else if !account.isApproved {
+                MobileAccountWaiting()
+            } else {
+                MobileAccountProfile(store: store)
+            }
+        }
+        .navigationTitle("Fondation Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await account.reload() }
+    }
+}
+
+// MARK: - Unavailable
+
+/// The Keychain could not be read (locked before the first unlock, access refused, a build
+/// signed without the keychain entitlement). The saved sign-in is kept: the last known profile
+/// shows dimmed, with Try again, and Start over only when the cause cannot go away by itself.
+struct MobileAccountUnavailable: View {
+    @State private var account = AccountStore.shared
+    @State private var confirmStartOver = false
+
+    var body: some View {
+        MSPage(spacing: 20) {
+            if let p = account.cachedProfile {
+                HStack(spacing: 12) {
+                    AccountAvatarBadge(image: account.cachedAvatarImage,
+                                       initials: AccountAvatarInitials.from(name: p.displayName, email: p.email),
+                                       seed: p.id, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.displayName.isEmpty ? p.email : p.displayName)
+                            .font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        if !p.email.isEmpty && !p.displayName.isEmpty {
+                            Text(p.email).font(MSType.footnote).foregroundStyle(T3M.muted)
+                        }
+                    }
+                }
+                .opacity(0.5)
+                .padding(.horizontal, MSMetrics.hig.textInset)
+                .accessibilityElement(children: .combine)
+            }
+            MSSection("Account unavailable", footer: account.unavailable?.explanation) {
+                MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
+                    Task { await account.retryUnavailable() }
+                }
+                .accessibilityIdentifier("account.retry")
+                if account.unavailable?.allowsStartOver == true {
+                    MSSeparator()
+                    MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
+                }
+            }
+            if let error = account.errorMessage, error != account.unavailable?.explanation {
+                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+            }
+        }
+        .confirmationDialog("Start over on this iPhone?", isPresented: $confirmStartOver, titleVisibility: .visible) {
+            Button("Start over", role: .destructive) { account.startOver() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This iPhone gets a new identity and you sign in again. It then needs approval from one of your other devices.")
+        }
+    }
+}
+
+// MARK: - Sign-in
+
+struct MobileAccountSignIn: View {
+    @State private var account = AccountStore.shared
+    @State private var auth = AccountAuthorization()
+    @State private var email = ""
+    @State private var code = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        MSPage(spacing: 20) {
+            Text("Sign in once to connect to all your computers.")
+                .font(.scaled(22, weight: .semibold)).foregroundStyle(T3M.fg)
+                .padding(.horizontal, MSMetrics.hig.textInset)
+            #if DEBUG
+            if account.isEphemeralBuild {
+                Text("Dev build: account not persisted. This build keeps the account in memory until it quits.")
+                    .font(MSType.footnote).foregroundStyle(T3M.warning).padding(.horizontal, MSMetrics.hig.textInset)
+            }
+            #endif
+            if let error = account.errorMessage {
+                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                    .accessibilityIdentifier("account.error")
+            }
+            MSSection("E-mail", footer: "End-to-end encrypted between this iPhone and your machines.") {
+                if let pending = account.emailPendingAddress {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        TextField("12345678", text: $code)
+                            .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                            .font(.scaled(22, weight: .semibold, design: .monospaced))
+                            .focused($focused)
+                            .accessibilityIdentifier("account.code")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    MSSeparator()
+                    MSTextButton(label: "Sign in", disabled: code.filter(\.isNumber).count != 8 || account.busy, fullWidth: true) {
+                        Task { await account.verifyEmail(code: code.filter(\.isNumber)); code = "" }
+                    }
+                    MSSeparator()
+                    MSTextButton(label: "Use another address", fullWidth: true) { account.emailPendingAddress = nil; code = "" }
+                } else {
+                    TextField("you@example.com", text: $email)
+                        .keyboardType(.emailAddress).textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(MSType.body).padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
+                        .focused($focused)
+                        .accessibilityIdentifier("account.email")
+                    MSSeparator()
+                    MSTextButton(label: "Continue with e-mail", disabled: !email.contains("@") || account.busy, fullWidth: true) {
+                        Task { await account.startEmail(email) }
+                    }
+                }
+            }
+            if account.providers.apple {
+                // Apple's own button (HIG): its mark, wording and full-width shape.
+                AccountAppleSignInButton(.signIn) { result in
+                    Task { await account.signInWithApple { try result.get() } }
+                }
+                .frame(height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, MSMetrics.hig.textInset)
+                .disabled(account.busy)
+            }
+            MSSection("Other methods", footer: "Your keys never leave this iPhone.") {
+                MSActionRow(icon: AccountProviderStyle.iconToken("passkey"), label: "Sign in with passkey", chevron: false) {
+                    Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
+                }
+                if account.providers.github {
+                    MSActionRow(icon: AccountProviderStyle.iconToken("github"), label: "Sign in with GitHub", separated: true, chevron: false) {
+                        Task {
+                            guard let back = try? await auth.webSignIn(account.beginGitHubSignIn()) else { return }
+                            await account.handle(url: back)
+                        }
+                    }
+                }
+            }
+            if account.busy { ProgressView().frame(maxWidth: .infinity) }
+        }
+    }
+}
+
+struct MobileAccountWaiting: View {
+    @State private var account = AccountStore.shared
+
+    var body: some View {
+        MSPage(spacing: 20) {
+            MSSection("Waiting for approval", footer: "Approve this iPhone on a device already signed in.",
+                      info: "Open Settings > Fondation Connect on your Mac, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(account.approvalCode)
+                        .font(.scaled(28, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg)
+                        .accessibilityIdentifier("account.approvalCode")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                MSSeparator()
+                MSTextButton(label: "Check again", fullWidth: true) { Task { await account.reload() } }
+                MSSeparator()
+                MSTextButton(label: "Sign out", fullWidth: true) { Task { await account.signOut() } }
+            }
+        }
+        .task {
+            while !account.isApproved && account.isSignedIn && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                await account.reload()
+            }
+        }
+    }
+}
+
+// MARK: - Profile (T3ConnectProfilePage)
+
+// Minimal page: centered header (photo, one name line, copyable root key), sign-in methods,
+// one "Machines" list (servers and app installs merged), "Link a machine…" in a sheet,
+// a quiet host-space counter, and Sign out at the bottom.
+struct MobileAccountProfile: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var account = AccountStore.shared
+    @State private var deregistering: AccountHostRecord?
+    @State private var revoking: AccountDeviceRecord?
+    @State private var linking = false
+    @State private var auth = AccountAuthorization()
+
+    var body: some View {
+        MSPage(spacing: 24) {
+            if let error = account.errorMessage {
+                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+            }
+            if let p = account.profile {
+                MobileAccountHeader(account: account, profile: p)
+                    .padding(.top, 4)
+                MSSection("Sign-in methods", footer: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
+                          : "Link your Apple ID to sign in on a new iPhone, iPad or Mac with Face ID or Touch ID.") {
+                    ForEach(Array(p.identities.enumerated()), id: \.element.id) { i, id in
+                        if i > 0 { MSSeparator(icon: true) }
+                        MSRowLayout(icon: Self.icon(id.provider), label: Self.name(id.provider),
+                                    description: AccountProviderStyle.note(id),
+                                    detail: Self.identityDetail(id, profile: p))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("account.method.\(id.provider)")
+                    }
+                    if account.providers.apple && !AccountProviderStyle.isLinked("apple", in: p) {
+                        MSActionRow(icon: AccountProviderStyle.iconToken("apple"), label: "Link Apple", separated: !p.identities.isEmpty,
+                                    disabled: account.busy, chevron: false) {
+                            Task { await account.linkApple { try await auth.signInWithApple() } }
+                        }
+                        .accessibilityIdentifier("account.linkApple")
+                    }
+                }
+            }
+            // Plan, 3.3 : machines en attente et approbations passent par le centre de notifications ;
+            // la liste détaillée reste en mode avancé.
+            MobileAccountHostRequests().advancedOnly()
+            if let notice = account.connectNotice {
+                Text(notice).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                    .onTapGesture { account.connectNotice = nil }
+            }
+            machines
+            Button("Sign out", role: .destructive) { Task { await account.signOut() } }
+                .font(.scaled(15, weight: .medium))
+                .foregroundStyle(T3M.danger)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+                .accessibilityIdentifier("account.signOut")
+        }
+        .refreshable { await account.reload() }
+        .task { await account.reload() }
+        .sheet(isPresented: $linking) { MobileAccountLinkSheet() }
+        .alert("Deregister server?", isPresented: Binding(get: { deregistering != nil }, set: { if !$0 { deregistering = nil } }), presenting: deregistering) { h in
+            Button("Cancel", role: .cancel) {}
+            Button("Deregister", role: .destructive) { Task { await account.deregister(h) } }
+        } message: { h in
+            Text("\(h.name) will no longer be reachable through Fondation Connect. Its access will be revoked, any managed tunnel will be removed, and a host space will become available.")
+        }
+        .alert("Revoke this device?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), presenting: revoking) { d in
+            Button("Cancel", role: .cancel) {}
+            Button("Revoke", role: .destructive) { Task { await account.revoke(d) } }
+        } message: { d in
+            Text("\(d.name) has to be approved again before it can connect.")
+        }
+    }
+
+    /// "1 of 10": quiet, in the section title row; amber when every space is used.
+    @ViewBuilder private var hostCounter: some View {
+        if let limit = account.hostLimit {
+            let used = account.hostsUsed ?? account.hosts.count
+            Text("\(used) of \(limit)")
+                .font(MSType.caption.monospacedDigit())
+                .foregroundStyle(used >= limit ? T3M.warning : T3M.muted)
+                .padding(.trailing, MSMetrics.hig.textInset)
+                .accessibilityLabel("\(used) of \(limit) host spaces used")
+        }
+    }
+
+    private var machines: some View {
+        let list = AccountMachines.merge(hosts: account.hosts, devices: account.devices)
+        return MSSection("Machines", trailing: { hostCounter }) {
+            if let err = account.hostsLoadError {
+                MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load machines", description: err) {
+                    Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                }
+                MSSeparator(icon: true)
+            }
+            ForEach(list) { m in
+                MobileAccountMachineRow(machine: m, phase: m.host.flatMap { account.tunnelPhases[$0.id] },
+                                        isRoot: m.device?.id == account.profile?.rootDeviceID,
+                                        connect: { h in MobileAccountConnect.connect(h, store: store) },
+                                        approve: { d in
+                                            // [notices] Through the notice center: banner, bell and notification follow.
+                                            Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id) { await account.approve(d) } }
+                                        },
+                                        deregister: { deregistering = $0 },
+                                        revoke: { revoking = $0 })
+                MSSeparator(icon: true)
+            }
+            MSActionRow(icon: "plus", label: "Link a machine…", chevron: false) { linking = true }
+                .disabled(account.hostSpacesLeft == 0)
+                .accessibilityIdentifier("account.linkMachine")
+        }
+    }
+
+    static func icon(_ p: String) -> String { AccountProviderStyle.iconToken(p) }
+
+    static func name(_ p: String) -> String { AccountProviderStyle.name(p) }
+
+    /// The connected Apple ID or GitHub account; the e-mail method does not repeat the header.
+    static func identityDetail(_ id: AccountIdentity, profile p: AccountProfile) -> String? {
+        AccountProviderStyle.detail(id, accountEmail: p.email)
+    }
+}
+
+/// Centered header: large photo (tap to change), one line of name or e-mail, root key.
+struct MobileAccountHeader: View {
+    let account: AccountStore
+    let profile: AccountProfile
+    @State private var copied = false
+
+    private var title: String {
+        if !profile.displayName.isEmpty { return profile.displayName }
+        return profile.email.isEmpty ? "Signed in" : profile.email
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            MobileAccountPhotoButton(account: account, size: 96)
+            VStack(spacing: 3) {
+                Text(title)
+                    .font(.scaled(22, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(T3M.fg)
+                if !profile.displayName.isEmpty && !profile.email.isEmpty {
+                    Text(profile.email).font(MSType.footnote).foregroundStyle(T3M.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            if !profile.rootFingerprint.isEmpty {
+                Button {
+                    UIPasteboard.general.string = profile.rootFingerprint
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: copied ? "checkmark" : "key.horizontal").font(.scaled(10, weight: .semibold))
+                        Text(copied ? "Copied" : profile.rootFingerprint)
+                            .font(.scaled(12, design: .monospaced))
+                    }
+                    .foregroundStyle(copied ? T3M.emerald : T3M.muted)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(T3M.groupedCard, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .haptic(.success, trigger: copied) { _, new in new }
+                .accessibilityLabel("Root key \(profile.rootFingerprint)")
+                .accessibilityHint("Copies the root key")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, MSMetrics.hig.textInset)
+    }
+}
+
+/// One machine: kind icon, name, "This device" badge, one quiet detail line, "…" menu.
+struct MobileAccountMachineRow: View {
+    let machine: AccountMachine
+    let phase: AccountRelayTunnel.Phase?
+    let isRoot: Bool
+    let connect: (AccountHostRecord) -> Void
+    let approve: (AccountDeviceRecord) -> Void
+    let deregister: (AccountHostRecord) -> Void
+    let revoke: (AccountDeviceRecord) -> Void
+
+    var body: some View {
+        HStack(spacing: MSMetrics.rowIconGap) {
+            Image(systemName: machine.symbol)
+                .font(.scaled(17))
+                .foregroundStyle(T3M.fg)
+                .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(machine.name).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
+                    if machine.isCurrent {
+                        Text("This device")
+                            .font(.scaled(11, weight: .medium))
+                            .foregroundStyle(T3M.muted)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(T3M.fg.opacity(0.08), in: Capsule())
+                    }
+                }
+                let detail = machine.detail(phase: phase)
+                if !detail.isEmpty {
+                    Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let d = machine.device, machine.isPending {
+                Button("Approve") { approve(d) }.font(.scaled(15, weight: .medium))
+            } else if hasActions {
+                Menu {
+                    if let h = machine.host {
+                        Button("Connect", systemImage: "bolt.horizontal") { connect(h) }
+                        Button("Deregister server", systemImage: "trash", role: .destructive) { deregister(h) }
+                    }
+                    if let d = machine.device, !d.isCurrent, !isRoot {
+                        Button("Revoke app access", systemImage: "xmark.shield", role: .destructive) { revoke(d) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").font(.scaled(17)).foregroundStyle(T3M.muted).frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Actions for \(machine.name)")
+            }
+        }
+        .padding(.horizontal, MSMetrics.hig.hPad)
+        .padding(.vertical, 9)
+        .frame(minHeight: MSMetrics.hig.minRowDescribed)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var hasActions: Bool {
+        machine.host != nil || (machine.device.map { !$0.isCurrent && !isRoot } ?? false)
+    }
+}
+
+/// "Link a machine…": the code field and its explanation, only while linking.
+struct MobileAccountLinkSheet: View {
+    @State private var account = AccountStore.shared
+    @State private var code = ""
+    @State private var candidate: AccountHostRecord?
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            MSPage(spacing: 16) {
+                MSNote("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
+                if let h = candidate {
+                    MSSection {
+                        MSRowLayout(icon: AccountMachine(host: h, device: nil).symbol, label: h.name,
+                                    description: "\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""),
+                                    detail: h.code)
+                    }
+                    MSTextButton(label: "Link \(h.name)", disabled: account.busy || account.hostSpacesLeft == 0, fullWidth: true) {
+                        Task { if await account.approveLinkCode(h) { dismiss() } }
+                    }
+                    .msCard()
+                } else {
+                    MSSection {
+                        TextField("XXXX-XXXX", text: $code)
+                            .font(.scaled(22, weight: .medium, design: .monospaced))
+                            .multilineTextAlignment(.center)
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            .focused($focused)
+                            .submitLabel(.search)
+                            .onSubmit(find)
+                            .padding(.vertical, 14)
+                            .accessibilityLabel("Link code")
+                    }
+                    MSTextButton(label: "Find machine", disabled: code.trimmingCharacters(in: .whitespaces).count < 8 || account.busy, fullWidth: true, action: find)
+                        .msCard()
+                }
+                if let err = account.failureAlert?.message ?? account.errorMessage {
+                    MSNote(err)
+                }
+            }
+            .navigationTitle("Link a machine")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .onAppear { focused = true }
+    }
+
+    private func find() { Task { candidate = await account.lookupLinkCode(code) } }
+}
+
+// MARK: - Machines waiting to join (HostRequestsSection)
+
+struct MobileAccountHostRequests: View {
+    @State private var account = AccountStore.shared
+
+    var body: some View {
+        if !account.hostRequests.isEmpty || !account.awaitingHosts.isEmpty {
+            MSSection("Machines waiting to join") {
+                // T3 : une demande acceptée reste listée tant que la machine ne s'est pas connectée.
+                ForEach(Array(account.awaitingHosts.enumerated()), id: \.element.id) { i, h in
+                    if i > 0 { MSSeparator() }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(h.name).font(MSType.body).foregroundStyle(T3M.fg)
+                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.muted)
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Waiting for the machine to connect").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .accessibilityElement(children: .combine)
+                }
+                if !account.awaitingHosts.isEmpty && !account.hostRequests.isEmpty { MSSeparator() }
+                ForEach(Array(account.hostRequests.enumerated()), id: \.element.id) { i, h in
+                    if i > 0 { MSSeparator() }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(h.name).font(MSType.body).foregroundStyle(T3M.fg)
+                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        if let ip = h.requestedIP { Text("Seen from \(ip)").font(MSType.footnote).foregroundStyle(T3M.muted) }
+                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(T3M.fg)
+                        Text("Add it only if the machine shows this code.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        HStack {
+                            Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(T3M.danger)
+                            Spacer()
+                            Button("Add machine") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
+                        }
+                        .font(.scaled(16))
+                        .padding(.top, 4)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Connecting through the relay
+
+@MainActor
+enum MobileAccountConnect {
+    /// Opens the end-to-end tunnel and points the app at its loopback address. The daemon is
+    /// never contacted directly: every byte goes through the relay, sealed with Noise.
+    static func connect(_ h: AccountHostRecord, store: FondationStoreViewModel) {
+        do {
+            let url = try AccountStore.shared.openTunnel(to: h)
+            MobileEnvironmentStore.shared.add(url: url.absoluteString, label: h.name)
+            MobileAccountPresentation.rememberHost(h, url: url.absoluteString) // [connect]
+            // Already syncing with this machine: restarting the loop would cut a stream that
+            // works (and a request the tunnel is holding). Hurry it instead.
+            if store.baseURL != url || !store.isSyncing {
+                store.reconnect(to: url)
+            } else {
+                store.kickSync(reason: "connect")
+            }
+        } catch {
+            AccountStore.shared.errorMessage = (error as? LocalizedError)?.errorDescription ?? "Could not connect."
+        }
+    }
+
+    /// T3 opens the account's machine on its own once the device is approved: with no machine
+    /// in use yet, connect to the first online host (then any host) of the account.
+    static func autoConnect(store: FondationStoreViewModel) async {
+        let account = AccountStore.shared
+        guard account.isSignedIn, account.isApproved, !store.isConnected else { return }
+        if store.baseURL.host == "127.0.0.1", let port = store.baseURL.port,
+           let current = account.hosts.first(where: { Int(AccountRelayTunnel.preferredPort(for: $0.id)) == port }) {
+            // Already pointed at this machine: only reopen the tunnel if this process has none
+            // (the tunnel reconnects on its own after a drop).
+            if !account.hasTunnel(hostID: current.id) { connect(current, store: store) }
+            return
+        }
+        guard let h = account.hosts.first(where: { $0.online }) ?? account.hosts.first else { return }
+        connect(h, store: store)
+    }
+
+    /// After a relaunch the saved loopback address has no tunnel yet: reopen it.
+    static func restore(store: FondationStoreViewModel) async {
+        let account = AccountStore.shared
+        guard account.isSignedIn else { return }
+        // Open the tunnel to the machine verified last session at once: the account round
+        // trips below take a second or more, and until then 127.0.0.1 has no listener.
+        if store.baseURL.host == "127.0.0.1", let port = store.baseURL.port,
+           let url = account.openCachedTunnel(port: port), url != store.baseURL {
+            store.reconnect(to: url)
+        }
+        await account.reload()
+        guard store.baseURL.host == "127.0.0.1", let port = store.baseURL.port else { return }
+        if let h = account.hosts.first(where: { Int(AccountRelayTunnel.preferredPort(for: $0.id)) == port }) {
+            connect(h, store: store)
+        }
+    }
+}
+
+/// The environment the app talks to, kept across launches. Without it every cold launch
+/// started on the default `127.0.0.1:7433` (nothing listens there on a phone), showed
+/// "Failed to connect to 127.0.0.1", and only reached the Mac after the account round trips.
+enum MobileActiveEnvironment {
+    private static let key = "fondation.mobile.activeEnvironment"
+
+    /// Launch arguments and the environment variable win (tests, agent-device), then the saved one.
+    @MainActor static func launchURL() -> URL {
+        if let explicit = UserDefaults.standard.string(forKey: "FONDATION_DAEMON_URL").flatMap(URL.init(string:)) { return explicit }
+        if ProcessInfo.processInfo.environment["FONDATION_DAEMON_URL"] == nil,
+           let saved = UserDefaults.standard.string(forKey: key).flatMap(URL.init(string:)) { return saved }
+        // Installs from before this key: the Fondation Connect machine used last.
+        if ProcessInfo.processInfo.environment["FONDATION_DAEMON_URL"] == nil,
+           let map = UserDefaults.standard.dictionary(forKey: "fondation.mobile.connectHosts") as? [String: String],
+           map.count == 1, let only = map.keys.first.flatMap(URL.init(string:)) { return only }
+        return FondationStoreViewModel.defaultBaseURL
+    }
+
+    static func save(_ url: URL) {
+        UserDefaults.standard.set(url.absoluteString, forKey: key)
+    }
+
+    /// Opens the Fondation Connect tunnel of the saved environment before any view exists, so
+    /// its loopback listener is up when the store sends its first request.
+    @MainActor static func warmStart(_ url: URL) {
+        guard url.host == "127.0.0.1", let port = url.port else { return }
+        let account = AccountStore.shared
+        guard account.isSignedIn else { return }
+        let opened = account.openCachedTunnel(port: port) != nil
+        AccountRelayTunnel.appendDiagnostic("[app] warm start tunnel=\(opened)")
+    }
+}
+
+/// Fondation Connect section of Environments (CloudEnvironmentRows).
+struct MobileAccountEnvironmentsSection: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var account = AccountStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Fondation Connect").font(MSType.footnoteMedium).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            VStack(spacing: 0) {
+                if !account.isSignedIn {
+                    NavigationLink { MobileAccountScreen(store: store) } label: {
+                        MSRowLayout(icon: "globe", label: "Sign in to Fondation Connect") { MSChevron() }
+                    }
+                    .buttonStyle(MSPressStyle())
+                } else if let err = account.hostsLoadError {
+                    MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load Fondation Connect environments", description: err) {
+                        Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                    }
+                } else if account.profile == nil {
+                    MSRowLayout(label: "Loading linked cloud environments.")
+                } else if account.hosts.isEmpty {
+                    MSRowLayout(label: "No additional linked cloud environments.")
+                }
+                ForEach(Array(account.hosts.enumerated()), id: \.element.id) { i, h in
+                    if i > 0 { MSSeparator(icon: true) }
+                    Button { MobileAccountConnect.connect(h, store: store) } label: {
+                        MSRowLayout(icon: "globe", label: h.name, description: MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])) {
+                            if account.tunnelPhases[h.id] == .online { Image(systemName: "checkmark").foregroundStyle(T3M.emerald) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(MSPressStyle())
+                    .accessibilityIdentifier("account.host.\(h.name)")
+                    .overlay(alignment: .trailing) {
+                        // T3 CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
+                        NavigationLink { MobileAccountScreen(store: store) } label: {
+                            Image(systemName: "info.circle").font(.scaled(17)).foregroundStyle(T3M.muted)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Manage \(h.name)")
+                        .padding(.trailing, account.tunnelPhases[h.id] == .online ? 36 : 6)
+                    }
+                    MobileHostLaunchRow(host: h)
+                }
+                if account.hostsLoadError == nil && account.profile != nil {
+                    ForEach(MobileAccountPresentation.orphans(account.hosts)) { env in
+                        MSSeparator(icon: true)
+                        NavigationLink { MobileAccountScreen(store: store) } label: {
+                            MSRowLayout(icon: "globe", label: env.label, description: "Removed from your account") {
+                                Text("Open Fondation Account").font(.scaled(15)).foregroundStyle(T3M.muted)
+                            }
+                        }
+                        .buttonStyle(MSPressStyle())
+                        // T3 : appui long pour oublier l'environnement sur cet appareil.
+                        .contextMenu {
+                            Button("Remove from this device", systemImage: "trash", role: .destructive) {
+                                MobileEnvironmentStore.shared.remove(env.id)
+                            }
+                        }
+                        .accessibilityHint("Long press to remove from this device")
+                        .accessibilityAction(named: "Remove \(env.label) from this device") {
+                            MobileEnvironmentStore.shared.remove(env.id)
+                        }
+                    }
+                }
+            }
+            .background(T3M.groupedCard)
+            .clipShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+        }
+        .task { if account.isSignedIn { await account.reload() } }
+    }
+}
+
+// MARK: - App-wide: deep links, tunnel restore, "Approve this device?"
+
+struct MobileAccountRootModifier: ViewModifier {
+    @Bindable var store: FondationStoreViewModel
+    @State private var account = AccountStore.shared
+    /// T3 « New device signed in to <environnement> » : appareils approuvés depuis la dernière visite.
+    @State private var newDevices: [AccountDeviceRecord] = []
+    private static let seenKey = "fondation.mobile.connectDevicesSeen"
+    @Environment(\.scenePhase) private var scenePhase
+    /// Live copy of `scenePhase` for the polling loop below (its closure keeps the value it saw).
+    @State private var active = true
+
+    func body(content: Content) -> some View {
+        content
+            .mobileConnectOnboarding(store: store) // [parity-w3] Set up Fondation Connect
+            .onOpenURL { url in Task { await account.handle(url: url) } }
+            .onChange(of: scenePhase) { _, phase in
+                AccountRelayTunnel.appendDiagnostic("[app] scenePhase=\(phase)")
+                active = phase == .active
+                // Back from the background: the relay socket (and maybe the loopback listener)
+                // died while iOS suspended the app. Re-check at once instead of waiting for a ping.
+                guard phase == .active, account.isSignedIn else { return }
+                account.resumeTunnels()
+                // Hurry the sync loop; never restart it: an attempt under way may be one the
+                // tunnel is about to deliver.
+                store.kickSync(reason: "scene active")
+            }
+            .task {
+                await MobileAccountConnect.restore(store: store)
+                await MobileAccountConnect.autoConnect(store: store)
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(account.isApproved ? 10 : 3))
+                    // In the background nothing shows the result: no account calls, no battery.
+                    guard active, account.isSignedIn else { continue }
+                    await account.reload()
+                    guard account.isApproved else { continue }
+                    await MobileAccountConnect.autoConnect(store: store)
+                    // [notices] A device waiting for approval is a notice (AppNoticeSources, FondationKit):
+                    // banner, bell and notification with Approve / Deny, instead of an alert here.
+                    if newDevices.isEmpty { announceNewDevices() }
+                }
+            }
+            .alert(AccountNewDeviceNotice.title(hosts: account.hosts.map(\.name)), isPresented: Binding(get: { !newDevices.isEmpty && !account.hosts.isEmpty }, set: { if !$0 { markSeen() } })) {
+                Button("OK") { markSeen() }
+            } message: {
+                Text(AccountNewDeviceNotice.message(devices: newDevices.map(\.name), hostCount: account.hosts.count))
+            }
+            .alert(account.failureAlert?.title ?? "", isPresented: Binding(get: { account.failureAlert != nil }, set: { if !$0 { account.failureAlert = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(account.failureAlert?.message ?? "") }
+    }
+
+    private func announceNewDevices() {
+        let stored = UserDefaults.standard.stringArray(forKey: Self.seenKey).map(Set.init)
+        if stored == nil {
+            // Premier passage : les appareils déjà là ne sont pas nouveaux.
+            UserDefaults.standard.set(account.devices.map(\.id), forKey: Self.seenKey)
+            return
+        }
+        newDevices = AccountNewDeviceNotice.unseen(account.devices, seen: stored)
+    }
+
+    private func markSeen() {
+        var seen = Set(UserDefaults.standard.stringArray(forKey: Self.seenKey) ?? [])
+        seen.formUnion(newDevices.map(\.id))
+        UserDefaults.standard.set(Array(seen), forKey: Self.seenKey)
+        newDevices = []
+    }
+}
+
+extension View {
+    func mobileAccountRoot(store: FondationStoreViewModel) -> some View { modifier(MobileAccountRootModifier(store: store)) }
+}
+
+// MARK: - Profile photo (PhotosPicker or camera, circular crop)
+
+/// The account photo with an edit badge. Tap: choose a photo, take one, or remove it.
+struct MobileAccountPhotoButton: View {
+    let account: AccountStore
+    var size: CGFloat = 96
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showPicker = false
+    @State private var showCamera = false
+    @State private var cropping: MobileCropImage?
+
+    private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    var body: some View {
+        Menu {
+            Button("Choose Photo…", systemImage: "photo.on.rectangle") { showPicker = true }
+            if cameraAvailable {
+                Button("Take Photo…", systemImage: "camera") { showCamera = true }
+            }
+            if account.avatarImage != nil {
+                Button("Remove Photo", systemImage: "trash", role: .destructive) { Task { await account.removeAvatar() } }
+            }
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                AccountAvatarView(store: account, size: size)
+                    .overlay {
+                        if account.avatarBusy {
+                            Circle().fill(.black.opacity(0.35))
+                            ProgressView().tint(.white)
+                        }
+                    }
+                Image(systemName: "camera.fill")
+                    .font(.scaled(size * 0.13, weight: .semibold))
+                    .foregroundStyle(T3M.fg)
+                    .frame(width: size * 0.32, height: size * 0.32)
+                    .background(T3M.groupedCard, in: Circle())
+                    .overlay(Circle().strokeBorder(T3M.screen, lineWidth: 3))
+                    .offset(x: 2, y: 2)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(account.avatarImage == nil ? "Add profile photo" : "Change profile photo")
+        .accessibilityIdentifier("account.photo")
+        .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                // Original bytes (HEIC included): ImageIO decodes them, the crop makes a JPEG.
+                if let data = try? await item.loadTransferable(type: Data.self), let img = AvatarImageIO.load(data) {
+                    cropping = MobileCropImage(image: img)
+                } else {
+                    account.avatarError = "This photo could not be opened."
+                }
+                pickerItem = nil
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            MobileAvatarCameraPicker { data in
+                showCamera = false
+                if let data, let img = AvatarImageIO.load(data) { cropping = MobileCropImage(image: img) }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $cropping) { item in
+            NavigationStack {
+                AvatarCropView(image: item.image, viewport: 300, onCancel: { cropping = nil }) { jpeg in
+                    cropping = nil
+                    Task { await account.setAvatar(jpeg: jpeg) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(T3M.screen.ignoresSafeArea())
+                .navigationTitle("Move and Scale")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.large])
+        }
+        .overlay(alignment: .bottom) {
+            if let err = account.avatarError {
+                Text(err).font(MSType.caption).foregroundStyle(T3M.danger)
+                    .fixedSize().offset(y: 22)
+                    .onTapGesture { account.avatarError = nil }
+            }
+        }
+    }
+}
+
+struct MobileCropImage: Identifiable {
+    let id = UUID()
+    let image: CGImage
+}
+
+/// Camera capture (UIImagePickerController), returns JPEG bytes or nil when cancelled.
+struct MobileAvatarCameraPicker: UIViewControllerRepresentable {
+    let done: (Data?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let c = UIImagePickerController()
+        c.sourceType = .camera
+        c.cameraDevice = .front
+        c.delegate = context.coordinator
+        return c
+    }
+
+    func updateUIViewController(_ c: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (Data?) -> Void
+        init(done: @escaping (Data?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.95))
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+    }
+}

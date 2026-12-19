@@ -1,0 +1,23 @@
+id: A6
+title: Premier lancement Mac, le guide de démarrage montre ses 5 étapes
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { second_daemon: { offset: 10 }, as: empty }
+  # Fresh first launch: the guide's saved progress is cleared (lib/mac.mjs, E2E_FIRST_RUN=1).
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "1", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.onboarding.checklist", timeout_ms: 10000 }
+  - mac: { count: "fd.onboarding.step.", equals: 5 }
+  - mac: { visible: "fd.onboarding.step.service" }
+  - mac: { visible: "fd.onboarding.step.agent" }
+  - mac: { visible: "fd.onboarding.step.project" }
+  - mac: { visible: "fd.onboarding.step.phone" }
+  - mac: { visible: "fd.onboarding.step.firstChat" }
+  # The service answers (the empty daemon); nothing to chat in yet: the first chat waits.
+  - mac: { visible: "Fondation service, done", timeout_ms: 8000 }
+  - mac: { visible: "Your first chat, later" }
+  - mac: { visible: "fd.onboarding.skip" }
+  - mac: { screenshot: "A6-checklist" }
+teardown:
+  - mac: { launch: true, env: {} }

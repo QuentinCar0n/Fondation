@@ -1,0 +1,397 @@
+import SwiftUI
+import UIKit
+import FondationKit
+
+// Chats list organised in two levels (design/chat-list, variant A):
+// Pinned (if any), Chats (standalone threads, no project), then Projects: one compact row per
+// project with its 3 latest threads inline and "Show all N", which opens the project scope.
+// Grouping comes from FondationKit ThreadListOrder.organize, the same model as the Mac sidebar.
+
+/// Where a compact row is drawn: the status column under a project icon is wider, a flat row
+/// (pinned, search, shelves) names its project on the second line.
+enum MobileChatRowContext: Equatable { case chats, project, flat }
+
+struct MobileChatsProjectSection: Identifiable {
+    let project: Project
+    let rows: [MobileListRowData]
+    let lastActivityMs: Int64
+    /// Name of a group of several projects of one repository (Project grouping), nil for one project.
+    var title: String? = nil
+    var id: String { project.id }
+}
+
+/// Sections of the organised list, computed once per render outside the row bodies.
+struct MobileChatsSections {
+    static let chatsPreview = 5
+    static let projectPreview = 3
+    static let chatsKey = "__chats__"
+
+    /// Search results: one flat list (rows name their project).
+    var flat: [MobileListRowData]?
+    /// Project filter chip set: that project's whole list.
+    var scoped: MobileChatsProjectSection?
+    var pinned: [MobileListRowData] = []
+    var chats: [MobileListRowData] = []
+    var projects: [MobileChatsProjectSection] = []
+
+    var isEmpty: Bool { (flat?.isEmpty ?? true) && (scoped?.rows.isEmpty ?? true) && pinned.isEmpty && chats.isEmpty && projects.isEmpty }
+
+    @MainActor
+    init(_ model: MobileChatsListModel, shell: ShellSnapshot?, settled: [ThreadSummary], scope: String, query: String,
+         groups: MobileProjectGroups = MobileProjectGroups()) {
+        // Working threads stay in their chat or project (status glyph), no separate Working shelf here.
+        let all = model.active + model.working
+        let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func rows(_ threads: [ThreadSummary], _ context: MobileChatRowContext) -> [MobileListRowData] {
+            threads.compactMap { byId[$0.id] }.map { MobileChatRowMetrics.sized($0, context) }
+        }
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            flat = all.map { MobileChatRowMetrics.sized($0, .flat) }
+            return
+        }
+        let projects = MobileProjectOrder.byActivity(shell, settled: settled)
+        if scope != "all" {
+            if let p = projects.first(where: { $0.id == scope }) {
+                let rs = rows(ThreadListOrder.active(all.map(\.thread)), .project)
+                scoped = MobileChatsProjectSection(project: p, rows: rs, lastActivityMs: rs.map(\.thread.updatedAtMs).max() ?? p.updatedAtMs,
+                                                   title: groups.name(of: p.id))
+            }
+            return
+        }
+        // Pinned rows keep the manual pin order from the model.
+        pinned = all.filter { $0.thread.pinned == true }.map { MobileChatRowMetrics.sized($0, .flat) }
+        let organized = ThreadListOrder.organize(all.filter { $0.thread.pinned != true }.map(\.thread), projects: projects)
+        chats = rows(organized.chats, .chats)
+        // Project grouping: the projects of one repository show as one section.
+        self.projects = groups.merge(organized.projects.map { g in
+            MobileChatsProjectSection(project: g.project, rows: rows(g.threads, .project), lastActivityMs: g.lastActivityMs)
+        })
+    }
+}
+
+/// Width of the chats list, measured on the list (`onGeometryChange`), not the screen. Observable:
+/// the row metrics read during the list body, so a new width rebuilds the rows. 390 until measured.
+@MainActor @Observable final class MobileChatsListWidth {
+    static let shared = MobileChatsListWidth()
+    var width: CGFloat = 390
+}
+
+/// Fixed row heights (constant list cell heights while scrolling): one title line by default,
+/// two only with Settings > Thread rows > Title "Wrap to two lines" and a title that does not fit.
+@MainActor
+enum MobileChatRowMetrics {
+    static let oneLine: CGFloat = 56
+    private static let titleFont = UIFont.systemFont(ofSize: 16)
+    private static var widthCache: [String: CGFloat] = [:]
+
+    static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
+
+    static func sized(_ row: MobileListRowData, _ context: MobileChatRowContext) -> MobileListRowData {
+        var r = row
+        guard UIDevice.current.userInterfaceIdiom == .phone else { r.rowHeight = nil; r.titleLines = wraps ? 2 : 1; return r }
+        var lines = 1
+        if wraps {
+            // Padding 20 + 20, status column, spacing, provider mark 14 + 6, pin and host pressure marks.
+            var available = MobileChatsListWidth.shared.width - 40 - (context == .project ? 24 + 12 : 12 + 10) - 20
+            if r.thread.pinned == true && context != .flat { available -= 16 }
+            if r.thread.runState.isWorking { available -= 22 }
+            if width(r.thread.title) > available { lines = 2 }
+        }
+        r.titleLines = lines
+        r.rowHeight = oneLine + (lines == 2 ? ceil(titleFont.lineHeight) : 0)
+        return r
+    }
+
+    private static func width(_ text: String) -> CGFloat {
+        if let w = widthCache[text] { return w }
+        if widthCache.count > 4000 { widthCache.removeAll() }
+        let w = ceil((text as NSString).size(withAttributes: [.font: titleFont]).width)
+        widthCache[text] = w
+        return w
+    }
+}
+
+// MARK: - Compact thread row
+
+/// Title on one line, one secondary line (status, time, project, error, PR), status as a small
+/// glyph in the leading column, provider mark small at the trailing edge. No project icon.
+struct MobileChatRow: View, Equatable {
+    let data: MobileListRowData
+    let context: MobileChatRowContext
+    var selecting = false
+    var selected = false
+    var onOpenIssues: () -> Void = {}
+    /// Settings > Thread rows: items hidden there are not drawn (no project icon in this row).
+    @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
+    private var shows: MSRowLayoutModel { MobileThreadRowShows.layout(rowLayoutRaw) }
+
+    nonisolated static func == (a: MobileChatRow, b: MobileChatRow) -> Bool {
+        a.data == b.data && a.context == b.context && a.selecting == b.selecting && a.selected == b.selected
+    }
+
+    var body: some View {
+        let t = data.thread
+        HStack(alignment: .center, spacing: context == .project ? 12 : 10) {
+            Group {
+                if selecting {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(selected ? T3M.primary : T3M.tertiary)
+                } else {
+                    MobileChatStatusGlyph(status: data.status)
+                }
+            }
+            .frame(width: context == .project || selecting ? 24 : 12)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(t.title)
+                        .font(.system(size: 16))
+                        .foregroundStyle(T3M.fg)
+                        .lineLimit(selecting ? 2 : data.titleLines)
+                        .threadTitleFade(t.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if t.pinned == true && context != .flat {
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(T3M.tertiary)
+                    }
+                    if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
+                    if shows.shows("provider") { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
+                }
+                subtitle
+            }
+        }
+        // FADED_CARD_STYLE: Snoozed and Settled shelves stay at 55 %.
+        .opacity(data.shelf == .snoozed || data.shelf == .settled ? 0.55 : 1)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: selecting ? nil : data.rowHeight)
+        .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : nil)
+        .contentShape(Rectangle())
+    }
+
+    private var statusText: (String, Color)? {
+        if data.shelf == .snoozed { return ("Snoozed \(data.timeLabel)", T3M.sky) }
+        if let e = data.error { return (e, T3M.danger) }
+        guard let s = data.status else { return nil }
+        switch s.label {
+        case "Done": return nil // the check glyph says it, the line keeps the time
+        case "Limited": return ("Usage limit", s.color)
+        default: return (s.label, s.color)
+        }
+    }
+
+    @ViewBuilder private var subtitle: some View {
+        let t = data.thread
+        HStack(spacing: 4) {
+            if let s = data.status, let start = s.timerStartMs, data.error == nil {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text("\(s.label) \(MobileListRow.workingDuration(Int64(ctx.date.timeIntervalSince1970 * 1000) - start))")
+                        .monospacedDigit()
+                }
+                .foregroundStyle(s.color)
+            } else if let (text, color) = statusText {
+                Text(text).foregroundStyle(color).lineLimit(1).layoutPriority(-1)
+            }
+            if data.shelf != .snoozed && data.status?.timerStartMs == nil && shows.shows("time") {
+                if statusText != nil { dot }
+                Text(data.timeLabel).foregroundStyle(T3M.muted).fixedSize()
+            }
+            if context == .flat, let name = data.projectName, t.projectId != Project.noProjectId {
+                dot
+                Text(name).foregroundStyle(T3M.muted).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
+            if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
+        }
+        .font(.system(size: 13))
+        .frame(height: 16)
+    }
+
+    /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the
+    /// contrast audit to measure, and noise for VoiceOver.
+    private var dot: some View { Circle().fill(T3M.tertiary).frame(width: 3, height: 3).padding(.horizontal, 1) }
+
+    private func pullRequestChip(_ pr: UInt64) -> some View {
+        HStack(spacing: 3) {
+            MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 11, height: 11)
+            Text("\(pr)").monospacedDigit()
+        }
+        .foregroundStyle(data.pullRequestState == "merged" ? T3M.indigo : data.pullRequestState == "closed" ? T3M.danger : T3M.emerald)
+        .padding(.vertical, 8).padding(.horizontal, 4)
+        .contentShape(Rectangle())
+        // T3 useOpenThreadPullRequests: the chip opens the PR (tap wins over the row).
+        .highPriorityGesture(TapGesture().onEnded {
+            NotificationCenter.default.post(name: .mobileOpenThreadPR, object: nil,
+                                            userInfo: ["number": pr, "projectId": data.thread.projectId])
+        })
+        .padding(.vertical, -8).padding(.horizontal, -4)
+        .accessibilityLabel("Pull request \(pr)")
+    }
+}
+
+/// Status as a small mark: spinner while working, amber dot when it needs you, red dot on
+/// failure, a muted check for an unread finished turn.
+struct MobileChatStatusGlyph: View {
+    let status: MobileListStatus?
+
+    var body: some View {
+        switch status?.label {
+        case "Working", "Goal", "Setting up":
+            ProgressView().controlSize(.mini).tint(T3M.sky)
+        case FStatus.needsYou.label, "Limited", "Failed":
+            Circle().fill(status?.color ?? T3M.warning).frame(width: 8, height: 8)
+        case "Done":
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(T3M.muted)
+        case "Woke":
+            Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.sky)
+        case "Connecting", "Reconnecting", "Offline":
+            Image(systemName: "wifi.slash").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.muted)
+        default:
+            Color.clear.frame(width: 1, height: 1)
+        }
+    }
+}
+
+// MARK: - Section header, project row, show all
+
+/// Small section title ("Pinned", "Chats", "Projects 5") with an optional fold chevron and "+".
+struct MobileChatsSectionHeader: View {
+    let title: String
+    var count: Int?
+    var collapsed: Bool?
+    var onToggle: (() -> Void)?
+    var onNew: (() -> Void)?
+    var newLabel = "New chat"
+
+    var body: some View {
+        HStack(spacing: 6) {
+            // A section that does not fold ("Pinned", "Projects") is a plain header, not a disabled
+            // button: a disabled button dims its label below the contrast of the section title style.
+            if let onToggle {
+                Button(action: onToggle) { titleRow }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(accessibilityTitle)
+                    .accessibilityValue(collapsed.map { $0 ? "Collapsed" : "Expanded" } ?? "")
+            } else {
+                titleRow
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityTitle)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if let onNew {
+                Button(action: onNew) {
+                    Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(newLabel)
+            }
+        }
+        .padding(.leading, 20).padding(.trailing, 12)
+        .padding(.top, 16)
+    }
+
+    private var accessibilityTitle: String { count.map { "\(title), \($0)" } ?? title }
+
+    private var titleRow: some View {
+        HStack(spacing: 6) {
+            Text(title).modifier(MobileSectionTitleStyle()) // NAV-7: one section title style
+            if let count { Text("\(count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary) }
+            if let collapsed {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3M.tertiary)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Compact project row: icon, name, chat count, attention dot, last activity, "+" and fold chevron.
+struct MobileProjectGroupRow: View {
+    let section: MobileChatsProjectSection
+    let collapsed: Bool
+    /// nil: not foldable (scoped project screen).
+    var onToggle: (() -> Void)?
+    let onNewChat: () -> Void
+    var onOpen: (() -> Void)?
+
+    var body: some View {
+        let p = section.project
+        let name = section.title ?? p.name
+        let dot = Self.attention(section.rows)
+        HStack(spacing: 0) {
+            Button { onToggle?() } label: {
+                HStack(spacing: 12) {
+                    MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
+                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text("\(section.rows.count)").font(.system(size: 13).monospacedDigit()).foregroundStyle(T3M.tertiary)
+                    if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
+                    Spacer(minLength: 4)
+                    Text(T3.relative(section.lastActivityMs)).font(.system(size: 13)).foregroundStyle(T3M.tertiary)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(onToggle == nil)
+            .accessibilityLabel([name, "\(section.rows.count) chats", dot?.label].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue(onToggle == nil ? "" : (collapsed ? "Collapsed" : "Expanded"))
+            .accessibilityAction(named: "Show all chats") { onOpen?() }
+            .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
+            Button(action: onNewChat) {
+                Image(systemName: "plus").font(.system(size: 14)).foregroundStyle(T3M.muted)
+                    .frame(width: 36, height: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("New chat in \(p.name)")
+            if onToggle != nil {
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.chevron)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, 20).padding(.trailing, 16)
+        .contextMenu {
+            Button(action: onNewChat) { Label("New chat", systemImage: "square.and.pencil") }
+            if let onOpen { Button(action: onOpen) { Label("Show all chats", systemImage: "list.bullet") } }
+            if let onToggle { Button(action: onToggle) { Label(collapsed ? "Expand" : "Collapse", systemImage: collapsed ? "chevron.down" : "chevron.up") } }
+        }
+    }
+
+    /// Needs you > failed > working (finished turns stay quiet on the folder).
+    static func attention(_ rows: [MobileListRowData]) -> (label: String, color: Color)? {
+        guard let d = MobileThreadAFolders.dot(rows), d.label != "done" else { return nil }
+        return d
+    }
+}
+
+/// Full-width list row on the screen colour, no separator (headers, project rows, show all).
+struct MobileChatsListChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(T3M.screen)
+            .listRowSeparator(.hidden)
+    }
+}
+
+struct MobileChatsShowAllRow: View {
+    let label: String
+    let indent: CGFloat
+    let onPress: () -> Void
+
+    var body: some View {
+        Button(action: onPress) {
+            Text(label).font(.system(size: 14)).foregroundStyle(T3M.muted)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .padding(.leading, indent)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}

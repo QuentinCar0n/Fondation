@@ -1,0 +1,160 @@
+{
+  "build" : "Release",
+  "load_all_pages_ms" : 18063,
+  "loaded_items" : 9152,
+  "loaded_items_6_pages" : 485,
+  "memory_mb_after_scroll" : 929.29999999999995,
+  "memory_mb_long_all_pages" : 1720.2,
+  "memory_mb_long_first_page" : 426.5,
+  "older_page_ms" : {
+    "count" : 5,
+    "max" : 392.60000000000002,
+    "p50" : 108.3,
+    "p95" : 392.60000000000002
+  },
+  "open_long" : {
+    "data_ms" : 126.7,
+    "first_paint_ms" : 136.09999999999999,
+    "max_main_busy_ms" : 68.599999999999994,
+    "settled_ms" : 177.69999999999999
+  },
+  "open_short" : {
+    "data_ms" : 227.69999999999999,
+    "first_paint_ms" : 252.80000000000001,
+    "max_main_busy_ms" : 262.80000000000001,
+    "settled_ms" : 1163.9000000000001
+  },
+  "platform" : "macOS Version 27.3 (Build 26C60)",
+  "refresh_hz" : 120,
+  "scroll_6_pages" : {
+    "content_height_pt" : 337152,
+    "duration_s" : 30,
+    "fps" : 50.100000000000001,
+    "frame_ms" : {
+      "count" : 1503,
+      "max" : 517.20000000000005,
+      "p50" : 13.1,
+      "p95" : 38
+    },
+    "frames" : 1503,
+    "hitch_ratio_ms_per_s" : 577.60000000000002,
+    "hitches" : 779,
+    "hitches_over_16ms" : 180,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 2699,
+        "max" : 584.39999999999998,
+        "p50" : 3.8999999999999999,
+        "p95" : 27.100000000000001
+      },
+      "passes" : 2699,
+      "passes_over_4ms" : 1332,
+      "passes_over_16ms" : 498,
+      "utilization_percent" : 97.099999999999994
+    },
+    "travelled_pt" : 180026,
+    "worst_frame_ms" : 517.20000000000005
+  },
+  "scroll_all" : {
+    "content_height_pt" : 6250324,
+    "duration_s" : 40,
+    "fps" : 30,
+    "frame_ms" : {
+      "count" : 1201,
+      "max" : 1328.5999999999999,
+      "p50" : 27.100000000000001,
+      "p95" : 57.200000000000003
+    },
+    "frames" : 1201,
+    "hitch_ratio_ms_per_s" : 746.39999999999998,
+    "hitches" : 1045,
+    "hitches_over_16ms" : 817,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 1747,
+        "max" : 1358.5,
+        "p50" : 23.399999999999999,
+        "p95" : 51.600000000000001
+      },
+      "passes" : 1747,
+      "passes_over_4ms" : 1179,
+      "passes_over_16ms" : 997,
+      "utilization_percent" : 98.5
+    },
+    "travelled_pt" : 240210,
+    "worst_frame_ms" : 1328.5999999999999
+  },
+  "scroll_first_page" : {
+    "content_height_pt" : 75766,
+    "duration_s" : 20,
+    "fps" : 88,
+    "frame_ms" : {
+      "count" : 1759,
+      "max" : 196.69999999999999,
+      "p50" : 8.3000000000000007,
+      "p95" : 19.5
+    },
+    "frames" : 1759,
+    "hitch_ratio_ms_per_s" : 269.10000000000002,
+    "hitches" : 339,
+    "hitches_over_16ms" : 20,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 5134,
+        "max" : 198.40000000000001,
+        "p50" : 0,
+        "p95" : 12.800000000000001
+      },
+      "passes" : 5134,
+      "passes_over_4ms" : 1393,
+      "passes_over_16ms" : 202,
+      "utilization_percent" : 86.900000000000006
+    },
+    "travelled_pt" : 119921,
+    "worst_frame_ms" : 196.69999999999999
+  },
+  "stream" : {
+    "cpu_percent" : 52.299999999999997,
+    "fps" : 79.200000000000003,
+    "frame_ms" : {
+      "count" : 536,
+      "max" : 166.5,
+      "p50" : 8.3000000000000007,
+      "p95" : 29.199999999999999
+    },
+    "frames" : 536,
+    "hitch_ratio_ms_per_s" : 331.10000000000002,
+    "hitches" : 134,
+    "hitches_over_16ms" : 42,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 1633,
+        "max" : 291.19999999999999,
+        "p50" : 0,
+        "p95" : 18.300000000000001
+      },
+      "passes" : 1633,
+      "passes_over_4ms" : 199,
+      "passes_over_16ms" : 98,
+      "utilization_percent" : 51
+    },
+    "memory_mb" : 707,
+    "reply_complete" : true,
+    "stream_mode" : "new",
+    "typing_queue_delay_ms" : {
+      "count" : 263,
+      "max" : 70.200000000000003,
+      "p50" : 0,
+      "p95" : 21.600000000000001
+    },
+    "wall_s" : 7,
+    "worst_frame_ms" : 166.5,
+    "ws_kb" : 66.5
+  },
+  "switch_first_paint_ms" : {
+    "count" : 10,
+    "max" : 138.59999999999999,
+    "p50" : 108.40000000000001,
+    "p95" : 138.59999999999999
+  }
+}

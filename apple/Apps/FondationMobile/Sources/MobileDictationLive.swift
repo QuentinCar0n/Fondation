@@ -1,0 +1,295 @@
+import ActivityKit
+import AudioToolbox
+import FondationKit
+import FondationWidgetCore
+import SwiftUI
+import UIKit
+
+// Dictée sur l'iPhone, partie « rien ne se perd » :
+// 1. MSDictationLive : Live Activity et Dynamic Island (point rouge, durée, niveau, Stop / Pause, puis
+//    « Transcribing… n segments »), alerte immédiate (haptique + Live Activity) quand le micro ne capte
+//    rien, pause visible (appel, Siri) avec reprise.
+// 2. Dictées enregistrées : l'audio de chaque prise est dans le journal (FondationSpeech/DictationJournal).
+//    Au lancement et au retour du Mac, les dictées sans texte confirmé apparaissent avec « Transcribe » ou
+//    « Retry » ; le texte va au brouillon d'origine. L'audio n'est supprimé qu'après le texte, ou à la demande.
+// L'app garde le micro en arrière-plan (UIBackgroundModes audio, InfoExtra.plist).
+
+@MainActor
+@Observable
+final class MSDictationLive {
+    static let shared = MSDictationLive()
+
+    /// Dictées enregistrées sans texte confirmé (hors prise en cours).
+    private(set) var saved: [DictationRecording] = []
+    /// Dictées en cours de transcription (id).
+    private(set) var transcribing: Set<UUID> = []
+    private(set) var lastMessage: String?
+
+    @ObservationIgnored private var activity: Activity<FondationDictationAttributes>?
+    @ObservationIgnored private var lastState: FondationDictationAttributes.ContentState?
+    @ObservationIgnored private var lastPush = Date.distantPast
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var lastWarning: String?
+    @ObservationIgnored private var wasConnected = false
+    @ObservationIgnored private var lastPhase: DictationSession.Phase = .idle
+    @ObservationIgnored private weak var store: FondationStoreViewModel?
+
+    let journal = DictationJournal(root: DictationJournal.defaultRoot())
+
+    /// Branche les boutons de la Live Activity et le suivi de la dictée. Appelé une fois au lancement.
+    func start(_ store: FondationStoreViewModel) {
+        self.store = store
+        FondationDictationBridge.handler = { action in
+            let d = MobileDictation.shared
+            switch action {
+            case .stop: d.stop()
+            case .pause: d.pause()
+            case .resume: d.resume()
+            }
+        }
+        refreshSaved()
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+    }
+
+    /// Juste avant une prise : la Live Activity précédente (« Transcribed ») laisse la place.
+    func willStart() { lastWarning = nil }
+
+    private func tick() {
+        let s = MobileDictation.shared.session
+        syncActivity(s)
+        // Fin d'une prise : la dictée gardée sans texte rejoint la liste « Transcribe / Retry ».
+        if s.phase == .idle && lastPhase != .idle { refreshSaved() }
+        lastPhase = s.phase
+        // Alerte micro : tout de suite, avec un retour haptique (aussi en arrière-plan : vibration).
+        if let w = s.micWarning, w != lastWarning {
+            Haptics.error()
+            AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
+        }
+        lastWarning = s.micWarning
+        // Retour du Mac : nouvel essai des dictées dont la transcription a échoué.
+        let connected = store?.isConnected ?? false
+        if connected && !wasConnected { retryFailed() }
+        wasConnected = connected
+    }
+
+    // MARK: Live Activity
+
+    private func status(_ s: DictationSession) -> String? {
+        switch s.phase {
+        // Le point rouge n'apparaît qu'une fois le micro confirmé (premier tampon non nul), sinon alerte.
+        case .recording: s.isPaused ? "paused" : s.micWarning != nil ? "warning" : s.micConfirmed ? "recording" : nil
+        case .finishing: "transcribing"
+        case .preparing, .idle: nil
+        }
+    }
+
+    private func syncActivity(_ s: DictationSession) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard let status = status(s) else {
+            if s.phase == .idle, activity != nil { endActivity(s) }
+            return
+        }
+        let level = Double(s.levels.suffix(4).max() ?? 0)
+        let state = FondationDictationAttributes.ContentState(
+            status: status, startedAt: s.recordingStartedAt ?? lastState?.startedAt ?? .now,
+            level: (level * 10).rounded() / 10, segments: s.pendingSegments,
+            message: status == "paused" || status == "warning" ? (s.micWarning ?? s.notice) : nil)
+        if activity == nil {
+            let attrs = FondationDictationAttributes(label: MSGlobalVoice.shared.label ?? "Dictation")
+            activity = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
+            lastState = state
+            lastPush = .now
+            return
+        }
+        // Changement d'état : tout de suite. Niveau seul : au plus une mise à jour par seconde.
+        let changed = state.status != lastState?.status || state.segments != lastState?.segments || state.message != lastState?.message
+        guard changed || (state.level != lastState?.level && Date().timeIntervalSince(lastPush) >= 1) else { return }
+        lastState = state
+        lastPush = .now
+        let id = activity?.id
+        Task.detached { await Self.find(id)?.update(ActivityContent(state: state, staleDate: nil)) }
+    }
+
+    private func endActivity(_ s: DictationSession) {
+        let kept = s.recordingId.map { id in journal.pending().contains { $0.id == id } } ?? false
+        let final = FondationDictationAttributes.ContentState(status: kept ? "saved" : "done", startedAt: lastState?.startedAt ?? .now)
+        let id = activity?.id
+        activity = nil
+        lastState = nil
+        Task.detached { await Self.find(id)?.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .after(.now.addingTimeInterval(4))) }
+        refreshSaved()
+    }
+
+    nonisolated private static func find(_ id: String?) -> Activity<FondationDictationAttributes>? {
+        Activity<FondationDictationAttributes>.activities.first { $0.id == id }
+    }
+
+    // MARK: Dictées enregistrées
+
+    func refreshSaved() {
+        let current = MobileDictation.shared.session.phase == .idle ? nil : MobileDictation.shared.session.recordingId
+        saved = journal.pending().filter { $0.id != current && $0.seconds > 0.3 }
+    }
+
+    /// Transcrit une dictée enregistrée et insère le texte dans son brouillon d'origine.
+    func transcribe(_ id: UUID) {
+        guard !transcribing.contains(id) else { return }
+        transcribing.insert(id)
+        let journal = journal
+        let backends = MobileDictation.shared.backends
+        Task {
+            defer { transcribing.remove(id); refreshSaved() }
+            let rec = journal.recording(id)
+            do {
+                let text = try await DictationRecovery.transcribe(id, journal: journal, settings: DictationSettings.load(), backends: backends)
+                if let key = rec?.originKey {
+                    MSGlobalVoice.shared.deliver(text, to: key)
+                    lastMessage = "Added to \(rec?.originLabel ?? "the draft")"
+                } else {
+                    UIPasteboard.general.string = text
+                    lastMessage = "Copied to the clipboard"
+                }
+                // Texte confirmé (remis au brouillon) : l'audio peut partir.
+                journal.remove(id)
+            } catch {
+                lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
+            }
+        }
+    }
+
+    /// Suppression demandée par l'utilisateur.
+    func delete(_ id: UUID) {
+        journal.remove(id)
+        refreshSaved()
+    }
+
+    private func retryFailed() {
+        refreshSaved()
+        for r in saved where r.state == .failed && r.attempts < 6 { transcribe(r.id) }
+    }
+
+    func dismissMessage() { lastMessage = nil }
+}
+
+/// Bannières de dictée au-dessus de l'app : micro qui ne capte rien, pause, dictées enregistrées.
+struct MSDictationLiveBanners: ViewModifier {
+    let store: FondationStoreViewModel
+    @State private var live = MSDictationLive.shared
+    @State private var dictation = MobileDictation.shared
+    @State private var showSaved = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                VStack(spacing: 6) {
+                    if dictation.session.phase == .recording, let w = dictation.session.micWarning {
+                        banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
+                            .accessibilityAddTraits(.isStaticText)
+                    } else if dictation.session.isPaused {
+                        banner(icon: "pause.circle.fill", text: dictation.session.notice ?? "Recording paused", tint: .orange) {
+                            Button("Resume") { dictation.resume() }.font(.scaled(13, weight: .semibold))
+                        }
+                    }
+                    if !live.saved.isEmpty && dictation.session.phase == .idle {
+                        banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: .accentColor) {
+                            Button("Review") { showSaved = true }.font(.scaled(13, weight: .semibold))
+                        }
+                    }
+                    if let m = live.lastMessage {
+                        banner(icon: "text.bubble", text: m, tint: .secondary) {
+                            Button { live.dismissMessage() } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel("Dismiss")
+                        }
+                        .task { try? await Task.sleep(for: .seconds(4)); live.dismissMessage() }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .animation(MobileMotion.snappy, value: dictation.session.micWarning)
+                .animation(MobileMotion.snappy, value: live.saved.count)
+            }
+            .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
+            .task { live.start(store) }
+    }
+
+    private var savedTitle: String {
+        let n = live.saved.count
+        return n == 1 ? "1 dictation not transcribed" : "\(n) dictations not transcribed"
+    }
+
+    private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).foregroundStyle(tint)
+            Text(text).font(.scaled(13, weight: .medium)).lineLimit(2)
+            Spacer(minLength: 4)
+            action()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// Dictées enregistrées sans texte : Transcribe (jamais essayée, ou app tuée), Retry (échec), suppression.
+struct MSSavedDictationsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var live = MSDictationLive.shared
+    @State private var confirmDelete: UUID?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(live.saved) { r in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.originLabel ?? "Dictation").font(.scaled(15, weight: .medium)).lineLimit(1)
+                            Text(detail(r)).font(.scaled(12)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if live.transcribing.contains(r.id) {
+                            ProgressView()
+                        } else {
+                            Button(r.state == .failed ? "Retry" : "Transcribe") { live.transcribe(r.id) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { confirmDelete = r.id }
+                    }
+                }
+            }
+            .overlay { if live.saved.isEmpty { ContentUnavailableView("No saved dictations", systemImage: "waveform") } }
+            .navigationTitle("Saved dictations")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Delete this recording?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete recording", role: .destructive) { if let id = confirmDelete { live.delete(id) } }
+            } message: {
+                Text("The audio has no transcript yet. It can't be recovered after deletion.")
+            }
+            .onAppear { live.refreshSaved() }
+        }
+    }
+
+    private func detail(_ r: DictationRecording) -> String {
+        let secs = Int(r.seconds.rounded())
+        let len = "\(secs / 60):\(String(format: "%02d", secs % 60))"
+        let when = r.createdAt.formatted(date: .abbreviated, time: .shortened)
+        switch r.state {
+        case .recording: return "\(len) · \(when) · interrupted"
+        case .failed: return "\(len) · \(when) · failed\(r.attempts > 1 ? " \(r.attempts)×" : "")"
+        case .stopped: return "\(len) · \(when)"
+        }
+    }
+}
+
+extension View {
+    /// Live Activity de dictée, alertes micro et dictées enregistrées (MSDictationLive).
+    func msDictationLive(store: FondationStoreViewModel) -> some View { modifier(MSDictationLiveBanners(store: store)) }
+}

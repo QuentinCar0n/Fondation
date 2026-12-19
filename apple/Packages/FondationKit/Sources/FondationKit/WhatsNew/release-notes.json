@@ -1,0 +1,78 @@
+{
+  "editions": [
+    {
+      "version": "0.1.0",
+      "id": "2026-12-bots-visual",
+      "date": "2026-12-18",
+      "subtitle": "Bots that work on your Mac while you are away, and you stay in control from anywhere.",
+      "highlight": {
+        "image": "WhatsNew/hero",
+        "symbol": "sparkles",
+        "title": "Meet your bots",
+        "detail": "A bot works on your Mac on its own, asks before sensitive steps, and stops the moment you say so.",
+        "link": "bots"
+      },
+      "items": [
+        {
+          "kind": "new",
+          "symbol": "person.crop.circle.badge.checkmark",
+          "image": "WhatsNew/bots",
+          "title": "Bots",
+          "detail": "A bot works on your Mac on its own. Find yours in \"Your bots\" at the top of Chats.",
+          "link": "bots",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "kind": "new",
+          "symbol": "person.crop.circle.badge.checkmark",
+          "image": "WhatsNew/bots",
+          "title": "Bots",
+          "detail": "A bot works on your Mac on its own. Find yours under Bots in the sidebar.",
+          "platforms": [
+            "mac"
+          ]
+        },
+        {
+          "kind": "new",
+          "symbol": "checkmark.shield",
+          "image": "WhatsNew/approvals",
+          "title": "Approvals from your iPhone",
+          "detail": "A bot asks before sensitive steps. Approve them right in its conversation, wherever you are."
+        },
+        {
+          "kind": "new",
+          "symbol": "stop.circle",
+          "image": "WhatsNew/stop-all",
+          "title": "Stop all",
+          "detail": "One tap stops every bot, wherever it is in its turn."
+        },
+        {
+          "kind": "new",
+          "symbol": "arrow.triangle.2.circlepath",
+          "title": "Automatic updates",
+          "detail": "Fondation checks for updates once a day and installs them safely. Check any time in Settings > About.",
+          "platforms": [
+            "mac"
+          ]
+        },
+        {
+          "kind": "improved",
+          "symbol": "macwindow.badge.plus",
+          "title": "Easier setup on Mac",
+          "detail": "The Mac app now starts everything it needs on first launch, with nothing to configure.",
+          "platforms": [
+            "mac"
+          ]
+        },
+        {
+          "kind": "fixed",
+          "symbol": "hand.raised",
+          "title": "Stop means stop",
+          "detail": "Stopping an agent while it waits for your permission now always stays stopped, and your next message goes through right away."
+        }
+      ]
+    }
+  ]
+}

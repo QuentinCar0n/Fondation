@@ -1,0 +1,15 @@
+id: A1
+title: Premier lancement Mac sur un daemon vide
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { second_daemon: { offset: 10 }, as: empty }
+  # A real first launch: the setup guide's saved progress is cleared (lib/mac.mjs).
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "1", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.empty.addProject", timeout_ms: 10000 }
+  - mac: { count: "fd.error.card", equals: 0 }
+  - mac: { count: "fd.sidebar.thread.", equals: 0 }
+  - mac: { screenshot: "A1-empty" }
+teardown:
+  - mac: { launch: true, env: {} }

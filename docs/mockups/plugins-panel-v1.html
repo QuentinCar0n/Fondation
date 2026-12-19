@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+:root{--bg:#131315;--side:#1a1a1d;--card:#1f1f23;--line:#2b2b30;--fg:#ececf0;--mut:#8d8d96;--acc:#db2777}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",var(--font-sans),sans-serif}
+h2{font-size:15px;margin:26px 2px 4px;color:var(--foreground)}
+h2:first-child{margin-top:4px}
+.sub{font-size:12px;color:var(--muted-foreground,#888);margin:0 2px 10px;line-height:1.45}
+.win{background:var(--bg);color:var(--fg);border-radius:12px;overflow:hidden;border:1px solid #2a2a2e;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;font-size:12px;height:430px}
+.chat{width:250px;flex:none;padding:12px 14px;display:flex;flex-direction:column;gap:9px;border-right:1px solid var(--line)}
+.dots{display:flex;gap:6px;margin-bottom:6px}.dots i{width:10px;height:10px;border-radius:50%;display:block}
+.um{align-self:flex-end;background:#2a2a30;border-radius:12px;padding:7px 10px;max-width:92%;line-height:1.4}
+.tool{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mut)}
+.ki{width:16px;height:16px;border-radius:4px;background:#1d4ed8;color:#fff;font-size:8px;font-weight:800;display:grid;place-items:center;flex:none}
+.am{line-height:1.45;color:#d4d4d8}
+.comp{margin-top:auto;background:#1f1f23;border:1px solid var(--line);border-radius:12px;padding:9px 10px;color:#6b6b73}
+.right{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.btn{padding:3px 9px;border-radius:6px;font-size:11px;border:1px solid var(--line);color:var(--fg);background:#26262b;white-space:nowrap}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.ib{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#c4c4cc;background:#26262b;font-size:12px}
+/* fake KiCad window content */
+.kwin{background:#e9e9ec;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.kbar{height:20px;background:#d6d6da;display:flex;align-items:center;gap:5px;padding:0 7px;font-size:9px;color:#444}
+.kbar i{width:7px;height:7px;border-radius:50%;display:block}
+.ktool{height:16px;background:#f3f3f5;border-bottom:1px solid #ccc;display:flex;gap:6px;align-items:center;padding:0 6px}
+.ktool span{width:9px;height:9px;background:#c9c9cf;border-radius:2px;display:block}
+.board{flex:1;background:#0c2618;position:relative;overflow:hidden}
+.tr{position:absolute;background:#d4a017;border-radius:2px}
+.ic{position:absolute;background:#121212;border-radius:2px;color:#888;font-size:8px;display:grid;place-items:center}
+.pad{position:absolute;width:8px;height:8px;border-radius:2px;background:#e5c04a}
+.cursor{position:absolute;width:0;height:0;border-left:7px solid #fff;border-top:4px solid transparent;border-bottom:4px solid transparent;transform:rotate(-30deg);filter:drop-shadow(0 1px 2px #000)}
+.ring{position:absolute;border:2px solid var(--acc);border-radius:50%;box-shadow:0 0 0 4px rgba(219,39,119,.25)}
+.ctag{position:absolute;background:var(--acc);color:#fff;font-size:9px;font-weight:600;padding:2px 6px;border-radius:8px;white-space:nowrap}
+/* A */
+.a-top{display:flex;align-items:center;gap:7px;padding:9px 10px;border-bottom:1px solid var(--line)}
+.appchip{display:flex;align-items:center;gap:6px;background:#232327;border-radius:7px;padding:3px 8px 3px 4px;font-weight:600}
+.live{display:flex;align-items:center;gap:5px;font-size:10.5px;color:#86efac}.live i{width:6px;height:6px;border-radius:3px;background:#22c55e;display:block}
+.a-stage{flex:1;display:grid;place-items:center;background:radial-gradient(ellipse at center,#1d1d22 0%,#121214 70%);padding:16px}
+.a-bottom{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--line);font-size:11px;color:var(--mut)}
+/* B */
+.b-tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
+.b-tab{padding:5px 9px;color:var(--mut);border-radius:6px 6px 0 0;font-size:11.5px;display:flex;align-items:center;gap:5px}.b-tab.on{background:#1f1f23;color:var(--fg);font-weight:600}
+.b-body{flex:1;padding:10px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.b-live{position:relative;height:190px}
+.b-cards{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.b-c{background:#1f1f23;border:1px solid var(--line);border-radius:9px;padding:7px 9px}.b-c .k{font-size:10px;color:var(--mut)}.b-c .v{font-weight:650;margin-top:2px}
+.b-acts{display:flex;gap:6px;flex-wrap:wrap}
+/* C */
+.c-grid{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;padding:12px;background:#111113}
+.c-tile{border-radius:11px;background:#1b1b1f;border:1px solid var(--line);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.c-tile.focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(219,39,119,.2)}
+.c-cap{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:11px;font-weight:600;background:rgba(0,0,0,.35);position:absolute;left:0;right:0;bottom:0;backdrop-filter:blur(6px)}
+.c-cap .s{margin-left:auto;font-weight:400;color:var(--mut);font-size:10px}
+.c-art{flex:1}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.note{font-size:11.5px;line-height:1.45;color:var(--foreground);background:var(--card,#1c1c1f);border:1px solid var(--border,#2b2b30);border-radius:10px;padding:10px 12px}
+.note b{display:block;margin-bottom:3px}
+.plus{color:#22c55e}.minus{color:#f87171}
+</style></head><body>
+
+<!-- ============ A ============ -->
+<h2>A · « Device » — la vraie fenêtre de l'app, en direct dans le panneau</h2>
+<div class="sub">Comme le panneau Device pour un simulateur : la fenêtre KiCad est capturée et affichée en direct, posée sur une scène sombre. Le curseur de l'agent et sa cible sont visibles. « Take control » te rend la souris.</div>
+<div class="win">
+  <div class="chat">
+    <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="um">Corrige le DRC de la carte du verrou et exporte les Gerber.</div>
+    <div class="tool"><span class="ki">Ki</span>run_drc · 3 errors</div>
+    <div class="tool"><span class="ki">Ki</span>move_footprint · C7 →</div>
+    <div class="am">Je décale C7, trop près de la piste USB…</div>
+    <div class="comp">Message…</div>
+  </div>
+  <div class="right">
+    <div class="a-top">
+      <span class="appchip"><span class="ki" style="width:20px;height:20px">Ki</span>KiCad 9 ▾</span>
+      <span class="live"><i></i>Live · agent driving</span>
+      <span style="margin-left:auto"></span>
+      <span class="ib">⤢</span><span class="ib">◉</span><span class="ib">⎙</span><span class="btn p">Take control</span>
+    </div>
+    <div class="a-stage">
+      <div class="kwin" style="width:100%;height:100%">
+        <div class="kbar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:6px">ultra-lock.kicad_pcb — PCB Editor</span></div>
+        <div class="ktool"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="board">
+          <div class="tr" style="left:20px;top:40px;width:62%;height:4px"></div>
+          <div class="tr" style="left:66%;top:40px;width:4px;height:120px"></div>
+          <div class="tr" style="left:30px;top:150px;width:75%;height:4px"></div>
+          <div class="tr" style="left:28%;top:62px;width:4px;height:90px"></div>
+          <div class="ic" style="left:36%;top:72px;width:70px;height:40px">U2</div>
+          <div class="ic" style="left:76%;top:64px;width:42px;height:34px">J1</div>
+          <div class="pad" style="left:62%;top:108px"></div>
+          <div class="ring" style="left:calc(62% - 9px);top:99px;width:26px;height:26px"></div>
+          <div class="cursor" style="left:calc(62% + 10px);top:120px"></div>
+          <div class="ctag" style="left:calc(62% + 20px);top:128px">✦ moving C7</div>
+          <div class="pad" style="left:20%;top:180px"></div><div class="pad" style="left:23%;top:180px"></div>
+        </div>
+      </div>
+    </div>
+    <div class="a-bottom"><span>DRC 3 → 0</span>·<span>38 MB</span>·<span>Window 1280×800</span><span style="margin-left:auto" class="btn">Open on Mac</span><span class="btn">Export Gerbers</span></div>
+  </div>
+</div>
+
+<!-- ============ B ============ -->
+<h2>B · « Hybride » — fenêtre en direct + cartes natives</h2>
+<div class="sub">En haut, la fenêtre vivante, plus petite. En dessous, ce que le plugin sait lire sans l'app (DRC, BOM, couches) en cartes Fondation, et les actions. Onglets par vue de l'app.</div>
+<div class="win">
+  <div class="chat">
+    <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="um">Corrige le DRC de la carte du verrou et exporte les Gerber.</div>
+    <div class="tool"><span class="ki">Ki</span>run_drc · 0 errors</div>
+    <div class="tool"><span class="ki">Ki</span>export_gerbers · 9 files</div>
+    <div class="am">DRC propre, Gerber dans fab/jlcpcb.zip.</div>
+    <div class="comp">Message…</div>
+  </div>
+  <div class="right">
+    <div class="b-tabs"><span class="b-tab on"><span class="ki">Ki</span>PCB</span><span class="b-tab">Schematic</span><span class="b-tab">3D</span><span class="b-tab">SPICE</span><span style="margin-left:auto;align-self:center" class="live"><i></i>Live</span></div>
+    <div class="b-body">
+      <div class="kwin b-live">
+        <div class="kbar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:6px">PCB Editor</span><span style="margin-left:auto">⤢</span></div>
+        <div class="board">
+          <div class="tr" style="left:20px;top:30px;width:62%;height:4px"></div>
+          <div class="tr" style="left:66%;top:30px;width:4px;height:100px"></div>
+          <div class="tr" style="left:30px;top:122px;width:75%;height:4px"></div>
+          <div class="ic" style="left:36%;top:52px;width:70px;height:40px">U2</div>
+          <div class="ic" style="left:76%;top:46px;width:42px;height:34px">J1</div>
+          <div class="pad" style="left:66%;top:92px"></div>
+        </div>
+      </div>
+      <div class="b-cards">
+        <div class="b-c"><div class="k">DRC</div><div class="v plus">0 errors</div></div>
+        <div class="b-c"><div class="k">ERC</div><div class="v plus">Clean</div></div>
+        <div class="b-c"><div class="k">BOM</div><div class="v">34 · $6.20</div></div>
+      </div>
+      <div class="b-c" style="font-size:11px;line-height:1.5"><div class="k" style="margin-bottom:3px">Changes this session</div><span class="plus">✓</span> C7 moved 0.4 mm · <span class="plus">✓</span> 2 power tracks 0.25 → 0.4 mm · <span style="color:#fcd34d">!</span> silkscreen U2</div>
+      <div class="b-acts"><span class="btn">Open on Mac</span><span class="btn">Simulate</span><span class="btn">Render 3D</span><span class="btn p">Export Gerbers</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ C ============ -->
+<h2>C · « Établi » — toutes les apps branchées en mosaïque</h2>
+<div class="sub">Le panneau montre ton atelier : chaque plugin est une tuile vivante (KiCad, FreeCAD, Blender, Ableton). Celle où l'agent travaille est surlignée ; un clic l'agrandit en mode A.</div>
+<div class="win">
+  <div class="chat">
+    <div class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+    <div class="um">Mets à jour le boîtier pour la nouvelle carte, puis fais un rendu.</div>
+    <div class="tool"><span class="ki">Ki</span>export_step · board.step</div>
+    <div class="tool"><span class="ki" style="background:#b91c1c">Fc</span>import + fit enclosure</div>
+    <div class="tool"><span class="ki" style="background:#ea580c">Bl</span>render · studio light</div>
+    <div class="comp">Message…</div>
+  </div>
+  <div class="right">
+    <div class="c-grid">
+      <div class="c-tile"><div class="c-art" style="background:#0c2618;position:relative"><div class="tr" style="left:14px;top:26px;width:60%;height:3px"></div><div class="tr" style="left:60%;top:26px;width:3px;height:60px"></div><div class="ic" style="left:30%;top:40px;width:46px;height:26px">U2</div></div><div class="c-cap"><span class="ki">Ki</span>KiCad<span class="s">done ✓</span></div></div>
+      <div class="c-tile focus"><div class="c-art" style="background:linear-gradient(160deg,#3b3b44,#1d1d22);position:relative"><div style="position:absolute;left:28%;top:22%;width:44%;height:42%;background:linear-gradient(135deg,#9ca3af,#4b5563);border-radius:8px;transform:skewY(-8deg)"></div><div class="ring" style="left:56%;top:30%;width:22px;height:22px"></div><div class="ctag" style="left:44%;top:68%">✦ fitting lid</div></div><div class="c-cap"><span class="ki" style="background:#b91c1c">Fc</span>FreeCAD<span class="s" style="color:#f9a8d4">agent here</span></div></div>
+      <div class="c-tile"><div class="c-art" style="background:radial-gradient(circle at 50% 45%,#f59e0b33,#111 70%);position:relative"><div style="position:absolute;left:38%;top:28%;width:24%;height:34%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#b45309)"></div></div><div class="c-cap"><span class="ki" style="background:#ea580c">Bl</span>Blender<span class="s">queued</span></div></div>
+      <div class="c-tile"><div class="c-art" style="background:#18181b;position:relative;padding:14px 10px"><div style="height:8px;width:70%;background:#22c55e;border-radius:3px;margin:6px 0"></div><div style="height:8px;width:45%;background:#3b82f6;border-radius:3px;margin:6px 0 6px 20%"></div><div style="height:8px;width:55%;background:#db2777;border-radius:3px;margin:6px 0 6px 35%"></div></div><div class="c-cap"><span class="ki" style="background:#111;border:1px solid #444">Ab</span>Ableton<span class="s">idle · 0 MB</span></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note"><b>A · Device</b><span class="plus">+</span> très proche du panneau Device, on voit vraiment l'app travailler, prise de main immédiate.<br><span class="minus">−</span> l'app doit tourner avec sa fenêtre ouverte (plus lourd), peu d'infos lisibles en un coup d'œil.</div>
+  <div class="note"><b>B · Hybride</b><span class="plus">+</span> le meilleur des deux : l'app vivante quand elle tourne, et les infos clés même quand elle dort (0 Mo).<br><span class="minus">−</span> plus chargé, chaque plugin doit fournir ses cartes.</div>
+  <div class="note"><b>C · Établi</b><span class="plus">+</span> le côté « workstation complète », parfait pour les chaînes multi-apps (PCB → boîtier → rendu).<br><span class="minus">−</span> tuiles petites ; sert surtout de vue d'ensemble, on bascule en A pour travailler.</div>
+</div>
+</body></html>

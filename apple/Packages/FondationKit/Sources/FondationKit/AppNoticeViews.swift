@@ -1,0 +1,436 @@
+import SwiftUI
+
+// The one place notices show in the Mac and iOS apps (AppNotice.swift):
+// - `NoticeSurfaceHost`: put once over the window. Shows the banner of the newest request at
+//   the top (Liquid Glass, inline buttons) and presents the inbox (a sheet on iOS, a panel
+//   under the bell on the Mac);
+// - `NoticeInboxButton`: the bell, with the number of things that wait for an answer;
+// - `NoticeInbox`: "Needs you" (requests with their buttons, open approvals) and "Recent".
+
+// MARK: - Style
+
+enum AppNoticeStyle {
+    static func tint(_ kind: AppNoticeKind, _ scheme: ColorScheme) -> Color {
+        switch kind {
+        case .deviceApproval, .pairingRequest, .botApproval: return T3.accent(scheme)
+        case .remoteDesktopConsent: return .orange
+        case .connection: return .orange
+        case .runFinished: return T3.done
+        case .runFailed: return T3.removed
+        case .info: return T3.fgMuted(scheme)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Offscreen renders (ImageRenderer captures): no glass, no scroll view, which it cannot draw.
+    @Entry var noticeStaticRender = false
+}
+
+private struct NoticeGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.noticeStaticRender) private var staticRender
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        if staticRender {
+            content.background(scheme == .dark ? Color(white: 0.2) : Color.white, in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
+        } else if #available(macOS 26.0, iOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.16), radius: 14, y: 6)
+        }
+    }
+}
+
+extension View {
+    /// Liquid Glass on macOS 26 and iOS 26, a material before.
+    func noticeGlass<S: InsettableShape>(_ shape: S) -> some View { modifier(NoticeGlass(shape: shape)) }
+}
+
+private struct AppNoticeButtonStyle: ViewModifier {
+    let role: AppNoticeAction.Role
+    @Environment(\.colorScheme) private var scheme
+
+    @Environment(\.noticeStaticRender) private var staticRender
+
+    func body(content: Content) -> some View {
+        let styled = content.buttonBorderShape(.capsule).controlSize(.regular)
+        if staticRender {
+            content.buttonStyle(StaticCapsule(role: role, accent: T3.accent(scheme), onAccent: T3.onAccent(scheme)))
+        } else if #available(macOS 26.0, iOS 26.0, *) {
+            switch role {
+            case .primary: styled.fAccentProminentButton()
+            case .secondary: styled.buttonStyle(.glass)
+            case .destructive: styled.buttonStyle(.glass).foregroundStyle(.red)
+            }
+        } else {
+            switch role {
+            case .primary: styled.fAccentProminentButton(glass: false)
+            case .secondary: styled.buttonStyle(.bordered)
+            case .destructive: styled.buttonStyle(.bordered).tint(.red)
+            }
+        }
+    }
+}
+
+/// Drawn by SwiftUI itself, for offscreen renders (system buttons do not draw there).
+private struct StaticCapsule: ButtonStyle {
+    let role: AppNoticeAction.Role
+    let accent: Color
+    var onAccent: Color = .white
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(role == .primary ? onAccent : role == .destructive ? Color.red : Color.primary)
+            .padding(.horizontal, 14).frame(height: 30)
+            .background(role == .primary ? accent : Color.primary.opacity(0.08), in: Capsule())
+    }
+}
+
+// MARK: - Card
+
+/// One notice: icon, title, the device it is about, detail, and its buttons. The banner and
+/// the inbox use the same card.
+public struct AppNoticeCard: View {
+    @Environment(\.colorScheme) private var scheme
+    let notice: AppNotice
+    var center: NoticeCenter
+    /// Banner: glass background and a close button.
+    var banner: Bool
+    var more: Int
+
+    public init(notice: AppNotice, center: NoticeCenter = .shared, banner: Bool = false, more: Int = 0) {
+        self.notice = notice
+        self.center = center
+        self.banner = banner
+        self.more = more
+    }
+
+    public var body: some View {
+        let tint = AppNoticeStyle.tint(notice.kind, scheme)
+        let busy = center.answering.contains(notice.id)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: notice.kind.systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 30, height: 30)
+                    .background(tint.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notice.title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !notice.body.isEmpty {
+                        Text(notice.body)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let error = center.answerErrors[notice.id] {
+                        Text(error).font(.system(size: 12)).foregroundStyle(.red)
+                    }
+                    if let outcome = notice.outcomeLabel {
+                        Text(outcome).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 4)
+                if banner {
+                    if more > 0 {
+                        Button { center.inboxPresented = true } label: {
+                            Text("+\(more)")
+                                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                                .padding(.horizontal, 7).frame(height: 20)
+                                .background(Color.primary.opacity(0.1), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(more) more in notifications")
+                    }
+                    Button { withAnimation(.snappy) { center.hideNoticeBanner(notice.id) } } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Later. It stays in notifications.")
+                    .accessibilityLabel("Later")
+                } else {
+                    Text(notice.resolvedAt ?? notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if notice.state == .pending, !notice.actions.isEmpty {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    if busy { ProgressView().controlSize(.small) }
+                    // Destructive first, primary last (trailing), as in system alerts.
+                    ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
+                        Button(a.title) {
+                            #if os(macOS)
+                            // A click from the computer helper or a remote desktop viewer answers nothing.
+                            guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                            #endif
+                            Task { await center.perform(a.id, on: notice.id) }
+                        }
+                        .modifier(AppNoticeButtonStyle(role: a.role))
+                        .disabled(busy)
+                    }
+                }
+            }
+        }
+        .padding(banner ? 14 : 12)
+        .modifier(CardBackground(banner: banner))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(notice.kind.label). \(notice.title)")
+    }
+
+    private struct CardBackground: ViewModifier {
+        let banner: Bool
+        func body(content: Content) -> some View {
+            if banner {
+                content.noticeGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            } else {
+                content.background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+}
+
+// MARK: - Bell
+
+/// The bell of the header. The badge counts what waits for an answer.
+public struct NoticeInboxButton: View {
+    var center: NoticeCenter
+    var size: CGFloat
+
+    public init(center: NoticeCenter = .shared, size: CGFloat = 14) {
+        self.center = center
+        self.size = size
+    }
+
+    public var body: some View {
+        let count = center.needsYouCount
+        Button { center.toggleInbox() } label: {
+            Image(systemName: count > 0 ? "bell.badge" : "bell")
+                .symbolRenderingMode(count > 0 ? .palette : .monochrome)
+                .foregroundStyle(count > 0 ? Color.red : Color.primary, Color.primary)
+                .font(.system(size: size, weight: .regular))
+                .symbolEffect(.bounce, value: count)
+                .frame(width: 28, height: 28)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(min(count, 99))")
+                            .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4).frame(minWidth: 15, minHeight: 15)
+                            .background(Color.red, in: Capsule())
+                            .offset(x: 3, y: -1)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Notifications")
+        .accessibilityLabel("Notifications")
+        .accessibilityValue(count > 0 ? "\(count) waiting" : "")
+    }
+}
+
+// MARK: - Inbox
+
+/// Pending requests with their buttons, open approvals, then recent notices.
+public struct NoticeInbox: View {
+    var center: NoticeCenter
+    var onClose: (() -> Void)?
+
+    public init(center: NoticeCenter = .shared, onClose: (() -> Void)? = nil) {
+        self.center = center
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        // Requests first, then states (connection).
+        let pending = center.pendingNotices.filter { $0.kind != .connection } + center.pendingNotices.filter { $0.kind == .connection }
+        let approvals = center.openApprovals
+        let recent = center.recentNotices
+        let history = Array(center.history.filter { !($0.category.staysOpen && !$0.resolved) }.prefix(30))
+        scroller {
+            VStack(alignment: .leading, spacing: 16) {
+                if pending.isEmpty && approvals.isEmpty {
+                    VStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle").font(.system(size: 26)).foregroundStyle(.secondary)
+                        Text("Nothing needs you").font(.system(size: 14, weight: .semibold))
+                        Text("Device requests, approvals and connection issues show up here.")
+                            .font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+                } else {
+                    section("Needs you") {
+                        ForEach(pending) { AppNoticeCard(notice: $0, center: center) }
+                        ForEach(approvals) { r in
+                            NoticeHistoryRow(record: r, center: center)
+                                .padding(.horizontal, 8)
+                                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                    }
+                }
+                if !recent.isEmpty || !history.isEmpty {
+                    section("Recent") {
+                        ForEach(recent) { AppNoticeCard(notice: $0, center: center) }
+                        VStack(spacing: 0) {
+                            ForEach(history) { NoticeHistoryRow(record: $0, center: center).padding(.horizontal, 8) }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    @Environment(\.noticeStaticRender) private var staticRender
+
+    @ViewBuilder private func scroller<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if staticRender {
+            content()
+        } else {
+            ScrollView { content() }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+}
+
+/// The inbox with its title bar: "Notifications", Mark all as read, Close.
+public struct NoticeInboxPanel: View {
+    var center: NoticeCenter
+    var onClose: () -> Void
+
+    public init(center: NoticeCenter = .shared, onClose: @escaping () -> Void) {
+        self.center = center
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Notifications").font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Menu {
+                    Button("Mark all as read") { center.markAllRead() }.disabled(center.unreadCount == 0)
+                    Button("Clear recent", role: .destructive) {
+                        center.clearRecentNotices()
+                        center.clearHistory()
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel("More")
+                Button(action: onClose) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+            NoticeInbox(center: center, onClose: onClose)
+        }
+    }
+}
+
+// MARK: - Host
+
+/// Put once over each window, on top of everything. Banner at the top, inbox on demand.
+public struct NoticeSurfaceHost: View {
+    var center: NoticeCenter
+    /// Where the Mac panel opens (under the bell).
+    var panelAlignment: Alignment
+    var panelInsets: EdgeInsets
+
+    public init(center: NoticeCenter = .shared, panelAlignment: Alignment = .topLeading,
+                panelInsets: EdgeInsets = EdgeInsets(top: 46, leading: 80, bottom: 0, trailing: 0)) {
+        self.center = center
+        self.panelAlignment = panelAlignment
+        self.panelInsets = panelInsets
+    }
+
+    public var body: some View {
+        @Bindable var center = center
+        let banners = center.appBook.banners
+        ZStack(alignment: .top) {
+            #if os(macOS)
+            if center.inboxPresented {
+                // Click outside closes the panel.
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { center.inboxPresented = false }
+                NoticeInboxPanel(center: center) { center.inboxPresented = false }
+                    .frame(width: 380)
+                    .frame(maxHeight: 540)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .noticeGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .padding(panelInsets)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment)
+                    .transition(.scale(scale: 0.96, anchor: .topLeading).combined(with: .opacity))
+            }
+            #endif
+            if let first = banners.first, !center.inboxPresented {
+                AppNoticeCard(notice: first, center: center, banner: true, more: banners.count - 1)
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .id(first.id)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.spring(duration: 0.4, bounce: 0.2), value: banners.map(\.id))
+        .animation(.snappy(duration: 0.2), value: center.inboxPresented)
+        #if os(iOS)
+        .sheet(isPresented: $center.inboxPresented) {
+            NavigationStack {
+                NoticeInbox(center: center)
+                    .navigationTitle("Notifications")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Menu {
+                                Button("Mark all as read", systemImage: "envelope.open") { center.markAllRead() }
+                                Button("Clear recent", systemImage: "trash", role: .destructive) {
+                                    center.clearRecentNotices()
+                                    center.clearHistory()
+                                }
+                            } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("More")
+                        }
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { center.inboxPresented = false } }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        #endif
+    }
+}

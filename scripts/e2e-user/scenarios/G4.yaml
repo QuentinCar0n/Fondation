@@ -1,0 +1,13 @@
+id: G4
+title: Mac au clavier seul
+persona: P6
+lane: [nightly]
+devices: [mac]
+steps:
+  - mac: { key: "cmd+n" }
+  - mac: { type: "fd.composer.field", text: "keyboard only" }
+  - mac: { key: "return" }
+  - daemon: { find_thread: { project: null } }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
+  - mac: { key: "esc" }
+  - mac: { screenshot: "G4-keyboard" }

@@ -1,0 +1,78 @@
+import FondationKit
+import SwiftUI
+
+/// Status of a thread row (design review NAV-1, CORE-2 words): "Needs you" in amber with a dot,
+/// "Working" with the spinner, "Failed" in red, "Done" in discreet green, else the age.
+/// Words, symbols and tones come from the shared `FStatus` (FondationKit); "Working" keeps the Mac spinner.
+enum SidebarThreadStatus: Equatable {
+    case needsYou, working, failed, done, age
+
+    init(_ thread: ThreadSummary, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+        if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
+            self = .needsYou
+        } else if thread.runState.isWorking {
+            self = .working
+        } else if thread.runState.kind == "failed" {
+            self = .failed
+        } else if thread.runState.kind == "completed" && nowMs - thread.updatedAtMs < 120_000 {
+            self = .done
+        } else {
+            self = .age
+        }
+    }
+
+    var word: String? {
+        switch self {
+        case .needsYou: FStatus.needsYou.label
+        case .working: FStatus.working.label
+        case .failed: FStatus.failed.label
+        case .done: FStatus.done.label
+        case .age: nil
+        }
+    }
+}
+
+/// Status at the end of a thread row (sidebar card, grouped rows, lists).
+struct ThreadStatusLabel: View {
+    @Environment(\.colorScheme) private var scheme
+    let thread: ThreadSummary
+
+    var body: some View {
+        let status = SidebarThreadStatus(thread)
+        Group {
+            switch status {
+            case .needsYou:
+                HStack(spacing: 5) {
+                    Circle().fill(FStatus.needsYouColor).frame(width: 6, height: 6)
+                    Text(FStatus.needsYou.label).fontWeight(.semibold)
+                }
+                .foregroundStyle(FStatus.needsYouColor)
+            case .working:
+                HStack(spacing: 4) {
+                    SpinningDots(color: T3.working)
+                    Text(FStatus.working.label)
+                }
+                .foregroundStyle(T3.working)
+            case .failed:
+                HStack(spacing: 4) {
+                    Image(systemName: FStatus.failed.symbol).font(.system(size: 10))
+                    Text(FStatus.failed.label).fontWeight(.medium)
+                }
+                .foregroundStyle(FStatus.failed.fTone.color)
+            case .done:
+                HStack(spacing: 4) {
+                    Image(systemName: FStatus.done.symbol).font(.system(size: 11))
+                    Text(FStatus.done.label)
+                }
+                .foregroundStyle(FStatus.done.fTone.color.opacity(0.85))
+            case .age:
+                Text(T3.relative(thread.updatedAtMs))
+                    .foregroundStyle(T3.textMuted(scheme))
+            }
+        }
+        .font(.system(size: 12))
+        .lineLimit(1)
+        .fixedSize()
+        .help(status.word.map { "\($0) · \(T3.relative(thread.updatedAtMs))" } ?? "")
+    }
+}

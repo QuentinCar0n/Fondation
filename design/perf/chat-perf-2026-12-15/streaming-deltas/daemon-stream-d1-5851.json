@@ -1,0 +1,20 @@
+{
+  "stream": {
+    "reply_chars": 8334,
+    "total_ms": 8846.09,
+    "event_frames": 171,
+    "item_frames": 167,
+    "streamed_frames": 162,
+    "streamed_frames_per_s": 19.38,
+    "gap_p50_ms": 51.92,
+    "gap_p95_ms": 56.98,
+    "bytes_per_streamed_frame_p50": 340,
+    "bytes_per_streamed_frame_max": 7273,
+    "streamed_bytes_total": 65456,
+    "append_frames": 159,
+    "append_gaps": 0,
+    "rebuilt_text_matches": true,
+    "old_client_refetch_short_p50_ms": 3.11,
+    "old_client_refetch_long_p50_ms": 4.04
+  }
+}

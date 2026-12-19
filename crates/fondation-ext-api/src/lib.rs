@@ -5,11 +5,17 @@
 //! Frontier features and bundled extensions register their hooks at assembly time, in a
 //! fixed order that the core keeps.
 
+pub mod breaker;
 pub mod hooks;
+pub mod manifest;
 pub mod slots;
 
+pub use breaker::{Breaker, Trip};
 pub use hooks::{
     CommandGuard, EventListener, GuardDecision, Hooks, Intercept, KvGuard, MessageInterceptor,
     Namespaces, SessionMcpProvider, TurnCtx, TurnDecoration, TurnDecorator,
+};
+pub use manifest::{
+    Contribution, Contributions, DaemonPart, Manifest, ManifestError, Permissions, Resources, Tier,
 };
 pub use slots::Slots;

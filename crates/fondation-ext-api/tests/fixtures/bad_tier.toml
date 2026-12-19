@@ -1,0 +1,7 @@
+id = "dev.fondation.bad"
+name = "Bad"
+version = "0.1.0"
+summary = "Unknown tier."
+publisher = "Fondation"
+min_core = ">=0.1"
+tier = "native-plugin"

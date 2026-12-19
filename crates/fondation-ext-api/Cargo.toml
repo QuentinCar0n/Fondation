@@ -12,3 +12,7 @@ fondation-protocol = { path = "../fondation-protocol" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-providers = { path = "../fondation-providers" }
 parking_lot.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml = "0.8"
+semver = { version = "1", features = ["serde"] }

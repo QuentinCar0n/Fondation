@@ -1,4 +1,6 @@
-//! Log filter of the daemon: `RUST_LOG` when set, else `fondationd=info,fondation_remote=info`.
+//! Log filter of the daemon: `RUST_LOG` when set, else info for the daemon crates: `fondationd`,
+//! `fondation_remote`, and the code that moved out of it (`fondation_runtime`, the core, and
+//! `fondation_ext_jumpspace`).
 //!
 //! `axum::rejection` is always off, whatever `RUST_LOG` says: axum logs a rejected request at
 //! TRACE with the rejection text, and that text can carry values of the request body (a serde
@@ -7,7 +9,8 @@
 use tracing_subscriber::EnvFilter;
 
 /// Filter used when `RUST_LOG` is not set or does not parse.
-pub const DEFAULT_DIRECTIVES: &str = "fondationd=info,fondation_remote=info";
+pub const DEFAULT_DIRECTIVES: &str =
+    "fondationd=info,fondation_remote=info,fondation_runtime=info,fondation_ext_jumpspace=info";
 /// Directive added to every filter.
 pub const REJECTION_OFF: &str = "axum::rejection=off";
 
@@ -54,6 +57,8 @@ mod tests {
             tracing::trace!(target: "axum::rejection", body = "echo-me-secret", "rejecting request");
             tracing::trace!(target: "fondationd", "ordinary_trace_event");
             tracing::info!(target: "fondation_remote", "ordinary_info_event");
+            tracing::info!(target: "fondation_runtime::server::local_guard", "core_info_event");
+            tracing::info!(target: "fondation_ext_jumpspace::hub", "jumpspace_info_event");
         });
         String::from_utf8(sink.0.lock().unwrap().clone()).unwrap()
     }
@@ -73,6 +78,13 @@ mod tests {
         // RUST_LOG still widens everything else.
         assert!(logged(Some("trace")).contains("ordinary_trace_event"));
         assert!(!logged(None).contains("ordinary_trace_event"));
+    }
+
+    #[test]
+    fn default_keeps_the_info_of_code_moved_out_of_remote() {
+        let out = logged(None);
+        assert!(out.contains("core_info_event"), "{out}");
+        assert!(out.contains("jumpspace_info_event"), "{out}");
     }
 
     #[test]

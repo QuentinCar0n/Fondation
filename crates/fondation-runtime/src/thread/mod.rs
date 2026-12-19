@@ -4,9 +4,13 @@
 
 pub mod branch;
 pub mod child_approvals;
+pub mod force_stop;
 pub mod item_ordinal;
 pub mod links;
 pub mod native_child_work;
+pub mod report;
+pub mod requests;
 pub mod retry;
 pub mod secret_requests;
 pub mod timeline;
+pub mod watchdog;

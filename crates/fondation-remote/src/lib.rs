@@ -1003,7 +1003,7 @@ impl FondationRuntime {
                     }),
                 };
                 let watchdog = turn_watchdog::spawn(
-                    &self,
+                    self.core(),
                     &progress,
                     &thread_id,
                     &run_id,
@@ -1289,7 +1289,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let triage = triage::triage_router(Arc::clone(&rt));
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
     auto_settle::spawn_ticker(Arc::clone(&rt));
-    let force_stop = force_stop::force_stop_router(Arc::clone(&rt));
+    let force_stop = force_stop::force_stop_router(Arc::clone(rt.core()));
     let restart_resume_routes = restart_resume::restart_resume_router(Arc::clone(&rt));
     let turn_retry_routes = turn_retry::turn_retry_router(Arc::clone(rt.core()));
     let host_pressure = host_pressure::host_pressure_router(Arc::clone(&rt));
@@ -1521,7 +1521,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         // Real-Time WebSockets (Binary rmp+zstd & UTF-8 JSON)
         .route("/ws", get(ws_binary_upgrade))
         .route("/ws-json", get(ws_json_upgrade))
-        .merge(requests::requests_router())
+        .merge(requests::requests_router().with_state(Arc::clone(rt.core())))
         .merge(host_app::host_app_router(Arc::clone(&rt)))
         .merge(extension_status::extension_status_router())
         .merge(child_approvals::child_approvals_router().with_state(Arc::clone(rt.core())))

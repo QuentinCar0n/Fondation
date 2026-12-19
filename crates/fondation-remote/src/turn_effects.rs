@@ -1,7 +1,7 @@
 //! Safety nets around the provider turn effects (chat reliability audit, parts B and C).
 //!
 //! - **Provider reports (C3).** Every command a provider event turns into is dispatched through
-//!   [`FondationRuntime::report`]: a failure is always logged, and a report that ends or opens
+//!   `CoreRuntime::report` (fondation_runtime::thread::report): a failure is always logged, and a report that ends or opens
 //!   something (turn started, completed, failed, checkpoint, request, final item) is retried with
 //!   a bounded backoff while the failure is the store's (a locked or busy database). Before, a
 //!   busy database lost the final answer or the turn end and the thread stayed "working".
@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fondation_protocol::{CommandEnvelope, CommandReceipt, OrchestrationCommand, RunState};
+use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState};
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
@@ -40,55 +40,11 @@ pub const WORKTREE_FAILED_CODE: &str = "worktree_failed";
 /// Failure code of a turn whose thread folder is unknown or was deleted (REL1).
 pub const THREAD_DIR_MISSING_CODE: &str = "thread_dir_missing";
 
-/// Delays between attempts of a retried provider report (C3): about 8 s in all, beyond the
-/// store's own 5 s busy timeout per attempt.
-pub const REPORT_RETRY_DELAYS: [Duration; 5] = [
-    Duration::from_millis(250),
-    Duration::from_millis(500),
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(4),
-];
-
 /// Longest wait of a turn for its thread's worktree (fetch, checkout, `worktreeLayout.create`).
 pub const WORKTREE_WAIT: Duration = Duration::from_secs(15 * 60);
 
 /// Longest wait for a checkpoint's git capture before a `none` checkpoint ends the run (B8).
 pub const CHECKPOINT_CAPTURE_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A dispatch failure a retry can fix: the store failed (locked database, I/O), not the
-/// orchestrator refusing the command.
-pub fn is_transient(error: &str) -> bool {
-    let e = error.to_ascii_lowercase();
-    e.starts_with("sqlite error")
-        || e.starts_with("io error")
-        || e.contains("database is locked")
-        || e.contains("database is busy")
-}
-
-/// Runs `attempt` until it succeeds, fails for good, or `delays` run out. Only transient
-/// failures ([`is_transient`]) are retried. `on_error` sees every failure with its attempt
-/// number (1-based).
-pub async fn retry_transient<T>(
-    delays: &[Duration],
-    mut attempt: impl FnMut() -> Result<T, String>,
-    mut on_error: impl FnMut(usize, &str),
-) -> Result<T, String> {
-    let mut n = 0;
-    loop {
-        n += 1;
-        match attempt() {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                on_error(n, &e);
-                match delays.get(n - 1) {
-                    Some(d) if is_transient(&e) => tokio::time::sleep(*d).await,
-                    _ => return Err(e),
-                }
-            }
-        }
-    }
-}
 
 /// `run_id` is the thread's live run and nothing will end it but its provider: starting,
 /// running, or waiting on a request of that run.
@@ -101,55 +57,7 @@ pub fn run_still_open(state: &RunState, run_id: &str) -> bool {
     }
 }
 
-/// Prefix of an idempotency key, for logs (the rest is an id).
-fn key_kind(key: &str) -> &str {
-    key.split('_').next().unwrap_or(key)
-}
-
 impl FondationRuntime {
-    /// Dispatches a command a provider event produced (C3). Every failure is logged with the
-    /// key kind, the thread and the error. With `retry`, a transient failure is retried with
-    /// [`REPORT_RETRY_DELAYS`]; the same idempotency key makes a retry after a commit that did
-    /// land harmless.
-    pub async fn report(
-        self: &Arc<Self>,
-        envelope: CommandEnvelope,
-        retry: bool,
-    ) -> Result<CommandReceipt, String> {
-        let delays: &[Duration] = if retry { &REPORT_RETRY_DELAYS } else { &[] };
-        let key = envelope.idempotency_key.clone();
-        let thread_id = report_thread(&envelope.command)
-            .unwrap_or_default()
-            .to_string();
-        let rt = Arc::clone(self);
-        retry_transient(
-            delays,
-            || rt.dispatch(envelope.clone()),
-            |attempt, e| {
-                if is_transient(e) {
-                    tracing::warn!(
-                        kind = key_kind(&key),
-                        thread_id = %thread_id,
-                        attempt,
-                        retry,
-                        error = %e,
-                        "provider_report_dispatch_failed"
-                    );
-                } else {
-                    // The orchestrator refused it (a stale run, a stopped turn): expected now
-                    // and then, never retried.
-                    tracing::info!(
-                        kind = key_kind(&key),
-                        thread_id = %thread_id,
-                        error = %e,
-                        "provider_report_refused"
-                    );
-                }
-            },
-        )
-        .await
-    }
-
     /// Ends `run_id` with [`PROVIDER_EXITED_CODE`] when it is still open (B5): the adapter
     /// returned without a terminal event, or the effect driving it panicked.
     pub async fn end_orphaned_run(self: &Arc<Self>, thread_id: &str, run_id: &str, why: &str) {
@@ -352,55 +260,6 @@ impl FondationRuntime {
 }
 
 impl FondationRuntime {
-    /// Commits projection events that do not go through the orchestrator (a card answered, a
-    /// session forgotten, imported messages) under the dispatch lock, built from the state read
-    /// inside that lock (C7, C14: handlers used to write a thread copy read before the lock, so a
-    /// running thread could be written back as idle, and ordinals chosen outside it could clash).
-    /// `build` returns the events, or none for nothing to do. A key already committed is a no-op.
-    /// Returns whether something was committed; `store_err` maps a store failure.
-    pub(crate) fn commit_projection<E>(
-        &self,
-        key: &str,
-        thread_id: &str,
-        build: impl FnOnce(
-            &fondation_orchestrator::OrchestratorState,
-        ) -> Result<Vec<fondation_protocol::DomainEvent>, E>,
-        store_err: impl FnOnce(String) -> E,
-    ) -> Result<bool, E> {
-        let _guard = self.dispatch_lock.lock();
-        if let Ok(Some(_)) = self.store.get_receipt(key) {
-            return Ok(false);
-        }
-        let state = match self.store.load_orchestrator_state() {
-            Ok(st) => st,
-            Err(e) => return Err(store_err(e.to_string())),
-        };
-        let events = build(&state)?;
-        if events.is_empty() {
-            return Ok(false);
-        }
-        let d = fondation_orchestrator::Decision {
-            events,
-            effects: vec![],
-            affected_thread_id: Some(thread_id.to_string()),
-        };
-        let committed = match self.store.commit_decision(key, &d, crate::now_ms()) {
-            Ok((_, committed)) => committed,
-            Err(e) => return Err(store_err(e.to_string())),
-        };
-        if let Some(idx) = self.locations.lock().as_mut() {
-            for (_, ev) in &committed {
-                idx.apply(ev);
-            }
-        }
-        for (seq, ev) in committed {
-            let _ = self.events_tx.send((seq, ev));
-        }
-        Ok(true)
-    }
-}
-
-impl FondationRuntime {
     /// The thread's folder (its worktree, else its project root) when it still exists on disk
     /// (REL1). `None` for an unknown thread, a thread without a folder, or a folder that was
     /// deleted or moved: callers fail closed instead of falling back to the daemon's own
@@ -469,20 +328,6 @@ impl FondationRuntime {
 /// Idempotency key of the turn that sends queued message `run_id` (drain, send now, resume).
 pub fn queued_send_key(run_id: &str) -> String {
     format!("qsend_{run_id}")
-}
-
-fn report_thread(cmd: &OrchestrationCommand) -> Option<&str> {
-    match cmd {
-        OrchestrationCommand::ProviderTurnStarted { thread_id, .. }
-        | OrchestrationCommand::ProviderTurnCompleted { thread_id, .. }
-        | OrchestrationCommand::ProviderTurnFailed { thread_id, .. }
-        | OrchestrationCommand::ProviderRequestOpened { thread_id, .. }
-        | OrchestrationCommand::ProviderSessionBound { thread_id, .. }
-        | OrchestrationCommand::ProviderUsageLimited { thread_id, .. }
-        | OrchestrationCommand::CheckpointCaptured { thread_id, .. } => Some(thread_id),
-        OrchestrationCommand::ProviderItemUpserted { item } => Some(&item.thread_id),
-        _ => None,
-    }
 }
 
 /// Idle-sleep assertion (what `caffeinate -i` holds) for the length of a turn, released when
@@ -679,6 +524,7 @@ pub fn branch_suffix(thread_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fondation_runtime::thread::report::{REPORT_RETRY_DELAYS, is_transient, retry_transient};
 
     /// The assertion is held while the guard lives, without a child process whose inherited
     /// pipes could block another thread's `Command::output`.

@@ -274,6 +274,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             ?? SettingsDestination.allCases.first { $0.members(advanced: true).contains(self) } ?? .general
     }
 
+    /// Shown now: a core page, or a page whose extension is enabled (ContributionRegistry,
+    /// CoreSettingsPages.swift). The Jumpspace page goes away while Jumpspace is off.
+    @MainActor var isAvailable: Bool {
+        ContributionRegistry.shared.showsSettingsPage(rawValue, catalog: .shared)
+    }
+
     /// Ancre de défilement du groupe dans sa page.
     var anchor: String { "spage:" + slug }
 
@@ -351,11 +357,11 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Groupes de la page dans le mode en cours.
-    var members: [SettingsPage] { members(advanced: UIMode.isAdvanced) }
+    /// Groupes de la page dans le mode en cours, sans ceux d'une extension coupée (plan task 3.5).
+    @MainActor var members: [SettingsPage] { members(advanced: UIMode.isAdvanced).filter(\.isAvailable) }
 
     /// Groupes de la page en mode avancé : ce qu'un lien profond ou la recherche peut viser.
-    var allMembers: [SettingsPage] { members(advanced: true) }
+    @MainActor var allMembers: [SettingsPage] { members(advanced: true).filter(\.isAvailable) }
 
     static let simpleGroup: [SettingsDestination] = [.account, .general, .notifications, .agents, .projects, .extensions, .about]
     static let advancedGroup: [SettingsDestination] = [.sourceControl, .browserDevices, .automations, .data]
@@ -392,10 +398,10 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         }
     }
 
-    var hasDeviceOverrides: Bool { members.contains { $0.hasDeviceOverrides } }
+    @MainActor var hasDeviceOverrides: Bool { members.contains { $0.hasDeviceOverrides } }
 
     /// Recherche : titre de la page, d'un groupe ou d'un réglage (groupes avancés compris).
-    func matches(_ q: String) -> Bool {
+    @MainActor func matches(_ q: String) -> Bool {
         title.localizedCaseInsensitiveContains(q) || allMembers.contains { p in
             p.navTitle.localizedCaseInsensitiveContains(q) || p.rawValue.localizedCaseInsensitiveContains(q)
                 || p.keywords.contains { $0.localizedCaseInsensitiveContains(q) }
@@ -403,7 +409,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     }
 
     /// Le groupe montre la barre de portée seulement si aucun groupe plus haut ne l'a déjà montrée.
-    func hidesScopeBar(_ p: SettingsPage) -> Bool {
+    @MainActor func hidesScopeBar(_ p: SettingsPage) -> Bool {
         guard let i = members.firstIndex(of: p) else { return false }
         return members[..<i].contains { $0.hasScopeBar }
     }

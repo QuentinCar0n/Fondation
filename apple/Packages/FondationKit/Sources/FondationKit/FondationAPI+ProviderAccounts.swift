@@ -42,7 +42,7 @@ public extension FondationStoreViewModel {
     }
 
     /// Reads the list again; a failure keeps the one shown.
-    func refreshProviderAccounts() async {
+    public func refreshProviderAccounts() async {
         _ = try? await listProviderAccounts()
     }
 

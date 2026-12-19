@@ -1476,7 +1476,10 @@ async function sharded() {
   // The UI score of the lane that took the references, where the next run looks for it.
   const score = laneData.find((d) => d.info.index === 0);
   if (score && fs.existsSync(path.join(score.info.out, "ui-score.json"))) fs.copyFileSync(path.join(score.info.out, "ui-score.json"), path.join(OUT, "ui-score.json"));
-  buildInfo.push(...(first.buildInfo ?? []).filter((n) => !buildInfo.includes(n)));
+  // The binaries each lane ran (a lane that waited for its lock may have checked a newer build
+  // than the parent did), not the parent's own check.
+  buildInfo.length = 0;
+  for (const d of laneData) for (const n of d.extra.buildInfo ?? []) buildInfo.push(laneData.length > 1 ? `${d.lane} : ${n}` : n);
   for (const d of laneData) buildNotes.push(...(d.extra.buildNotes ?? []).filter((n) => !buildNotes.includes(n)));
   ctx.lanes = laneData.map((d) => ({ sim: d.lane, port: d.info.port, mac: !!d.extra.mac, dir: d.dir, minutes: d.extra.minutes, count: d.results.length, exit: d.exit.code }));
   writeReport(results, extra);

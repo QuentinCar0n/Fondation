@@ -168,9 +168,13 @@ struct MobilePullRequestsTab: View {
     /// Section ouverte : Issues par défaut, puis le dernier choix fait dans le menu du titre
     /// (`reviewSectionKey`). Réglage de test FONDATION_PR_SECTION=issues|prs : force la section.
     @State private var showIssuesStored = MobilePullRequestsTab.initialShowsIssues()
-    /// [ui-mode] Issues is an advanced entry: simple mode always shows pull requests (the choice is kept).
-    @UIModeSetting private var uiMode
-    private var showIssues: Bool { uiMode == .advanced && showIssuesStored }
+    /// Settings > Navigation tabs: "PRs" or "Issues" hidden drops that list from the toggle.
+    @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = ""
+    private var sections: [String] { MobileScreensNavigationSections.enabled(hiddenTabsRaw) }
+    private var prsOn: Bool { sections.contains("PRs") }
+    private var issuesOn: Bool { sections.contains("Issues") }
+    /// Issues when chosen and on, or when pull requests are hidden.
+    private var showIssues: Bool { issuesOn && (showIssuesStored || !prsOn) }
     static let reviewSectionKey = "FondationMobile.reviewSection"
     static func initialShowsIssues() -> Bool {
         let d = UserDefaults.standard
@@ -245,24 +249,18 @@ struct MobilePullRequestsTab: View {
             .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if uiMode == .simple {
-                        Text("Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
-                            .accessibilityAddTraits(.isHeader)
+                    // One section for both lists: a visible toggle, like the Mac page
+                    // (ActivityKindToggle). The last choice is kept (`reviewSectionKey`).
+                    if prsOn && issuesOn {
+                        BotSegmentedTabs([BotSegment(id: false, title: "Pull requests"), BotSegment(id: true, title: "Issues")],
+                                         selection: showIssues) { sectionChoice.wrappedValue = $0 }
+                            .frame(width: 236)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel("Pull requests or issues")
+                            .accessibilityIdentifier("fd.activity.kind")
                     } else {
-                    Menu {
-                        Picker("Section", selection: sectionChoice) {
-                            Text("Pull requests").tag(false)
-                            Text("Issues").tag(true)
-                        }
-                    } label: {
-                        MobilePageTitle(text: showIssues ? "Issues" : "Pull requests", menu: true)
-                    }
-                    // Plain style: no system button inset, so the title starts on the same edge as Chats and Usage.
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    // [ios-screens] SharedSlotTitle.tsx:57 : « <liste>, switch list ».
-                    .accessibilityLabel(showIssues ? "Issues, switch list" : "Pull requests, switch list")
+                        Text(showIssues ? "Issues" : "Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                            .accessibilityAddTraits(.isHeader)
                     }
                 }
                 .withoutGlass()

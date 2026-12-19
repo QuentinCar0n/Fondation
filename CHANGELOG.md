@@ -28,6 +28,13 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ## [0.1.0] - 2026-12-11
 
+
+### Fixed
+
+- Stop on a permission card now always stays stopped. Under load the agent could finish the turn
+  after Stop, which brought the thread back to "Completed" and refused the next message for a
+  moment with "thread is busy".
+
 ### Added
 
 - First internal version: `fondationd` daemon and CLI, macOS and iOS apps.

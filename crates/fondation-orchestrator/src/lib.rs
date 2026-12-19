@@ -5,6 +5,7 @@ use fondation_protocol::{
     QueuedTurn, RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnItem, TurnItemKind,
 };
 
+mod account_switch;
 mod error;
 pub use error::OrchestratorError;
 
@@ -1095,6 +1096,24 @@ fn decide_inner(
             });
             Ok(d)
         }
+
+        OrchestrationCommand::ContinueWithAccount {
+            thread_id,
+            run_id,
+            provider_instance_id,
+            keep_session,
+            note,
+        } => account_switch::decide_continue_with(
+            state,
+            account_switch::ContinueWith {
+                thread_id,
+                run_id,
+                provider_instance_id,
+                keep_session,
+                note,
+            },
+            now_ms,
+        ),
 
         OrchestrationCommand::QueueTurn {
             thread_id,

@@ -114,3 +114,21 @@ fn extension_enabled_defaults_true_for_old_peers() {
     assert!(!a.enabled && a.builtin);
     assert_eq!(serde_json::to_value(&a).unwrap(), new);
 }
+
+#[test]
+fn continue_with_account_round_trips() {
+    let v = serde_json::json!({
+        "type": "continue_with_account", "thread_id": "thr_1", "run_id": "run_2",
+        "provider_instance_id": "acc_b", "keep_session": true, "note": "Continued with B",
+    });
+    let (a, b) = decode_both::<OrchestrationCommand>(v.clone());
+    assert_eq!(a, b);
+    assert_eq!(serde_json::to_value(&a).unwrap(), v);
+    assert!(matches!(
+        a,
+        OrchestrationCommand::ContinueWithAccount {
+            keep_session: true,
+            ..
+        }
+    ));
+}

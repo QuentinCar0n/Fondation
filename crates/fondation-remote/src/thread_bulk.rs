@@ -169,7 +169,7 @@ pub fn archive(
             failures.push(fail(WORKING_REFUSAL));
             continue;
         }
-        if body.archived && fondation_orchestrator::is_bot_home_thread(t) {
+        if body.archived && fondation_bots::guard::is_bot_home_thread(t) {
             failures.push(fail(BOT_HOME_REFUSAL));
             continue;
         }
@@ -198,7 +198,7 @@ pub fn unsettle_bot_home_threads(rt: &Arc<FondationRuntime>) -> usize {
     };
     let mut ids: Vec<String> = all
         .into_values()
-        .filter(|t| t.settled_at_ms.is_some() && fondation_orchestrator::is_bot_home_thread(t))
+        .filter(|t| t.settled_at_ms.is_some() && fondation_bots::guard::is_bot_home_thread(t))
         .map(|t| t.id)
         .collect();
     ids.sort();
@@ -229,7 +229,7 @@ pub fn archive_settled(
     let mut ids: Vec<String> = threads(rt)?
         .into_values()
         .filter(|t| t.settled_at_ms.is_some() && t.archived_at_ms.is_none() && !t.is_side_chat)
-        .filter(|t| !fondation_orchestrator::is_bot_home_thread(t))
+        .filter(|t| !fondation_bots::guard::is_bot_home_thread(t))
         .filter(|t| project_id.is_none_or(|p| p == t.project_id))
         .map(|t| t.id)
         .collect();

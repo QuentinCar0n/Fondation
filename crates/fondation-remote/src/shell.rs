@@ -189,7 +189,7 @@ fn move_thread(
     };
     // The bot rules (`BotHomeThreadMove`, `MoveIntoBotProject`) are a policy refusal: 409, like
     // Turn into project and the handoff. Checked on the typed error, before the dispatch.
-    fondation_orchestrator::guard_bot_home_thread(&st, &command)
+    fondation_bots::guard::guard_bot_home_thread(&st, &command)
         .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?;
     rt.dispatch(CommandEnvelope {
         idempotency_key: format!("mv_{thread_id}_{project_id}_{}", now_ms()),
@@ -226,7 +226,7 @@ async fn api_turn_into_project(
         .get(&thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".to_string()))?;
     // Checked before a project is created for its folder (`UpdateThread` refuses it as well).
-    if fondation_orchestrator::is_bot_home_thread(t) {
+    if fondation_bots::guard::is_bot_home_thread(t) {
         return Err((
             StatusCode::CONFLICT,
             fondation_orchestrator::OrchestratorError::BotHomeThreadMove.to_string(),

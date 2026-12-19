@@ -300,13 +300,18 @@ async fn api_start(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     // A bot's project is reserved for its bot, even when it carries the same name.
     let named = st.projects.values().filter(|p| p.name == body.project_name);
-    let project = fondation_orchestrator::default_project(named)
-        .or_else(|| fondation_orchestrator::default_project(st.projects.values()))
-        .ok_or((
-            StatusCode::CONFLICT,
-            "This machine has no project for the agent.".to_string(),
-        ))?
-        .clone();
+    let project =
+        fondation_orchestrator::default_project(named, &|id: &str| rt.is_reserved_project(id))
+            .or_else(|| {
+                fondation_orchestrator::default_project(st.projects.values(), &|id: &str| {
+                    rt.is_reserved_project(id)
+                })
+            })
+            .ok_or((
+                StatusCode::CONFLICT,
+                "This machine has no project for the agent.".to_string(),
+            ))?
+            .clone();
     let provider = body
         .provider_instance_id
         .clone()

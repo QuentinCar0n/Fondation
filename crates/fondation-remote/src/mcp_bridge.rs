@@ -227,8 +227,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                             .get_shell_snapshot(rt.descriptor())
                             .ok()
                             .and_then(|s| {
-                                fondation_orchestrator::default_project(&s.projects)
-                                    .map(|p| p.id.clone())
+                                fondation_orchestrator::default_project(&s.projects, &|id: &str| {
+                                    rt.is_reserved_project(id)
+                                })
+                                .map(|p| p.id.clone())
                             })
                     })
                     .ok_or_else(|| "no project registered".to_string())?;

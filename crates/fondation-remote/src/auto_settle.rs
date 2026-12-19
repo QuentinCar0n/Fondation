@@ -184,7 +184,11 @@ pub fn settle_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
         let Some(after) = after_ms(&rt.store, &thread.project_id) else {
             continue;
         };
-        if auto_settle_eligibility(thread, after, now_ms).is_err() {
+        // A bot's home thread never settles (its guard refuses it too): deleting the bot is the
+        // only path that archives it.
+        if auto_settle_eligibility(thread, after, now_ms).is_err()
+            || fondation_bots::guard::is_bot_home_thread(thread)
+        {
             continue;
         }
         // T3 `resolveAutoSettlementAt`: an unknown linked pull request holds the thread, and "Keep
@@ -340,6 +344,10 @@ pub fn settle_merged_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String>
             continue;
         }
         if current_run_id(&thread.run_state) != ev.run_id.as_deref() {
+            continue;
+        }
+        // Not retryable: a bot's home thread never settles.
+        if fondation_bots::guard::is_bot_home_thread(thread) {
             continue;
         }
         if let Err(reason) = merge_settle_eligibility(thread, now_ms) {

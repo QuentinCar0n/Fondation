@@ -163,7 +163,7 @@ fn is_bot_home(rt: &FondationRuntime, thread_id: &str) -> bool {
     rt.store.load_orchestrator_state().is_ok_and(|s| {
         s.threads
             .get(thread_id)
-            .is_some_and(fondation_orchestrator::is_bot_home_thread)
+            .is_some_and(fondation_bots::guard::is_bot_home_thread)
     })
 }
 

@@ -297,7 +297,7 @@ mod tests {
             assert_eq!(t.project_id, "prj_bot_a");
             assert_eq!(t.parent_thread_id.as_deref(), Some("home"));
             assert_eq!(t.is_side_chat, side_chat);
-            assert!(!fondation_orchestrator::is_bot_home_thread(t));
+            assert!(!fondation_bots::guard::is_bot_home_thread(t));
         }
     }
 

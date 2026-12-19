@@ -15,6 +15,7 @@ fondation-protocol = { path = "../fondation-protocol" }
 fondation-store = { path = "../fondation-store" }
 fondation-usage = { path = "../fondation-usage" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
+fondation-ext-api = { path = "../fondation-ext-api" }
 fondation-providers = { path = "../fondation-providers" }
 rusqlite.workspace = true
 serde.workspace = true

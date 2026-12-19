@@ -88,7 +88,7 @@ pub fn resume_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
             continue;
         };
         // A bot home thread: its bot's engine sends the turn on itself at the reset time.
-        if fondation_orchestrator::is_bot_home_thread(thread) {
+        if fondation_bots::guard::is_bot_home_thread(thread) {
             continue;
         }
         let thread_snoozed = thread.snoozed_until_ms.is_some_and(|until| until > now_ms);

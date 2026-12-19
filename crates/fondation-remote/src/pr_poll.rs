@@ -288,7 +288,10 @@ pub fn poll_linked_pull_requests(
     let mut candidates: Vec<&ThreadSummary> = links
         .keys()
         .filter_map(|tid| state.threads.get(tid))
-        .filter(|t| merge_settle_eligibility(t, now_ms).is_ok())
+        .filter(|t| {
+            merge_settle_eligibility(t, now_ms).is_ok()
+                && !fondation_bots::guard::is_bot_home_thread(t)
+        })
         .collect();
     candidates.sort_by(|a, b| a.id.cmp(&b.id));
 

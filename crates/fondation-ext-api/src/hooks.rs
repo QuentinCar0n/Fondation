@@ -35,6 +35,13 @@ pub enum GuardDecision {
 /// Refuses a command before the orchestrator decides it.
 pub trait CommandGuard: Send + Sync {
     fn guard(&self, state: &OrchestratorState, cmd: &OrchestrationCommand) -> GuardDecision;
+
+    /// Whether the guard also runs on commands an extension's own runtime dispatches (for
+    /// example the bots runtime creating a bot's project). `false` reserves something to that
+    /// runtime.
+    fn applies_to_internal(&self) -> bool {
+        true
+    }
 }
 
 /// Answer of a [`MessageInterceptor`].
@@ -136,7 +143,21 @@ impl Hooks {
 
     /// The first guard that denies wins, in registration order.
     pub fn guard(&self, s: &OrchestratorState, c: &OrchestrationCommand) -> GuardDecision {
+        self.guard_as(s, c, false)
+    }
+
+    /// [`Hooks::guard`] for a command from a client (`internal == false`) or from an extension's
+    /// own runtime (`internal == true`, guards that do not apply to it are skipped).
+    pub fn guard_as(
+        &self,
+        s: &OrchestratorState,
+        c: &OrchestrationCommand,
+        internal: bool,
+    ) -> GuardDecision {
         for g in &self.guards {
+            if internal && !g.applies_to_internal() {
+                continue;
+            }
             if let GuardDecision::Deny(why) = g.guard(s, c) {
                 return GuardDecision::Deny(why);
             }

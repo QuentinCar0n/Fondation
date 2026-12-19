@@ -75,6 +75,18 @@ struct MobileShellView: View {
     @State private var dictation = MobileDictation.shared
     /// Brouillon de ce composer pour la dictée globale (MobileSettingsGlobalVoice.swift).
     private var voiceKey: String { embeddedThreadId ?? store.selectedThreadId ?? "draft:\(embeddedProjectId ?? "")" }
+    /// Account of the open thread, shown when its provider has more than one account and the
+    /// thread is not on the default one (the main account or the project's default instance), or
+    /// when its account was deleted. On the default account the header stays title and project.
+    private var threadAccountLabel: String? {
+        guard let id = store.selectedThread?.providerInstanceId,
+              ProviderAccountLookup.showsBadge(instanceId: id, accounts: store.providerAccounts, providers: store.providers) else { return nil }
+        let account = ProviderAccountLookup.account(instanceId: id, in: store.providerAccounts)
+        let deleted = ProviderAccountLookup.isDeleted(instanceId: id, providers: store.providers)
+        if !deleted, account?.isMain == true || id == currentProject?.defaultProviderInstanceId { return nil }
+        return account?.label ?? ProviderAccountLookup.label(instanceId: id, providers: store.providers)
+    }
+
     private var voiceLabel: String { store.selectedThread?.title ?? "New thread" }
     @State private var showModelPicker = false
     @State private var instructionsPath: String?
@@ -318,6 +330,7 @@ struct MobileShellView: View {
                                        minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil),
                                        titleLoading: embeddedThreadId != nil,
                                        runStateKind: store.selectedThread?.runState.kind ?? "",
+                                       account: embeddedThreadId == nil ? nil : threadAccountLabel,
                                        menuTop: embeddedThreadId.map { tid in AnyView(MobileThreadMenuTop(
                                            store: store, threadId: tid, modelName: selectedModelOption?.shortLabel ?? modelLabel.name,
                                            onModel: { showModelPicker = true }, permission: $permission)) },
@@ -736,9 +749,11 @@ struct MobileShellView: View {
         let showsGitRow = currentProject != nil && store.gitStatus?.isRepo != false
         return VStack(spacing: 0) {
             Spacer(minLength: 16)
-            MobileNewChatHero()
-            // Mac status before typing (design review, cold open): "<Mac> · Connected", or the
-            // app's one connection capsule / card. Its only place on this screen.
+            // Long press on the greeting: Relaunch Mac app / Restart service, as on the connection
+            // line it replaced (a calm connection draws nothing on the home since 2026-12-19).
+            MobileNewChatHero().mobileHostActionsHook(store: store)
+            // Mac status before typing: the app's one connection capsule, only when the Mac is not
+            // connected (or just came back). Its only place on this screen.
             MobileConnectionPresenceView(store: store, context: .home)
                 .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
                 .frame(width: colWidth).padding(.top, 2)
@@ -760,29 +775,28 @@ struct MobileShellView: View {
             Spacer(minLength: 16)
             errorBanner.frame(width: colWidth).padding(.bottom, 8)
             // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
-            MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 10)
-            HStack(spacing: 6) {
-                MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
-                                         onPick: { b1PickProject($0) })
-                if multipleEnvironments { MobileScreensEnvironmentChip(store: store) }
-            }
-            .frame(width: colWidth)
-            .padding(.bottom, showsGitRow ? 2 : 10)
-            .animation(MobileMotion.snappy, value: currentProject?.id)
-            if showsGitRow {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
+            MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)
+            // One quiet context line (minimal home, 2026-12-19): project, machine when there are
+            // several, and the branch for a git project. The workspace choice (current checkout or
+            // new worktree) lives in the branch sheet; the branch chip shows which one is set.
+            // No opacity or scale on the row: its chips are muted by their own colour. A 0.94 scale
+            // read as clipped text and 0.8 opacity failed contrast (XCUITest audit, E2E G3).
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
+                                             onPick: { b1PickProject($0) })
+                    if multipleEnvironments { MobileScreensEnvironmentChip(store: store) }
+                    if showsGitRow {
                         MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) },
-                                              showProjectAndEnvironment: false)
+                                              showProjectAndEnvironment: false, compact: true)
+                            .transition(.opacity)
                     }
-                    .padding(.horizontal, 12)
                 }
-                .frame(width: width)
-                // No opacity or scale on the row: its chips are muted by their own colour. A 0.94 scale
-                // read as clipped text and 0.8 opacity failed contrast (XCUITest audit, E2E G3).
-                .padding(.bottom, 4)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .padding(.horizontal, 12)
             }
+            .frame(width: width)
+            .padding(.bottom, 4)
+            .animation(MobileMotion.snappy, value: currentProject?.id)
             Group {
                 // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires dessous.
                 fullComposer(newThread: true)
@@ -1739,7 +1753,7 @@ struct MobileShellView: View {
                 rows.append(.init(id: "thread-moved", content: wrap(MobileThreadBMovedDivider(store: store, arrival: arrival))))
             }
         }
-        rows.append(.init(id: "b2-thinking", content: wrap(MobileThreadB2ThinkingRow(page: page)))) // [threads-B2] IOS-1312
+        rows.append(.init(id: "b2-thinking", content: wrap(MobileThreadB2ThinkingRow(page: page, connected: store.isConnected)))) // [threads-B2] IOS-1312
         rows.append(.init(id: "compacting", content: wrap(TimelineCompactingFooter(thread: page.thread))))
         rows.append(.init(id: "guest-share", content: wrap(MobileGuestShareBar(store: store, threadId: threadId)))) // [guest]
         if let settled = page.thread.settledAtMs {
@@ -1933,7 +1947,7 @@ struct MobileShellView: View {
                                     timelineBlock(block, threadId: threadId)
                                 }
                             }
-                            MobileThreadB2ThinkingRow(page: page) // [threads-B2] IOS-1312
+                            MobileThreadB2ThinkingRow(page: page, connected: store.isConnected) // [threads-B2] IOS-1312
                             TimelineCompactingFooter(thread: page.thread)
                             MobileGuestShareBar(store: store, threadId: threadId) // [guest]
                             if let settled = page.thread.settledAtMs {
@@ -2178,8 +2192,9 @@ struct MobileShellView: View {
         }
         if let p = ThreadStatusLine.composerPlaceholder(store.selectedThread) { return p } // [THR-1] question
         if let botChrome { return "Message \(botChrome.name)" }
-        // Simple mode, like the Mac: no "$ skills" hint (advanced keeps the full T3 placeholder).
-        return uiMode == .advanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands"
+        // Two words, no syntax tutorial (minimal pass, 2026-12-19): @ files, $ skills and / commands
+        // still work as typed triggers.
+        return store.selectedThreadId == nil ? "Ask anything" : "Reply"
     }
 
     /// Suggestion du composer vide (T3 offeredPromptSuggestion) : texte fantôme, une espace la prend.

@@ -1,0 +1,61 @@
+id: G7
+title: Minimal iPhone screens (home, chats, thread) at rest and with the Mac offline
+persona: P6
+lane: [nightly]
+devices: [ios]
+# Design pass 2026-12-19 ("too crowded"): the home shows the greeting, one context line and the
+# composer; the chats header has two buttons (More, New chat), search is the field under the title;
+# the offline state is one slim capsule with Retry (tap opens Computers) and a running thread reads
+# "Last seen working" with no timer. Shots in light, dark and AX5, then offline.
+# The launch argument sets Color scheme to System, so the simulator's appearance applies (see G2).
+steps:
+  - simulator: { appearance: "light" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "G7-home-light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "G7-chats-light" }
+  # Search and Notifications moved into More: the menu must open and offer them.
+  - ios: { tap: "fd.chats.more" }
+  - sleep: 800
+  - ios: { screenshot: "G7-chats-more-light" }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "G7-chats-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "G7-home-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "G7-home-AX5-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "G7-chats-AX5-dark" }
+  - simulator: { content_size: "large" }
+  # Offline: a running turn, then the network between the iPhone and the daemon is cut. The
+  # capsule escalates to "offline" after 3 s here (test hook) instead of 20 s.
+  - daemon: { create_thread: { title: "G7 offline" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_CONNECTION_ESCALATE_S", "3"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - daemon: { send: "/longturn 60" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - net: { cut_ms: 50000 }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 15000 }
+  - sleep: 4000
+  - ios: { screenshot: "G7-thread-offline-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_CONNECTION_ESCALATE_S", "3"] }
+  - sleep: 6000
+  - ios: { screenshot: "G7-home-offline-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_CONNECTION_ESCALATE_S", "3"] }
+  - sleep: 6000
+  - ios: { screenshot: "G7-chats-offline-dark" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 70000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { gone: "fd.connection.banner", timeout_ms: 30000 }

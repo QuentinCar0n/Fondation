@@ -101,28 +101,20 @@ enum MobileGreeting {
     }
 }
 
-/// Hero of the home (new chat) screen, Claude style: small floating mark that breathes, a light sweep
-/// when the screen appears, and the greeting as one calm serif line. It shrinks while the keyboard is up.
+/// Hero of the home (new chat) screen: the greeting as one calm serif line that fades in. It shrinks while the keyboard is up.
 struct MobileNewChatHero: View {
     /// Shows the hero at rest, without the entrance (still renders).
     var still = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-    @State private var breathe = false
     @State private var appeared = false
     @State private var keyboardUp = false
     @State private var greeting = MobileGreeting.text()
     @State private var account = AccountStore.shared
 
     var body: some View {
-        VStack(spacing: keyboardUp ? 8 : 14) {
-            // Marque actuelle (wordmark deux tons), petite comme le logo de Claude, qui respire.
-            MobileWordmarkImage(size: 22)
-                .scaleEffect(keyboardUp ? 0.8 : (breathe ? 1.02 : 0.99))
-                .frame(height: keyboardUp ? 22 : 30)
-                // Decoration: the greeting below is the screen's text. Exposed, the breathing scale drew
-                // the name past its element, which the XCUITest audit reports as clipped text (E2E G3).
-                .accessibilityHidden(true)
+        // Greeting alone (minimal home, 2026-12-19): the wordmark and its glow made a third layer
+        // above the composer. The brand stays on the welcome, pairing and settings screens.
+        VStack(spacing: 0) {
             Text(greeting)
                 .font(.scaled(keyboardUp ? 22 : 27, weight: .regular, design: .serif))
                 .kerning(-0.4)
@@ -134,7 +126,6 @@ struct MobileNewChatHero: View {
                 .padding(.horizontal, 28)
                 .accessibilityAddTraits(.isHeader)
         }
-        .background { glow }
         // One element, the greeting: the breathing wordmark stayed in the tree now and then even
         // hidden (decorative), and the XCUITest audit read it as clipped text (E2E G3).
         .accessibilityElement(children: .ignore)
@@ -148,7 +139,6 @@ struct MobileNewChatHero: View {
             greeting = MobileGreeting.text()
             if reduceMotion { appeared = true; return }
             withAnimation(.easeOut(duration: 0.5)) { appeared = true }
-            withAnimation(MobileMotion.looping(.easeInOut(duration: 4).repeatForever(autoreverses: true))) { breathe = true }
         }
         .onChange(of: account.profile?.displayName) { _, _ in greeting = MobileGreeting.text() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -159,17 +149,6 @@ struct MobileNewChatHero: View {
         }
     }
 
-    /// Accent of the active theme (Claude coral, Codex, custom), very low and heavily blurred: a warm
-    /// light behind the name, not a shape. Hidden with the keyboard.
-    private var glow: some View {
-        Ellipse()
-            .fill(T3.accent(scheme).opacity(breathe ? 0.11 : 0.08))
-            .frame(width: 280, height: 140)
-            .blur(radius: 56)
-            .opacity(keyboardUp ? 0 : 1)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
 }
 
 /// Project chip of the new chat screen: project icon and name, or "Just chat" with a sparkle.
@@ -203,28 +182,27 @@ struct MobileNewChatProjectChip: View {
                 }
             }
         } label: {
-            HStack(spacing: 7) {
+            // Plain text chip, same voice as the branch chip beside it (minimal home, 2026-12-19):
+            // no capsule fill or stroke, so the row reads as one quiet line above the composer.
+            HStack(spacing: 5) {
                 if let p = project {
-                    ProjectIconView(projectId: p.id, name: p.name, size: 18)
+                    ProjectIconView(projectId: p.id, name: p.name, size: 16)
                 } else {
                     Image(systemName: "sparkle")
                         .font(.scaled(12, weight: .semibold))
                         .foregroundStyle(T3M.indigo)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 16, height: 16)
                 }
                 Text(project?.name ?? "Just chat")
-                    .font(.scaled(14, weight: .medium))
-                    .foregroundStyle(T3M.fg.opacity(0.9))
+                    .font(.scaled(13, weight: .medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.scaled(9, weight: .bold))
-                    .foregroundStyle(T3M.muted)
+                    .font(.scaled(9, weight: .semibold))
             }
-            .padding(.leading, 9).padding(.trailing, 12)
-            .frame(height: 34)
-            .background(T3M.fg.opacity(0.06), in: Capsule())
-            .overlay(Capsule().strokeBorder(T3M.fg.opacity(0.09), lineWidth: 0.5))
-            .contentShape(Capsule())
+            .foregroundStyle(T3M.fg.opacity(0.7))
+            .padding(.horizontal, 8)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Project: \(project?.name ?? "Just chat")")
         .accessibilityHint("Opens the project picker")

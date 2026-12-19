@@ -1284,7 +1284,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let peer_threads = peer_threads::peer_threads_router(Arc::clone(&rt));
     let peer_link_map = peer_link_map::peer_link_map_router(Arc::clone(&rt));
     let shell = shell::shell_router(Arc::clone(&rt));
-    let no_project = no_project::no_project_router(Arc::clone(&rt));
+    let no_project = no_project::no_project_router(Arc::clone(rt.core()));
     let project_clone = project_clone::project_clone_router(Arc::clone(&rt));
     let triage = triage::triage_router(Arc::clone(&rt));
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
@@ -1545,8 +1545,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(thread_remote_agents::thread_remote_agents_router())
         .merge(project_repositories::project_repositories_router())
         .merge(worktree_repositories::worktree_repositories_router())
-        .merge(worktree_setup::worktree_setup_router())
-        .merge(worktree_layout::worktree_layout_router())
+        .merge(worktree_setup::worktree_setup_router().with_state(Arc::clone(rt.core())))
+        .merge(worktree_layout::worktree_layout_router().with_state(Arc::clone(rt.core())))
         .merge(secret_providers::secret_providers_router())
         .merge(usage_limit_sources::usage_limit_sources_router())
         .merge(usage_limit_sources::text_generators_router())
@@ -1558,7 +1558,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(thread_bulk::thread_bulk_router())
         .merge(thread_merge_back::thread_merge_back_router())
         .merge(merge_conflicts::merge_conflicts_router())
-        .merge(workspace_folder::workspace_folder_router())
+        .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
         .merge(notice_presence::notice_presence_router())
         .merge(accounts::accounts_router(Arc::clone(&rt)))

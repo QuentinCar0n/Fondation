@@ -1,0 +1,65 @@
+[package]
+name = "fondation-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+fondation-auth = { path = "../fondation-auth" }
+fondation-orchestrator = { path = "../fondation-orchestrator" }
+fondation-store = { path = "../fondation-store" }
+fondation-git = { path = "../fondation-git" }
+fondation-bots = { path = "../fondation-bots" }
+fondation-automations = { path = "../fondation-automations" }
+fondation-pty = { path = "../fondation-pty" }
+fondation-providers = { path = "../fondation-providers" }
+fondation-mcp = { path = "../fondation-mcp" }
+fondation-browser = { path = "../fondation-browser" }
+fondation-update = { path = "../fondation-update" }
+# Jumpspace's pure encoder rules (bitrate split, keyframe coalescing): vendor/jumpspace-policy/JUMPSPACE_SYNC.md.
+jumpspace-policy = { path = "../../vendor/jumpspace-policy" }
+axum = { workspace = true, features = ["multipart"] }
+tempfile.workspace = true
+tower-http.workspace = true
+futures-util.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+async-trait.workspace = true
+# Native bot turns (bots_native.rs): the engine's cancel tokens.
+tokio-util.workspace = true
+base64.workspace = true
+reqwest.workspace = true
+sha2.workspace = true
+rand.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+regex = "1"
+tantivy.workspace = true
+snow = "0.10"
+ed25519-dalek.workspace = true
+# Proof of presence (presence.rs): Secure Enclave P-256 ECDSA signatures from the devices.
+p256 = { version = "0.14", features = ["ecdsa"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Fondation secrets vault (device connectors): generic passwords in the login Keychain.
+security-framework = "3"
+
+[features]
+# Honour FONDATION_FAULTS in a release build (tests only; debug builds always honour it).
+test-faults = []
+
+[dev-dependencies]
+fondation-auth = { path = "../fondation-auth" }
+tempfile.workspace = true
+tokio-tungstenite.workspace = true
+tower = { workspace = true, features = ["util"] }
+# Paused clock for the webhook merge-window tests (schedule_options.rs).
+tokio = { workspace = true, features = ["test-util"] }

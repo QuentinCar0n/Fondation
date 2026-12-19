@@ -1,0 +1,36 @@
+# Performance budgets of fondationd, checked in CI (job `perf-budgets` in .github/workflows/ci.yml):
+#   target/release/fondationd bench --threads 1000 --idle-secs 30 --budgets perf-budgets.toml
+# A measure over its budget fails the build. Raising a budget is its own commit that edits this
+# file and says why. See docs/superpowers/plans/2026-12-17-phase-0-garde-fous.md, step 4.
+#
+# Measured 2026-12-17 on an Apple Silicon Mac, release build, 3 passes (max kept):
+#   boot 64 ms, state load 9 ms, idle RSS 53.5 MiB, idle CPU 0.02 %, binary 26.7 MiB.
+# Budget = max + 20 %. Timings also get x2 for the slower, shared CI runner.
+
+[budgets]
+# Throwaway data directory to a running runtime (store open, migrations, search index).
+boot_ms = 160
+# Full rebuild of the orchestrator state from SQLite with 1000 threads, as after a restart.
+state_load_ms = 25
+# Resident memory after the workload and 30 s of quiet.
+idle_rss_mib = 64
+# CPU over the 30 s of quiet. The target is 0: anything above means a loop that never sleeps.
+idle_cpu_pct = 0.5
+# Size of the release binary (stripped, LTO).
+binary_mib = 32
+
+# Long histories (--history-threads 200 --history-items 5000, audit PERF1/PERF2). Measured
+# 2026-12-18 on an Apple Silicon Mac (thin-LTO release): state rebuild 49 ms, cached state read
+# 5 ns, page of 80 items 0.13 ms, worst page + shell read during a 5000-item write 1.8 ms (100 ms
+# before the read connections: every read waited for the writer). Budget = max + 20 %, x2 for CI;
+# the read-during-write budget stays far below the 100 ms of a read stuck behind the writer.
+history_state_load_ms = 120
+# A shared pointer copy (PERF2), not a copy of the state.
+history_state_read_ns = 1000
+history_page_ms = 1
+history_read_in_write_ms = 25
+
+[core]
+# Extension crates fondationd should not link once phase 1 is done (scripts/check-core-deps.sh).
+# Informative in phase 0. Bots, GitHub and the other frontier features are not extensions.
+extension_crates = ["fondation-automations", "jumpspace-policy"]

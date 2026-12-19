@@ -1,0 +1,501 @@
+//! Sources de projets (flux "Add project" et onboarding /welcome de T3) :
+//! nouveau dépôt, clone Git URL / GitHub, découverte des projets via l'historique des agents.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::GitError;
+
+/// Projet trouvé dans l'historique d'un agent (Claude Code, Codex) ou sur disque.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredProject {
+    pub path: String,
+    pub name: String,
+    /// "claude" | "codex"
+    pub sources: Vec<String>,
+    pub session_count: u32,
+    pub last_used_ms: i64,
+    pub is_git: bool,
+}
+
+/// Dépôt GitHub listé par `gh repo list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubRepo {
+    pub name_with_owner: String,
+    pub description: Option<String>,
+    pub url: String,
+    pub is_private: bool,
+    pub updated_at: String,
+}
+
+/// Nom de dossier sûr : pas vide, pas de séparateur, pas de `.`/`..`, pas de caractère de contrôle.
+pub fn validate_folder_name(name: &str) -> Result<&str, GitError> {
+    let n = name.trim();
+    if n.is_empty()
+        || n == "."
+        || n == ".."
+        || n.contains('/')
+        || n.contains('\\')
+        || n.chars().any(|c| c.is_control())
+        || n.len() > 200
+    {
+        return Err(GitError::Repo(format!("invalid project name: {name:?}")));
+    }
+    Ok(n)
+}
+
+fn ensure_parent_dir(parent: &Path) -> Result<(), GitError> {
+    if !parent.is_absolute() {
+        return Err(GitError::Repo(format!(
+            "parent folder must be absolute: {}",
+            parent.display()
+        )));
+    }
+    if !parent.is_dir() {
+        return Err(GitError::Repo(format!(
+            "parent folder does not exist: {}",
+            parent.display()
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_free_target(target: &Path) -> Result<(), GitError> {
+    if target.exists() {
+        let empty = target.is_dir()
+            && fs::read_dir(target)
+                .map(|mut d| d.next().is_none())
+                .unwrap_or(false);
+        if !empty {
+            return Err(GitError::Repo(format!(
+                "destination already exists: {}",
+                target.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// "New project" : crée `parent/name` puis `git init -b main`.
+pub fn init_new_project(parent: &Path, name: &str) -> Result<PathBuf, GitError> {
+    let name = validate_folder_name(name)?;
+    ensure_parent_dir(parent)?;
+    let target = parent.join(name);
+    ensure_free_target(&target)?;
+    fs::create_dir_all(&target)?;
+    let out = crate::git_command(&target)
+        .args(["init", "-q", "-b", "main"])
+        .output()?;
+    if !out.status.success() {
+        return Err(GitError::Command(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    Ok(target)
+}
+
+/// Normalise une entrée "Git URL" ou "GitHub repository" :
+/// `owner/repo` devient `https://github.com/owner/repo.git`.
+pub fn normalize_clone_url(input: &str) -> Result<String, GitError> {
+    let s = input.trim();
+    if s.is_empty() || s.starts_with('-') || s.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(GitError::Repo(format!("invalid repository url: {input:?}")));
+    }
+    let allowed = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
+    if allowed.iter().any(|p| s.starts_with(p)) || s.starts_with('/') {
+        return Ok(s.to_string());
+    }
+    let parts: Vec<&str> = s.split('/').collect();
+    if parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
+    {
+        let repo = parts[1].trim_end_matches(".git");
+        return Ok(format!("https://github.com/{}/{}.git", parts[0], repo));
+    }
+    Err(GitError::Repo(format!(
+        "unsupported repository url: {input:?}"
+    )))
+}
+
+/// Nom de dossier déduit de l'URL (`.../fondation.git` donne `fondation`).
+pub fn repo_name_from_url(url: &str) -> Option<String> {
+    let trimmed = url.trim().trim_end_matches('/');
+    let last = trimmed.rsplit(['/', ':']).next()?;
+    let name = last.trim_end_matches(".git");
+    validate_folder_name(name).ok().map(String::from)
+}
+
+/// "Git URL" / "GitHub repository" : `git clone <url> parent/<name>`.
+pub fn clone_repo(url: &str, parent: &Path, name: Option<&str>) -> Result<PathBuf, GitError> {
+    let url = normalize_clone_url(url)?;
+    ensure_parent_dir(parent)?;
+    let folder = match name.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => validate_folder_name(n)?.to_string(),
+        None => repo_name_from_url(&url)
+            .ok_or_else(|| GitError::Repo(format!("cannot derive folder name from {url}")))?,
+    };
+    let target = parent.join(&folder);
+    ensure_free_target(&target)?;
+    let out = crate::bound_network(&mut crate::git_command(Path::new(".")))
+        .args(["clone", "--quiet", "--", &url])
+        .arg(&target)
+        .output()?;
+    if !out.status.success() {
+        return Err(GitError::Command(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    Ok(target)
+}
+
+/// `gh repo list` pour la source "GitHub repository".
+pub fn list_github_repos(limit: usize) -> Result<Vec<GithubRepo>, GitError> {
+    let out = Command::new("gh")
+        .args([
+            "repo",
+            "list",
+            "--limit",
+            &limit.to_string(),
+            "--json",
+            "nameWithOwner,description,url,isPrivate,updatedAt",
+        ])
+        .output()
+        .map_err(|e| GitError::Forge(e.to_string()))?;
+    if !out.status.success() {
+        return Err(GitError::Forge(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    let arr: Vec<Value> =
+        serde_json::from_slice(&out.stdout).map_err(|e| GitError::Forge(e.to_string()))?;
+    Ok(arr
+        .into_iter()
+        .map(|v| GithubRepo {
+            name_with_owner: v["nameWithOwner"].as_str().unwrap_or_default().to_string(),
+            description: v["description"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from),
+            url: v["url"].as_str().unwrap_or_default().to_string(),
+            is_private: v["isPrivate"].as_bool().unwrap_or(false),
+            updated_at: v["updatedAt"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect())
+}
+
+/// T3 "Lookup repository" : vérifie `owner/repo` auprès de GitHub via `gh repo view` (lecture seule).
+pub fn view_github_repo(repo: &str) -> Result<GithubRepo, GitError> {
+    let repo = repo
+        .trim()
+        .trim_start_matches("https://github.com/")
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    let parts: Vec<&str> = repo.split('/').collect();
+    let valid = |p: &str| {
+        !p.is_empty()
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+            && !p.starts_with('-')
+    };
+    if parts.len() != 2 || !parts.iter().all(|p| valid(p)) {
+        return Err(GitError::Forge(
+            "Enter the repository as owner/repo.".into(),
+        ));
+    }
+    let out = Command::new("gh")
+        .args([
+            "repo",
+            "view",
+            repo,
+            "--json",
+            "nameWithOwner,description,url,isPrivate,updatedAt",
+        ])
+        .output()
+        .map_err(|e| GitError::Forge(e.to_string()))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(GitError::Forge(if err.is_empty() {
+            format!("Could not find {repo} on GitHub.")
+        } else {
+            err
+        }));
+    }
+    let v: Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| GitError::Forge(e.to_string()))?;
+    Ok(GithubRepo {
+        name_with_owner: v["nameWithOwner"].as_str().unwrap_or(repo).to_string(),
+        description: v["description"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        url: v["url"].as_str().unwrap_or_default().to_string(),
+        is_private: v["isPrivate"].as_bool().unwrap_or(false),
+        updated_at: v["updatedAt"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+fn mtime_ms(p: &Path) -> i64 {
+    fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Lit les premières lignes d'un JSONL et renvoie le premier `cwd` trouvé
+/// (`cwd` à la racine pour Claude Code, `payload.cwd` pour Codex).
+fn first_cwd_in_jsonl(path: &Path, max_lines: usize) -> Option<String> {
+    let f = fs::File::open(path).ok()?;
+    let reader = BufReader::new(f);
+    for line in reader.lines().take(max_lines) {
+        let line = line.ok()?;
+        if !line.contains("\"cwd\"") {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(&line)
+            && let Some(c) = v
+                .get("cwd")
+                .or_else(|| v.pointer("/payload/cwd"))
+                .and_then(Value::as_str)
+        {
+            return Some(c.to_string());
+        }
+    }
+    None
+}
+
+fn jsonl_files(dir: &Path) -> Vec<(PathBuf, i64)> {
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) == Some("jsonl") {
+                let m = mtime_ms(&p);
+                out.push((p, m));
+            }
+        }
+    }
+    out.sort_by_key(|e| std::cmp::Reverse(e.1));
+    out
+}
+
+fn walk_jsonl_recursive(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, i64)>) {
+    if depth == 0 {
+        return;
+    }
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk_jsonl_recursive(&p, depth - 1, out);
+            } else if p.extension().and_then(|x| x.to_str()) == Some("jsonl") {
+                let m = mtime_ms(&p);
+                out.push((p, m));
+            }
+        }
+    }
+}
+
+struct Acc {
+    sources: Vec<String>,
+    sessions: u32,
+    last: i64,
+}
+
+fn add_hit(map: &mut HashMap<String, Acc>, cwd: String, source: &str, sessions: u32, last: i64) {
+    let e = map.entry(cwd).or_insert(Acc {
+        sources: Vec::new(),
+        sessions: 0,
+        last: 0,
+    });
+    if !e.sources.iter().any(|s| s == source) {
+        e.sources.push(source.to_string());
+    }
+    e.sessions += sessions;
+    e.last = e.last.max(last);
+}
+
+/// "Find my projects" : lit l'historique Claude Code (`~/.claude/projects`) et Codex
+/// (`~/.codex/sessions`), garde les dossiers qui existent encore, les plus récents d'abord.
+/// Lecture seule ; seules les premières lignes de chaque session sont lues.
+pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
+    let mut map: HashMap<String, Acc> = HashMap::new();
+
+    // Claude Code : un dossier par cwd, des sessions .jsonl dedans.
+    if let Ok(rd) = fs::read_dir(home.join(".claude/projects")) {
+        for e in rd.flatten() {
+            let dir = e.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let files = jsonl_files(&dir);
+            if files.is_empty() {
+                continue;
+            }
+            let last = files[0].1;
+            // Le cwd est le même pour toutes les sessions du dossier : on prend la première qui le donne.
+            if let Some(cwd) = files
+                .iter()
+                .take(4)
+                .find_map(|(p, _)| first_cwd_in_jsonl(p, 40))
+            {
+                add_hit(&mut map, cwd, "claude", files.len() as u32, last);
+            }
+        }
+    }
+
+    // Codex : sessions/AAAA/MM/JJ/*.jsonl, on borne aux 400 plus récentes.
+    let mut codex = Vec::new();
+    walk_jsonl_recursive(&home.join(".codex/sessions"), 4, &mut codex);
+    codex.sort_by_key(|e| std::cmp::Reverse(e.1));
+    for (p, m) in codex.into_iter().take(400) {
+        if let Some(cwd) = first_cwd_in_jsonl(&p, 5) {
+            add_hit(&mut map, cwd, "codex", 1, m);
+        }
+    }
+
+    let home_str = home.to_string_lossy().to_string();
+    let mut out: Vec<DiscoveredProject> = map
+        .into_iter()
+        .filter(|(path, _)| path != &home_str && path != "/" && Path::new(path).is_dir())
+        .filter(|(path, _)| {
+            !path.contains("/.t3/")
+                && !path.starts_with("/private/tmp")
+                && !path.starts_with("/tmp")
+        })
+        .map(|(path, a)| {
+            let p = Path::new(&path);
+            DiscoveredProject {
+                name: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.clone()),
+                is_git: p.join(".git").exists(),
+                path,
+                sources: a.sources,
+                session_count: a.sessions,
+                last_used_ms: a.last,
+            }
+        })
+        .collect();
+    out.sort_by_key(|e| std::cmp::Reverse(e.last_used_ms));
+    out.truncate(limit);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_github_shorthand_and_rejects_junk() {
+        assert_eq!(
+            normalize_clone_url("octo/hello").unwrap(),
+            "https://github.com/octo/hello.git"
+        );
+        assert_eq!(
+            normalize_clone_url("git@github.com:o/r.git").unwrap(),
+            "git@github.com:o/r.git"
+        );
+        assert!(normalize_clone_url("--upload-pack=evil").is_err());
+        assert!(normalize_clone_url("a b").is_err());
+        assert!(normalize_clone_url("just-a-word").is_err());
+        assert_eq!(
+            repo_name_from_url("https://x.y/a/fondation.git").as_deref(),
+            Some("fondation")
+        );
+        assert_eq!(
+            repo_name_from_url("git@github.com:o/r.git").as_deref(),
+            Some("r")
+        );
+    }
+
+    #[test]
+    fn init_and_clone_local_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let created = init_new_project(tmp.path(), "demo").unwrap();
+        assert!(created.join(".git").exists());
+        assert!(init_new_project(tmp.path(), "../evil").is_err());
+        assert!(init_new_project(Path::new("relative"), "x").is_err());
+
+        // Un commit pour que le clone ait du contenu.
+        fs::write(created.join("README.md"), "hi").unwrap();
+        for args in [
+            vec!["add", "."],
+            vec![
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qm",
+                "init",
+            ],
+        ] {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&created)
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let dest = tmp.path().join("clones");
+        fs::create_dir_all(&dest).unwrap();
+        let cloned = clone_repo(created.to_str().unwrap(), &dest, Some("copy")).unwrap();
+        assert!(cloned.join("README.md").exists());
+        // Destination non vide : refus.
+        assert!(clone_repo(created.to_str().unwrap(), &dest, Some("copy")).is_err());
+    }
+
+    #[test]
+    fn discovers_projects_from_agent_history() {
+        let home = tempfile::tempdir().unwrap();
+        let proj = home.path().join("work/app");
+        fs::create_dir_all(proj.join(".git")).unwrap();
+        let cdir = home.path().join(".claude/projects/-work-app");
+        fs::create_dir_all(&cdir).unwrap();
+        fs::write(
+            cdir.join("s1.jsonl"),
+            format!("{{\"type\":\"x\"}}\n{{\"cwd\":\"{}\"}}\n", proj.display()),
+        )
+        .unwrap();
+        let xdir = home.path().join(".codex/sessions/2026/12/01");
+        fs::create_dir_all(&xdir).unwrap();
+        fs::write(
+            xdir.join("r.jsonl"),
+            format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"{}\"}}}}\n",
+                proj.display()
+            ),
+        )
+        .unwrap();
+        // Un cwd disparu est ignoré.
+        let gone = home.path().join(".claude/projects/-gone");
+        fs::create_dir_all(&gone).unwrap();
+        fs::write(gone.join("s.jsonl"), "{\"cwd\":\"/definitely/not/here\"}\n").unwrap();
+
+        let found = discover_projects(home.path(), 10);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "app");
+        assert!(found[0].is_git);
+        assert_eq!(found[0].session_count, 2);
+        assert!(found[0].sources.contains(&"claude".to_string()));
+        assert!(found[0].sources.contains(&"codex".to_string()));
+    }
+}

@@ -1,0 +1,8 @@
+id: F2
+title: Recherche plein texte
+persona: P5
+lane: [nightly]
+devices: []
+steps:
+  - daemon: { get: "/api/search?q=Release%20notes", as: found }
+  - check: { daemon: "vars.found.status == 200 && JSON.stringify(vars.found.json).includes(vars.seed.markdown)" }

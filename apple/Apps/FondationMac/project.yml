@@ -1,0 +1,76 @@
+name: FondationMac
+options:
+  bundleIdPrefix: com.ultra
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  FondationKit:
+    path: ../../Packages/FondationKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.11.0
+targets:
+  FondationMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # Liquid Glass icon (iOS 26 / macOS 26+), same name as the asset catalog fallback.
+      - path: AppIcon.icon
+    dependencies:
+      - package: FondationKit
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac
+        SWIFT_VERSION: "6.0"
+        # Slow type checks show as warnings locally before CI hits the solver limit (audit CI1).
+        OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -warn-long-expression-type-checking=300 -Xfrontend -warn-long-function-bodies=300"
+        # App icon: AppIcon.icon on 26+, Assets.xcassets/AppIcon.appiconset before; both from assets/brand/tools/generate.py.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: "Fondation"
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Fondation uses the microphone for composer dictation."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to confirm it is you before connecting to your Mac."
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Fondation transcribes your voice into the composer."
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
+        # Version: single source is the VERSION file at the repository root
+        # (scripts/release/bump-version.sh rewrites these two lines).
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "10099"
+        # Sparkle keys (SUFeedURL, daily checks); SUPublicEDKey and the commit are stamped by the
+        # post-build script from packaging/update-public-key.txt and git.
+        INFOPLIST_FILE: InfoExtra.plist
+        INFOPLIST_KEY_NSAppleEventsUsageDescription: "Fondation opens commands in Terminal when you ask it to."
+        # "Share crash reports" endpoint (Info.plist FondationDiagnosticsUploadURL, Debug and
+        # Release): POST /diagnostics on the account service, AccountStore.builtInServiceURL.
+        # See docs/release/crash-reports.md.
+        FONDATION_DIAGNOSTICS_UPLOAD_URL: "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/diagnostics"
+        # Signed Xcode builds carry the account capabilities; the release signer falls back to
+        # Fondation.entitlements when no Developer ID provisioning profile is given.
+        CODE_SIGN_ENTITLEMENTS: FondationAccount.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: M968YV4J8W
+        CODE_SIGN_IDENTITY: "Apple Development"
+        CODE_SIGNING_ALLOWED: NO
+      configs:
+        # Debug builds (agents included) are signed with the team's Apple Development identity,
+        # never ad-hoc ("Sign to Run Locally"): the account keys then live in the data protection
+        # keychain under the app identifier, and no rebuild makes macOS ask for the login
+        # keychain password. Release builds keep signing off here: scripts sign them.
+        Debug:
+          CODE_SIGNING_ALLOWED: YES
+        # Strip the symbol table from the Release executable: 89 MB -> 29 MB (61 MB of
+        # __LINKEDIT symbols). The dSYM is written before the strip, so crashes still symbolicate.
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+    postBuildScripts:
+      - name: Stamp version, update key and embedded daemon
+        script: '"$SRCROOT/../../../scripts/release/xcode-stamp-info.sh"'
+        basedOnDependencyAnalysis: false

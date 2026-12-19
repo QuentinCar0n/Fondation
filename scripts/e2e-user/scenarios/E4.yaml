@@ -1,0 +1,15 @@
+id: E4
+title: Tuer l'app iOS en plein tour, relancer
+persona: P4
+lane: [nightly]
+devices: [ios]
+steps:
+  - daemon: { create_thread: { title: "E4 kill" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - daemon: { send: "/longturn 6" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - ios: { terminate: true }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 20000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { value: "fd.thread.status", equals: "completed", timeout_ms: 8000 }
+  - ios: { count: "fd.message.user", equals: 1 }

@@ -1,0 +1,18 @@
+id: C5
+title: iPhone en arrière-plan, l'approbation arrive
+persona: P3
+lane: [nightly]
+steps:
+  - ios: { allow_notifications: true }
+  - daemon: { create_thread: { title: "C5 background ${uid}", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  # The Mac stays open in the bench. An active Mac makes the iPhone keep quiet (NoticeEngine
+  # peerActive), so hide it: the user has walked away from both screens.
+  - mac: { key: "cmd+h" }
+  - ios: { background: true }
+  - daemon: { send: "/approve background" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 5000 }
+  - ios: { notification: "C5 background ${uid}", timeout_ms: 10000 }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - ios: { tap: "fd.approval.approve" }
+  - wait: { daemon: "approval.decision == 'approve_once'", timeout_ms: 3000 }

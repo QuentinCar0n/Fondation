@@ -1,0 +1,157 @@
+import FondationKit
+import SwiftUI
+
+/// The thread's messages still on this device, as the user's own bubbles with their send state in
+/// the foot (design review IOS-2): "Sending…", "Will send when connected" (Edit, Cancel), or
+/// "Not sent · Tap to retry" in red (Retry, Edit, Delete). See MobileThreadB1Outbox.swift.
+struct MobileThreadOutboxRows: View {
+    let threadId: String
+    var store: FondationStoreViewModel?
+    let onEdit: (MobileThreadOutboxMessage) -> Void
+    private var outbox = MobileThreadOutbox.shared
+
+    init(threadId: String, store: FondationStoreViewModel? = nil, onEdit: @escaping (MobileThreadOutboxMessage) -> Void) {
+        self.threadId = threadId
+        self.store = store
+        self.onEdit = onEdit
+    }
+
+    var body: some View {
+        let list = outbox.messages(for: threadId)
+        if !list.isEmpty {
+            VStack(alignment: .trailing, spacing: 10) {
+                ForEach(list) { m in
+                    MobileOutboxBubble(message: m, queueSending: outbox.sendingId == m.id,
+                                       sendingSince: outbox.sendingSince[m.id],
+                                       onRetry: store.map { s in { Task { await outbox.retry(m.id, store: s) } } },
+                                       onEdit: { onEdit(m) },
+                                       onDelete: { withAnimation(MobileMotion.snappy) { _ = outbox.take(m.id) } })
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct MobileOutboxBubble: View {
+    let message: MobileThreadOutboxMessage
+    /// The queue is sending it right now.
+    let queueSending: Bool
+    let sendingSince: Date?
+    let onRetry: (() -> Void)?
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    /// A direct send stays invisible for its first 0.6 s, so a fast send never flickers.
+    @State private var shown: Bool
+
+    init(message: MobileThreadOutboxMessage, queueSending: Bool, sendingSince: Date?, onRetry: (() -> Void)?,
+         onEdit: @escaping () -> Void, onDelete: @escaping () -> Void) {
+        self.message = message
+        self.queueSending = queueSending
+        self.sendingSince = sendingSince
+        self.onRetry = onRetry
+        self.onEdit = onEdit
+        self.onDelete = onDelete
+        let since = sendingSince ?? Date()
+        _shown = State(initialValue: message.sendState != .sending || MessageSendState.showsSending(since: since, now: Date()))
+    }
+
+    private var state: MessageSendState { queueSending ? .sending : message.sendState }
+
+    var body: some View {
+        Group {
+            if shown {
+                if state == .failed { failedRow } else { row }
+            }
+        }
+        .task(id: message.sendState) {
+            guard message.sendState == .sending, !shown else { shown = true; return }
+            let elapsed = Date().timeIntervalSince(sendingSince ?? Date())
+            try? await Task.sleep(for: .seconds(max(0, MessageSendState.sendingLabelDelay - elapsed)))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+        }
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .accessibilityIdentifier("fd.message.outbox")
+        .accessibilityValue(state.rawValue)
+    }
+
+    // MARK: Bubble
+
+    private func bubble(dashed: Bool, opacity: Double) -> some View {
+        Text(message.text)
+            .font(.scaled(16)).foregroundStyle(T3M.fg)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(T3M.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay {
+                if dashed {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(T3M.mutedDecor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+            }
+            .opacity(opacity)
+    }
+
+    private func foot(_ text: String, color: Color = T3M.muted) -> some View {
+        Text(text)
+            .font(.scaled(11, weight: .medium)).foregroundStyle(color)
+            .contentTransition(.opacity)
+    }
+
+    /// Sending and queued.
+    private var row: some View {
+        let sending = state == .sending
+        return VStack(alignment: .trailing, spacing: 4) {
+            bubble(dashed: !sending, opacity: sending ? 0.7 : 0.76)
+            HStack(spacing: 4) {
+                if sending {
+                    ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 10, height: 10)
+                } else {
+                    Image(systemName: "clock").font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
+                }
+                foot(state.footnote)
+                if !sending {
+                    Button(action: onEdit) {
+                        Image(systemName: "pencil").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit pending message")
+                    Button(action: onDelete) {
+                        Image(systemName: "xmark.circle").font(.scaled(13)).foregroundStyle(T3M.muted).frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Cancel pending message")
+                }
+            }
+            .frame(minHeight: sending ? 18 : 30)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Failed: red mark at the bubble's right; a tap offers Retry, Edit and Delete.
+    private var failedRow: some View {
+        Menu {
+            if let onRetry {
+                Button { Haptics.play(.send); onRetry() } label: { Label("Retry", systemImage: "arrow.clockwise") }
+            }
+            Button(action: onEdit) { Label("Edit", systemImage: "pencil") }
+            Button(role: .destructive, action: onDelete) { Label("Delete", systemImage: "trash") }
+        } label: {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(alignment: .center, spacing: 8) {
+                    bubble(dashed: false, opacity: 1)
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.scaled(20)).foregroundStyle(T3M.danger)
+                        .symbolRenderingMode(.hierarchical)
+                }
+                foot(MessageSendState.failed.footnote, color: T3M.danger)
+                    .padding(.trailing, 28)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Not sent: \(message.text)")
+        .accessibilityHint("Shows Retry, Edit and Delete")
+    }
+}

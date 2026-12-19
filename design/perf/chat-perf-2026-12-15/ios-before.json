@@ -1,0 +1,158 @@
+{
+  "build" : "Release",
+  "load_all_pages_ms" : 23187.700000000001,
+  "loaded_items" : 8987,
+  "loaded_items_6_pages" : 485,
+  "memory_mb_after_scroll" : 478.5,
+  "memory_mb_long_all_pages" : 458.10000000000002,
+  "memory_mb_long_first_page" : 103.8,
+  "older_page_ms" : {
+    "count" : 5,
+    "max" : 1400.2,
+    "p50" : 300.10000000000002,
+    "p95" : 1400.2
+  },
+  "open_long" : {
+    "data_ms" : 409.60000000000002,
+    "first_paint_ms" : 843.10000000000002,
+    "max_main_busy_ms" : 595.89999999999998,
+    "settled_ms" : 926.5
+  },
+  "open_short" : {
+    "data_ms" : 363.69999999999999,
+    "first_paint_ms" : 1318,
+    "max_main_busy_ms" : 1175,
+    "settled_ms" : 1401.2
+  },
+  "platform" : "iOS Version 27.2 (Build 24B8117)",
+  "refresh_hz" : 60,
+  "scroll_6_pages" : {
+    "content_height_pt" : 142518,
+    "duration_s" : 30,
+    "fps" : 35.600000000000001,
+    "frame_ms" : {
+      "count" : 1067,
+      "max" : 544.89999999999998,
+      "p50" : 16.699999999999999,
+      "p95" : 86.400000000000006
+    },
+    "frames" : 1067,
+    "hitch_ratio_ms_per_s" : 403.19999999999999,
+    "hitches" : 251,
+    "hitches_over_16ms" : 149,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 1821,
+        "max" : 654.89999999999998,
+        "p50" : 7.5999999999999996,
+        "p95" : 45.399999999999999
+      },
+      "passes" : 1821,
+      "passes_over_4ms" : 1135,
+      "passes_over_16ms" : 136,
+      "utilization_percent" : 73.5
+    },
+    "travelled_pt" : 179852,
+    "worst_frame_ms" : 544.89999999999998
+  },
+  "scroll_all" : {
+    "content_height_pt" : 3703337,
+    "duration_s" : 40,
+    "fps" : 30.600000000000001,
+    "frame_ms" : {
+      "count" : 1223,
+      "max" : 408.80000000000001,
+      "p50" : 16.699999999999999,
+      "p95" : 84
+    },
+    "frames" : 1223,
+    "hitch_ratio_ms_per_s" : 481,
+    "hitches" : 447,
+    "hitches_over_16ms" : 294,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 2583,
+        "max" : 427,
+        "p50" : 4,
+        "p95" : 56.799999999999997
+      },
+      "passes" : 2583,
+      "passes_over_4ms" : 1284,
+      "passes_over_16ms" : 348,
+      "utilization_percent" : 73.400000000000006
+    },
+    "travelled_pt" : 239983,
+    "worst_frame_ms" : 408.80000000000001
+  },
+  "scroll_first_page" : {
+    "content_height_pt" : 45666,
+    "duration_s" : 15.199999999999999,
+    "fps" : 48.5,
+    "frame_ms" : {
+      "count" : 735,
+      "max" : 162,
+      "p50" : 16.699999999999999,
+      "p95" : 33.299999999999997
+    },
+    "frames" : 735,
+    "hitch_ratio_ms_per_s" : 191.30000000000001,
+    "hitches" : 70,
+    "hitches_over_16ms" : 33,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 1188,
+        "max" : 144.80000000000001,
+        "p50" : 5,
+        "p95" : 13.199999999999999
+      },
+      "passes" : 1188,
+      "passes_over_4ms" : 654,
+      "passes_over_16ms" : 32,
+      "utilization_percent" : 56.799999999999997
+    },
+    "travelled_pt" : 90241,
+    "worst_frame_ms" : 162
+  },
+  "stream" : {
+    "cpu_percent" : 106.7,
+    "fps" : 6.2000000000000002,
+    "frame_ms" : {
+      "count" : 42,
+      "max" : 418.80000000000001,
+      "p50" : 151.90000000000001,
+      "p95" : 330.5
+    },
+    "frames" : 42,
+    "hitch_ratio_ms_per_s" : 896.79999999999995,
+    "hitches" : 32,
+    "hitches_over_16ms" : 32,
+    "main_busy" : {
+      "busy_ms" : {
+        "count" : 136,
+        "max" : 726.70000000000005,
+        "p50" : 0.10000000000000001,
+        "p95" : 228.90000000000001
+      },
+      "passes" : 136,
+      "passes_over_4ms" : 48,
+      "passes_over_16ms" : 47,
+      "utilization_percent" : 89.5
+    },
+    "memory_mb" : 483.60000000000002,
+    "reply_complete" : true,
+    "typing_queue_delay_ms" : {
+      "count" : 267,
+      "max" : 221.40000000000001,
+      "p50" : 57.700000000000003,
+      "p95" : 136.19999999999999
+    },
+    "wall_s" : 7.4000000000000004,
+    "worst_frame_ms" : 418.80000000000001
+  },
+  "switch_first_paint_ms" : {
+    "count" : 10,
+    "max" : 3133.9000000000001,
+    "p50" : 550.20000000000005,
+    "p95" : 3133.9000000000001
+  }
+}

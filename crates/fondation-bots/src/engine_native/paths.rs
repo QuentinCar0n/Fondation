@@ -1,0 +1,260 @@
+//! Path resolution for the native engine's file and shell tools.
+//!
+//! A path given by the model is resolved the way the kernel would walk it: `~` is the home
+//! folder, a relative path starts at a base folder, and every symbolic link and `..` is resolved
+//! before the policy judges where the path lands. Containment is compared component by
+//! component on those resolved paths, never by string prefix.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
+
+/// Links followed in one resolution before giving up (the kernel's `MAXSYMLINKS` is 32).
+const MAX_LINKS: usize = 40;
+
+/// Resolves `raw` as given by the model. Refuses a NUL byte, an empty path and the `~user`
+/// form; expands `~` and `~/...` to `home`; starts a relative path at `base`; then resolves `.`,
+/// `..` and every symbolic link along the way (a dangling link resolves to its target). The
+/// part that does not exist yet is kept as written. `base` and `home` must be absolute.
+pub fn resolve(base: &Path, raw: &str, home: &Path) -> Result<PathBuf, String> {
+    if raw.contains('\0') {
+        return Err("path contains a NUL byte".into());
+    }
+    if raw.is_empty() {
+        return Err("path is empty".into());
+    }
+    let joined = if raw == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        home.join(rest)
+    } else if raw.starts_with('~') {
+        return Err("only ~ and ~/ are supported, not ~user".into());
+    } else {
+        base.join(raw)
+    };
+    if !joined.is_absolute() {
+        return Err("path is not absolute after expansion (base and home must be absolute)".into());
+    }
+    real_path(&joined)
+}
+
+/// True when `path` lies inside `root` (or is `root`), both resolved like [`resolve`] first,
+/// compared component by component: `/a/bc` is not inside `/a/b`. A relative path or root, or
+/// one that cannot be resolved, is never inside.
+pub fn is_within(path: &Path, root: &Path) -> bool {
+    match (canonical(path), canonical(root)) {
+        (Some(path), Some(root)) => path.starts_with(root),
+        _ => false,
+    }
+}
+
+/// An absolute path resolved like [`resolve`] (links and `..`), or `None` when it is relative
+/// or cannot be resolved (a link loop, a folder that cannot be read).
+pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    real_path(path).ok()
+}
+
+/// Walks an absolute path one component at a time. `out` holds only real folders (no link,
+/// no `.` or `..`), so `..` is a plain pop, and a link's target is spliced in front of the
+/// components still to walk. Missing components are kept as written; each one is still
+/// checked, so a link reached after `missing/..` is followed.
+fn real_path(path: &Path) -> Result<PathBuf, String> {
+    let mut todo: VecDeque<Part> = VecDeque::new();
+    push_front(&mut todo, path);
+    let mut out = PathBuf::from("/");
+    let mut links = 0;
+    while let Some(part) = todo.pop_front() {
+        match part {
+            Part::Root => out = PathBuf::from("/"),
+            Part::Parent => {
+                out.pop();
+            }
+            Part::Name(name) => {
+                let next = out.join(name);
+                match std::fs::symlink_metadata(&next) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        links += 1;
+                        if links > MAX_LINKS {
+                            return Err("too many levels of symbolic links".into());
+                        }
+                        let target = std::fs::read_link(&next)
+                            .map_err(|e| format!("cannot read a symbolic link: {}", e.kind()))?;
+                        push_front(&mut todo, &target);
+                    }
+                    Ok(_) => out = next,
+                    Err(e) if missing(&e) => out = next,
+                    Err(e) => return Err(format!("cannot resolve the path: {}", e.kind())),
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One step of the walk (`.` is dropped when the path is split).
+enum Part {
+    Root,
+    Parent,
+    Name(OsString),
+}
+
+/// Puts the components of `path` in front of `todo`, a root first when it is absolute.
+fn push_front(todo: &mut VecDeque<Part>, path: &Path) {
+    let parts: Vec<Part> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::RootDir => Some(Part::Root),
+            Component::ParentDir => Some(Part::Parent),
+            Component::Normal(name) => Some(Part::Name(name.to_os_string())),
+            Component::CurDir | Component::Prefix(_) => None,
+        })
+        .collect();
+    for part in parts.into_iter().rev() {
+        todo.push_front(part);
+    }
+}
+
+/// The component does not exist, or a parent is a regular file: nothing to follow.
+fn missing(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    fn canon(p: &Path) -> PathBuf {
+        fs::canonicalize(p).unwrap()
+    }
+
+    #[test]
+    fn relative_starts_at_base_and_tilde_is_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("work");
+        let home = tmp.path().join("home");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        assert_eq!(
+            resolve(&base, "notes.md", &home).unwrap(),
+            canon(&base).join("notes.md")
+        );
+        assert_eq!(
+            resolve(&base, "./a/./b.txt", &home).unwrap(),
+            canon(&base).join("a/b.txt")
+        );
+        assert_eq!(resolve(&base, "~", &home).unwrap(), canon(&home));
+        assert_eq!(
+            resolve(&base, "~/a.txt", &home).unwrap(),
+            canon(&home).join("a.txt")
+        );
+        let abs = tmp.path().join("home/x.txt");
+        assert_eq!(
+            resolve(&base, abs.to_str().unwrap(), &home).unwrap(),
+            canon(&home).join("x.txt")
+        );
+    }
+
+    #[test]
+    fn refuses_nul_empty_relative_base_and_tilde_user() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        assert!(resolve(base, "a\0b", base).is_err());
+        assert!(resolve(base, "", base).is_err());
+        assert!(resolve(Path::new("rel"), "a.txt", base).is_err());
+        assert!(resolve(base, "~root/x", base).is_err());
+        // A relative home cannot anchor `~`.
+        assert!(resolve(base, "~/x", Path::new("rel")).is_err());
+    }
+
+    #[test]
+    fn dotdot_climbs_out_of_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("a/b");
+        fs::create_dir_all(&base).unwrap();
+        assert_eq!(
+            resolve(&base, "../../c/x.txt", &base).unwrap(),
+            canon(tmp.path()).join("c/x.txt")
+        );
+        // `..` never climbs above the root.
+        assert_eq!(
+            resolve(&base, "/../../etc", &base).unwrap(),
+            canon(Path::new("/etc"))
+        );
+    }
+
+    #[test]
+    fn symlinks_are_followed_at_every_step() {
+        let tmp = tempfile::tempdir().unwrap();
+        let inside = tmp.path().join("inside");
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(inside.join("sub")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, inside.join("link")).unwrap();
+        // Through a linked directory.
+        assert_eq!(
+            resolve(&inside, "link/x.txt", &inside).unwrap(),
+            canon(&outside).join("x.txt")
+        );
+        // `..` after a link climbs from the link's target, as the kernel does.
+        assert_eq!(
+            resolve(&inside, "link/../y.txt", &inside).unwrap(),
+            canon(tmp.path()).join("y.txt")
+        );
+        // A relative link target starts at the link's own folder.
+        symlink("../outside/f.txt", inside.join("rel")).unwrap();
+        assert_eq!(
+            resolve(&inside, "rel", &inside).unwrap(),
+            canon(&outside).join("f.txt")
+        );
+        // A dangling link to a file that does not exist yet still resolves to its target.
+        symlink(outside.join("new.txt"), inside.join("dangling")).unwrap();
+        assert_eq!(
+            resolve(&inside, "dangling", &inside).unwrap(),
+            canon(&outside).join("new.txt")
+        );
+        // A missing folder, then `..`, then a link: the link is still followed.
+        assert_eq!(
+            resolve(&inside, "missing/../link/z.txt", &inside).unwrap(),
+            canon(&outside).join("z.txt")
+        );
+    }
+
+    #[test]
+    fn link_loops_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        symlink(tmp.path().join("b"), tmp.path().join("a")).unwrap();
+        symlink(tmp.path().join("a"), tmp.path().join("b")).unwrap();
+        assert!(resolve(tmp.path(), "a/x", tmp.path()).is_err());
+    }
+
+    #[test]
+    fn within_compares_components() {
+        assert!(!is_within(Path::new("/a/bc"), Path::new("/a/b")));
+        assert!(is_within(Path::new("/a/b/c"), Path::new("/a/b")));
+        assert!(is_within(Path::new("/a/b"), Path::new("/a/b")));
+        assert!(!is_within(Path::new("/a"), Path::new("/a/b")));
+        assert!(!is_within(Path::new("/a/b/../c"), Path::new("/a/b")));
+        assert!(!is_within(Path::new("a/b"), Path::new("a")));
+        assert!(!is_within(Path::new("/a/b"), Path::new("a")));
+    }
+
+    #[test]
+    fn within_resolves_links_on_both_sides() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        let other = tmp.path().join("other");
+        fs::create_dir_all(&real).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        symlink(&real, tmp.path().join("alias")).unwrap();
+        symlink(&other, real.join("escape")).unwrap();
+        assert!(is_within(&real.join("f"), &tmp.path().join("alias")));
+        assert!(is_within(&tmp.path().join("alias/f"), &real));
+        assert!(!is_within(&real.join("escape/f"), &real));
+    }
+}

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Signed with the hardened runtime (scripts/release/sign-mac-app.sh). No App Sandbox: the
+  helper reads other apps through Accessibility, posts CGEvents and runs a session event tap,
+  none of which a sandboxed app may do. Those rights come from the user's TCC grants
+  (Accessibility, Screen Recording, Input Monitoring), not from entitlements. The iMessage
+  channel (P3) sends replies through Messages with osascript: the hardened runtime needs
+  com.apple.security.automation.apple-events, and Info.plist carries
+  NSAppleEventsUsageDescription for the Automation prompt. Reading chat.db needs Full Disk
+  Access, a TCC grant with no entitlement. Apple Mail's index and message files are read the
+  same way (Full Disk Access). Calendars and reminders go through EventKit: the hardened
+  runtime needs com.apple.security.personal-information.calendars, and Info.plist carries the
+  Calendars and Reminders usage descriptions for their prompts. The bots' macOS VMs (P4) run in
+  this process through Virtualization.framework, which needs com.apple.security.virtualization
+  (unrestricted, no provisioning profile); without it starting a VM fails.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.virtualization</key>
+	<true/>
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+</dict>
+</plist>

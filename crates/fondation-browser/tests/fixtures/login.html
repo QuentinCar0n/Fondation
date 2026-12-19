@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fondation test login</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ body{font:16px -apple-system,system-ui,sans-serif;background:#f4f4f6;margin:0;display:flex;justify-content:center;padding:40px 12px}
+ form{background:#fff;border-radius:12px;padding:24px;width:320px;box-shadow:0 2px 12px #0002}
+ h1{font-size:20px;margin:0 0 16px} label{display:block;margin:12px 0 4px;font-size:13px;color:#555}
+ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:15px}
+ .g-recaptcha{margin:16px 0;border:1px solid #d3d3d3;border-radius:4px;background:#f9f9f9;padding:14px;display:flex;align-items:center;gap:12px;cursor:pointer}
+ .g-recaptcha .box{width:24px;height:24px;border:2px solid #c1c1c1;border-radius:2px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;color:#0a0}
+ .g-recaptcha small{margin-left:auto;color:#888;font-size:10px}
+ button{width:100%;padding:12px;border:0;border-radius:8px;background:#1a73e8;color:#fff;font-size:15px;margin-top:8px}
+ #result{margin-top:14px;font-weight:600}
+</style></head>
+<body>
+<form id="f" onsubmit="return go(event)">
+  <h1>Sign in to Local Test</h1>
+  <label for="user">Email</label><input id="user" name="user" type="text" autocomplete="username">
+  <label for="pass">Password</label><input id="pass" name="pass" type="password" autocomplete="current-password">
+  <!-- Fake captcha, rendered locally: same markup class as a real widget, no third-party service. -->
+  <div class="g-recaptcha" data-sitekey="local-test-only" id="captcha" onclick="solve()">
+    <div class="box" id="box"></div><span>I'm not a robot</span><small>local test</small>
+  </div>
+  <button type="submit" id="submit">Sign in</button>
+  <div id="result"></div>
+</form>
+<script>
+ let solved = false;
+ function solve(){ solved = true; document.getElementById('box').textContent = '✓'; }
+ function go(e){ e.preventDefault();
+   const r = document.getElementById('result');
+   if(!solved){ r.textContent = 'Please solve the captcha.'; r.style.color='#c00'; return false; }
+   if(!document.getElementById('pass').value){ r.textContent = 'Password required.'; r.style.color='#c00'; return false; }
+   document.body.innerHTML = '<form><h1>Welcome, ' + (document.getElementById('user').value || 'user').replace(/[<>&]/g,'') + '</h1><p id="ok">Signed in.</p></form>';
+   document.title = 'Signed in';
+   return false; }
+</script>
+</body></html>

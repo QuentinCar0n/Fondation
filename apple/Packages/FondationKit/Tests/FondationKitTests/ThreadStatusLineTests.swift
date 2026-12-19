@@ -1,0 +1,124 @@
+import Foundation
+import Testing
+@testable import FondationKit
+
+/// The live status line above the composer ([THR-1], [IOS-4]): state, step, placeholder.
+struct ThreadStatusLineTests {
+    static func thread(run: [String: Any], pending: Int = 0, requestKind: String? = nil) -> ThreadSummary {
+        var json: [String: Any] = [
+            "id": "t1", "project_id": "p1", "title": "Fix tests", "provider_instance_id": "claude",
+            "runtime_mode": "auto", "interaction_mode": "default", "run_state": run,
+            "updated_at_ms": 1, "last_seq": 0, "pending_approvals": pending, "diff_added": 0, "diff_removed": 0,
+        ]
+        if let requestKind { json["pending_request_kind"] = requestKind }
+        return try! JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    static func item(_ id: String, run: String = "r1", ordinal: UInt64, _ kind: [String: Any]) -> TurnItem {
+        let json: [String: Any] = [
+            "id": id, "thread_id": "t1", "run_id": run, "ordinal": ordinal,
+            "created_at_ms": 1, "updated_at_ms": 1, "kind": kind,
+        ]
+        return try! JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    @Test func idleThreadHasNoLine() {
+        #expect(ThreadStatusLine.of(thread: Self.thread(run: ["kind": "idle"]), items: []) == nil)
+        #expect(ThreadStatusLine.of(thread: nil, items: []) == nil)
+    }
+
+    @Test func workingShowsTimerStartAndCurrentStep() {
+        let t = Self.thread(run: ["kind": "running", "run_id": "r1", "started_at_ms": 1_000_000])
+        let items = [
+            Self.item("a", ordinal: 1, ["type": "command_execution", "command_id": "c1", "command": "swift test\n--filter X"]),
+        ]
+        let line = ThreadStatusLine.of(thread: t, items: items)
+        #expect(line?.kind == .working)
+        #expect(line?.title == "Working")
+        #expect(line?.detail == "Running swift test")
+        #expect(line?.startedAt == Date(timeIntervalSince1970: 1000))
+        #expect(line?.status == .working)
+    }
+
+    @Test func stepIgnoresOlderRunsAndPrefersActiveTodo() {
+        let older = Self.item("o", run: "r0", ordinal: 1, ["type": "file_change", "path": "/a/b/Old.swift", "status": "done"])
+        #expect(ThreadStatusLine.currentStep([older], runId: "r1") == nil)
+        let items = [
+            Self.item("t", ordinal: 2, ["type": "todo_list", "items": [
+                ["title": "Read code", "status": "completed"], ["title": "Run tests", "status": "in_progress"],
+            ]]),
+            Self.item("f", ordinal: 3, ["type": "file_change", "path": "/a/b/New.swift", "status": "done"]),
+        ]
+        #expect(ThreadStatusLine.currentStep(items, runId: "r1") == "Run tests")
+        #expect(ThreadStatusLine.currentStep([items[1]], runId: "r1") == "Editing New.swift")
+    }
+
+    @Test func openApprovalNeedsYouWithTarget() {
+        let t = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "approval")
+        let card = Self.item("c", ordinal: 4, ["type": "approval_request", "request_id": "req1",
+                                               "title": "Run a command", "command": "git push origin main"])
+        let line = ThreadStatusLine.of(thread: t, items: [card])
+        #expect(line?.kind == .needsApproval)
+        #expect(line?.title == "Needs your OK")
+        #expect(line?.detail == "git push origin main")
+        #expect(line?.status == .needsYou)
+        #expect(ThreadStatusLine.openApproval([card])?.kind.requestId == "req1")
+        // Without the page (another thread), the summary still says it waits.
+        #expect(ThreadStatusLine.of(thread: t, items: [])?.kind == .needsApproval)
+    }
+
+    @Test func stripStaysQuietWhileTheCardIsOnThePage() {
+        let t = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "approval")
+        let card = Self.item("c", ordinal: 4, ["type": "approval_request", "request_id": "req1",
+                                               "title": "Run a command", "command": "git push origin main"])
+        // One signal per state: the card says it, the strip does not repeat it.
+        #expect(ThreadStatusLine.strip(thread: t, items: [card]) == nil)
+        // No card on the page: the strip is the only signal, it shows.
+        #expect(ThreadStatusLine.strip(thread: t, items: [])?.kind == .needsApproval)
+        // Other states are untouched.
+        let w = Self.thread(run: ["kind": "running"])
+        let now = Date(timeIntervalSince1970: 1_000)
+        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now) == ThreadStatusLine.of(thread: w, items: [], now: now))
+        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now)?.kind == .working)
+    }
+
+    @Test func questionAndPlaceholders() {
+        let q = Self.thread(run: ["kind": "awaiting_input"], requestKind: "user_input")
+        #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")
+        #expect(ThreadStatusLine.composerPlaceholder(q) == "Type your answer")
+        let a = Self.thread(run: ["kind": "awaiting_input"], pending: 1)
+        #expect(ThreadStatusLine.composerPlaceholder(a) == "Answer above, or type to redirect")
+        #expect(ThreadStatusLine.composerPlaceholder(Self.thread(run: ["kind": "running"])) == nil)
+    }
+
+    @Test func questionCountedAsPendingIsStillAQuestion() {
+        // The daemon counts an open question in pending_approvals, with the kind "user_input".
+        let q = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.of(thread: q, items: [])?.kind == .needsAnswer)
+        #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")
+        #expect(ThreadStatusLine.composerPlaceholder(q) == "Type your answer")
+        // Its card on the page already asks it: the strip stays quiet.
+        let card = Self.item("q", ordinal: 3, ["type": "user_input_request", "request_id": "req2",
+                                               "title": "Which transport?"])
+        #expect(ThreadStatusLine.of(thread: q, items: [card])?.kind == .needsAnswer)
+        #expect(ThreadStatusLine.strip(thread: q, items: [card]) == nil)
+        // Without the card on the page, the strip is the only signal.
+        #expect(ThreadStatusLine.strip(thread: q, items: [])?.kind == .needsAnswer)
+    }
+
+    @Test func failedAndReadOnly() {
+        let f = Self.thread(run: ["kind": "failed", "message": "boom"])
+        let line = ThreadStatusLine.of(thread: f, items: [])
+        #expect(line?.kind == .failed)
+        #expect(line?.title == "Failed")
+        #expect(line?.detail?.isEmpty == false)
+        let ro = ThreadStatusLine.of(thread: f, items: [], readOnly: true)
+        #expect(ro?.title == "View only on this connection")
+        #expect(ro?.status == nil)
+    }
+
+    @Test func announcementHasNoTimer() {
+        let line = ThreadStatusLine(kind: .working, title: "Working", detail: "Running tests", startedAt: .now)
+        #expect(line.announcement == "Working, Running tests")
+    }
+}

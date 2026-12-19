@@ -1,0 +1,21 @@
+id: B5
+title: File d'attente, Stop, reprise
+persona: P5
+lane: [quick, nightly]
+steps:
+  - daemon: { create_thread: { title: "B5 queue" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { type: "fd.composer.field", text: "please run /longturn 30" }
+  - mac: { key: "return" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - mac: { type: "fd.composer.field", text: "queued follow-up" }
+  - mac: { key: "return" }
+  - wait: { daemon: "thread.queued_turns >= 1 || (shell.active_threads.find(t => t.id == vars.thread) || {}).queued_turns >= 1", timeout_ms: 3000 }
+  - mac: { press: "fd.composer.stop" }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 5000 }
+  - daemon: { get: "/api/threads/${thread}/queue", as: queue }
+  - check: { daemon: "JSON.stringify(vars.queue.json).includes('\"is_held\":true')" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "queued follow-up", timeout_ms: 5000 }
+  - mac: { press: "Resume", optional: true }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='queued follow-up') == 1 && run.state == 'completed'", timeout_ms: 10000 }

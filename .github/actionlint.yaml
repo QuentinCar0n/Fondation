@@ -1,0 +1,4 @@
+# Labels of self-hosted runners used by the workflows (actionlint rejects unknown labels).
+self-hosted-runner:
+  labels:
+    - fondation-e2e

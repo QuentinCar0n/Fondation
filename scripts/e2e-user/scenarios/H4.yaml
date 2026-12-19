@@ -1,0 +1,10 @@
+id: H4
+title: Mémoire au repos
+persona: P5
+lane: [nightly]
+devices: [mac]
+steps:
+  - memory: "before"
+  - sleep: 1800000
+  - memory: "after"
+  - check: { daemon: "vars.memGrowth.daemon <= 10 && vars.memGrowth.mac <= 10" }

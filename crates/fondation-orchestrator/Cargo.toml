@@ -1,0 +1,11 @@
+[package]
+name = "fondation-orchestrator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fondation-protocol = { path = "../fondation-protocol" }
+thiserror.workspace = true
+uuid.workspace = true

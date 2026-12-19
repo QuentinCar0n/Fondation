@@ -1,0 +1,13 @@
+id: H1
+title: Ouverture d'un fil de 120 éléments
+persona: P2
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "H1 long" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 40 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.message.assistant", sla_ms: 1000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 10000 }

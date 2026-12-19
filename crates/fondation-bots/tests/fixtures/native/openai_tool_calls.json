@@ -1,0 +1,36 @@
+{
+  "id": "chatcmpl-test-01",
+  "object": "chat.completion",
+  "created": 1797300000,
+  "model": "gpt-6.2-sol",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Let me look at the screen first.",
+        "refusal": null,
+        "tool_calls": [
+          {
+            "id": "call_test_01",
+            "type": "function",
+            "function": { "name": "screenshot", "arguments": "{}" }
+          },
+          {
+            "id": "call_test_02",
+            "type": "function",
+            "function": { "name": "shell", "arguments": "{\"command\":\"ls work\"}" }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 300,
+    "total_tokens": 1500,
+    "prompt_tokens_details": { "cached_tokens": 200 },
+    "completion_tokens_details": { "reasoning_tokens": 120 }
+  }
+}

@@ -1,0 +1,350 @@
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// One Markdown image in a message: a box with the image's real proportions from the first
+/// frame (size read from the host before any pixel), a soft shimmer while it loads, a fade-in,
+/// a small ring for big files, and a compact tile with Retry when it cannot load. It never
+/// stays on an endless "Loading image".
+struct MarkdownImageTile: View {
+    let source: MarkdownMediaSource
+    let host: MarkdownMediaHost?
+    let label: String
+    let onLoaded: (MarkdownDecodedImage) -> Void
+    let onTap: () -> Void
+
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var meta: MarkdownMediaMeta?
+    @State private var image: MarkdownDecodedImage?
+    @State private var failure: MarkdownMediaError?
+    @State private var attempt = 0
+    @State private var opening = false
+
+    static let maxWidth: CGFloat = 420
+    static let maxHeight: CGFloat = 520
+    /// Pixels asked of the host: enough for `maxWidth` on this screen, one bucket for every image.
+    static var requestWidth: Int {
+        #if os(iOS)
+        MarkdownImageLoader.bucket(Int(maxWidth * 3))
+        #else
+        MarkdownImageLoader.bucket(Int(maxWidth * 2))
+        #endif
+    }
+
+    init(source: MarkdownMediaSource, host: MarkdownMediaHost?, label: String,
+         onLoaded: @escaping (MarkdownDecodedImage) -> Void, onTap: @escaping () -> Void) {
+        self.source = source
+        self.host = host
+        self.label = label
+        self.onLoaded = onLoaded
+        self.onTap = onTap
+        // A row rebuilt while scrolling shows its image at once, without a placeholder frame.
+        _image = State(initialValue: MarkdownImageLoader.shared.cached(source, host: host, width: Self.requestWidth))
+    }
+
+    private var key: String { MarkdownImageLoader.imageKey(source, host: host, width: Self.requestWidth) }
+
+    /// Width over height: the host's answer, else the decoded image, else 4:3.
+    private var ratio: CGFloat {
+        if let r = meta?.aspectRatio { return r }
+        if let image, image.pixelSize.height > 0 { return image.pixelSize.width / image.pixelSize.height }
+        return 4 / 3
+    }
+
+    /// Points wide: the image's own size, never past `maxWidth` (a small icon stays small).
+    private var width: CGFloat {
+        let px = CGFloat(meta?.width ?? image.map { Int($0.pixelSize.width) } ?? 0)
+        let natural = px > 0 ? px / max(displayScale, 1) : Self.maxWidth
+        return min(Self.maxWidth, max(natural, 48), Self.maxHeight * ratio)
+    }
+
+    var body: some View {
+        Group {
+            if let failure {
+                errorTile(failure)
+            } else {
+                frame
+            }
+        }
+        .task(id: "\(key)#\(attempt)") { await load() }
+    }
+
+    private var frame: some View {
+        ZStack {
+            if let image {
+                Image(decorative: image.cgImage, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .transition(.opacity)
+            } else {
+                MarkdownImageShimmer()
+                    .transition(.opacity)
+                if let f = MarkdownMediaProgress.shared.fraction[key], (meta?.bytes ?? 0) > 1_500_000 {
+                    MarkdownImageProgressRing(fraction: f)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aspectRatio(ratio, contentMode: .fit)
+        // Never wider than the image itself, `maxWidth`, or the column (a phone is narrower).
+        .frame(maxWidth: width, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture { if image != nil { onTap() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(image != nil ? [.isImage, .isButton] : [.isImage])
+        .accessibilityLabel(image != nil ? label : "\(label), loading")
+    }
+
+    private func errorTile(_ e: MarkdownMediaError) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "photo")
+                .font(.system(size: 17))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.fileName).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Text(e.message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 6)
+            Button("Retry") { retry() }
+                .font(.system(size: 12, weight: .medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            if case .host(let path) = source, let host, e.reason != "outside-workspace" {
+                Button(opening ? "Opening…" : "Open on Mac") {
+                    opening = true
+                    Task {
+                        _ = await MarkdownImageLoader.openOnHost(path, host: host)
+                        opening = false
+                    }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(opening)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: Self.maxWidth, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.08)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(label), image unavailable. \(e.message)")
+    }
+
+    private func retry() {
+        Task { await MarkdownImageLoader.shared.forget(source, host: host) }
+        failure = nil
+        attempt += 1
+    }
+
+    private func load() async {
+        if let image {
+            onLoaded(image)
+            if meta == nil, !source.isHost { meta = try? await MarkdownImageLoader.shared.meta(source, host: host) }
+            return
+        }
+        do {
+            let m = try await MarkdownImageLoader.shared.meta(source, host: host)
+            if let m { meta = m }
+            let img = try await MarkdownImageLoader.shared.image(source, host: host, width: Self.requestWidth, meta: m)
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { image = img }
+            onLoaded(img)
+        } catch is CancellationError {
+            // Scrolled away: the next appearance starts again (from the disk cache).
+        } catch {
+            if Task.isCancelled { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { failure = MarkdownMediaError.from(error) }
+        }
+    }
+}
+
+/// Soft moving highlight over a neutral box; a still box with Reduce Motion.
+struct MarkdownImageShimmer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = 0
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.12))
+            .overlay {
+                if !reduceMotion {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, Color.primary.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.55)
+                            .offset(x: -g.size.width * 0.55 + phase * g.size.width * 1.55)
+                    }
+                    .clipped()
+                    .onAppear {
+                        withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
+                    }
+                }
+            }
+            .overlay {
+                Image(systemName: "photo")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundStyle(Color.secondary.opacity(0.45))
+            }
+    }
+}
+
+/// Download progress of a big image.
+struct MarkdownImageProgressRing: View {
+    let fraction: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.15), lineWidth: 2.5)
+            Circle().trim(from: 0, to: max(0.03, fraction))
+                .stroke(Color.primary.opacity(0.6), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.15), value: fraction)
+        }
+        .frame(width: 22, height: 22)
+        .padding(8)
+        .background(.ultraThinMaterial, in: Circle())
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .padding(8)
+        .accessibilityLabel("Downloading image")
+        .accessibilityValue("\(Int(fraction * 100)) percent")
+    }
+}
+
+#if os(iOS)
+/// Full-screen viewer of a message's images: swipe between them, pinch or double tap to zoom,
+/// drag to pan, Save and Share from the menu.
+struct MarkdownImageViewer: View {
+    let entries: [(alt: String, source: MarkdownMediaSource)]
+    @State var index: Int
+    let host: MarkdownMediaHost?
+    let onClose: () -> Void
+
+    @State private var loaded: [Int: MarkdownDecodedImage] = [:]
+
+    var body: some View {
+        NavigationStack {
+            TabView(selection: $index) {
+                ForEach(entries.indices, id: \.self) { i in
+                    MarkdownZoomablePage(source: entries[i].source, host: host) { loaded[i] = $0 }
+                        .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: entries.count > 1 ? .automatic : .never))
+            .background(Color.black.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { onClose() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu { actions } label: { Image(systemName: "ellipsis") }
+                        .accessibilityLabel("Media actions")
+                }
+            }
+        }
+    }
+
+    private var title: String {
+        guard entries.indices.contains(index) else { return "Image" }
+        let alt = entries[index].alt
+        let base = alt.isEmpty ? entries[index].source.fileName : alt
+        return entries.count > 1 ? "\(base)  \(index + 1)/\(entries.count)" : base
+    }
+
+    @ViewBuilder private var actions: some View {
+        if entries.indices.contains(index) {
+            let entry = entries[index]
+            let ui = loaded[index].map { UIImage(cgImage: $0.cgImage) }
+            // A file name from the message can make an invalid URL: fall back to the index alone.
+            let key = URL(string: "fondation-media://\(index)/\(entry.source.fileName)") ?? URL(string: "fondation-media://\(index)")!
+            Button("Save image") { MediaBusy.shared.saveToLibrary(key, isVideo: false, image: ui) }
+                .disabled(ui == nil)
+            Button("Share") { MediaBusy.shared.share(key, data: loaded[index]?.data ?? ui?.pngData(), name: entry.source.fileName) }
+                .disabled(ui == nil)
+            switch entry.source {
+            case .host(let path):
+                Button("Copy full path") { UIPasteboard.general.string = path }
+                if let host {
+                    Button("Open on Mac") { Task { _ = await MarkdownImageLoader.openOnHost(path, host: host) } }
+                }
+            case .local(let u):
+                Button("Copy full path") { UIPasteboard.general.string = u.path }
+            case .web(let u):
+                Button("Copy URL") { UIPasteboard.general.string = u.absoluteString }
+            }
+        }
+    }
+}
+
+/// One page of the viewer: the full image, zoomable.
+struct MarkdownZoomablePage: View {
+    let source: MarkdownMediaSource
+    let host: MarkdownMediaHost?
+    let onLoaded: (MarkdownDecodedImage) -> Void
+
+    @State private var image: MarkdownDecodedImage?
+    @State private var preview: MarkdownDecodedImage?
+    @State private var failure: MarkdownMediaError?
+    @State private var scale: CGFloat = 1
+    @State private var base: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                if let shown = image ?? preview {
+                    ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                        Image(decorative: shown.cgImage, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: geo.size.width * scale, height: geo.size.height * scale)
+                    }
+                    .scrollDisabled(scale <= 1)
+                    .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { setScale(scale > 1 ? 1 : 2.5) } }
+                    .simultaneousGesture(MagnifyGesture()
+                        .onChanged { v in scale = max(1, min(base * v.magnification, 8)) }
+                        .onEnded { _ in base = scale })
+                    if image == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 40) }
+                } else if let failure {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo").font(.system(size: 28)).foregroundStyle(.secondary)
+                        Text(failure.message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .task(id: source) { await load() }
+    }
+
+    private func setScale(_ s: CGFloat) {
+        scale = s
+        base = s
+    }
+
+    private func load() async {
+        // The thumbnail already on screen shows at once; the full image replaces it.
+        preview = MarkdownImageLoader.shared.cached(source, host: host, width: MarkdownImageTile.requestWidth)
+        if let p = preview { onLoaded(p) }
+        do {
+            let meta = try await MarkdownImageLoader.shared.meta(source, host: host)
+            let full = try await MarkdownImageLoader.shared.image(source, host: host, width: nil, meta: meta)
+            image = full
+            onLoaded(full)
+        } catch is CancellationError {
+        } catch {
+            if preview == nil { failure = MarkdownMediaError.from(error) }
+        }
+    }
+}
+#endif

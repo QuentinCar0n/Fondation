@@ -1,0 +1,18 @@
+id: G1
+title: Dynamic Type de L à AX5
+persona: P6
+lane: [nightly]
+devices: [ios]
+steps:
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
+  - simulator: { content_size: "large" }
+  - ios: { screenshot: "G1-L" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
+  - ios: { screenshot: "G1-AX5" }
+  # Same tracked debt as G3: fixed point sizes (spec, section 11) and the table's synthetic "Row n:"
+  # children. Code that scrolled under the clear header samples low contrast (G3 decision
+  # 2026-12-17). The composer's clipped device chip ("2") stays a finding.
+  - audit: { screen: "screen", debt: [dynamicType], ignore: ["^Row \\d+:"], debt_items: [{ type: contrast, element: "^(notes-app|bash|def add|python3 -m unittest)" }] }
+teardown:
+  - simulator: { content_size: "large" }

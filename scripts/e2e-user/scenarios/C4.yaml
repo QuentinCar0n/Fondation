@@ -1,0 +1,15 @@
+id: C4
+title: Refuser avec consigne depuis le composer iPhone
+persona: P3
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "C4 decline with note", mode: "supervised" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - daemon: { send: "/approve push" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - ios: { type: "fd.composer.field", text: "Do not push, open a PR instead" }
+  - ios: { tap: "fd.composer.send" }
+  # A refusal is serialized as { deny: { feedback } } (fondation-protocol ApprovalDecision).
+  - wait: { daemon: "approval.decision?.deny?.feedback === 'Do not push, open a PR instead'", timeout_ms: 5000 }
+  - mac: { visible: "Do not push, open a PR instead", sla_ms: 1500 }

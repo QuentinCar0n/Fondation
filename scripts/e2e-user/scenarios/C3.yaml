@@ -1,0 +1,22 @@
+id: C3
+title: Approve sur iPhone et Decline sur Mac à 50 ms d'écart
+persona: P4
+lane: [quick, nightly]
+steps:
+  - daemon: { create_thread: { title: "C3 race", mode: "supervised" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - daemon: { send: "/approve race" }
+  - both: { visible: "fd.approval.approve", sla_ms: 1500 }
+  - race:
+      - ios: { tap: "fd.approval.approve", optional: true }
+      - mac: { press: "fd.approval.decline", optional: true }
+        delay_ms: 50
+  - wait: { daemon: "approval.decision != null && run.state == 'completed'", timeout_ms: 10000 }
+  - let: { decision: "typeof approval.decision == 'string' ? approval.decision : (approval.decision.deny ? 'decline' : Object.keys(approval.decision)[0])" }
+  - both: { value: "fd.approval.decision", equals: "${decision}", sla_ms: 1500 }
+  - both: { count: "no longer available", equals: 0 }
+checks:
+  - check: { daemon: "count(items where kind=='approval_request') == 1", blocking: true }
+  - check: { daemon: "count(items where kind=='assistant_message') == 1", blocking: true }
+  - both: { screenshot: "C3-race" }

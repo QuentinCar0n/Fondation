@@ -1,0 +1,19 @@
+id: D2
+title: Commit et push depuis un fil worktree
+persona: P2
+lane: [nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "D2 commit", worktree: true } }
+  - wait: { daemon: "!!thread.worktree_path", timeout_ms: 10000 }
+  - write: { path: "NOTES.md", content: "commit from the bench\n" }
+  - daemon: { send: "/echo wrote NOTES.md" }
+  - daemon: { settle: true }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { press: "Commit", optional: true }
+  - daemon: { get: "/api/projects/notes-app/git/status?thread_id=${thread}", as: st }
+  - sh: "git -C \"${workdir}\" add -A && git -C \"${workdir}\" -c user.name=e2e -c user.email=e2e@example.invalid commit -qm bench || true"
+  - sh: "git -C \"${repos.notes}\" log --oneline -1 main"
+  - check: { daemon: "vars.sh.includes('initial')", blocking: true }
+  - sh: "git -C \"${workdir}\" rev-parse --abbrev-ref HEAD"
+  - check: { daemon: "vars.sh.startsWith('fondation/')" }

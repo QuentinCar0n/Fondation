@@ -207,7 +207,7 @@ struct MSSourceControlTokenForm: View {
                         .buttonStyle(.bordered).disabled(saving)
                 }
                 Button("Save") { save(draft) }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .disabled(saving || target.isEmpty || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -328,7 +328,7 @@ struct MSIssueTrackerCredentialForm: View {
                     Button("Disconnect") { submit(nil) }.buttonStyle(.bordered).disabled(busy)
                 }
                 Button(replacing ? "Replace" : "Connect") { submit(draft) }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }

@@ -673,7 +673,7 @@ struct MobileTerminalContextSheet: View {
                     } label: {
                         Text("Attach selected output").font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .disabled(selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tooLarge)
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)

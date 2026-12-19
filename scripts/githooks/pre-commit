@@ -7,6 +7,7 @@
 #   Rust files            -> cargo check --workspace
 #   FondationKit Swift    -> swift build in apple/Packages/FondationKit
 #   Any source file       -> scripts/check-file-size.sh
+#   Any Swift file        -> scripts/check-accent-buttons.sh
 #   VERSION, release notes -> scripts/check-release-notes.sh (warning)
 # The iOS and Mac apps are left to CI: an xcodebuild per commit takes minutes.
 set -euo pipefail
@@ -83,6 +84,13 @@ fi
 # VERSION or the release notes staged: warn when the What's New notes lag behind VERSION.
 if printf '%s\n' "$staged" | grep -qE '^(VERSION|apple/Packages/FondationKit/Sources/FondationKit/WhatsNew/release-notes\.json)$'; then
   "$root/scripts/check-release-notes.sh"
+fi
+if printf '%s\n' "$staged" | grep -qE '\.swift$'; then
+  if [ "$src" = "$root" ]; then
+    "$root/scripts/check-accent-buttons.sh"
+  else
+    "$root/scripts/check-accent-buttons.sh" --tree "$src"
+  fi
 fi
 if printf '%s\n' "$staged" | grep -qE '\.(rs|swift)$'; then
   if [ "$src" = "$root" ]; then

@@ -1301,8 +1301,7 @@ struct ProposedPlanCard: View {
                     Button("Approuver et exécuter") {
                         callbacks.onApprovePlan(item.id, true, nil)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(FondationPalette.terracotta)
+                    .fProminentButton(fill: 0xD97757, glass: false) // FondationPalette.terracotta
                     Button("Réviser") {
                         callbacks.onApprovePlan(item.id, false, "Ajuster le plan")
                     }
@@ -1445,7 +1444,7 @@ struct SecretRequestCard: View {
                     }
                 }
                 Button("Save securely") { save(reqId) }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .disabled(busy || !complete)
                     .accessibilityIdentifier("secretRequestSave")
                 HStack(spacing: 8) {

@@ -194,7 +194,7 @@ struct ExpandedMediaView: View {
                 .disabled(strokes.isEmpty)
                 .keyboardShortcut("z", modifiers: .command)
             Button("Cancel drawing") { cancelDrawing() }
-            Button("Done") { finishDrawing() }.buttonStyle(.borderedProminent)
+            Button("Done") { finishDrawing() }.fAccentProminentButton(glass: false)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }

@@ -234,7 +234,7 @@ public struct RemoteDesktopView: View {
                 HStack(spacing: 10) {
                     Button("Close") { close() }.buttonStyle(.bordered)
                     if r.canRetry {
-                        Button(r.asksAgain ? "Ask again" : "Try again") { s.retry() }.buttonStyle(.borderedProminent)
+                        Button(r.asksAgain ? "Ask again" : "Try again") { s.retry() }.fAccentProminentButton(glass: false)
                     }
                 }
                 .padding(.top, 6)

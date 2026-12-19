@@ -77,7 +77,7 @@ struct MobileLinkRequestCard: View {
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
+                .fAccentProminentButton(glass: false)
                 .buttonBorderShape(.capsule)
                 .disabled(declining)
                 HStack {
@@ -221,7 +221,7 @@ struct MobileLinkRequestSheet: View {
                         Text(useExisting ? "Use this link" : "Link").font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .buttonBorderShape(.capsule)
                     .disabled(!ready)
                     Button { onClose() } label: {

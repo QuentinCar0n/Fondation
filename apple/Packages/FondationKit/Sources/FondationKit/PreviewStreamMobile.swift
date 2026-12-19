@@ -205,11 +205,8 @@ extension View {
     }
 
     @ViewBuilder func driveProminentGlass() -> some View {
-        if #available(iOS 26.0, macOS 26.0, *) {
-            self.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(PreviewDriveMode.driveTint)
-        } else {
-            self.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(PreviewDriveMode.driveTint)
-        }
+        // Coral `driveTint` (#ED734A): white is 3:1 there, so the label is picked by contrast.
+        fProminentButton(fill: 0xED734A).buttonBorderShape(.capsule)
     }
 
     @ViewBuilder func driveGlassButton() -> some View {

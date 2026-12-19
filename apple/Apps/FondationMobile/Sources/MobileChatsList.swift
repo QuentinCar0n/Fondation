@@ -478,7 +478,7 @@ struct MobileChatsListScreen: View {
                 .multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button("Retry now") { store.retryConnectionNow() }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                 Button("Add environment") { addEnvironment = true }
                     .buttonStyle(.bordered)
             }

@@ -192,7 +192,7 @@ struct MobileEnvironmentsScreen: View {
                 Text("Connect your Mac to start coding from here.")
                     .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                 Button("Add environment") { adding = true }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .padding(.top, 4)
             }
             .frame(maxWidth: .infinity)

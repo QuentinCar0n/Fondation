@@ -1042,11 +1042,7 @@ struct MobileAttachmentTray: View {
                 .padding(.horizontal, 6)
         }
         .accessibilityLabel("Add \(selection.count) photo\(selection.count == 1 ? "" : "s")")
-        if #available(iOS 26.0, *) {
-            b.buttonStyle(.glassProminent)
-        } else {
-            b.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-        }
+        b.fAccentProminentButton().buttonBorderShape(.capsule)
     }
 
     @ViewBuilder

@@ -271,8 +271,8 @@ struct W4ResumeThreadButton: View {
             }
         } label: {
             Group {
-                if resuming { ProgressView().controlSize(.small).tint(.white) }
-                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(.white) }
+                if resuming { ProgressView().controlSize(.small).tint(T3M.onPrimary) }
+                else { Image(systemName: "play.fill").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.onPrimary) }
             }
             .frame(width: 36, height: 36)
             .background(T3M.primary, in: Circle())

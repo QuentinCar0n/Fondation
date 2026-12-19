@@ -21,7 +21,7 @@ public struct FErrorRetryButton: View {
 
     public var body: some View {
         Button(title, action: action)
-            .buttonStyle(.borderedProminent)
+            .fAccentProminentButton(glass: false)
             .controlSize(.small)
             .fixedSize()
     }

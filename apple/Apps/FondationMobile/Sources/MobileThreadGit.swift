@@ -863,7 +863,7 @@ struct MobileGitCommitSheet: View {
                         Button { submit(newBranch: false) } label: {
                             Label("Commit changes", systemImage: "checkmark").frame(maxWidth: .infinity).frame(height: 44)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .fAccentProminentButton(glass: false)
                         .disabled(selected.isEmpty || busy)
                         Button { submit(newBranch: true) } label: {
                             Label("Commit on a new branch", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(height: 44)
@@ -903,7 +903,7 @@ struct MobileGitCommitSheet: View {
                 ZStack {
                     if included {
                         Circle().fill(T3M.primary)
-                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(T3M.onPrimary)
                     } else {
                         Circle().stroke(T3M.muted, lineWidth: 1)
                     }
@@ -982,7 +982,7 @@ struct MobileGitConfirmSheet: View {
                         MobileGitRouter.shared.sheet = nil
                         MobileGitRunner.perform(store, action, featureBranch: true)
                     } label: { Label("Feature branch & continue", systemImage: "arrow.branch").frame(maxWidth: .infinity).frame(height: 44) }
-                        .buttonStyle(.borderedProminent)
+                        .fAccentProminentButton(glass: false)
                 }
                 Spacer(minLength: 0)
             }

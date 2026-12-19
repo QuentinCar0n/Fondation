@@ -75,7 +75,7 @@ struct QRScannerSheet: View {
                         onScanned(manualURI)
                         dismiss()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .frame(maxWidth: .infinity)
                     .disabled(!manualURI.hasPrefix("fondation://pair?"))
                     .accessibilityIdentifier("fd.pair.manualSubmit") // E2E contract

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import FondationKit
+import FondationWidgetCore
 
 @Suite struct AccentPaletteTests {
     @Test func legacyIDsResolveToClosestPalette() {
@@ -44,6 +45,20 @@ import Testing
         #expect(AccentMath.readableOn(0x8EA5FD, preferred: 0xFFFFFF) == AccentMath.ink)
         // A readable theme colour is kept.
         #expect(AccentMath.readableOn(0x4353D6, preferred: 0xFFFFFF) == 0xFFFFFF)
+    }
+
+    /// fProminentButton(fill:) fills: plan approve terracotta, browser takeover orange, drive coral.
+    /// The label picked by contrast reaches AA on each (white is near 3:1 on all three).
+    @Test func fixedFillButtonsPickAReadableLabel() {
+        for fill: UInt32 in [0xD97757, 0xFF9500, 0xED734A] {
+            #expect(AccentMath.contrast(AccentMath.bestOn(fill), fill) >= 4.5, "\(String(fill, radix: 16))")
+        }
+    }
+
+    /// The Live Activity Allow button: amber fill, white label in light, ink in dark.
+    @Test func needsYouButtonLabelMeetsWCAGAA() {
+        #expect(AccentMath.contrast(FStatus.onNeedsYouHexLight, FStatus.needsYouHexLight) >= 4.5)
+        #expect(AccentMath.contrast(FStatus.onNeedsYouHexDark, FStatus.needsYouHexDark) >= 4.5)
     }
 
     @Test func storeReadsSelectionAndHalves() {

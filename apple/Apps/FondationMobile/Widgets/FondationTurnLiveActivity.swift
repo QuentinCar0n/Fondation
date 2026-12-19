@@ -113,6 +113,7 @@ private struct TurnActions: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(FStatus.needsYouColor)
+                .foregroundStyle(FStatus.onNeedsYouColor)
                 .accessibilityHint(ApprovalVerb.allow.hint(for: .command))
                 Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: false)) {
                     Text(ApprovalVerb.notNow.title()).frame(maxWidth: .infinity)

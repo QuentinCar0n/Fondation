@@ -38,6 +38,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::FondationRuntime;
+use crate::usage_limit_codex_targets::{codex_targets, read_codex_profiles};
 
 pub fn usage_limits_router() -> Router<Arc<FondationRuntime>> {
     Router::new()
@@ -771,23 +772,6 @@ fn find_binary(home: &Path, name: &str) -> Option<PathBuf> {
     dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct CodexProfile {
-    key: String,
-    #[serde(default)]
-    label: Option<String>,
-    codex_home: PathBuf,
-}
-
-/// Other Codex profiles (one `CODEX_HOME` per ChatGPT account) listed in
-/// `~/.fondation/codex-accounts.json` : `[{ "key": "codex-work", "label": "Work", "codex_home": "/path" }]`.
-fn read_codex_profiles(home: &Path) -> Vec<CodexProfile> {
-    std::fs::read_to_string(home.join(".fondation").join("codex-accounts.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
-}
-
 struct CodexRpc {
     child: tokio::process::Child,
     stdin: tokio::process::ChildStdin,
@@ -1167,19 +1151,10 @@ pub async fn read_limits(
     }));
 
     let codex_bin = find_binary(home, "codex");
-    let mut codex_targets: Vec<(String, String, Option<PathBuf>)> = Vec::new();
-    if codex_bin.is_some() {
-        codex_targets.push(("codex".into(), "Codex".into(), None));
-        for p in read_codex_profiles(home) {
-            if !codex_targets.iter().any(|(k, ..)| *k == p.key) {
-                codex_targets.push((
-                    p.key.clone(),
-                    p.label.clone().unwrap_or_else(|| p.key.clone()),
-                    Some(p.codex_home),
-                ));
-            }
-        }
-    }
+    let codex_targets = match codex_bin {
+        Some(_) => codex_targets(configs, read_codex_profiles(home)),
+        None => Vec::new(),
+    };
     let codex_fut = futures_join_all(codex_targets.into_iter().map(|(k, l, h)| {
         let bin = codex_bin.clone();
         async move { probe_codex(bin.as_deref().unwrap_or(Path::new("codex")), k, l, h).await }
@@ -1254,6 +1229,15 @@ pub fn apply_instance_appearance(
                 .unwrap_or_else(|| fondation_protocol::provider_initials(&p.label)),
         );
     }
+}
+
+/// Pools of the last limits read, for the account list (never starts a read).
+pub(crate) fn cached_pools() -> Vec<LimitPool> {
+    let c = cache().lock();
+    c.entry
+        .as_ref()
+        .map(|e| e.report.pools.clone())
+        .unwrap_or_default()
 }
 
 /// Small join_all without an extra dependency: runs every future concurrently on this task.

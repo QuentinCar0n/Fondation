@@ -29,18 +29,8 @@ struct MobilePairingHost: ViewModifier {
             .sheet(isPresented: $showPairing) {
                 QRScannerSheet { uri in pair(uri) }
             }
-            .overlay(alignment: .top) {
-                // "Require approval for new devices" on the Mac: the code its toast shows too.
-                if let code = store.pairingApprovalCode {
-                    Text("Approve this device on your Mac. It shows the code \(code).")
-                        .font(.subheadline.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                        .padding(.horizontal, 16).padding(.top, 8)
-                        .accessibilityIdentifier("fd.pair.approvalCode")
-                }
-            }
+            // "Require approval for new devices" on the Mac: the code its toast shows too.
+            .overlay(alignment: .top) { PairingApprovalBanner(store: store) }
             .onChange(of: store.pairingNotice) { _, notice in
                 removed = notice == FondationStoreViewModel.deviceRemovedMessage
             }
@@ -72,6 +62,24 @@ struct MobilePairingHost: ViewModifier {
             } else {
                 failure = store.pairingNotice
             }
+        }
+    }
+}
+
+/// The approval code banner. Full-screen covers (the Welcome screen of an unpaired iPhone) hide the
+/// root overlay, so they show this banner themselves.
+struct PairingApprovalBanner: View {
+    let store: FondationStoreViewModel
+
+    var body: some View {
+        if let code = store.pairingApprovalCode {
+            Text("Approve this device on your Mac. It shows the code \(code).")
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 16).padding(.top, 8)
+                .accessibilityIdentifier("fd.pair.approvalCode")
         }
     }
 }

@@ -31,7 +31,9 @@ public struct ThreadStatusStrip: View {
     }
 
     public var body: some View {
-        let line = ThreadStatusLine.of(thread: thread, items: items, readOnly: readOnly)
+        // VoiceOver still hears "Needs your OK" when the card shows and the strip does not.
+        let state = ThreadStatusLine.of(thread: thread, items: items, readOnly: readOnly)
+        let line = ThreadStatusLine.strip(thread: thread, items: items, readOnly: readOnly)
         Group {
             if let line {
                 content(line)
@@ -41,9 +43,9 @@ public struct ThreadStatusStrip: View {
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: line?.kind)
         // Said once per change of state, never on each tick of the timer ([CORE-5]).
-        .onChange(of: line.map { "\($0.kind.rawValue)|\($0.title)|\($0.detail ?? "")" }) { _, _ in
-            guard let line else { return }
-            AccessibilityNotification.Announcement(line.announcement).post()
+        .onChange(of: state.map { "\($0.kind.rawValue)|\($0.title)|\($0.detail ?? "")" }) { _, _ in
+            guard let state else { return }
+            AccessibilityNotification.Announcement(state.announcement).post()
         }
     }
 

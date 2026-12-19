@@ -67,6 +67,21 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.of(thread: t, items: [])?.kind == .needsApproval)
     }
 
+    @Test func stripStaysQuietWhileTheCardIsOnThePage() {
+        let t = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "approval")
+        let card = Self.item("c", ordinal: 4, ["type": "approval_request", "request_id": "req1",
+                                               "title": "Run a command", "command": "git push origin main"])
+        // One signal per state: the card says it, the strip does not repeat it.
+        #expect(ThreadStatusLine.strip(thread: t, items: [card]) == nil)
+        // No card on the page: the strip is the only signal, it shows.
+        #expect(ThreadStatusLine.strip(thread: t, items: [])?.kind == .needsApproval)
+        // Other states are untouched.
+        let w = Self.thread(run: ["kind": "running"])
+        let now = Date(timeIntervalSince1970: 1_000)
+        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now) == ThreadStatusLine.of(thread: w, items: [], now: now))
+        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now)?.kind == .working)
+    }
+
     @Test func questionAndPlaceholders() {
         let q = Self.thread(run: ["kind": "awaiting_input"], requestKind: "user_input")
         #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")

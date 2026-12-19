@@ -131,6 +131,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 .fixedSize()
                 .help("\(d.title): \(d.detail)")
                 .accessibilityLabel(d.accessibilityLabel)
+                .e2eMarker("fd.composer.risk", value: d.mode)
             }
         }
         .onAppear { AttachmentUploads.shared.onAttached = onAttached }

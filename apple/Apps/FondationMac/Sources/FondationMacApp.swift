@@ -667,6 +667,7 @@ struct FondationMacRootView: View {
             guestMonitor.watch(store, threadId: new)
         }
         .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
+        .modifier(ComposerThreadModeSync(store: store, selectedMode: $selectedMode)) // ComposerPermissionChip.swift
         .onAppear { applyLaunchStateIfNeeded() }
         .botsSheetHost(store: store) { openBot($0, tab: $1) } // New bot and helper permissions sheets
         // Bots menu (menu bar): the bot whose page is open gets Today, Screen, Journal and Pause.

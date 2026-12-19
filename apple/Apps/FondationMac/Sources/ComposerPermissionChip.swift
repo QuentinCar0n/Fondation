@@ -30,3 +30,24 @@ struct PermissionModeExplanation: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// The composer shows the open thread's own permission mode, not the last one picked elsewhere
+/// (a Full access thread shows its tag beside +). The new-thread draft keeps the mode picked for it.
+struct ComposerThreadModeSync: ViewModifier {
+    let store: FondationStoreViewModel
+    @Binding var selectedMode: String
+    /// Mode picked for the draft, kept while an existing thread is open.
+    @State private var draftMode: String?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: store.selectedThread.map { $0.id + "|" + $0.runtimeMode }, initial: true) { old, new in
+            if let t = store.selectedThread {
+                if old == nil, old != new, draftMode == nil { draftMode = selectedMode }
+                selectedMode = RuntimeModes.validated(t.runtimeMode)
+            } else if new != old {
+                selectedMode = draftMode ?? store.settings?.defaultRuntimeMode ?? "auto"
+                draftMode = nil
+            }
+        }
+    }
+}

@@ -76,6 +76,10 @@ public final class FondationStoreViewModel {
     public var timelineGapItemIds: Set<String> = []
     public var loadingSkippedTurns = false
     public var providers: [ProviderInstanceStatus] = []
+    /// Claude and Codex accounts (`GET /api/accounts`, FondationAPI+ProviderAccounts.swift).
+    public var providerAccounts: [ProviderAccount] = [] {
+        didSet { ProviderAccountBook.shared.accounts = providerAccounts }
+    }
     public var settings: ServerSettings?
     public var mcpServers: [McpServerConfig] = []
     /// État OAuth de chaque serveur MCP, tenu par le daemon (`/api/mcp-oauth/servers`).
@@ -1674,6 +1678,7 @@ public final class FondationStoreViewModel {
                 guard base == baseURL else { return }
                 applyProviders(list)
                 try? d.write(to: Self.providersCacheURL(for: base), options: .atomic)
+                await refreshProviderAccounts()
                 return
             }
         }

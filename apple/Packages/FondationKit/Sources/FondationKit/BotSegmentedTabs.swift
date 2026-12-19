@@ -15,11 +15,14 @@ public struct BotSegment<ID: Hashable>: Identifiable {
     /// False: shown dimmed, not tappable, read as dimmed by VoiceOver (a choice this device or
     /// this bot cannot take right now).
     public let enabled: Bool
-    public init(id: ID, title: String, badge: Int = 0, enabled: Bool = true) {
+    /// Accessibility identifier of the segment (UI tests target it when titles repeat elsewhere).
+    public let identifier: String?
+    public init(id: ID, title: String, badge: Int = 0, enabled: Bool = true, identifier: String? = nil) {
         self.id = id
         self.title = title
         self.badge = badge
         self.enabled = enabled
+        self.identifier = identifier
     }
 }
 
@@ -101,6 +104,14 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
         #endif
         .accessibilityLabel(s.badge > 0 ? "\(s.title), \(s.badge) need you" : s.title)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+        .modifier(SegmentIdentifier(id: s.identifier))
+    }
+}
+
+private struct SegmentIdentifier: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View {
+        if let id { content.accessibilityIdentifier(id) } else { content }
     }
 }
 

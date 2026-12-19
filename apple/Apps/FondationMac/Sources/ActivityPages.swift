@@ -1021,7 +1021,7 @@ struct PullRequestsPage: View {
     /// Titre, recherche et contrôles sur une seule barre de 52 pt ; fenêtre étroite : menu "…".
     private var headerBar: some View {
         ActivityHeaderBar(slots: headerSlots) {
-            MainPageTitle(title: "Pull requests", isPullRequests: true)
+            ActivityKindToggle(current: .pullRequests)
         } search: {
             AUSearchField(placeholder: "Search pull requests, or label:bug", text: $query, height: ALC.control, fontSize: 13)
         } controls: {
@@ -1637,7 +1637,7 @@ struct IssuesPage: View {
     /// Titre, recherche et contrôles sur une seule barre de 52 pt ; fenêtre étroite : menu "…".
     private var headerBar: some View {
         ActivityHeaderBar(slots: headerSlots) {
-            MainPageTitle(title: "Issues", isPullRequests: false)
+            ActivityKindToggle(current: .issues)
         } search: {
             AUSearchField(placeholder: "Search issues, or label:bug", text: $query, autofocus: false, height: ALC.control, fontSize: 13)
         } controls: {

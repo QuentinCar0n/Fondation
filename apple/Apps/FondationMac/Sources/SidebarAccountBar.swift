@@ -874,7 +874,6 @@ enum SidebarAccountBarSnapshots {
                     T3IconButton(icon: .settings, size: 32, restColor: T3.hex(0x8B8B8B)) {}
                     T3IconButton(icon: .pullRequests, size: 32, restColor: T3.hex(0x8B8B8B)) {}
                     if UIMode.isAdvanced {
-                        T3IconButton(icon: .issues, size: 32, restColor: T3.hex(0x8B8B8B)) {}
                         T3IconButton(icon: .usage, size: 32, restColor: T3.hex(0x8B8B8B)) {}
                     }
                     Spacer(minLength: 0)

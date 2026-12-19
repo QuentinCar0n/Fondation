@@ -13,7 +13,8 @@
 // --no-build, --no-mac, --no-ios, --keep (leave daemon data), --device <udid> (real iPhone, with
 // --ios-host <ip> for its command server), --pairing (real pairing instead of Direct mode),
 // --direct (nightly lane in Direct mode: the pairing scenarios are skipped),
-// --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices).
+// --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices),
+// --sleep-max-ms <n> (or E2E_SLEEP_MAX_MS: caps every sleep step, to try H4 without its 30 min).
 // Two lanes at once: E2E_SIM="iPhone Duo" ... --no-mac --no-build --port 47960 next to a Mac lane.
 //
 // Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulator "iPhone" only,
@@ -62,9 +63,10 @@ const O = {
   references: flag("references"),
   score: flag("score"),
   help: flag("help"),
+  sleepMaxMs: Number(opt("sleep-max-ms", process.env.E2E_SLEEP_MAX_MS ?? "0")) || null,
 };
 if (O.help || (!O.lane && !O.only && !O.replay)) {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 19).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 20).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(O.help ? 0 : 64);
 }
 const LANE = O.lane ?? (O.replay ? "replay" : "only");
@@ -385,7 +387,14 @@ async function runStep(step, vars, state) {
       state.lastAction = Date.now();
       return {};
     }
-    case "sleep": await sleep(Number(a)); return {};
+    case "sleep": {
+      // --sleep-max-ms / E2E_SLEEP_MAX_MS shortens long sleeps (H4's 30 min) to try a step; the
+      // report says so, so a shortened run never reads as the real one.
+      const ms = O.sleepMaxMs ? Math.min(Number(a), O.sleepMaxMs) : Number(a);
+      if (ms < Number(a)) noteShortSleep(vars.scenario, Number(a), ms);
+      await sleep(ms);
+      return { value: ms };
+    }
     case "set": Object.assign(vars, a); return {};
     case "script": {
       const r = spawnSync(a[0], a.slice(1), { cwd: REPO, encoding: "utf8", timeout: 600_000 });
@@ -470,12 +479,21 @@ async function runStep(step, vars, state) {
       return { value: Object.fromEntries(Object.keys(a).map((k) => [k, vars[k]])) };
     }
     case "memory": {
-      memorySample(a);
-      const m = ctx.perf.memory;
-      const first = m.find((x) => x.label === "before") ?? m[0], last = m[m.length - 1];
-      const g = (k) => (first?.[k] && last?.[k] ? (100 * (last[k] - first[k])) / first[k] : 0);
+      // H4: the bench's own daemon and Mac app (benchMemory). The first sample of the scenario
+      // ("before") is the baseline; a later one gives the growth in percent of that baseline.
+      const m = benchMemory();
+      ctx.perf.memory.push({ label: String(a), at: Date.now(), ...m });
+      if (String(a) === "before" || !vars.memBefore) {
+        vars.memBefore = m;
+        return { value: m };
+      }
+      const b = vars.memBefore;
+      if (b.daemon_pid !== m.daemon_pid || b.mac_pid !== m.mac_pid) {
+        throw new StepError(`memory: process changed since "before" (daemon ${b.daemon_pid} -> ${m.daemon_pid}, mac ${b.mac_pid} -> ${m.mac_pid}): no growth to compare`);
+      }
+      const g = (k) => +((100 * (m[k] - b[k])) / b[k]).toFixed(2);
       vars.memGrowth = { daemon: g("daemon_kb"), mac: g("mac_kb") };
-      return { value: vars.memGrowth };
+      return { value: { ...vars.memGrowth, daemon_kb: [b.daemon_kb, m.daemon_kb], mac_kb: [b.mac_kb, m.mac_kb] } };
     }
     case "note": return {};
     default: throw new StepError(`unknown step kind ${kind}`);
@@ -851,7 +869,49 @@ function previousRun(file) {
 }
 
 // ── Performance (H1..H4) ────────────────────────────────────────────────────────────────────
-function rss(pid) { try { return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }).trim()); } catch { return null; } }
+function rss(pid) { return procInfo(pid)?.kb ?? null; }
+/// Resident memory (KB) and executable path of a live pid, null when there is no such process.
+function procInfo(pid) {
+  if (!pid) return null;
+  try {
+    const m = execFileSync("ps", ["-o", "rss=,comm=", "-p", String(pid)], { encoding: "utf8" }).trim().match(/^(\d+)\s+(.+)$/);
+    return m ? { kb: Number(m[1]), exe: m[2].trim() } : null;
+  } catch { return null; }
+}
+const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+/// Memory of the bench's own processes: the daemon it spawned (DAEMON_BIN) and the FondationMac
+/// it launched from its build (MAC_DD under fd-e2e-build). Never another copy, such as the real
+/// /Applications/Fondation.app or the daemon on 50338. A process that is missing, is not the
+/// bench's binary or measures 0 KB fails the step instead of reading as no growth.
+function benchMemory() {
+  const errors = [];
+  const check = (who, pid, expected) => {
+    const p = procInfo(pid);
+    if (!p) { errors.push(`${who}: no process for pid ${pid ?? "(none)"}`); return null; }
+    const exe = realPath(p.exe);
+    if (!path.isAbsolute(p.exe) || exe.startsWith("/Applications/") || !expected(exe)) {
+      errors.push(`${who}: pid ${pid} runs ${p.exe}, not the bench's build`);
+      return null;
+    }
+    if (!(p.kb > 0)) { errors.push(`${who}: pid ${pid} measures ${p.kb} KB`); return null; }
+    return p.kb;
+  };
+  const daemonPid = ctx.daemon?.child?.pid;
+  const daemonKb = check("daemon", daemonPid, (exe) => exe === realPath(DAEMON_BIN));
+  const macPid = ctx.mac?.pid;
+  const macDir = realPath(MAC_DD) + path.sep;
+  const macKb = ctx.mac ? check("mac", macPid, (exe) => exe.startsWith(macDir)) : (errors.push("mac: Mac app not started (H4 measures the bench's FondationMac)"), null);
+  if (errors.length) throw new StepError(`memory: ${errors.join("; ")}`);
+  return { daemon_pid: daemonPid, daemon_kb: daemonKb, mac_pid: macPid, mac_kb: macKb };
+}
+const shortSleeps = new Set();
+function noteShortSleep(scenario, asked, ms) {
+  const n = `${scenario} : sleep raccourci de ${asked} ms à ${ms} ms (--sleep-max-ms), mesure d'essai, pas la vraie.`;
+  if (shortSleeps.has(n)) return;
+  shortSleeps.add(n);
+  buildNotes.push(n);
+  say("WARN", n);
+}
 function memorySample(label) {
   ctx.perf.memory.push({ label, at: Date.now(), daemon_kb: rss(ctx.daemon.child?.pid), mac_kb: ctx.mac ? rss(ctx.mac.pid) : null });
 }

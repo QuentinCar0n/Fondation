@@ -80,6 +80,7 @@ enum MSHomeIndex {
         .init(title: "Crash reports", icon: "stethoscope", route: "Crash Reports", advanced: true),
         .init(title: "Maintenance", icon: "arrow.clockwise", keywords: ["Updates", "Keep awake"], advanced: true),
         .init(title: "Labs", icon: "flask", advanced: true),
+        .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
     ]
 
     /// Recherche des réglages (T3 `filterSettingsSections`) : titre de la page, ses mots-clés et ceux de

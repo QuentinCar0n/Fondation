@@ -37,6 +37,7 @@ struct MobileSettingsDetail: View {
         case "Worktrees": MobileWorktreesSettings(store: store).msPageChrome("Worktrees", store: store)
         case "Maintenance": MobileMaintenanceSettings(store: store).msPageChrome("Maintenance", store: store)
         case "Labs": MobileLabsSettings(store: store)
+        case "Extensions": MobileExtensionsPage(store: store)
         case "About": MobileAboutSettings(store: store)
         case "Help": MobileHelpPage(store: store) // MobileHelpSettings.swift
         case "Archive": MobileArchivedThreadsScreen(store: store).navigationTitle("Archived chats")
@@ -90,6 +91,10 @@ struct MobileGeneralSettings: View {
                 }
                 if let store {
                     MSLinkRow(icon: "mic", label: "Voice", separated: true) { MobileSettingsVoice(store: store) }
+                    // Plan task 4.3: only for a daemon that lists its extensions.
+                    if MobileExtensionsEntry.isShown(ExtensionCatalog.shared) {
+                        MSLinkRow(icon: "square.grid.2x2", label: "Extensions", separated: true) { MobileExtensionsPage(store: store) }
+                    }
                 }
             }
             // Plan, 3.3 : « Send with » (iOS Return key, Mac Send shortcut), même réglage que Keyboard.

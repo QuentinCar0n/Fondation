@@ -19,8 +19,9 @@
 use rusqlite::{Connection, Transaction};
 
 pub mod backup;
+mod legacy_v1;
 
-use crate::{StoreError, automations, bot_team, bots, thread_archive, usage_ledger};
+use crate::{StoreError, automations, thread_archive, usage_ledger};
 
 /// Connection settings, run on every open outside any transaction (`journal_mode` cannot
 /// change inside one). Not part of the schema.
@@ -48,8 +49,8 @@ fn v1_baseline(tx: &Transaction<'_>) -> Result<(), StoreError> {
     thread_archive::migrate(tx)?;
     automations::migrate(tx)?;
     usage_ledger::migrate(tx)?;
-    bots::migrate(tx)?;
-    tx.execute_batch(bot_team::SQL)?;
+    legacy_v1::migrate_bots(tx)?;
+    tx.execute_batch(legacy_v1::BOT_TEAM_SQL)?;
     Ok(())
 }
 

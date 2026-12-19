@@ -1,6 +1,7 @@
 //! `GET /api/bots/{id}/today` (SPEC 13.6): what needs the user, what the bot did today, what
 //! comes next.
 
+use crate::BotTables;
 use rusqlite::params;
 use serde::Serialize;
 

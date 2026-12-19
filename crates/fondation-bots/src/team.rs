@@ -23,8 +23,8 @@ use crate::inbox::{
     InboxEntry, InboxOrigin, InboxSource, InboxState, MAX_RELAUNCHES, NewInboxEntry,
 };
 use crate::model::{Bot, BotStatus};
-use crate::store::BotStore;
 use crate::supervisor::{ActiveTurn, TurnOutcome};
+use crate::{BotTeamTables, store::BotStore};
 
 /// `bot_send` calls one chain may make without a message from the user.
 pub const MAX_BOT_EXCHANGES: u32 = 10;
@@ -1081,8 +1081,8 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbox::InboxState;
     use crate::model::{BotEngine, BotLimits, BotMode, BotPolicy, BotWorkspace};
+    use crate::{BotTables, inbox::InboxState};
     use parking_lot::Mutex;
 
     const A: &str = "bot_a";
@@ -1412,7 +1412,7 @@ mod tests {
         assert_eq!(e.created_at, NOW);
         assert_eq!(
             r.store.bot_chain_link_of(&rec.inbox_id).unwrap(),
-            Some(fondation_store::BotChainLink {
+            Some(crate::BotChainLink {
                 chain_id: rec.chain_id,
                 hop: 1
             })

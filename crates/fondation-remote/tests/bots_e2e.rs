@@ -877,16 +877,13 @@ async fn active_inbox(d: &Daemon, bot: &Value) -> String {
 
 /// Every inbox entry of the bot, oldest first.
 fn all_entries(d: &Daemon, bot: &Value) -> Vec<InboxEntry> {
-    let ids: Vec<String> = d
-        .rt
-        .store
-        .with_bot_tables(|tx| {
-            let mut st =
-                tx.prepare("SELECT id FROM bot_inbox WHERE bot_id = ?1 ORDER BY created_at, id")?;
-            st.query_map([id(bot)], |r| r.get(0))?
-                .collect::<Result<Vec<String>, _>>()
-        })
-        .unwrap();
+    let ids: Vec<String> = fondation_bots::BotTables::with_bot_tables(&*d.rt.store, |tx| {
+        let mut st =
+            tx.prepare("SELECT id FROM bot_inbox WHERE bot_id = ?1 ORDER BY created_at, id")?;
+        st.query_map([id(bot)], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()
+    })
+    .unwrap();
     ids.iter().map(|i| d.inbox(i)).collect()
 }
 

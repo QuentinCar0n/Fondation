@@ -1,5 +1,6 @@
 //! SQLite persistence of bots and the global bot settings.
 
+use crate::BotTables;
 use crate::error::{BotsError, BotsResult};
 use crate::model::*;
 use crate::paths::valid_bot_id;
@@ -106,7 +107,12 @@ pub struct BotStore {
 }
 
 impl BotStore {
+    /// Brings the bots tables to this build's schema (`store_tables::migrate`). The core
+    /// created them in its migration 1, so a failure is logged and the tables stay usable.
     pub fn new(store: Arc<FondationStore>) -> Self {
+        if let Err(e) = crate::store_tables::migrate(&store) {
+            tracing::error!(error = %e, "bots_tables_migrate_failed");
+        }
         Self { store }
     }
 

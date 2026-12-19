@@ -23,6 +23,8 @@ pub mod proactive;
 pub mod screen;
 pub mod secrets;
 pub mod store;
+pub mod store_tables;
+pub mod store_team;
 pub mod supervisor;
 pub mod team;
 pub mod templates;
@@ -44,6 +46,8 @@ pub use paths::{BotPaths, computer_dir, socket_path, token_path, valid_bot_id};
 pub use policy::*;
 pub use screen::ScreenSlots;
 pub use store::*;
+pub use store_tables::{BotTables, EXT_ID};
+pub use store_team::{BotChainLink, BotTeamTables};
 pub use supervisor::{
     ActiveTurn, BotSupervisor, HELPER_BLOCKED_REASON, PauseReason, SupervisorConfig, TurnContext,
     TurnEngine, TurnOutcome,

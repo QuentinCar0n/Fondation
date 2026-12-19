@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 mod accounts;
 mod device_approval;
+pub mod ext_ui;
 mod lenient;
 mod settings_patch;
 mod wire;

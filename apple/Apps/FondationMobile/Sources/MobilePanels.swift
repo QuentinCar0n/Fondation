@@ -554,7 +554,29 @@ extension MobileSurface {
     /// Same order as the Mac panel: Changes, Files, Terminal, Preview, then the advanced surfaces.
     static let displayOrder: [MobileSurface] = [.diff, .files, .terminal, .browser, .pr, .devices, .sideChat]
 
-    static func ordered(advanced: Bool) -> [MobileSurface] {
-        advanced ? displayOrder : displayOrder.filter { !$0.isAdvanced }
+    /// The surfaces the registry lists for this device, in `displayOrder` (plan task 3.4).
+    @MainActor
+    static func ordered(advanced: Bool, registry: ContributionRegistry = .shared,
+                        catalog: ExtensionCatalog? = .shared, platform: UIPlatform? = nil) -> [MobileSurface] {
+        registry.registerMobileCoreSurfaces()
+        let listed = Set(registry.surfaces(platform ?? .current, catalog: catalog).map(\.id))
+        return displayOrder.filter { listed.contains($0.key) && (advanced || !$0.isAdvanced) }
+    }
+}
+
+// MARK: - Registry (plan 2026-12-19-extensions-phases-1-5, task 3.4)
+
+extension MobileSurface {
+    /// The core descriptor of this surface (Kit `Extensions/CoreSurfaces.swift`): id, label, icon.
+    var descriptor: SurfaceDescriptor {
+        switch self {
+        case .diff: .mobileDiff
+        case .files: .mobileFiles
+        case .terminal: .mobileTerminal
+        case .pr: .mobilePR
+        case .browser: .mobileBrowser
+        case .devices: .mobileDevices
+        case .sideChat: .mobileSideChat
+        }
     }
 }

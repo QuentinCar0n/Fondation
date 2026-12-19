@@ -36,7 +36,7 @@ PRAGMA busy_timeout = 5000;
 type Step = fn(&Transaction<'_>) -> Result<(), StoreError>;
 
 /// Ordered steps: entry `i` takes the file from version `i` to `i + 1`.
-const MIGRATIONS: &[Step] = &[v1_baseline, v2_state_index, v3_ext_schema];
+const MIGRATIONS: &[Step] = &[v1_baseline, v2_state_index, v3_ext_schema, v4_accounts];
 
 /// Schema version this binary writes.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -63,6 +63,12 @@ fn v2_state_index(tx: &Transaction<'_>) -> Result<(), StoreError> {
 /// Version 3: `ext_schema`, the schema version of each extension's tables (`ext_schema.rs`).
 fn v3_ext_schema(tx: &Transaction<'_>) -> Result<(), StoreError> {
     tx.execute_batch(crate::ext_schema::SQL)?;
+    Ok(())
+}
+
+/// Version 4: `accounts`, the Claude and Codex accounts made in Fondation (`accounts.rs`).
+fn v4_accounts(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(crate::accounts::SQL)?;
     Ok(())
 }
 

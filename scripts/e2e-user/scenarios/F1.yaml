@@ -3,8 +3,10 @@ title: Renommer, épingler, snooze, settle, archiver, désarchiver
 persona: P5
 lane: [quick, nightly]
 steps:
-  - ios: { launch: [] }
-  # The app reopens the last thread it showed: go back to the chats home.
+  # Settings > General > Open on launch: Chat list. Since NAV-7 a plain launch opens the last
+  # chat or the New chat home depending on what the scenario before left, and the rows checked
+  # below are on the list.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
   - ios: { tap: "#BackButton", optional: true, timeout_ms: 3000 }
   - daemon: { create_thread: { title: "F1 organize" } }
   - daemon: { send: "/echo organize me" }

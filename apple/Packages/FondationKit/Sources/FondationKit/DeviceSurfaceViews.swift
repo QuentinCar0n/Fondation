@@ -437,7 +437,8 @@ private struct DeviceOpenView: View {
     @State private var actionError: String?
     @State private var savedTo: URL?
     @State private var inputReady = false
-    @State private var rotated = false
+    /// Orientation the daemon confirmed for the panel's last Rotate ("portrait", "landscapeLeft").
+    @State private var orientation = "portrait"
     /// First frame request answered: "Connecting video…" before, "Waiting for device video…" after.
     @State private var videoAnswered = false
 
@@ -479,13 +480,15 @@ private struct DeviceOpenView: View {
     }
 
     private var videoLive: Bool { video?.state == .live }
+    private var pictureSize: CGSize? { videoLive ? video?.videoSize : frame?.size }
     /// The device turned: the panel's Rotate went through, or the picture is wider than tall
     /// (a simulator's video keeps the framebuffer's portrait axes). Said in the screen's label.
     private var landscape: Bool {
-        let size = videoLive ? video?.videoSize : frame?.size
-        guard let size, size.height > 0 else { return rotated }
-        return rotated || size.width > size.height
+        guard let size = pictureSize, size.height > 0 else { return orientation != "portrait" }
+        return orientation != "portrait" || size.width > size.height
     }
+    /// Quarter turn so landscape content shows upright, touches mapped back (DeviceScreenTurn).
+    private var turn: DeviceScreenTurn { .needed(orientation: orientation, picture: pictureSize) }
     private var hasPicture: Bool { frame != nil || videoLive }
 
     /// Vidéo d'abord (simulateurs iOS) ; tant qu'elle n'est pas en direct, les frames JPEG
@@ -544,7 +547,7 @@ private struct DeviceOpenView: View {
             ZStack {
                 if hasPicture {
                     VStack(spacing: 10) {
-                        DeviceTouchScreen(image: frame, live: video, cornerRadius: 22) { body in
+                        DeviceTouchScreen(image: frame, live: video, cornerRadius: 22, turn: turn) { body in
                             if inputReady { input(body) } else { actionError = "Device input needs agent-device. Install it from the Devices list." }
                         }
                         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
@@ -585,8 +588,8 @@ private struct DeviceOpenView: View {
             }
             .accessibilityIdentifier("fd.panel.device.home")
             railButton("arrow.counterclockwise", label: "Rotate device", description: inputReady ? nil : "Rotation needs agent-device for device input.", disabled: !inputReady) {
-                let turn = !rotated
-                input(["type": "key", "key": turn ? "rotateLeft" : "portrait"]) { rotated = turn }
+                let next = orientation == "portrait" ? "landscapeLeft" : "portrait"
+                input(["type": "key", "key": next == "portrait" ? "portrait" : "rotateLeft"]) { orientation = next }
             }
             .accessibilityIdentifier("fd.panel.device.rotate")
             railSeparator

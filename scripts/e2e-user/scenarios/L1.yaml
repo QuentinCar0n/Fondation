@@ -10,7 +10,7 @@ devices: [mac]
 # simulator it booted itself. FONDATION_DEVICE_SETUP=0 skips the first-use
 # "Set up devices" guide, so the tab opens on the list.
 steps:
-  - sh: "n=iPhone; xcrun simctl list devices | grep -q \"^ *$n (.*(Booted)\" || { xcrun simctl bootstatus \"$n\" -b >/dev/null && echo \"$n\" > '${root}/L1-booted'; }; echo $n"
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh boot '${root}'"
   - set: { sim: "${sh}" }
   # Light mode first (a failed run may have left it dark): the panel reads it when it opens.
   - sh: "xcrun simctl ui '${sim}' appearance light"
@@ -48,14 +48,20 @@ steps:
   - mac: { screenshot: "L1-device-live" }
   - mac: { press: "fd.panel.device.home" }
   - sleep: 1000
-  # Rotation: the iPhone home screen stays portrait, so in Safari. The screen's label says
-  # landscape once the daemon confirms the turn; the first call starts the XCTest runner (~15 s).
-  - sh: "xcrun simctl launch '${sim}' com.apple.mobilesafari >/dev/null"
-  - sleep: 2000
+  # Taps land where clicked: a page in Safari reports the quadrant of each touch, and whether it
+  # is wide (landscape), to a local server log. First in portrait (picture aspect 1206/2622).
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh page '${root}'"
+  - sleep: 3000
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh taphit '${root}' 0.25 0.7 0.46 left-bottom-tall"
+  # Rotation (the home screen never turns, Safari does). The screen's label says landscape once
+  # the daemon confirms the turn; the first call starts the XCTest runner (~15 s). The panel
+  # then shows the content upright (2622/1206) and maps clicks back to the framebuffer.
   - mac: { press: "fd.panel.device.rotate" }
   - mac: { visible: "screen, landscape", timeout_ms: 60000 }
-  - sleep: 1000
+  - sleep: 2500
   - mac: { screenshot: "L1-device-landscape" }
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh taphit '${root}' 0.25 0.7 2.174 left-bottom-wide"
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh taphit '${root}' 0.75 0.3 2.174 right-top-wide"
   - mac: { press: "fd.panel.device.rotate" }
   - mac: { visible: "screen, portrait", timeout_ms: 30000 }
   - sh: "xcrun simctl terminate '${sim}' com.apple.mobilesafari; true"
@@ -85,6 +91,7 @@ steps:
   - mac: { gone: "fd.panel.device.view", timeout_ms: 3000 }
 teardown:
   - sh: "curl -sf -X DELETE -H \"Authorization: Bearer $(cat '${tokenFile}')\" '${daemon}/api/kv/deviceHosts' >/dev/null; true"
-  - sh: "xcrun simctl ui iPhone appearance light 2>/dev/null; true"
-  - sh: "[ -f '${root}/L1-booted' ] && xcrun simctl shutdown \"$(cat '${root}/L1-booted')\"; rm -f '${root}/L1-booted'; true"
   - mac: { launch: true, env: {} }
+  # Runs after every attempt, failed ones included (run.mjs: finally). Shuts down only a
+  # simulator L1 booted, after stopping the agent-device runner that would boot it again.
+  - sh: "bash scripts/e2e-user/fixtures/l1-device.sh teardown '${root}' '${daemon}' '${tokenFile}'"

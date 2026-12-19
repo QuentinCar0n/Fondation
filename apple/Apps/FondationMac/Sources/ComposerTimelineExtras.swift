@@ -1973,14 +1973,12 @@ enum PendingQuestion {
                 return mq.options.isEmpty ? "Type your answer for \(name)" : "Type another answer for \(name), or press Return to submit"
             }
             if mq.options.isEmpty { return "Type your answer" }
-            return mq.multiSelect
-                ? "Type your own answer, or leave this blank to use the selected options"
-                : "Type your own answer, or leave this blank to use the selected option"
+            // Short: the options and Submit answer already say how to answer (UI grid S5, no text
+            // that explains the UI). Return with a blank field still sends the selected option.
+            return "Type your own answer"
         }
         if (q.kind.options ?? []).isEmpty { return "Type your answer" }
-        return q.kind.multiSelect == true
-            ? "Type your own answer, or leave this blank to use the selected options"
-            : "Type your own answer, or leave this blank to use the selected option"
+        return "Type your own answer"
     }
 
     /// Réponse = texte tapé, sinon option choisie. Renvoie true si la question a pris l'envoi.

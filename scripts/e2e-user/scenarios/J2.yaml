@@ -210,6 +210,9 @@ steps:
   - sh: "defaults delete com.ultra.fondation.mac.e2e fondation.ui.mode || true"
   - daemon: { post: "/api/bots/resume-all", body: {} }
 teardown:
+  # Leave no bot behind: G3 and later scenarios audit screens that list bots and approvals.
+  # Deleting a bot also fails its pending approval (the Ops "/approve" card).
+  - daemon: { delete_bot: ["${scout.json.id}", "${ops.json.id}"] }
   - daemon: { post: "/api/bots/resume-all", body: {}, optional: true }
   - simulator: { appearance: "dark", content_size: "large" }
   - daemon: { settings: { theme: "dark" } }

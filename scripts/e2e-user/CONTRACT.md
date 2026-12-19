@@ -45,6 +45,11 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.pair.error` | iOS pairing screen: error message | |
 | `fd.thread.menu` | Thread actions menu button (rename, pin, archive...) | |
 | `fd.settings.view` | Mac Settings (container), shown while Settings is open | page slug (`general`...) |
+| `fd.settings.accounts.add` | Mac Settings > Accounts: Add account button | |
+| `fd.settings.accounts.row.<id>` | Settings > Accounts row (Mac) or Providers > Accounts row (iOS) of one account | `signed_in` \| `signed_out` |
+| `fd.settings.accounts.limitAction` | Mac Settings > Accounts: "When an account reaches its limit" picker | `offer` \| `switch` \| `wait` |
+| `fd.limit.continueWith.<accountId>` | Usage-limit banner: "Continue with <name>" action, one per other account | |
+| `fd.thread.account` | Mac thread header: account of the open thread (shown with several accounts of its provider) | provider instance id |
 | `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |
 | `fd.whatsnew.title` / `.highlight` | Its title, its highlight card | |
 | `fd.whatsnew.section.<kind>` | Section header; `<kind>` = `new`, `improved`, `fixed` | |
@@ -88,22 +93,18 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.panel.device.screen` | Open device: the live screen | `Live video` \| `Live frames` |
 | `fd.panel.device.connecting` | Open device: before the first frame | |
 | `fd.panel.device.back` / `.home` | Open device rail: back to the list, Home | |
+| `fd.settings.page.extensions` | Settings > Extensions page (Mac `FONDATION_SETTINGS_PAGE=extensions`, iOS `-FONDATION_SETTINGS_PAGE Extensions`) | |
+| `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
+| `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
+| `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
+| `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen", shown while Jumpspace is on and remote control allowed. A menu item keeps neither its id nor its label on iOS: scenarios find it by the title "Mac screen" | |
+| `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
+| `fd.jumpspace.view` | iOS full screen Mac viewer | |
 
 Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; that is how B3
 checks "one user message" in the UI.
 
 Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.completed YES`)
-| `fd.settings.page.extensions` | Settings > Extensions page (Mac `FONDATION_SETTINGS_PAGE=extensions`, iOS `-FONDATION_SETTINGS_PAGE Extensions`) | |
-| `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
-| `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
-| `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
-| `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen" (label "Connect to <Mac>"), shown while Jumpspace is on and remote control allowed | |
-| `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
-| `fd.jumpspace.view` | iOS full screen Mac viewer | |
-| `fd.settings.page.extensions` | Settings > Extensions page (Mac `FONDATION_SETTINGS_PAGE=extensions`, iOS `-FONDATION_SETTINGS_PAGE Extensions`) | |
-| `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
-| `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
-| `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
 unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
 first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
 
@@ -262,13 +263,13 @@ answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never a
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
 
+**PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
+
 **Cleanup** (daemon steps). A scenario that creates state leaves none behind: its `teardown`
 undoes it. `delete: <path>` sends a DELETE to the bench daemon (404 counts as done, `optional`
 ignores other errors). `delete_bot: <id> | [<ids>] | "all"` denies an approval still open on
 the bot's home thread, then deletes the bot with its inbox and journal; an id whose variable was never set (setup failed before it) is
 skipped. J1 and J2 delete their bots, so G3 run after them audits the same screens as alone.
-**PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
-
 Every iOS scenario also starts in portrait (the bench rotates the simulator back first).
 
 **UI score** (`--score`, nightly). `ui-grid.md` is applied by `claude -p` to the references

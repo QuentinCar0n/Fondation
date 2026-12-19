@@ -18,7 +18,11 @@ extension FondationStoreViewModel {
         if catalog.api !== self { catalog.api = self }
         Self.registerBundledExtensionStores()
         ExtensionStores.shared.attach(self)
-        Task { await catalog.reload() }
+        Task {
+            await catalog.reload()
+            // Approvals that wait (launch, reconnection): extension notices (ExtensionNotices.swift).
+            await ExtensionNotices.shared.reloadPending()
+        }
     }
 
     /// The store switched daemon (`reconnect(to:)`): extension stores forget the old one's data.
@@ -34,6 +38,9 @@ extension FondationStoreViewModel {
         guard catalog.api === self else { return }
         if type.hasPrefix("extension.") || type.hasPrefix("extensions.") {
             Task { await catalog.reload() }
+        }
+        if type == "extension.notice", let notice = ExtensionNoticeEvent.from(event) {
+            ExtensionNotices.shared.apply(notice)
         }
         var ev = event
         if ev["type"] == nil { ev["type"] = type }

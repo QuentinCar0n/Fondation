@@ -51,6 +51,10 @@ struct MobileNewBotSheet: View {
                 }
         }
         .presentationDetents([.large])
+        // Grouped page and solid cards, as the bot's other pages (Wave 2).
+        .environment(\.msCardFill, MobileBotSurface.card)
+        .environment(\.msPageFill, MobileBotSurface.page)
+        .presentationBackground(MobileBotSurface.page)
         // Once the bot exists, Skip or Done closes the sheet and opens its page.
         .interactiveDismissDisabled(created != nil)
         .task {
@@ -116,7 +120,7 @@ struct MobileNewBotSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !t.presetApps.isEmpty {
                     Text(t.presetApps.map(BotAppName.displayName).joined(separator: " · "))
-                        .font(MSType.caption).foregroundStyle(T3M.tertiary)
+                        .font(MSType.caption).foregroundStyle(T3M.muted)
                         .lineLimit(1)
                 }
             }
@@ -128,10 +132,10 @@ struct MobileNewBotSheet: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .stroke(selected ? T3M.primary : Color.clear, lineWidth: 1.5))
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(MobileBotSurface.card, in: RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)
+            .strokeBorder(selected ? T3M.primary : T3M.borderSubtle, lineWidth: selected ? 2 : 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         .animation(MobileMotion.snappy, value: selected)
     }
 
@@ -310,7 +314,7 @@ struct MobileNewBotSheet: View {
                     }
                     .padding(.horizontal, 20).padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(.bar)
+                    .background(MobileBotSurface.page)
                 }
                 .navigationTitle(BotCreationText.channelsTitle)
                 .navigationBarBackButtonHidden(true)

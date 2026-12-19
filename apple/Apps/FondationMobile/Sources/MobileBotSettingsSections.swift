@@ -39,9 +39,9 @@ struct MobileBotSettingsSections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             ForEach(BotSettingsLayout.sections) { section in
-                MSSection(section.title) {
+                MSSection(section.title, footer: section.footer) {
                     ForEach(Array(section.items.enumerated()), id: \.element) { i, item in
-                        MobileBotSheetRow(label: item.title, value: value(item), separated: i > 0) { open(item.mobileDest) }
+                        MobileBotSheetRow(label: item.title, value: value(item), glyph: item, separated: i > 0) { open(item.mobileDest) }
                             .accessibilityIdentifier("fd.bot.settings.\(item.rawValue)")
                     }
                 }

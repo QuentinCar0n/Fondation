@@ -28,6 +28,19 @@ enum MobileBotSheetDest: Hashable {
         case .journal: "Journal"
         }
     }
+
+    /// Launch setting for proofs, as on the Mac: `FONDATION_BOT_PAGE=channels|engine|proactive|...`
+    /// opens the settings sheet on that page.
+    static func launch() -> MobileBotSheetDest? {
+        guard let raw = UserDefaults.standard.string(forKey: "FONDATION_BOT_PAGE")
+            ?? ProcessInfo.processInfo.environment["FONDATION_BOT_PAGE"] else { return nil }
+        let all: [String: MobileBotSheetDest] = [
+            "access": .access, "proactive": .proactive, "engine": .engine, "approvals": .approvals,
+            "workspace": .workspace, "channels": .channels, "limits": .limits, "team": .team, "persona": .persona,
+            "memory": .memory, "schedules": .schedules,
+        ]
+        return all[raw]
+    }
 }
 
 struct MobileBotSheet: View {
@@ -42,6 +55,8 @@ struct MobileBotSheet: View {
     @State private var name = ""
     @State private var busy = false
     @FocusState private var naming: Bool
+    /// The launch page (`FONDATION_BOT_PAGE`) opens once per launch.
+    @MainActor static var launchPageApplied = false
 
     private var bot: Bot? { store.bots.first { $0.id == botId } }
 
@@ -53,15 +68,19 @@ struct MobileBotSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .mobileBotSettingsSurface()
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MobileBotSheetDest.self) { d in destination(d) }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(T3M.screen)
+        .presentationBackground(MobileBotSurface.page)
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
         .task(id: botId) {
+            if path.isEmpty, !Self.launchPageApplied, let d = MobileBotSheetDest.launch() {
+                Self.launchPageApplied = true
+                path = [d]
+            }
             name = bot?.name ?? ""
             if store.providers.isEmpty { await store.refreshProviders() }
             await proactive.refresh(botId, store: store)
@@ -186,7 +205,7 @@ struct MobileBotSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(T3M.screen.ignoresSafeArea())
+        .mobileBotSettingsSurface()
         .environment(\.mobileBotQuietFooters, true)
         .navigationTitle(d.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -212,28 +231,35 @@ struct MobileBotTeamPage: View {
 
 // MARK: - Small parts
 
-/// "Can use      Mail, TextEdit, Notes ›".
+/// "[icon] Can use      Mail, TextEdit, Notes ›": an icon in the row's category colour (Wave 2).
 struct MobileBotSheetRow: View {
     let label: String
     let value: String?
+    var glyph: BotSettingsItem? = nil
     var separated = false
     let action: () -> Void
+    @ScaledMetric(relativeTo: .body) private var glyphSide: CGFloat = 29
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
+                if let glyph { BotSettingsGlyph(glyph) }
                 Text(label).font(.scaled(15)).foregroundStyle(T3M.fg)
                 Spacer(minLength: 8)
                 if let value { Text(value).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1) }
                 Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: 46)
+            .frame(minHeight: glyph == nil ? 46 : 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(MobileRowPressStyle())
         .overlay(alignment: .top) {
-            if separated { Rectangle().fill(T3M.borderSubtle).frame(height: 0.5).padding(.leading, 14) }
+            // The hairline starts at the text, after the icon, as in the system's settings.
+            if separated {
+                Rectangle().fill(T3M.borderSubtle).frame(height: 0.5)
+                    .padding(.leading, glyph == nil ? 14 : 14 + glyphSide + 12)
+            }
         }
         .accessibilityLabel([label, value].compactMap { $0 }.joined(separator: ", "))
     }

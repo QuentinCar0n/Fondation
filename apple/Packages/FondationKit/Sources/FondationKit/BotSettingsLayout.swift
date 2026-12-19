@@ -33,16 +33,22 @@ public enum BotSettingsItem: String, CaseIterable, Sendable {
 public struct BotSettingsSection: Identifiable, Sendable {
     public let title: String
     public let items: [BotSettingsItem]
+    /// One plain line under the group: what the rows have in common.
+    public var footer: String? = nil
     public var id: String { title }
 }
 
 public enum BotSettingsLayout {
     /// The sections of a bot's settings, in order. Stop all bots and Delete bot follow them.
     public static let sections: [BotSettingsSection] = [
-        BotSettingsSection(title: "What it can do", items: [.autonomy, .canUse, .limits]),
-        BotSettingsSection(title: "When it speaks first", items: [.checksIn, .schedules]),
-        BotSettingsSection(title: "Who it is", items: [.engine, .persona, .memory]),
-        BotSettingsSection(title: "Where it lives", items: [.channels, .team, .workspace]),
+        BotSettingsSection(title: "What it can do", items: [.autonomy, .canUse, .limits],
+                           footer: "How far it goes before it asks you, and when it stops."),
+        BotSettingsSection(title: "When it speaks first", items: [.checksIn, .schedules],
+                           footer: "What it starts on its own, without a message from you."),
+        BotSettingsSection(title: "Who it is", items: [.engine, .persona, .memory],
+                           footer: "The model it runs on, how it talks and what it remembers."),
+        BotSettingsSection(title: "Where it lives", items: [.channels, .team, .workspace],
+                           footer: "Where you can reach it, who it works with and where it acts."),
     ]
 }
 

@@ -26,7 +26,7 @@ struct BotIssueCard: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 32, height: 32)
-                .background(Circle().fill(tint.opacity(0.14)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.14)))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(issue.title)
@@ -67,7 +67,9 @@ struct BotIssueCard: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(0.045)))
+        // A solid card of the data visual language (L8 error state).
+        .background(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).fill(DataSurface.card(scheme)))
+        .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
         .accessibilityElement(children: .contain)
     }
 

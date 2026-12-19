@@ -48,6 +48,8 @@ public enum BotAppName {
         "com.apple.iwork.pages": "Pages", "com.apple.iwork.keynote": "Keynote",
         "com.apple.systempreferences": "System Settings", "com.apple.facetime": "FaceTime",
         "com.apple.maps": "Maps", "com.apple.shortcuts": "Shortcuts",
+        "com.apple.iphonesimulator": "Simulator", "com.apple.activitymonitor": "Activity Monitor",
+        "com.apple.console": "Console",
     ]
 
     /// "com.apple.TextEdit" gives "TextEdit", "com.example.my-app" gives "My app".

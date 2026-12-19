@@ -42,12 +42,13 @@ struct BotSettingsSections: View {
             ForEach(BotSettingsLayout.sections) { section in
                 VStack(alignment: .leading, spacing: 6) {
                     FSectionHeader(section.title)
-                    BotRowGroup {
+                    BotRowGroup(dividerInset: BotSheetRow.glyphDividerInset) {
                         ForEach(section.items, id: \.self) { item in
-                            BotSheetRow(title: item.title, value: value(item)) { open(item.macDest) }
+                            BotSheetRow(title: item.title, value: value(item), glyph: item) { open(item.macDest) }
                                 .accessibilityIdentifier("fd.bot.settings.\(item.rawValue)")
                         }
                     }
+                    if let note = section.footer { footer(note) }
                 }
             }
             VStack(alignment: .leading, spacing: 6) {

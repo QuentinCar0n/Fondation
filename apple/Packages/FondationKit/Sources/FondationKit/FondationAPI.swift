@@ -94,6 +94,8 @@ public final class FondationStoreViewModel {
     public var deviceDiscoveryFailed = false
     /// The first discovery answered or failed: before it, the Device panel shows a loading state.
     public var deviceDiscoveryDone = false
+    /// Device hosts of Settings > Devices (SSH, Simlock, Expo), as the daemon last listed them.
+    public var deviceHosts: [DeviceHostEntry] = []
     public var deviceDetails: [String: DeviceDetail] = [:]
     public var deviceEvents: [String: [DeviceEvent]] = [:]
     public var previewTabs: [PreviewTabInfo] = []

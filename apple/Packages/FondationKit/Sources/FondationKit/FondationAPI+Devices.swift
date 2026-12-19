@@ -27,6 +27,16 @@ extension FondationStoreViewModel {
         deviceDiscoveryDone = true
     }
 
+    /// Hosts of Settings > Devices with their devices or why they are unreachable
+    /// (`GET /api/devices/hosts`, cached by the daemon; `force` asks it to probe again).
+    public func refreshDeviceHosts(force: Bool = false) async {
+        var url = devicesBaseURL.appendingPathComponent("api/devices/hosts")
+        if force { url.append(queryItems: [URLQueryItem(name: "refresh", value: "1")]) }
+        guard let (d, resp) = try? await session.data(from: url), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let r = try? JSONDecoder().decode(DeviceHostList.self, from: d) else { return }
+        if r.hosts != deviceHosts { deviceHosts = r.hosts }
+    }
+
     /// Démarre l'appareil ; renvoie le message d'erreur simctl éventuel.
     @discardableResult
     public func bootDevice(_ id: String) async -> String? {

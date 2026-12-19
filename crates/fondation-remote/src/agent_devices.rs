@@ -459,12 +459,16 @@ fn run_in_session(
 ) -> Result<String, String> {
     match run_cli(data_dir, platform, id, args) {
         Err(e) if e.contains("SESSION_NOT_FOUND") => {
-            let home_app = if platform == "android" {
-                "com.android.launcher3"
-            } else {
-                "com.apple.springboard"
-            };
-            run_cli(data_dir, platform, id, &["open".into(), home_app.into()])?;
+            // Bind the new session to the app in front: opening the home screen would send
+            // that app away (a Rotate would then turn the home screen, which never rotates).
+            if platform == "android" || attach_front_app(data_dir, id).is_err() {
+                let home_app = if platform == "android" {
+                    "com.android.launcher3"
+                } else {
+                    "com.apple.springboard"
+                };
+                run_cli(data_dir, platform, id, &["open".into(), home_app.into()])?;
+            }
             run_cli(data_dir, platform, id, args)
         }
         r => r,

@@ -169,6 +169,28 @@ use tracing::{error, info, warn};
 
 use crate::local_guard::keep_auth;
 
+/// fondationd shutdown: stop the detached `agent-device` daemon of this data dir. Left running,
+/// it keeps the simulator's XCTest runner and the next tool on that simulator gets DEVICE_IN_USE.
+pub fn stop_agent_device_daemon(data_dir: &std::path::Path) {
+    let state = agent_devices::state_dir(data_dir);
+    let (true, Ok(tc)) = (
+        state.join("daemon.json").is_file(),
+        agent_devices::resolve(data_dir),
+    ) else {
+        return;
+    };
+    let mut cmd = std::process::Command::new(&tc.node);
+    cmd.arg(&tc.entry)
+        .args(["daemon", "stop", "--state-dir"])
+        .arg(&state);
+    if let Ok(mut child) = cmd.env("AGENT_DEVICE_NO_UPDATE_NOTIFIER", "1").spawn() {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 const COMMAND_RING_MAX_BYTES: usize = 1024 * 1024;
 
 /// Streaming assistant snapshots (`streaming: true`) are committed at most once per window;

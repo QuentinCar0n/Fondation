@@ -3191,6 +3191,7 @@ struct FondationMacRootView: View {
                     }
                 case .device:
                     DeviceSurfaceView(store: store, onClose: { closeTab(.device) })
+                        .modifier(DeviceSourcesSync(store: store)) // ssh:// sources listed by the daemon
                 case .sideChat:
                     // Fermer le side chat ferme son onglet, jamais le panneau (même s'il était le dernier).
                     SideChatView(store: store, onClose: { closeTab(.sideChat) }, onAddToChat: { mention in promptText += mention }, onOpenInMainView: { t in

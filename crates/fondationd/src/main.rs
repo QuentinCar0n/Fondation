@@ -796,6 +796,8 @@ async fn async_main() {
                         report.interrupted.len(),
                         report.elapsed_ms
                     );
+                    // Release the simulators this daemon's agent-device drove.
+                    fondation_remote::stop_agent_device_daemon(&data_dir);
                     lock.remove_sidecar();
                     // "Restart Fondation service" from a phone, with no launchd job to start
                     // the daemon again (host_app.rs): start afresh in place.

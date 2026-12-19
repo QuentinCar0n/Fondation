@@ -674,10 +674,9 @@ struct DevicesSettingsPage: View {
         }
         SSection("Device sources", accessory: {
             SButton("Add source", systemImage: "plus", trailingIcon: "chevron-down") { newSource = ""; addingSource = true }
-                .unwiredSetting("The Device panel lists local simulators only; remote sources are not read yet.")
                 .popover(isPresented: $addingSource) {
                     HStack {
-                        STextField(placeholder: "ssh://host or https://simlock", text: $newSource, width: 240, mono: true) { addSource() }
+                        STextField(placeholder: "ssh://user@host", text: $newSource, width: 240, mono: true) { addSource() }
                         SButton("Add", prominent: true) { addSource() }
                     }
                     .padding(12)
@@ -696,18 +695,18 @@ struct DevicesSettingsPage: View {
                 }
             }
             ForEach(sources, id: \.self) { s in
-                SRow(s, "Remote device source") {
+                SRow(s, "Remote device source, listed in the Device panel") {
                     SSHDeviceSourceCheck(source: s)
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(T3.removed).accessibilityLabel("Remove \(s)")
                 }
-                .unwiredSetting("Remote device sources are not read by the Device panel yet.")
             }
         }
         .task {
             await store.refreshDevices()
             await checkVersions()
         }
+        .modifier(DeviceSourcesSync(store: store)) // ssh:// sources to the daemon (DeviceSourcesSync.swift)
         // Hôtes Simlock et Expo de l'environnement (SettingsDeviceHosts.swift).
         DeviceHostsSection(store: store)
             .modifier(DeviceAgentAccessSync(store: store)) // "Agents can use devices" follows the daemon's devices.agent_access

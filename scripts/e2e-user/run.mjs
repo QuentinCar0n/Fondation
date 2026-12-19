@@ -504,6 +504,7 @@ async function daemonStep(a, vars) {
     return { value: (await d.page(vars.thread)).items.length };
   }
   if (a.get) { const r = await d.get(a.get, a.headers ?? {}); vars[a.as ?? "response"] = r; return { value: r.status }; }
+  if (a.put) { const r = await d.http("PUT", a.put, a.body ?? {}, a.headers ?? {}); vars[a.as ?? "response"] = r; if (r.status >= 400 && !a.optional) throw new StepError(`PUT ${a.put}: ${r.status} ${r.text}`); return { value: r.status }; }
   if (a.delete) {
     // Generic DELETE. 404 counts as done (already gone), so a teardown can run after a failed setup.
     const r = await d.http("DELETE", a.delete, a.body, a.headers ?? {});

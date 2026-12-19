@@ -3,4 +3,10 @@
 //! ([`item_ordinal`]).
 
 pub mod branch;
+pub mod child_approvals;
 pub mod item_ordinal;
+pub mod links;
+pub mod native_child_work;
+pub mod retry;
+pub mod secret_requests;
+pub mod timeline;

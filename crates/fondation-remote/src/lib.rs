@@ -22,7 +22,6 @@ pub(crate) mod cloud_relay;
 pub(crate) mod cloud_webhooks;
 pub(crate) mod composer;
 pub(crate) mod connection_scopes;
-pub(crate) mod desktop;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
@@ -1531,7 +1530,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     // `/api/bots` and `POST /mcp/computer/{thread_id}`, behind the same guard (bots_glue.rs).
     let bots_routes = bots_glue::install(&rt, None);
     // Bundled extensions (assembly.rs), mounted with `extension_routes`: automations at
-    // `/api/automations` (docs/automations/SPEC.md).
+    // `/api/automations` (docs/automations/SPEC.md), Jumpspace at `/api/desktop`.
     // Before the extensions: Jumpspace reads the Connect service when it builds its routes.
     ext_host_glue::register_connect_info(&rt);
     assembly::register_bundled(&rt);
@@ -1545,7 +1544,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
     let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
     let device_hosts_routes = device_hosts::device_hosts_router(Arc::clone(&rt));
-    let desktop_routes = desktop::desktop_router(Arc::clone(&rt));
     let presence_routes = presence::presence_router(Arc::clone(&rt));
     let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
     let memory_backup_routes = memory_backup::memory_backup_router(Arc::clone(&rt));
@@ -1820,7 +1818,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(preview_stream::preview_stream_router())
         .merge(agent_browser_routes)
         .merge(agent_devices_routes)
-        .merge(desktop_routes)
         .merge(presence_routes)
         .merge(schedule_options_routes)
         .merge(mcp_oauth_routes)

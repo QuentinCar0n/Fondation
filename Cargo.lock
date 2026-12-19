@@ -1276,6 +1276,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "fondation-ext-jumpspace"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "fondation-ext-api",
+ "fondation-runtime",
+ "fondation-store",
+ "fondation-stream",
+ "futures-util",
+ "p256",
+ "parking_lot 0.12.5",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite 0.26.2",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "fondation-git"
 version = "0.1.0"
 dependencies = [
@@ -1360,6 +1384,7 @@ dependencies = [
  "fondation-bots",
  "fondation-browser",
  "fondation-ext-api",
+ "fondation-ext-jumpspace",
  "fondation-git",
  "fondation-mcp",
  "fondation-orchestrator",

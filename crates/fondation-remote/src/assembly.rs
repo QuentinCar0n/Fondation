@@ -5,13 +5,17 @@ use std::sync::Arc;
 
 use fondation_automations::extension::AutomationsExtension;
 use fondation_ext_api::Extension;
+use fondation_ext_jumpspace::extension::JumpspaceExtension;
 use fondation_runtime::RegistryError;
 
 use crate::{FondationRuntime, automations_glue};
 
 /// The bundled extensions, built on this runtime's seams.
 pub fn bundled(rt: &Arc<FondationRuntime>) -> Vec<Arc<dyn Extension>> {
-    vec![AutomationsExtension::new(automations_glue::install(rt))]
+    vec![
+        AutomationsExtension::new(automations_glue::install(rt)),
+        JumpspaceExtension::new(),
+    ]
 }
 
 /// Registers every bundled extension once. A second router built on the same runtime finds

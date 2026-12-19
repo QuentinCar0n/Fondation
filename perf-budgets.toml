@@ -34,4 +34,6 @@ history_read_in_write_ms = 25
 # Crates the core (fondation-runtime, -store, -orchestrator, -protocol) must never link
 # (scripts/check-core-deps.sh --strict, blocking in CI since plan task 1.10). fondationd and
 # fondation-remote assemble the bundled extensions and may link them.
+# Jumpspace's daemon part is the bundled extension fondation-ext-jumpspace (plan task 5.3):
+# jumpspace-policy reaches fondationd only through it and fondation-stream.
 forbidden_crates = ["fondation-bots", "fondation-automations", "fondation-usage", "fondation-browser", "fondation-stream", "fondation-ext-jumpspace", "jumpspace-policy"]

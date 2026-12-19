@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::*;
-use crate::desktop::settings::AllowedDevice;
+use crate::settings::AllowedDevice;
 use fondation_stream::{Want, combine_wants};
 
 /// Where the answer to an approval request came from (logs; the helper is not told about its

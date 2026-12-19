@@ -19,6 +19,7 @@ members = [
     "crates/fondation-runtime",
     "crates/fondation-stream",
     "crates/fondation-ext-echo",
+    "crates/fondation-ext-jumpspace",
     "crates/fondationd",
 ]
 

@@ -23,6 +23,7 @@ fondation-browser = { path = "../fondation-browser" }
 fondation-update = { path = "../fondation-update" }
 # Video packets and Jumpspace's encoder rules, shared by sim_stream.rs and desktop/.
 fondation-stream = { path = "../fondation-stream" }
+fondation-ext-jumpspace = { path = "../fondation-ext-jumpspace" }
 axum = { workspace = true, features = ["multipart"] }
 tempfile.workspace = true
 tower-http.workspace = true

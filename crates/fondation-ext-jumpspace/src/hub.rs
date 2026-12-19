@@ -100,7 +100,7 @@ pub struct DesktopConfig {
     /// This Mac's name, shown on the device that waits for an answer.
     pub mac_name: String,
     /// Proof of presence keys of the Connect devices (presence.rs).
-    pub presence: Arc<crate::presence::Presence>,
+    pub presence: Arc<fondation_runtime::server::presence::Presence>,
     /// Time since the account's device list was last pulled, `None` when never. A proof of
     /// presence counts only while it is fresh, so a revocation has reached this Mac.
     pub device_list_age: DeviceListAge,
@@ -119,8 +119,8 @@ impl DesktopConfig {
             connect_wait: Duration::from_secs(5),
             idle: Duration::from_secs(30),
             consent_timeout: Duration::from_secs(120),
-            mac_name: crate::cloud_relay::machine_name(),
-            presence: crate::presence::shared(dir),
+            mac_name: fondation_runtime::sys::machine_name(),
+            presence: fondation_runtime::server::presence::shared(dir),
             device_list_age: Arc::new(|_| None),
         }
     }
@@ -333,7 +333,7 @@ impl Desktop {
         Ok(())
     }
 
-    pub fn presence(&self) -> &crate::presence::Presence {
+    pub fn presence(&self) -> &fondation_runtime::server::presence::Presence {
         &self.cfg.presence
     }
 

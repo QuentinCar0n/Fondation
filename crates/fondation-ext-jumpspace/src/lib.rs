@@ -1,3 +1,5 @@
+//! Jumpspace, a bundled extension (`extension.rs`, `manifest.toml`; plan task 5.3).
+//!
 //! Remote desktop: see and drive the Mac from the Fondation apps (phase 1 of
 //! `docs/superpowers/specs/2026-12-16-remote-desktop-design.md`).
 //!
@@ -43,6 +45,7 @@
 //! - Logs: session start and end (device name, duration, via). Never a frame, a key, typed
 //!   text or the clipboard.
 
+pub mod extension;
 pub mod hub;
 pub mod protocol;
 pub mod settings;
@@ -67,8 +70,7 @@ use self::hub::{
 use self::hub::{NO_ANSWER, state_text};
 use self::protocol::{Admit, Gate, Via};
 use self::settings::{AllowedDevice, SettingsPatch};
-use crate::FondationRuntime;
-use crate::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
+use fondation_runtime::server::local_guard::{RequestAuth, TunnelDevice, current_request_auth};
 use fondation_stream::{Packet, Want};
 
 /// Largest viewer message: a 256 KiB clipboard, JSON escaped.
@@ -77,18 +79,12 @@ const MAX_WS_MESSAGE: usize = 1 << 20;
 /// A proof of presence counts only while the account's device list is younger than this.
 pub const MAX_DEVICE_LIST_AGE_MS: i64 = 24 * 3_600_000;
 
-/// The `/api/desktop/*` routes for the runtime's data directory.
+/// The [`Desktop`] of a data directory, shared by every router built for it.
 ///
 /// The router is built twice per daemon (local listener and the private Connect tunnel
 /// listener), so both share one [`Desktop`] per data directory: otherwise a tunnel request
 /// lands in a hub the Mac settings never read, and an "Allow" never reaches the tunnel.
-pub fn desktop_router(rt: Arc<FondationRuntime>) -> Router {
-    let cloud = crate::cloud_relay::state(&rt);
-    let age: DeviceListAge = Arc::new(move |now| cloud.device_list_age_ms(now));
-    desktop_routes(shared_desktop(rt.store.data_dir(), age))
-}
-
-fn shared_desktop(data_dir: &std::path::Path, age: DeviceListAge) -> Arc<Desktop> {
+pub fn shared_desktop(data_dir: &std::path::Path, age: DeviceListAge) -> Arc<Desktop> {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock};
@@ -104,14 +100,24 @@ fn shared_desktop(data_dir: &std::path::Path, age: DeviceListAge) -> Arc<Desktop
     }))
 }
 
-/// The routes over a given [`Desktop`] (tests give one with a fake helper).
+/// The routes over a given [`Desktop`] at `/api/desktop/*` (tests give one with a fake helper).
 pub fn desktop_routes(desk: Arc<Desktop>) -> Router {
+    routes_at("/api/desktop", desk)
+}
+
+/// The same routes relative to a mount point: the extension host mounts them at
+/// `/api/desktop` and `/ext/dev.fondation.jumpspace`.
+pub fn relative_routes(desk: Arc<Desktop>) -> Router {
+    routes_at("", desk)
+}
+
+fn routes_at(prefix: &str, desk: Arc<Desktop>) -> Router {
     Router::new()
-        .route("/api/desktop/status", get(api_status))
-        .route("/api/desktop/settings", put(api_settings))
-        .route("/api/desktop/stop", post(api_stop))
-        .route("/api/desktop/requests/answer", post(api_answer))
-        .route("/api/desktop/stream", get(ws_stream))
+        .route(&format!("{prefix}/status"), get(api_status))
+        .route(&format!("{prefix}/settings"), put(api_settings))
+        .route(&format!("{prefix}/stop"), post(api_stop))
+        .route(&format!("{prefix}/requests/answer"), post(api_answer))
+        .route(&format!("{prefix}/stream"), get(ws_stream))
         .with_state(desk)
 }
 
@@ -271,7 +277,7 @@ async fn close_with(socket: &mut WebSocket, state: &str, message: Option<&str>) 
 /// A Connect device proved its owner is there: a valid proof in the query, or one less than
 /// 5 minutes old. Never while the account's device list is stale or was never pulled.
 fn proven(desk: &Desktop, device_id: &str, proof: Option<&str>) -> bool {
-    let now = crate::now_ms();
+    let now = fondation_runtime::now_ms();
     let age = desk.device_list_age_ms(now);
     if !age.is_some_and(|a| a <= MAX_DEVICE_LIST_AGE_MS) {
         if proof.is_some() {
@@ -284,7 +290,11 @@ fn proven(desk: &Desktop, device_id: &str, proof: Option<&str>) -> bool {
         // A refusal is logged there (`presence_rejected`); the grace may still apply.
         let _ = p.verify(device_id, id, sig, now);
     }
-    p.in_grace(device_id, crate::presence::PURPOSES[0], now)
+    p.in_grace(
+        device_id,
+        fondation_runtime::server::presence::PURPOSES[0],
+        now,
+    )
 }
 
 /// `waiting_consent`, with what the device shows while it waits: the Mac's name, how long the

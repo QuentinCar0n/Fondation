@@ -185,6 +185,47 @@ already holds a lock does not deadlock: the bench sees `mkdir <lock>` in the com
 parent process (the usual `until mkdir ...; ( node run.mjs ... )` wrapper) and does not wait for
 it. Any other caller that holds one sets `E2E_LOCK_HELD=1` (or `E2E_BUILD_LOCK_HELD=1`). The pid files `/tmp/fd-e2e-user-<mac|sim-...>.lock` stay: one bench run per device.
 
+**Per-device locks** (two simulators). `/tmp/fd-agents-e2e.lock` keeps its meaning for agents
+outside the bench: the simulator "iPhone" and the Mac test app. Besides it the bench takes one
+lock per driven resource, always in this order: `/tmp/fd-agents-e2e.lock` when it drives the
+Mac app or "iPhone", `/tmp/fd-agents-e2e-mac.lock` for the Mac app, then
+`/tmp/fd-agents-e2e-<simulator slug>.lock` (`-iphone`, `-iphone-duo`). So
+`E2E_SIM=iPhone node scripts/e2e-user/run.mjs ...` waits for the same lock as before, and a
+`--no-mac` run on "iPhone Duo" takes only `/tmp/fd-agents-e2e-iphone-duo.lock` and runs next to
+it. `E2E_LOCK_HELD=1` still means the caller holds `/tmp/fd-agents-e2e.lock`; the other locks
+are the bench's own. An agent that drives "iPhone Duo" by hand wraps it in
+`until mkdir /tmp/fd-agents-e2e-iphone-duo.lock ...`.
+
+**Two lanes at once.** A run on a simulator other than "iPhone" defaults to port 47960 (lane
+ports are 30 apart: daemon, +1 iOS command server, +2 explore control server, +3 cut proxy,
++10.. `second_daemon`) and to the folder `design/e2e/<date>-<lane>-<simulator slug>`. Its
+throwaway daemon dir is its own (`mktemp`), the build dir is shared and only read (`--no-build`),
+and the app is uninstalled and installed on its own simulator only. Crash reports: a simulator
+app crash counts only on its own simulator (its UDID in the report); while another bench run is
+alive, a Mac process crash counts only for the run whose daemon or Mac app had that pid (the run
+that drives the Mac also owns its build's app and reports without a pid). `run.jsonl` has a
+`crash_of_other_lane` row for each report left to the other lane.
+
+**Sharded run** (`--shard-ios "iPhone,iPhone Duo"`). One command builds once (build lock), then
+starts one bench per simulator with `--no-build` and waits for both:
+
+    node scripts/e2e-user/run.mjs --lane nightly --shard-ios "iPhone,iPhone Duo"
+
+The first simulator's lane also drives the Mac app (port `--port`, default 47930) and runs every
+scenario that needs the Mac, every pairing variant (`mode: pairing`: A10, A3, A4, E6), E6 and H4,
+the references, the UI score and the explore sessions. The others (port +30 each, `--no-mac`)
+share the iPhone-only and daemon-only scenarios with it: longest first, each to the least loaded
+lane, from the last known durations (`ms` of each `results.json` row, else the step times of
+`run.jsonl`, newest run first), or by count when none is known. In pairing mode every lane that
+drives an iPhone runs A2 first (the first lane keeps it where the file order puts it, after
+A10); `optional_devices: [mac]` lets A2 skip its Mac steps on a lane without the Mac app. Each
+lane writes its own folder, `<out>/lane-<simulator slug>/` (report, `results.json`, `run.jsonl`,
+`lane.log`, shots); the parent writes the merged `report.md` and `results.json` in `<out>`: same
+format, rows in the run's order, one A2 row per lane (the second lane's titles end with
+`[iPhone Duo]`), evidence paths prefixed with the lane folder, plus `perf.json` and
+`ui-score.json` of the first lane. Ctrl-C or SIGTERM on the parent stops both lanes, each
+cleaning up its own simulator, daemon and locks.
+
 **Captures.** Every screenshot step and reference waits for the screen to settle: captures are
 repeated (up to 8, 400 ms apart) until two in a row show the same picture (under 0.2 % of the
 pixels differ, so a caret or a spinner still settles). A blank capture (one flat color: a window
@@ -222,5 +263,6 @@ capture the three sums, their median and the median of each criterion. The gate 
 when a capture's median is lower than its median in the previous run of the same lane (a
 previous score without medians is not compared).
 
-**Tests** of the pure helpers (PNG reading, settled capture, medians, build freshness, lock):
+**Tests** of the pure helpers (PNG reading, settled capture, medians, build freshness, locks,
+lane split, merged report, crash attribution):
 `node --test scripts/e2e-user/lib/bench.test.mjs`.

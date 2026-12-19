@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import os from "node:os";
 import path from "node:path";
 import { decodePng, diffFraction, encodePng, isBlank } from "./png.mjs";
-import { acquireDirLock, aggregateScores, buildFreshness, criteriaSum, median, releaseDirLock, scoreDrops, settledCapture } from "./bench.mjs";
+import { acquireDirLock, agentsLockDirs, aggregateScores, buildFreshness, crashBelongs, crashOwner, criteriaSum, lanePort, lastDurations, median, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./bench.mjs";
 
 const sleep = () => Promise.resolve();
 function picture(w, h, paint) {
@@ -150,4 +150,112 @@ test("acquireDirLock waits for the holder, releaseDirLock frees it", async () =>
   assert.equal(polls, 3);
   assert.equal(releaseDirLock(dir), true);
   assert.equal(releaseDirLock(dir), false);
+});
+
+// ── Lanes ─────────────────────────────────────────────────────────────────────────────────────
+test("agentsLockDirs: the legacy lock for the Mac app or iPhone, one lock per simulator", () => {
+  assert.equal(slug("iPhone Duo"), "iphone-duo");
+  // Today's command (E2E_SIM=iPhone, Mac and iPhone): the legacy lock first, as before.
+  assert.deepEqual(agentsLockDirs({ mac: true, ios: true, simulator: "iPhone" }), ["/tmp/fd-agents-e2e.lock", "/tmp/fd-agents-e2e-mac.lock", "/tmp/fd-agents-e2e-iphone.lock"]);
+  assert.deepEqual(agentsLockDirs({ mac: false, ios: true, simulator: "iPhone" }), ["/tmp/fd-agents-e2e.lock", "/tmp/fd-agents-e2e-iphone.lock"]);
+  // The second lane, --no-mac: its simulator only, so it runs next to the first one.
+  assert.deepEqual(agentsLockDirs({ mac: false, ios: true, simulator: "iPhone Duo" }), ["/tmp/fd-agents-e2e-iphone-duo.lock"]);
+  assert.deepEqual(agentsLockDirs({ mac: true, ios: true, simulator: "iPhone Duo" }), ["/tmp/fd-agents-e2e.lock", "/tmp/fd-agents-e2e-mac.lock", "/tmp/fd-agents-e2e-iphone-duo.lock"]);
+  assert.deepEqual(agentsLockDirs({ mac: true, ios: false }), ["/tmp/fd-agents-e2e.lock", "/tmp/fd-agents-e2e-mac.lock"]);
+  assert.deepEqual(agentsLockDirs({ mac: false, ios: true, device: "00008110-ABC" }), ["/tmp/fd-agents-e2e-device-00008110-abc.lock"]);
+  // Two lanes of one sharded run share no lock.
+  const a = agentsLockDirs({ mac: true, ios: true, simulator: "iPhone" }), b = agentsLockDirs({ mac: false, ios: true, simulator: "iPhone Duo" });
+  assert.equal(a.filter((x) => b.includes(x)).length, 0);
+  // Ports 30 apart: daemon, +1, +2, +3 and second daemons at +10 never meet.
+  assert.equal(lanePort(47930, 0), 47930);
+  assert.equal(lanePort(47930, 1), 47960);
+});
+
+const sc = (id, extra = {}) => ({ id, file: `${id}.yaml`, ...extra });
+const NIGHTLY = [
+  sc("A1", { devices: ["mac"] }), sc("A10", { devices: ["ios"], mode: "pairing" }), sc("A11", { devices: ["ios"] }),
+  sc("A2", { mode: "pairing", optional_devices: ["mac"] }), sc("A3", { devices: ["ios"], mode: "pairing" }),
+  sc("C1"), sc("C2"), sc("D5", { devices: [] }), sc("E5", { devices: ["ios"] }), sc("E6", { devices: ["ios"], mode: "pairing" }),
+  sc("G1", { devices: ["ios"] }), sc("G2", { devices: ["ios"] }), sc("G3", { devices: ["ios"] }), sc("H4", { devices: ["mac"] }),
+];
+
+test("shardScenarios keeps Mac, pairing variants, E6 and H4 on lane 0 and A2 first on the others", () => {
+  const [l0, l1] = shardScenarios(NIGHTLY, 2, { pairing: true });
+  for (const id of ["A1", "A10", "A2", "A3", "C1", "C2", "E6", "H4"]) assert.ok(l0.ids.includes(id), `${id} on lane 0`);
+  // Lane 0 keeps the file order: A10 (unpaired app) before A2, A2 before A3.
+  assert.ok(l0.ids.indexOf("A10") < l0.ids.indexOf("A2") && l0.ids.indexOf("A2") < l0.ids.indexOf("A3"));
+  assert.equal(l1.ids[0], "A2");
+  for (const id of ["A1", "A10", "A3", "C1", "E6", "H4"]) assert.ok(!l1.ids.includes(id), `${id} not on lane 1`);
+  // Every scenario runs exactly once, A2 once per lane.
+  const all = [...l0.ids, ...l1.ids].filter((id) => id !== "A2");
+  assert.deepEqual([...all].sort(), NIGHTLY.map((s) => s.id).filter((id) => id !== "A2").sort());
+  // No durations: a split by count, lane 1 gets the movable ones (lane 0 is full already).
+  assert.equal(l0.estMs, null);
+  assert.deepEqual(l1.ids, ["A2", "A11", "D5", "E5", "G1", "G2", "G3"]);
+});
+
+test("shardScenarios balances by duration, Direct mode needs no A2", () => {
+  const list = [sc("C1"), sc("G1", { devices: ["ios"] }), sc("G2", { devices: ["ios"] }), sc("G3", { devices: ["ios"] }), sc("E5", { devices: ["ios"] })];
+  const durations = { C1: 60_000, G1: 30_000, G2: 30_000, G3: 50_000, E5: 600_000 };
+  const [l0, l1] = shardScenarios(list, 2, { durations, pairing: false });
+  // E5 (10 min) alone outweighs everything: it goes to lane 1, the short ones join C1 on lane 0.
+  assert.deepEqual(l1.ids, ["E5"]);
+  assert.deepEqual(l0.ids, ["C1", "G1", "G2", "G3"]);
+  assert.equal(l0.estMs, 170_000);
+  // References weigh on lane 0: they push the iPhone-only scenarios to lane 1.
+  const [m0, m1] = shardScenarios(list.slice(0, 4), 2, { durations, lane0ExtraMs: 300_000 });
+  assert.deepEqual(m0.ids, ["C1"]);
+  assert.deepEqual(m1.ids, ["G1", "G2", "G3"]);
+  // An id never measured counts the median of the known ones.
+  const [, u1] = shardScenarios([sc("C1"), sc("Z9", { devices: ["ios"] })], 2, { durations: { C1: 10 } });
+  assert.equal(u1.estMs, 10);
+});
+
+test("shardScenarios on the small proof run: A2 on both lanes, G2 on the second", () => {
+  const only = [sc("A2", { mode: "pairing", optional_devices: ["mac"] }), sc("C1"), sc("C2"), sc("G2", { devices: ["ios"] })];
+  const [l0, l1] = shardScenarios(only, 2, { pairing: true });
+  assert.deepEqual(l0.ids, ["A2", "C1", "C2"]);
+  assert.deepEqual(l1.ids, ["A2", "G2"]);
+  // A lane with only daemon scenarios does not pair an iPhone.
+  const [, d1] = shardScenarios([sc("C1"), sc("D5", { devices: [] })], 2, { pairing: true, a2: only[0] });
+  assert.deepEqual(d1.ids, ["D5"]);
+});
+
+test("lastDurations takes the newest run that measured each scenario", () => {
+  const d = lastDurations([
+    { results: [{ id: "C1", ms: 40_000 }, { id: "A2", ms: 20_000 }, { id: "A2", ms: 25_000 }] },
+    { results: [{ id: "C1", status: "PASS" }], journal: [{ scenario: "C1", ok: true, ms: 1000 }, { scenario: "G2", ok: true, ms: 700 }, { scenario: "G2", ok: true, ms: 300 }, { scenario: "G2", ok: false, ms: 9 }] },
+  ]);
+  assert.deepEqual(d, { C1: 40_000, A2: 25_000, G2: 1000 });
+});
+
+test("mergeLaneResults: one report in the run's order, a row per lane for A2, lane folders on files", () => {
+  const merged = mergeLaneResults(["A2", "C1", "C2", "G2"], [
+    { lane: "iPhone", dir: "lane-iphone", results: [{ id: "REFS", status: "PASS" }, { id: "A2", status: "PASS" }, { id: "C2", status: "PASS" }, { id: "C1", status: "FAIL", evidence: ["shots/ios-C1-fail.png", "check failed"] }, { id: "explore-P3", explore: true, status: "PASS" }] },
+    { lane: "iPhone Duo", dir: "lane-iphone-duo", results: [{ id: "A2", status: "PASS" }, { id: "G2", status: "PASS", evidence: ["audit-G2-light.json"] }] },
+  ], { isFile: (dir, e) => e.endsWith(".png") || e.endsWith(".json") });
+  assert.deepEqual(merged.map((r) => `${r.id}@${r.lane}`), ["REFS@iPhone", "A2@iPhone", "A2@iPhone Duo", "C1@iPhone", "C2@iPhone", "G2@iPhone Duo", "explore-P3@iPhone"]);
+  assert.deepEqual(merged[3].evidence, ["lane-iphone/shots/ios-C1-fail.png", "check failed"]);
+  assert.deepEqual(merged[5].evidence, ["lane-iphone-duo/audit-G2-light.json"]);
+});
+
+test("crashBelongs: the other lane's simulator and daemon are not this run's", () => {
+  const mine = "AAAAAAAA-0000-0000-0000-000000000001", other = "BBBBBBBB-0000-0000-0000-000000000002";
+  const simCrash = (u) => crashOwner(`{"app_name":"FondationMobile"}\n{"procPath":"\\/Users\\/q\\/Library\\/Developer\\/CoreSimulator\\/Devices\\/${u}\\/data\\/x","pid":77}`);
+  assert.deepEqual(simCrash(mine), { sim: mine });
+  assert.equal(crashBelongs(simCrash(mine), { udid: mine.toLowerCase() }), true);
+  assert.equal(crashBelongs(simCrash(other), { udid: mine }), false);
+  assert.equal(crashBelongs(simCrash(other), { udid: null, mac: true, shared: true }), false);
+  const host = crashOwner(`{"name":"fondationd"}\n{\n  "pid" : 4242,\n  "procPath" : "\\/repo\\/target\\/debug\\/fondationd"\n}`);
+  assert.deepEqual(host, { pid: 4242, procPath: "/repo/target/debug/fondationd" });
+  // Alone on the machine every Mac process crash counts, as before.
+  assert.equal(crashBelongs(host, { shared: false }), true);
+  // With two lanes, by pid; the Mac lane also owns its own build's app and pid-less reports.
+  assert.equal(crashBelongs(host, { shared: true, pids: new Set([4242]) }), true);
+  assert.equal(crashBelongs(host, { shared: true, pids: new Set([1]), mac: true }), false);
+  const app = crashOwner(`{"pid": 9, "procPath": "/tmp/fd-e2e-build/mac/Build/Products/Debug/Fondation.app/Contents/MacOS/Fondation"}`);
+  assert.equal(crashBelongs(app, { shared: true, mac: true, macDir: "/tmp/fd-e2e-build/mac" }), true);
+  assert.equal(crashBelongs(app, { shared: true, mac: false, macDir: "/tmp/fd-e2e-build/mac" }), false);
+  assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: true }), true);
+  assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: false }), false);
 });

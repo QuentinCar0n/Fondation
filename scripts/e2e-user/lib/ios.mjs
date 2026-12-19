@@ -3,6 +3,7 @@
 
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import { sleep, waitFor } from "./daemon.mjs";
 
 // E2E_SIM picks the simulator of a second lane; only the existing family devices are allowed.
@@ -53,6 +54,7 @@ export class IOSDriver {
     }
     simctl("bootstatus", SIMULATOR, "-b");
     this.udid = d.udid;
+    this.displayArgs = displayArgs();
     if (booted) await this.waitNotificationSources(bootedAt);
   }
 
@@ -172,7 +174,7 @@ export class IOSDriver {
   async screenshot(file) {
     if (!this.device) {
       // Quiet: run.mjs repeats captures until the screen settles, and simctl tells each one on stderr.
-      try { execFileSync("xcrun", ["simctl", "io", SIMULATOR, "screenshot", file], { stdio: "pipe" }); return { ok: true, value: file }; } catch (e) { return { ok: false, error: String(e.stderr ?? e.message).trim() }; }
+      try { execFileSync("xcrun", ["simctl", "io", SIMULATOR, "screenshot", ...(this.displayArgs ?? []), file], { stdio: "pipe" }); return { ok: true, value: file }; } catch (e) { return { ok: false, error: String(e.stderr ?? e.message).trim() }; }
     }
     const r = await this.cmd({ op: "screenshot" });
     if (r.ok) fs.writeFileSync(file, Buffer.from(r.value, "base64"));
@@ -181,7 +183,7 @@ export class IOSDriver {
 
   startVideo(file) {
     if (this.device) return;
-    this.video = spawn("xcrun", ["simctl", "io", SIMULATOR, "recordVideo", "--force", file], { stdio: "ignore" });
+    this.video = spawn("xcrun", ["simctl", "io", SIMULATOR, "recordVideo", ...(this.displayArgs ?? []), "--force", file], { stdio: "ignore" });
   }
   async stopVideo() {
     if (!this.video) return;
@@ -197,6 +199,16 @@ export class IOSDriver {
     try { this.runner?.kill("SIGTERM"); } catch { /* gone */ }
     if (!this.device) { try { simctl("shutdown", SIMULATOR); } catch { /* already off */ } }
   }
+}
+
+/// "iPhone Duo" is a foldable with two screens: simctl io refuses to choose ("Cannot choose
+/// between 2 displays"). The folded phone shows the app on the one named "primary"; a
+/// single-screen simulator needs no argument.
+function displayArgs() {
+  const probe = `${os.tmpdir()}/fd-e2e-display-${process.pid}.png`;
+  try { execFileSync("xcrun", ["simctl", "io", SIMULATOR, "screenshot", probe], { stdio: "pipe" }); return []; }
+  catch (e) { return /Cannot choose between/.test(String(e.stderr ?? e.message)) ? ["--display=primary"] : []; }
+  finally { try { fs.rmSync(probe, { force: true }); } catch { /* none */ } }
 }
 
 function sel(target) {

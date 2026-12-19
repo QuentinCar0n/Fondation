@@ -1,8 +1,9 @@
 import FondationKit
 import SwiftUI
 
-// [bots] Design v4 on iPhone: "Your bots" at the top of Chats, one face per bot with its name and one
-// status word, then "New bot". The amber ring shows only when a bot needs you. A long press offers
+// [bots] "Your bots" at the top of Chats: one solid card per bot (its face, name, one status word, the
+// activity of the last hours as bars, what it did today), then "New bot". The data visual language
+// (docs/design/2026-12-19-data-visual-language.md). The amber ring shows only when a bot needs you. A long press offers
 // Pause or Resume, and Open. This strip is the way into the bots: there is no separate Bots screen.
 // The user's own chats follow under the list's "Projects" section.
 
@@ -11,6 +12,8 @@ struct MobileBotsStrip: View {
     @State private var showNewBot = false
     @State private var notices = MobileBotNotices.shared
     @State private var busy = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         // BOT-9: without bots, one 44 pt row "Bots" with "New bot"; with bots, the strip under a
@@ -35,11 +38,12 @@ struct MobileBotsStrip: View {
             .frame(minHeight: empty ? 44 : nil)
             if !empty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: DataMetrics.gridSpacing) {
                         ForEach(store.bots) { bot in item(bot) }
                         newBot
                     }
-                    .padding(.horizontal, 18)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, DataMetrics.pageMargin)
                     .padding(.top, 6)
                     .padding(.bottom, 14)
                 }
@@ -63,35 +67,31 @@ struct MobileBotsStrip: View {
     }
 
     private func item(_ bot: Bot) -> some View {
-        let word = BotStatusWord.of(bot, waiting: MobileBotsData.waiting(bot, store: store) > 0, allStopped: store.botsStopped)
+        let waiting = MobileBotsData.waiting(bot, store: store)
+        let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
+        let proactive = BotProactiveStore.shared
+        let digest = BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status,
+                                  waitingElsewhere: waiting)
         return Button { MobileScreens.push(.bot(id: bot.id)) } label: {
-            VStack(spacing: 6) {
-                BotAvatar(bot: bot, size: 58, needsYou: word.isNeedsYou, ringGap: T3M.screen)
-                    .padding(4)
-                    .mobileZoomSource(.bot(bot.id), cornerRadius: 33) // [motion]
-                VStack(spacing: 1) {
-                    Text(bot.name).font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                    Text(word.label)
-                        .font(.scaled(10.5, weight: word.isNeedsYou ? .semibold : .regular))
-                        .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3M.muted)
-                        .lineLimit(1)
-                        .botShimmer(word == .working)
-                }
-                .padding(.top, -4)
-            }
-            .frame(width: 70)
-            .contentShape(Rectangle())
+            BotSummaryCard(bot: bot, statusText: word.label, needsYou: word.isNeedsYou, working: word == .working,
+                           digest: digest, size: .compact)
+                .frame(width: cardWidth)
+                .mobileZoomSource(.bot(bot.id), cornerRadius: DataMetrics.cardRadius) // [motion]
+                .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         }
-        .buttonStyle(MobileRowPressStyle())
+        .buttonStyle(DataCardPressStyle())
         .contextMenu {
             control(bot)
             Button { MobileScreens.push(.bot(id: bot.id)) } label: { Label("Open", systemImage: "arrow.up.right") }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(bot.name), \(word.label)")
+        .accessibilityLabel("\(bot.name), \(word.label)\(waiting > 0 ? ", \(waiting) waiting for your OK" : "")")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("fd.bots.strip.\(bot.id)")
     }
+
+    /// Card width of the strip: wider at large text sizes so names and numbers keep their room.
+    private var cardWidth: CGFloat { typeSize.isAccessibilitySize ? 236 : (typeSize >= .xxLarge ? 184 : 156) }
 
     @ViewBuilder
     private func control(_ bot: Bot) -> some View {
@@ -110,21 +110,23 @@ struct MobileBotsStrip: View {
 
     private var newBot: some View {
         Button { showNewBot = true } label: {
-            // Same 2 pt gap as before, without the negative padding that clipped the label (G3 textClipped).
-            VStack(spacing: 2) {
+            VStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.scaled(22, weight: .regular))
-                    .foregroundStyle(T3M.muted)
-                    .frame(width: 58, height: 58)
-                    .background(T3M.groupedCard, in: Circle())
-                    .padding(4)
-                Text("New bot").font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+                    .font(.system(.title3, weight: .medium))
+                    .foregroundStyle(DataHue.accent.ink(scheme))
+                    .frame(width: 40, height: 40)
+                    .background(DataHue.accent.wash(scheme), in: Circle())
+                Text("New bot").font(.system(.footnote, weight: .semibold)).foregroundStyle(DataSurface.secondary(scheme))
+                    .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(width: 70)
-            .contentShape(Rectangle())
+            .frame(width: typeSize.isAccessibilitySize ? 150 : 104)
+            .frame(maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)
+                .strokeBorder(DataSurface.separator(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         }
-        .buttonStyle(MobileRowPressStyle())
+        .buttonStyle(DataCardPressStyle())
         .accessibilityLabel("New bot")
         .accessibilityIdentifier("fd.bots.strip.new")
     }

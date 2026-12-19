@@ -26,14 +26,13 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 - License: Functional Source License 1.1, MIT future license (`FSL-1.1-MIT`).
 
-## [0.1.0] - 2026-12-11
-
-
 ### Fixed
 
 - Stop on a permission card now always stays stopped. Under load the agent could finish the turn
   after Stop, which brought the thread back to "Completed" and refused the next message for a
   moment with "thread is busy".
+
+## [0.1.0] - 2026-12-11
 
 ### Added
 

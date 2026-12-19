@@ -66,17 +66,13 @@ struct BotPanePicker: View {
 
     var body: some View {
         let n = proactive.needsYouCount(botId)
-        Picker("Bot surface", selection: Binding(get: { state.pane }, set: { p in
-            withAnimation(.snappy(duration: 0.2)) { state.pane = p }
-        })) {
-            ForEach(BotPane.allCases) { p in
-                Text(p == .today && n > 0 ? "Today · \(n)" : p.title).tag(Optional(p))
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
+        // Solid tabs, the same control as the iPhone (Wave 2). The open tab clicked again closes
+        // the inspector, as its shortcut does.
+        BotSegmentedTabs(BotPane.allCases.map { BotSegment(id: $0, title: $0.title, badge: $0 == .today ? n : 0) },
+                         selection: state.pane) { p in state.toggle(p) }
         .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Bot surface")
         .help("Today, Screen and Journal (⌥⌘1, ⌥⌘2, ⌥⌘3)")
         .accessibilityIdentifier("fd.bot.header.panes")
         .background {

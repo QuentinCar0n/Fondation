@@ -156,22 +156,20 @@ struct MobileBotPage: View {
             if let issue = BotIssue.of(status: bot.status, reason: bot.statusReason, allStopped: store.botsStopped) {
                 MobileBotIssuePill(issue: issue) { showInfo = true }
             }
-            Picker("Section", selection: $segment.animation(MobileMotion.spring)) {
-                ForEach(MobileBotTab.segments) { t in
-                    Text(segmentLabel(t, bot: bot)).tag(t)
-                }
+            // Solid tabs, the same control as the Mac header (Wave 2): not the glassy system chips.
+            BotSegmentedTabs(MobileBotTab.segments.map { t in
+                BotSegment(id: t, title: t.segmentTitle, badge: t == .today ? MobileBotsData.waiting(bot, store: store) : 0)
+            }, selection: segment) { t in
+                withAnimation(MobileMotion.spring) { segment = t }
             }
-            .pickerStyle(.segmented)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Section")
+            .accessibilityIdentifier("fd.bots.tabs")
         }
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 10)
         .background(T3M.screen)
-    }
-
-    private func segmentLabel(_ t: MobileBotTab, bot: Bot) -> String {
-        let n = MobileBotsData.waiting(bot, store: store)
-        return t == .today && n > 0 ? "Today · \(n)" : t.segmentTitle
     }
 
     /// Avatar, name and the status word under it; tap for the bot's controls.

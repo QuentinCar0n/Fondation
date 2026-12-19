@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, RuntimeMode};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, TurnRequest};
-use tokio::sync::mpsc;
 
 /// Fake `claude`: records the variables it got, then ends the turn.
 const FAKE_CLI: &str = r#"#!/usr/bin/env python3
@@ -54,7 +53,7 @@ async fn seen_env(dir: &Path, adapter: &ClaudeCliAdapter) -> serde_json::Value {
         env: vec![],
         lost_session_replay: None,
     };
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, _rx) = fondation_providers::event_channel();
     let _ = tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx)).await;
     let path = dir.join("env.json");
     let v = serde_json::from_str(&std::fs::read_to_string(&path).expect("CLI started")).unwrap();

@@ -15,7 +15,6 @@ use fondation_providers::{
     codex_turn_failure,
 };
 use serde_json::json;
-use tokio::sync::mpsc;
 
 /// Fake app-server. `FAKE_MODE` picks the ending; the `turn/start` request is written to
 /// `$FAKE_OUT` so the test can read the prompt Codex got.
@@ -131,7 +130,7 @@ fn request(dir: &Path, mode: &str, handoff: Option<&str>) -> TurnRequest {
 
 async fn run(dir: &Path, mode: &str, handoff: Option<&str>) -> Vec<ProviderEvent> {
     let adapter = CodexAppServerAdapter::new("codex-default", Some(fake(dir)));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(20),
         adapter.run_turn(request(dir, mode, handoff), tx),
@@ -324,7 +323,7 @@ fn codex_failure_classification() {
 
 async fn run_req(dir: &Path, req: TurnRequest) -> Vec<ProviderEvent> {
     let adapter = CodexAppServerAdapter::new("codex-default", Some(fake(dir)));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx))
         .await
         .expect("turn ends")
@@ -459,7 +458,7 @@ async fn a_model_the_server_refuses_falls_back_to_the_default_with_a_notice() {
     let adapter = CodexAppServerAdapter::new("codex-default", Some(fake(&dir.0)));
     let mut req = request(&dir.0, "reject_model", None);
     req.model_id = Some("gpt-6.1-sol".into());
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx))
         .await
         .expect("turn ends")

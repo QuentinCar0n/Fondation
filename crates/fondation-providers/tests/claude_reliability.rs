@@ -11,7 +11,6 @@ use fondation_protocol::{ApprovalDecision, InteractionMode, RuntimeMode, TurnIte
 use fondation_providers::{
     ClaudeCliAdapter, CompactionRequest, ProviderAdapter, ProviderEvent, TurnRequest,
 };
-use tokio::sync::mpsc;
 
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys, time
@@ -144,7 +143,7 @@ fn request(dir: &Path, mode: &str, runtime: RuntimeMode) -> TurnRequest {
 
 async fn run(dir: &Path, mode: &str, runtime: RuntimeMode) -> Vec<ProviderEvent> {
     let a = adapter(dir);
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(30),
         a.run_turn(request(dir, mode, runtime), tx),
@@ -188,7 +187,7 @@ async fn run_with_steer(dir: &Path, mode: &str, first: &str) -> (Vec<ProviderEve
         a.steer_turn("t", "st_0", "too early").await.is_err(),
         "no live turn: steer must fail so the daemon queues it"
     );
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let runner = Arc::clone(&a);
     let req = request(dir, mode, RuntimeMode::Auto);
     let start = Instant::now();
@@ -376,7 +375,7 @@ async fn a_withdrawn_approval_card_is_shown_expired() {
 async fn a_crash_clears_the_pid_and_expires_open_cards() {
     let dir = TempDir::new();
     let a = adapter(&dir.0);
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(30),
         a.run_turn(

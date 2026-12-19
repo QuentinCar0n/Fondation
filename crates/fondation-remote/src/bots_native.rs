@@ -244,7 +244,7 @@ impl ProviderAdapter for NativeBotAdapter {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        events_tx: mpsc::UnboundedSender<ProviderEvent>,
+        events_tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         let TurnRequest {
             thread_id, run_id, ..
@@ -272,7 +272,9 @@ impl ProviderAdapter for NativeBotAdapter {
         if stopped {
             // Stopped before it started: the start lets a `Starting` run end `Cancelled` (the
             // `CancelRun` already asked for it); nothing else to show.
-            let _ = events_tx.send(ProviderEvent::TurnStarted { thread_id, run_id });
+            let _ = events_tx
+                .send(ProviderEvent::TurnStarted { thread_id, run_id })
+                .await;
             return Ok(());
         }
         let Some(Staged {
@@ -280,20 +282,24 @@ impl ProviderAdapter for NativeBotAdapter {
         }) = staged
         else {
             tracing::warn!("bot_native_job_missing");
-            let _ = events_tx.send(ProviderEvent::TurnFailed {
-                thread_id,
-                run_id,
-                code: NATIVE_JOB_MISSING.into(),
-                message: "No native bot turn is waiting for this run.".into(),
-                detail: None,
-            });
+            let _ = events_tx
+                .send(ProviderEvent::TurnFailed {
+                    thread_id,
+                    run_id,
+                    code: NATIVE_JOB_MISSING.into(),
+                    message: "No native bot turn is waiting for this run.".into(),
+                    detail: None,
+                })
+                .await;
             return Ok(());
         };
         let _ = started.send(());
-        let _ = events_tx.send(ProviderEvent::TurnStarted {
-            thread_id: thread_id.clone(),
-            run_id: run_id.clone(),
-        });
+        let _ = events_tx
+            .send(ProviderEvent::TurnStarted {
+                thread_id: thread_id.clone(),
+                run_id: run_id.clone(),
+            })
+            .await;
         let running = RunningEntry {
             slots: &self.slots,
             thread_id: &thread_id,
@@ -305,19 +311,23 @@ impl ProviderAdapter for NativeBotAdapter {
             // The supervisor posts the limit's report itself (`limit_report`) once the turn
             // is back: the run only ends here.
             TurnOutcome::Done { .. } | TurnOutcome::LimitReached(_) => {
-                let _ = events_tx.send(ProviderEvent::TurnCompleted {
-                    thread_id: thread_id.clone(),
-                    run_id: run_id.clone(),
-                });
+                let _ = events_tx
+                    .send(ProviderEvent::TurnCompleted {
+                        thread_id: thread_id.clone(),
+                        run_id: run_id.clone(),
+                    })
+                    .await;
             }
             TurnOutcome::Failed { error } => {
-                let _ = events_tx.send(ProviderEvent::TurnFailed {
-                    thread_id: thread_id.clone(),
-                    run_id: run_id.clone(),
-                    code: NATIVE_ENGINE_FAILED.into(),
-                    message: error.clone(),
-                    detail: None,
-                });
+                let _ = events_tx
+                    .send(ProviderEvent::TurnFailed {
+                        thread_id: thread_id.clone(),
+                        run_id: run_id.clone(),
+                        code: NATIVE_ENGINE_FAILED.into(),
+                        message: error.clone(),
+                        detail: None,
+                    })
+                    .await;
             }
             // The run is cancelled by the `CancelRun` that stopped it (client or run host).
             TurnOutcome::Interrupted => {}
@@ -751,7 +761,7 @@ mod tests {
         a.stage("thr_1", s);
         a.stop("thr_1");
         assert_eq!(done.await.unwrap(), TurnOutcome::Interrupted);
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = fondation_providers::event_channel();
         a.run_turn(req("thr_1", "run_1"), tx).await.unwrap();
         let events = drain(&mut rx);
         assert_eq!(events.len(), 1, "{events:?}");
@@ -780,7 +790,7 @@ mod tests {
             }),
         );
         a.stage("thr_1", s1);
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = fondation_providers::event_channel();
         let first = {
             let (a, tx) = (a.clone(), tx.clone());
             tokio::spawn(async move { a.run_turn(req("thr_1", "run_1"), tx).await })
@@ -915,7 +925,7 @@ mod tests {
         assert!(adapter.is_idle("thr_n"));
         // A late start of that run ends in silence.
         let run_id = adapter.slots.lock().stopped.iter().next().cloned().unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = fondation_providers::event_channel();
         adapter.run_turn(req("thr_n", &run_id), tx).await.unwrap();
         let events = drain(&mut rx);
         assert!(
@@ -924,7 +934,7 @@ mod tests {
         );
     }
 
-    fn drain(rx: &mut mpsc::UnboundedReceiver<ProviderEvent>) -> Vec<ProviderEvent> {
+    fn drain(rx: &mut mpsc::Receiver<ProviderEvent>) -> Vec<ProviderEvent> {
         let mut out = vec![];
         while let Ok(ev) = rx.try_recv() {
             out.push(ev);
@@ -959,7 +969,7 @@ mod tests {
                 }),
             );
             a.stage("thr_1", s);
-            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (tx, mut rx) = fondation_providers::event_channel();
             a.run_turn(req("thr_1", "run_1"), tx).await.unwrap();
             let events = drain(&mut rx);
             assert!(
@@ -990,7 +1000,7 @@ mod tests {
             Box::new(|_, _, _| async { TurnOutcome::Interrupted }.boxed()),
         );
         a.stage("thr_1", s);
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = fondation_providers::event_channel();
         a.run_turn(req("thr_1", "run_1"), tx.clone()).await.unwrap();
         a.run_turn(req("thr_2", "run_2"), tx).await.unwrap();
         let events = drain(&mut rx);
@@ -1018,7 +1028,7 @@ mod tests {
             }),
         );
         a.stage("thr_1", s);
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = fondation_providers::event_channel();
         let runner = {
             let a = a.clone();
             tokio::spawn(async move { a.run_turn(req("thr_1", "run_1"), tx).await })
@@ -1230,17 +1240,19 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            tx: mpsc::UnboundedSender<ProviderEvent>,
+            tx: mpsc::Sender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             self.seen.lock().push((
                 req.session_mcp.servers.len(),
                 req.session_mcp.notes.len(),
                 req.mcp_endpoint_url.clone(),
             ));
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             Ok(())
         }
         async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {

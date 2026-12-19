@@ -286,7 +286,7 @@ pub fn check_native_engine(
 pub type NativeJob = Box<
     dyn FnOnce(
             String,
-            mpsc::UnboundedSender<ProviderEvent>,
+            mpsc::Sender<ProviderEvent>,
             CancellationToken,
         ) -> BoxFuture<'static, TurnOutcome>
         + Send,

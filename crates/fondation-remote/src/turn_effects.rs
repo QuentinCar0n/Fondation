@@ -868,19 +868,23 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            tx: mpsc::UnboundedSender<ProviderEvent>,
+            tx: mpsc::Sender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             self.runs.fetch_add(1, Ordering::SeqCst);
             let (thread_id, run_id) = (req.thread_id.clone(), req.run_id.clone());
-            let _ = tx.send(ProviderEvent::TurnStarted {
-                thread_id: thread_id.clone(),
-                run_id: run_id.clone(),
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnStarted {
+                    thread_id: thread_id.clone(),
+                    run_id: run_id.clone(),
+                })
+                .await;
             match self.run {
                 Run::Silent => Ok(()),
                 Run::Panic => panic!("scripted adapter panics"),
                 Run::Complete => {
-                    let _ = tx.send(ProviderEvent::TurnCompleted { thread_id, run_id });
+                    let _ = tx
+                        .send(ProviderEvent::TurnCompleted { thread_id, run_id })
+                        .await;
                     Ok(())
                 }
             }

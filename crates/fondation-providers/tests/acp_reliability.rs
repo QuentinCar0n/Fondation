@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use fondation_protocol::{ApprovalDecision, InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{AcpStdioAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
-use tokio::sync::mpsc;
 
 const FAKE_AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -125,7 +124,7 @@ fn request(dir: &Path, mode: &str, runtime: RuntimeMode) -> TurnRequest {
 
 async fn run(dir: &Path, mode: &str, runtime: RuntimeMode) -> Vec<ProviderEvent> {
     let a = adapter(dir);
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(20),
         a.run_turn(request(dir, mode, runtime), tx),
@@ -177,7 +176,7 @@ fn completed(events: &[ProviderEvent]) -> bool {
 async fn agent_requests_are_answered_and_permissions_become_cards() {
     let dir = temp_dir();
     let a = adapter(&dir.0);
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let runner = Arc::clone(&a);
     let req = request(&dir.0, "permission", RuntimeMode::Supervised);
     let task = tokio::spawn(async move { runner.run_turn(req, tx).await });

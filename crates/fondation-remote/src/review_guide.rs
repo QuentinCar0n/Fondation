@@ -561,7 +561,7 @@ async fn run_agent(
     let model_id = model
         .or_else(|| adapter.default_model())
         .unwrap_or_default();
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let thread_id = format!("review-guide-{k}");
     let req = TurnRequest {
         thread_id: thread_id.clone(),

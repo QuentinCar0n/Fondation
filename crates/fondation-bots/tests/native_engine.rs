@@ -32,7 +32,6 @@ use fondation_store::FondationStore;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use support::fake_vendor::{FakeVendor, Reply, fixture};
-use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const KEY: &str = "sk-ant-ENGINE-secret-key-7731";
@@ -98,7 +97,7 @@ impl NativeRunHost for FakeHost {
         job: NativeJob,
     ) -> TurnOutcome {
         self.runs.lock().push(format!("{} {entry_text}", bot.id));
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = fondation_providers::event_channel();
         let events = self.events.clone();
         let collect = tokio::spawn(async move {
             while let Some(e) = rx.recv().await {

@@ -2,11 +2,10 @@
 //! HandoffRequestCard) and the broken HTML render ("Page unavailable").
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ProviderAdapter, ProviderEvent, ReplayAdapter, TurnRequest};
-use tokio::sync::mpsc;
 
 async fn kinds(text: &str) -> Vec<TurnItemKind> {
     let adapter = ReplayAdapter::new("replay");
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     adapter
         .run_turn(
             TurnRequest {

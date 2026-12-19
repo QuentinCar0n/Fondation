@@ -282,8 +282,8 @@ struct Rig {
     cfg: LoopConfig,
     turn: NativeTurnRef,
     gate: FakeGate,
-    events_tx: mpsc::UnboundedSender<ProviderEvent>,
-    events_rx: mpsc::UnboundedReceiver<ProviderEvent>,
+    events_tx: mpsc::Sender<ProviderEvent>,
+    events_rx: mpsc::Receiver<ProviderEvent>,
     now: Arc<AtomicI64>,
     /// When set, the clock moves to it after this many reads.
     later: Arc<Mutex<Option<(u32, i64)>>>,
@@ -326,7 +326,7 @@ fn rig(mode: BotMode) -> Rig {
         run_id: "run_1".into(),
         redactor: Redactor::new([KEY]),
     };
-    let (events_tx, events_rx) = mpsc::unbounded_channel();
+    let (events_tx, events_rx) = fondation_providers::event_channel();
     Rig {
         _dir: dir,
         store,

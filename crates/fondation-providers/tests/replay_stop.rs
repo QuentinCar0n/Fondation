@@ -27,7 +27,7 @@ fn req(thread_id: &str, text: &str) -> TurnRequest {
     }
 }
 
-fn completed(rx: &mut mpsc::UnboundedReceiver<ProviderEvent>) -> bool {
+fn completed(rx: &mut mpsc::Receiver<ProviderEvent>) -> bool {
     let mut done = false;
     while let Ok(ev) = rx.try_recv() {
         done |= matches!(ev, ProviderEvent::TurnCompleted { .. });
@@ -38,7 +38,7 @@ fn completed(rx: &mut mpsc::UnboundedReceiver<ProviderEvent>) -> bool {
 #[tokio::test]
 async fn stop_ends_a_long_turn_without_completion() {
     let adapter = Arc::new(ReplayAdapter::new("replay"));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let a = adapter.clone();
     let turn = tokio::spawn(async move { a.run_turn(req("t1", "/longturn 30"), tx).await });
     tokio::time::sleep(Duration::from_millis(700)).await;
@@ -57,7 +57,7 @@ async fn stop_ends_a_long_turn_without_completion() {
 #[tokio::test]
 async fn stop_of_another_thread_leaves_the_long_turn_running() {
     let adapter = Arc::new(ReplayAdapter::new("replay"));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     // A Stop before the turn starts is a no-op: it must not stop a later turn.
     adapter.cancel_turn("t1").await.unwrap();
     let a = adapter.clone();

@@ -11,7 +11,6 @@ use fondation_providers::{
     ClaudeCliAdapter, ProviderAdapter, ProviderEvent, ReplayContext, TurnRequest,
 };
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -114,7 +113,7 @@ async fn turn(
     adapter: &ClaudeCliAdapter,
     req: TurnRequest,
 ) -> (Vec<Vec<String>>, Vec<ProviderEvent>) {
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx))
         .await
         .expect("turn finished")

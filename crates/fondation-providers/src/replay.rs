@@ -279,15 +279,48 @@ impl ProviderAdapter for ReplayAdapter {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        tx: mpsc::UnboundedSender<ProviderEvent>,
+        tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         let now = now_ms();
-        let _ = tx.send(ProviderEvent::TurnStarted {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-        });
+        let _ = tx
+            .send(ProviderEvent::TurnStarted {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+            })
+            .await;
 
         let lower = req.text.trim().to_lowercase();
+
+        // `/burst N`: N item events at once, then the completion (backpressure tests).
+        if let Some(n) = lower
+            .split("/burst")
+            .nth(1)
+            .and_then(|r| r.split_whitespace().next()?.parse::<usize>().ok())
+        {
+            for i in 0..n {
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_burst_{i}"),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now,
+                        updated_at_ms: now,
+                        kind: TurnItemKind::AssistantMessage {
+                            text: format!("{i}"),
+                            streaming: false,
+                        },
+                    }))
+                    .await;
+            }
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
+            return Ok(());
+        }
 
         // `/longturn N`: a turn with a native session that works N seconds, one streamed line per
         // half second. Restart tests stop the daemon in the middle of it. Stop ends it at once,
@@ -295,10 +328,12 @@ impl ProviderAdapter for ReplayAdapter {
         if let Some(secs) = replay_long_turn_secs(&lower) {
             let stop = StopGuard::register(&self.stops, &req.thread_id);
             let session_id = format!("replay_sess_{}", req.thread_id);
-            let _ = tx.send(ProviderEvent::SessionBound {
-                thread_id: req.thread_id.clone(),
-                session_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::SessionBound {
+                    thread_id: req.thread_id.clone(),
+                    session_id,
+                })
+                .await;
             let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
             let mut text = String::new();
             for step in 1..=secs * 2 {
@@ -306,23 +341,27 @@ impl ProviderAdapter for ReplayAdapter {
                     return Ok(());
                 }
                 text.push_str(&format!("Step {step} done.\n"));
-                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                    id: msg_id.clone(),
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now,
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::AssistantMessage {
-                        text: text.clone(),
-                        streaming: step < secs * 2,
-                    },
-                }));
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: msg_id.clone(),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now,
+                        updated_at_ms: now_ms(),
+                        kind: TurnItemKind::AssistantMessage {
+                            text: text.clone(),
+                            streaming: step < secs * 2,
+                        },
+                    }))
+                    .await;
             }
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             return Ok(());
         }
         // The turn Fondation sends after a restart: says which session it resumed and whether
@@ -332,30 +371,34 @@ impl ProviderAdapter for ReplayAdapter {
                 .handoff_context
                 .as_deref()
                 .is_some_and(|h| h.contains("before repeating a command"));
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now,
-                updated_at_ms: now,
-                kind: TurnItemKind::AssistantMessage {
-                    text: format!(
-                        "Resumed session {} after the restart{}.",
-                        req.provider_session_id.as_deref().unwrap_or("(new)"),
-                        if instructed {
-                            ", with the restart instructions"
-                        } else {
-                            ""
-                        }
-                    ),
-                    streaming: false,
-                },
-            }));
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                    kind: TurnItemKind::AssistantMessage {
+                        text: format!(
+                            "Resumed session {} after the restart{}.",
+                            req.provider_session_id.as_deref().unwrap_or("(new)"),
+                            if instructed {
+                                ", with the restart instructions"
+                            } else {
+                                ""
+                            }
+                        ),
+                        streaming: false,
+                    },
+                }))
+                .await;
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             return Ok(());
         }
 
@@ -377,56 +420,64 @@ impl ProviderAdapter for ReplayAdapter {
             .unwrap_or_else(|e| Err(e.to_string()));
             match answer {
                 Ok(text) => {
-                    let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now_ms(),
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text,
-                            streaming: false,
-                        },
-                    }));
-                    let _ = tx.send(ProviderEvent::TurnCompleted {
-                        thread_id: req.thread_id,
-                        run_id: req.run_id,
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::ItemUpserted(TurnItem {
+                            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                            thread_id: req.thread_id.clone(),
+                            run_id: req.run_id.clone(),
+                            ordinal: 0,
+                            created_at_ms: now_ms(),
+                            updated_at_ms: now_ms(),
+                            kind: TurnItemKind::AssistantMessage {
+                                text,
+                                streaming: false,
+                            },
+                        }))
+                        .await;
+                    let _ = tx
+                        .send(ProviderEvent::TurnCompleted {
+                            thread_id: req.thread_id,
+                            run_id: req.run_id,
+                        })
+                        .await;
                 }
                 Err(message) => {
-                    let _ = tx.send(ProviderEvent::TurnFailed {
-                        thread_id: req.thread_id,
-                        run_id: req.run_id,
-                        code: "replay_failure".into(),
-                        message,
-                        detail: None,
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::TurnFailed {
+                            thread_id: req.thread_id,
+                            run_id: req.run_id,
+                            code: "replay_failure".into(),
+                            message,
+                            detail: None,
+                        })
+                        .await;
                 }
             }
             return Ok(());
         }
 
         // Reasoning card
-        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            ordinal: 0,
-            created_at_ms: now,
-            updated_at_ms: now,
-            kind: TurnItemKind::Reasoning {
-                text: format!(
-                    "Analyzing request on `{}` in {:?} / {:?} mode.{}",
-                    req.cwd.display(),
-                    req.runtime_mode,
-                    req.interaction_mode,
-                    replay_options_note(req.model_options.as_ref())
-                ),
-                duration_ms: Some(18),
-                collapsed: true,
-            },
-        }));
+        let _ = tx
+            .send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now,
+                updated_at_ms: now,
+                kind: TurnItemKind::Reasoning {
+                    text: format!(
+                        "Analyzing request on `{}` in {:?} / {:?} mode.{}",
+                        req.cwd.display(),
+                        req.runtime_mode,
+                        req.interaction_mode,
+                        replay_options_note(req.model_options.as_ref())
+                    ),
+                    duration_ms: Some(18),
+                    collapsed: true,
+                },
+            }))
+            .await;
 
         // `/verifyaccount`: the provider asks the user to verify their account (T3 "Verify Google account").
         if lower.contains("/verifyaccount") {
@@ -436,7 +487,7 @@ impl ProviderAdapter for ReplayAdapter {
                 code: "provider_verification".into(),
                 message: "This account needs verification before it can continue: https://accounts.google.com/signin/continue".into(),
                 detail: None,
-            });
+            }).await;
             return Ok(());
         }
         // `/fail`: the turn fails with a provider error (row "Failed" + error line in the thread list).
@@ -457,24 +508,26 @@ impl ProviderAdapter for ReplayAdapter {
                     "Exit code: 1\nstderr (last lines):\nAPI Error: 429 rate_limit_error (simulated by the replay agent)"
                         .into(),
                 ),
-            });
+            }).await;
             return Ok(());
         }
         // [threads-B] `/usagelimit chatgpt` / `/usagelimit workspace`: the ChatGPT plan sharing limits T3
         // reports as provider failures (UsageLimitRecoveryCard "ChatGPT usage limit reached").
         if lower.contains("/usagelimit chatgpt") || lower.contains("/usagelimit workspace") {
             let workspace = lower.contains("/usagelimit workspace");
-            let _ = tx.send(ProviderEvent::TurnFailed {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-                code: if workspace {
-                    "subscription_sharing_workplace_individual_usage_limit_exceeded".into()
-                } else {
-                    "subscription_sharing_usage_limit_exceeded".into()
-                },
-                message: "Usage limit reached for your ChatGPT plan in other apps.".into(),
-                detail: None,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnFailed {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                    code: if workspace {
+                        "subscription_sharing_workplace_individual_usage_limit_exceeded".into()
+                    } else {
+                        "subscription_sharing_usage_limit_exceeded".into()
+                    },
+                    message: "Usage limit reached for your ChatGPT plan in other apps.".into(),
+                    detail: None,
+                })
+                .await;
             return Ok(());
         }
         // `/usagelimit`: the turn works 6 s (time to queue follow-ups), then hits a usage limit that resets
@@ -489,31 +542,35 @@ impl ProviderAdapter for ReplayAdapter {
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0)
                     + 300_000;
-                let _ = keep.send(ProviderEvent::UsageLimited {
-                    thread_id,
-                    run_id,
-                    reset_at_ms,
-                });
+                let _ = keep
+                    .send(ProviderEvent::UsageLimited {
+                        thread_id,
+                        run_id,
+                        reset_at_ms,
+                    })
+                    .await;
             });
             return Ok(());
         }
         // [threads-B] `/subagent native`: a provider-managed subagent card (no child thread in Fondation),
         // T3 thread-subagent-group "Provider-managed agent".
         if lower.contains("/subagent native") {
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::Subagent {
-                    subagent_id: format!("sub_{}", uuid::Uuid::now_v7().simple()),
-                    role: "Explore".into(),
-                    child_thread_id: None,
-                    status: "completed".into(),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::Subagent {
+                        subagent_id: format!("sub_{}", uuid::Uuid::now_v7().simple()),
+                        role: "Explore".into(),
+                        child_thread_id: None,
+                        status: "completed".into(),
+                    },
+                }))
+                .await;
         }
         // [threads-A] `/pistatus <key> <text>`: test stand-in for a Pi extension's setStatus, one
         // line per `/pistatus` (each line of the prompt); no text clears the key.
@@ -524,11 +581,13 @@ impl ProviderAdapter for ReplayAdapter {
             let rest = rest.trim();
             let (key, text) = rest.split_once(' ').unwrap_or((rest, ""));
             if !key.is_empty() {
-                let _ = tx.send(ProviderEvent::ExtensionStatus {
-                    thread_id: req.thread_id.clone(),
-                    key: key.to_string(),
-                    text: text.trim().to_string(),
-                });
+                let _ = tx
+                    .send(ProviderEvent::ExtensionStatus {
+                        thread_id: req.thread_id.clone(),
+                        key: key.to_string(),
+                        text: text.trim().to_string(),
+                    })
+                    .await;
             }
         }
         // `/hang`: the turn never ends, so the thread stays "Working" (Working shelf).
@@ -547,66 +606,72 @@ impl ProviderAdapter for ReplayAdapter {
             let req_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
             let (rtx, rrx) = oneshot::channel();
             self.pending_resolvers.lock().insert(req_id.clone(), rtx);
-            let _ = tx.send(ProviderEvent::RequestOpened {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                item: TurnItem {
-                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            let _ = tx
+                .send(ProviderEvent::RequestOpened {
                     thread_id: req.thread_id.clone(),
                     run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now + 1,
-                    updated_at_ms: now + 1,
-                    kind: TurnItemKind::ApprovalRequest {
-                        request_id: req_id.clone(),
-                        title: "Exécuter la commande shell".into(),
-                        // [threads-B2] `/approve long` (or `long1`): command past T3's 100 000 shown characters,
-                        // cut in the middle by the card (PendingApprovalCard "… N characters in the middle").
-                        command: Some(if lower.contains("/approve long") {
-                            let total: usize = if lower.contains("/approve long1") {
-                                100_001
+                    item: TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now + 1,
+                        updated_at_ms: now + 1,
+                        kind: TurnItemKind::ApprovalRequest {
+                            request_id: req_id.clone(),
+                            title: "Exécuter la commande shell".into(),
+                            // [threads-B2] `/approve long` (or `long1`): command past T3's 100 000 shown characters,
+                            // cut in the middle by the card (PendingApprovalCard "… N characters in the middle").
+                            command: Some(if lower.contains("/approve long") {
+                                let total: usize = if lower.contains("/approve long1") {
+                                    100_001
+                                } else {
+                                    100_250
+                                };
+                                let head = "echo START ";
+                                let tail = " END-OF-COMMAND";
+                                format!(
+                                    "{head}{}{tail}",
+                                    "x".repeat(total - head.len() - tail.len())
+                                )
                             } else {
-                                100_250
-                            };
-                            let head = "echo START ";
-                            let tail = " END-OF-COMMAND";
-                            format!(
-                                "{head}{}{tail}",
-                                "x".repeat(total - head.len() - tail.len())
-                            )
-                        } else {
-                            "git push origin main".into()
-                        }),
-                        hook_digest: Some("b3a1f90c7d2e4411".into()),
-                        subagent_name: None,
-                        decision: None,
-                        preview_path: None,
-                        preview_target: None,
+                                "git push origin main".into()
+                            }),
+                            hook_digest: Some("b3a1f90c7d2e4411".into()),
+                            subagent_name: None,
+                            decision: None,
+                            preview_path: None,
+                            preview_target: None,
+                        },
                     },
-                },
-            });
+                })
+                .await;
             let outcome = tokio::time::timeout(std::time::Duration::from_secs(300), rrx).await;
             let note = match outcome {
                 Ok(Ok((true, _))) => "Commande approuvée et exécutée.",
                 Ok(Ok((false, _))) => "Commande refusée par l'utilisateur.",
                 _ => "Délai d'approbation expiré.",
             };
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now_ms(),
-                updated_at_ms: now_ms(),
-                kind: TurnItemKind::AssistantMessage {
-                    text: note.into(),
-                    streaming: false,
-                },
-            }));
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now_ms(),
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: note.into(),
+                        streaming: false,
+                    },
+                }))
+                .await;
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             return Ok(());
         }
 
@@ -614,76 +679,82 @@ impl ProviderAdapter for ReplayAdapter {
             let req_id = format!("ask_{}", uuid::Uuid::now_v7().simple());
             let (rtx, rrx) = oneshot::channel();
             self.pending_resolvers.lock().insert(req_id.clone(), rtx);
-            let _ = tx.send(ProviderEvent::RequestOpened {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                item: TurnItem {
-                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+            let _ = tx
+                .send(ProviderEvent::RequestOpened {
                     thread_id: req.thread_id.clone(),
                     run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now + 1,
-                    updated_at_ms: now + 1,
-                    kind: if lower.contains("/question form") {
-                        // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
-                        replay_question_form(req_id)
-                    } else if lower.contains("/question multi") {
-                        // Question à choix multiples (T3 "Select all that apply").
-                        TurnItemKind::UserInputRequest {
-                            request_id: req_id,
-                            prompt: "Quelles plateformes livrer dans cette version ?".into(),
-                            options: vec!["iOS".into(), "macOS".into(), "Web".into()],
-                            answer: None,
-                            answer_attachments: vec![],
-                            multi_select: true,
-                            questions: vec![],
-                            answers: Default::default(),
-                            dismissible: false,
-                        }
-                    } else {
-                        TurnItemKind::UserInputRequest {
-                            request_id: req_id,
-                            prompt: "Quel transport privilégier sur réseau mobile ?".into(),
-                            options: vec![
-                                "QUIC 0-RTT (Recommandé)".into(),
-                                "WebSocket binaire zstd".into(),
-                            ],
-                            answer: None,
-                            answer_attachments: vec![],
-                            multi_select: false,
-                            questions: vec![],
-                            answers: Default::default(),
-                            dismissible: false,
-                        }
+                    item: TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now + 1,
+                        updated_at_ms: now + 1,
+                        kind: if lower.contains("/question form") {
+                            // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
+                            replay_question_form(req_id)
+                        } else if lower.contains("/question multi") {
+                            // Question à choix multiples (T3 "Select all that apply").
+                            TurnItemKind::UserInputRequest {
+                                request_id: req_id,
+                                prompt: "Quelles plateformes livrer dans cette version ?".into(),
+                                options: vec!["iOS".into(), "macOS".into(), "Web".into()],
+                                answer: None,
+                                answer_attachments: vec![],
+                                multi_select: true,
+                                questions: vec![],
+                                answers: Default::default(),
+                                dismissible: false,
+                            }
+                        } else {
+                            TurnItemKind::UserInputRequest {
+                                request_id: req_id,
+                                prompt: "Quel transport privilégier sur réseau mobile ?".into(),
+                                options: vec![
+                                    "QUIC 0-RTT (Recommandé)".into(),
+                                    "WebSocket binaire zstd".into(),
+                                ],
+                                answer: None,
+                                answer_attachments: vec![],
+                                multi_select: false,
+                                questions: vec![],
+                                answers: Default::default(),
+                                dismissible: false,
+                            }
+                        },
                     },
-                },
-            });
+                })
+                .await;
             let ans = tokio::time::timeout(std::time::Duration::from_secs(300), rrx)
                 .await
                 .ok()
                 .and_then(|r| r.ok())
                 .and_then(|(_, t)| t)
                 .unwrap_or_else(|| "QUIC 0-RTT".into());
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now_ms(),
-                updated_at_ms: now_ms(),
-                kind: TurnItemKind::AssistantMessage {
-                    text: if ans.contains('\n') {
-                        format!("Réponses enregistrées :\n\n{ans}")
-                    } else {
-                        format!("Choix enregistré : **{ans}**.")
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now_ms(),
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: if ans.contains('\n') {
+                            format!("Réponses enregistrées :\n\n{ans}")
+                        } else {
+                            format!("Choix enregistré : **{ans}**.")
+                        },
+                        streaming: false,
                     },
-                    streaming: false,
-                },
-            }));
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+                }))
+                .await;
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             return Ok(());
         }
 
@@ -700,7 +771,7 @@ impl ProviderAdapter for ReplayAdapter {
                     markdown: "1. Vérifier le statut Git et les tests Rust\n2. Appliquer la modification ciblée\n3. Capturer un checkpoint et valider sur macOS/iOS".into(),
                     approved: None,
                 },
-            }));
+            })).await;
         }
 
         if lower.contains("/html") {
@@ -717,39 +788,15 @@ impl ProviderAdapter for ReplayAdapter {
                     html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
                 },
-            }));
+            })).await;
         }
 
         // `/createdthread` and `/sidechat`: a tool created another thread (T3 `thread_created`,
         // "Created thread · <title>" + "Open chat"). The daemon creates the target thread.
         if lower.contains("/createdthread") || lower.contains("/sidechat") {
             let side_chat = lower.contains("/sidechat");
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::CreatedThread {
-                    target_thread_id: format!("thr_{}", uuid::Uuid::now_v7().simple()),
-                    title: Some(if side_chat {
-                        "Side chat".into()
-                    } else {
-                        "Investigate flaky test".into()
-                    }),
-                    side_chat,
-                    environment_id: None,
-                },
-            }));
-        }
-
-        // `/linkedthread <environment_id> <thread_id>`: a tool started a thread on a linked environment
-        // (T3 thread link to another environment, opened read-only through the link).
-        if let Some(rest) = req.text.split("/linkedthread").nth(1) {
-            let mut words = rest.split_whitespace();
-            if let (Some(env), Some(thread)) = (words.next(), words.next()) {
-                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
                     id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                     thread_id: req.thread_id.clone(),
                     run_id: req.run_id.clone(),
@@ -757,12 +804,40 @@ impl ProviderAdapter for ReplayAdapter {
                     created_at_ms: now + 2,
                     updated_at_ms: now + 2,
                     kind: TurnItemKind::CreatedThread {
-                        target_thread_id: thread.into(),
-                        title: Some("Run integration tests".into()),
-                        side_chat: false,
-                        environment_id: Some(env.into()),
+                        target_thread_id: format!("thr_{}", uuid::Uuid::now_v7().simple()),
+                        title: Some(if side_chat {
+                            "Side chat".into()
+                        } else {
+                            "Investigate flaky test".into()
+                        }),
+                        side_chat,
+                        environment_id: None,
                     },
-                }));
+                }))
+                .await;
+        }
+
+        // `/linkedthread <environment_id> <thread_id>`: a tool started a thread on a linked environment
+        // (T3 thread link to another environment, opened read-only through the link).
+        if let Some(rest) = req.text.split("/linkedthread").nth(1) {
+            let mut words = rest.split_whitespace();
+            if let (Some(env), Some(thread)) = (words.next(), words.next()) {
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now + 2,
+                        updated_at_ms: now + 2,
+                        kind: TurnItemKind::CreatedThread {
+                            target_thread_id: thread.into(),
+                            title: Some("Run integration tests".into()),
+                            side_chat: false,
+                            environment_id: Some(env.into()),
+                        },
+                    }))
+                    .await;
             }
         }
 
@@ -780,12 +855,14 @@ impl ProviderAdapter for ReplayAdapter {
                     text: format!("Here is the chart:\n\n![Latency chart](data:image/png;base64,{REPLAY_CHART_PNG_B64})\n"),
                     streaming: false,
                 },
-            }));
+            })).await;
             // Final answer of the turn, so the image is not folded into the work log.
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
             return Ok(());
         }
 
@@ -800,39 +877,43 @@ impl ProviderAdapter for ReplayAdapter {
                 .nth(1)
                 .unwrap_or("docs")
                 .to_string();
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::SystemNotice {
-                    level: "mcp_sign_in".into(),
-                    message: format!("{server}\n{server} needs a sign-in"),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::SystemNotice {
+                        level: "mcp_sign_in".into(),
+                        message: format!("{server}\n{server} needs a sign-in"),
+                    },
+                }))
+                .await;
         }
 
         // `/linkrequest` (and `/linkrequest url`): the agent asks the user to link a machine
         // (T3 `link_request`, "Link a machine to this environment" / "Link <host> to this environment").
         if lower.contains("/linkrequest") {
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::LinkRequest {
-                    request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
-                    hint: "I need to run the integration tests on your build machine.".into(),
-                    approved: None,
-                    url: lower
-                        .contains("/linkrequest url")
-                        .then(|| "https://build-box.tailnet.ts.net".into()),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::LinkRequest {
+                        request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+                        hint: "I need to run the integration tests on your build machine.".into(),
+                        approved: None,
+                        url: lower
+                            .contains("/linkrequest url")
+                            .then(|| "https://build-box.tailnet.ts.net".into()),
+                    },
+                }))
+                .await;
         }
 
         // `/mcpapp`: an MCP tool call that returns an app document (T3 `McpAppWebView`): the app can ask
@@ -846,21 +927,23 @@ impl ProviderAdapter for ReplayAdapter {
 <button id='save' onclick=\"window.parent.postMessage({jsonrpc:'2.0',id:4,method:'ui/download-file',params:{contents:[{type:'resource',resource:{uri:'file:///build-times.csv',mimeType:'text/csv',text:'branch,seconds\\nmain,252\\nfeature,238\\n'}}]}},'*')\">Save CSV</button> \
 <button id='leave' onclick=\"location.href='https://example.com/'\">Leave page</button>\
 </div></body></html>";
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::DynamicTool {
-                    name: "show_build_times".into(),
-                    summary: "Build times chart".into(),
-                    status: "completed".into(),
-                    server: Some("charts".into()),
-                    app_html: Some(html.into()),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::DynamicTool {
+                        name: "show_build_times".into(),
+                        summary: "Build times chart".into(),
+                        status: "completed".into(),
+                        server: Some("charts".into()),
+                        app_html: Some(html.into()),
+                    },
+                }))
+                .await;
         }
 
         // `/feedbackrequest`: the agent asks to send a feedback report (T3 `FeedbackRequestCard`):
@@ -884,52 +967,54 @@ impl ProviderAdapter for ReplayAdapter {
                     text: text.map(String::from),
                 }
             };
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::FeedbackRequest {
-                    request_id: format!("fbr_{}", uuid::Uuid::now_v7().simple()),
-                    prompt: "The file search tool ignores .gitignore.".into(),
-                    response: None,
-                    preview: Some(FeedbackPreview {
-                        kind: "bug".into(),
-                        subject: "File search tool".into(),
-                        expected: "Results skip files listed in .gitignore.".into(),
-                        actual: "Results include build output under target/.".into(),
-                        workaround: "Filtered the paths by hand.".into(),
-                    }),
-                    trace: Some(FeedbackTrace {
-                        turns: 2,
-                        text_turns: 1,
-                        truncated: false,
-                        entries: vec![
-                            entry(1, "user", None, None, None, Some(15), None),
-                            entry(
-                                1,
-                                "tool",
-                                Some("file_search"),
-                                Some("ok"),
-                                Some(1200),
-                                None,
-                                None,
-                            ),
-                            entry(
-                                2,
-                                "agent",
-                                None,
-                                None,
-                                None,
-                                Some(35),
-                                Some("Found it in target/ and in config/."),
-                            ),
-                        ],
-                    }),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::FeedbackRequest {
+                        request_id: format!("fbr_{}", uuid::Uuid::now_v7().simple()),
+                        prompt: "The file search tool ignores .gitignore.".into(),
+                        response: None,
+                        preview: Some(FeedbackPreview {
+                            kind: "bug".into(),
+                            subject: "File search tool".into(),
+                            expected: "Results skip files listed in .gitignore.".into(),
+                            actual: "Results include build output under target/.".into(),
+                            workaround: "Filtered the paths by hand.".into(),
+                        }),
+                        trace: Some(FeedbackTrace {
+                            turns: 2,
+                            text_turns: 1,
+                            truncated: false,
+                            entries: vec![
+                                entry(1, "user", None, None, None, Some(15), None),
+                                entry(
+                                    1,
+                                    "tool",
+                                    Some("file_search"),
+                                    Some("ok"),
+                                    Some(1200),
+                                    None,
+                                    None,
+                                ),
+                                entry(
+                                    2,
+                                    "agent",
+                                    None,
+                                    None,
+                                    None,
+                                    Some(35),
+                                    Some("Found it in target/ and in config/."),
+                                ),
+                            ],
+                        }),
+                    },
+                }))
+                .await;
         }
 
         // `/handoff` (and `/handoff none`): the agent asks to move the thread to another machine
@@ -957,20 +1042,22 @@ impl ProviderAdapter for ReplayAdapter {
                     },
                 ]
             };
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::HandoffRequest {
-                    request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
-                    target_env_id: String::new(),
-                    status: "pending".into(),
-                    candidates,
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::HandoffRequest {
+                        request_id: format!("req_{}", uuid::Uuid::now_v7().simple()),
+                        target_env_id: String::new(),
+                        status: "pending".into(),
+                        candidates,
+                    },
+                }))
+                .await;
         }
 
         // `/workflow`: opening block of a scripted workflow (T3 `workflowOpening`): phases, members
@@ -989,51 +1076,53 @@ impl ProviderAdapter for ReplayAdapter {
                 .map(|i| format!("step {i}: agent(\"phase-{}\", brief_{i})", (i - 1) / 8 + 1))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::WorkflowOpening {
-                    workflow: fondation_protocol::WorkflowOpening {
-                        title: "Release notes".into(),
-                        description: Some(
-                            "Collect the merged changes, then write the notes.".into(),
-                        ),
-                        agents: Some("3 agents".into()),
-                        phases: vec![
-                            fondation_protocol::WorkflowPhase {
-                                title: "Research".into(),
-                                members: vec![
-                                    member(
-                                        "Scan merged PRs",
-                                        "completed",
-                                        Some("Found 12 merged pull requests"),
-                                    ),
-                                    member(
-                                        "Read changelog",
-                                        "running",
-                                        Some("Reading CHANGELOG.md"),
-                                    ),
-                                ],
-                            },
-                            fondation_protocol::WorkflowPhase {
-                                title: "Write".into(),
-                                members: vec![member("Draft notes", "pending", None)],
-                            },
-                            // A phase whose agents have not started yet (T3 "No agents yet").
-                            fondation_protocol::WorkflowPhase {
-                                title: "Publish".into(),
-                                members: vec![],
-                            },
-                        ],
-                        unphased_members: vec![],
-                        script,
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::WorkflowOpening {
+                        workflow: fondation_protocol::WorkflowOpening {
+                            title: "Release notes".into(),
+                            description: Some(
+                                "Collect the merged changes, then write the notes.".into(),
+                            ),
+                            agents: Some("3 agents".into()),
+                            phases: vec![
+                                fondation_protocol::WorkflowPhase {
+                                    title: "Research".into(),
+                                    members: vec![
+                                        member(
+                                            "Scan merged PRs",
+                                            "completed",
+                                            Some("Found 12 merged pull requests"),
+                                        ),
+                                        member(
+                                            "Read changelog",
+                                            "running",
+                                            Some("Reading CHANGELOG.md"),
+                                        ),
+                                    ],
+                                },
+                                fondation_protocol::WorkflowPhase {
+                                    title: "Write".into(),
+                                    members: vec![member("Draft notes", "pending", None)],
+                                },
+                                // A phase whose agents have not started yet (T3 "No agents yet").
+                                fondation_protocol::WorkflowPhase {
+                                    title: "Publish".into(),
+                                    members: vec![],
+                                },
+                            ],
+                            unphased_members: vec![],
+                            script,
+                        },
                     },
-                },
-            }));
+                }))
+                .await;
         }
 
         if lower.contains("/hang") {
@@ -1046,30 +1135,32 @@ impl ProviderAdapter for ReplayAdapter {
         }
 
         if lower.contains("/todo") {
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 2,
-                updated_at_ms: now + 2,
-                kind: TurnItemKind::TodoList {
-                    items: vec![
-                        TodoEntry {
-                            title: "Compiler le workspace Rust".into(),
-                            status: "done".into(),
-                        },
-                        TodoEntry {
-                            title: "Connecter le flux WebSocket temps réel".into(),
-                            status: "done".into(),
-                        },
-                        TodoEntry {
-                            title: "Valider macOS & iOS Simulator".into(),
-                            status: "in_progress".into(),
-                        },
-                    ],
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 2,
+                    updated_at_ms: now + 2,
+                    kind: TurnItemKind::TodoList {
+                        items: vec![
+                            TodoEntry {
+                                title: "Compiler le workspace Rust".into(),
+                                status: "done".into(),
+                            },
+                            TodoEntry {
+                                title: "Connecter le flux WebSocket temps réel".into(),
+                                status: "done".into(),
+                            },
+                            TodoEntry {
+                                title: "Valider macOS & iOS Simulator".into(),
+                                status: "in_progress".into(),
+                            },
+                        ],
+                    },
+                }))
+                .await;
         }
 
         let cmd_id = format!("cmd_{}", uuid::Uuid::now_v7().simple());
@@ -1077,25 +1168,27 @@ impl ProviderAdapter for ReplayAdapter {
         // grande que le tampon du daemon (début perdu, "Earlier output not shown").
         let tool_fails = lower.contains("/toolfail");
         let big_output = lower.contains("/bigoutput");
-        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-            id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            ordinal: 0,
-            created_at_ms: now + 3,
-            updated_at_ms: now + 3,
-            kind: TurnItemKind::CommandExecution {
-                command_id: cmd_id.clone(),
-                command: if big_output {
-                    "cargo build -vv".into()
-                } else {
-                    "cargo test -p fondation-protocol".into()
+        let _ = tx
+            .send(ProviderEvent::ItemUpserted(TurnItem {
+                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                ordinal: 0,
+                created_at_ms: now + 3,
+                updated_at_ms: now + 3,
+                kind: TurnItemKind::CommandExecution {
+                    command_id: cmd_id.clone(),
+                    command: if big_output {
+                        "cargo build -vv".into()
+                    } else {
+                        "cargo test -p fondation-protocol".into()
+                    },
+                    cwd: Some(req.cwd.display().to_string()),
+                    exit_code: Some(if tool_fails { 101 } else { 0 }),
+                    duration_ms: Some(12),
                 },
-                cwd: Some(req.cwd.display().to_string()),
-                exit_code: Some(if tool_fails { 101 } else { 0 }),
-                duration_ms: Some(12),
-            },
-        }));
+            }))
+            .await;
         let data: Vec<u8> = if tool_fails {
             b"running 2 tests\ntest tests::wire_frame_roundtrip_and_compression ... FAILED\ntest result: FAILED. 1 passed; 1 failed\nerror: test failed, to rerun pass `-p fondation-protocol --lib`\n".to_vec()
         } else if big_output {
@@ -1106,26 +1199,30 @@ impl ProviderAdapter for ReplayAdapter {
         } else {
             b"running 2 tests\ntest tests::capability_clamp_never_emulates_unsupported_mode ... ok\ntest tests::wire_frame_roundtrip_and_compression ... ok\ntest result: ok. 2 passed; 0 failed\n".to_vec()
         };
-        let _ = tx.send(ProviderEvent::CommandOutput {
-            command_id: cmd_id,
-            data,
-        });
+        let _ = tx
+            .send(ProviderEvent::CommandOutput {
+                command_id: cmd_id,
+                data,
+            })
+            .await;
         // `/filechange` : ajoute une modification de fichier (carte outil dépliable, "Open diff").
         if lower.contains("/filechange") {
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now + 4,
-                updated_at_ms: now + 4,
-                kind: TurnItemKind::FileChange {
-                    path: "src/lib.rs".into(),
-                    added: 12,
-                    removed: 3,
-                    status: "modified".into(),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now + 4,
+                    updated_at_ms: now + 4,
+                    kind: TurnItemKind::FileChange {
+                        path: "src/lib.rs".into(),
+                        added: 12,
+                        removed: 3,
+                        status: "modified".into(),
+                    },
+                }))
+                .await;
         }
 
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
@@ -1167,61 +1264,69 @@ impl ProviderAdapter for ReplayAdapter {
             let mut shown = step;
             while shown < chars.len() {
                 let end = chars[shown].0;
-                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                    id: msg_id.clone(),
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now + 4,
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::AssistantMessage {
-                        text: reply[..end].to_string(),
-                        streaming: true,
-                    },
-                }));
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: msg_id.clone(),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now + 4,
+                        updated_at_ms: now_ms(),
+                        kind: TurnItemKind::AssistantMessage {
+                            text: reply[..end].to_string(),
+                            streaming: true,
+                        },
+                    }))
+                    .await;
                 if delay > 0 {
                     tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
                 }
                 shown += step;
             }
         }
-        let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-            id: msg_id,
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            ordinal: 0,
-            created_at_ms: now + 4,
-            updated_at_ms: if stream_chars.is_some() {
-                now_ms().max(now + 4)
-            } else {
-                now + 4
-            },
-            kind: TurnItemKind::AssistantMessage {
-                text: reply,
-                streaming: false,
-            },
-        }));
-        // `/tokens`: the turn reports usage like a real provider (usage ledger tests).
-        if lower.contains("/tokens") {
-            let _ = tx.send(ProviderEvent::TurnUsage {
+        let _ = tx
+            .send(ProviderEvent::ItemUpserted(TurnItem {
+                id: msg_id,
                 thread_id: req.thread_id.clone(),
                 run_id: req.run_id.clone(),
-                usage: TurnUsage {
-                    input_tokens: 1_200,
-                    output_tokens: 340,
-                    cache_read_tokens: 8_000,
-                    cache_write_tokens: 500,
-                    reasoning_tokens: 0,
-                    cost_usd: 0.0,
-                    model: Some("claude-sonnet-4-5".into()),
+                ordinal: 0,
+                created_at_ms: now + 4,
+                updated_at_ms: if stream_chars.is_some() {
+                    now_ms().max(now + 4)
+                } else {
+                    now + 4
                 },
-            });
+                kind: TurnItemKind::AssistantMessage {
+                    text: reply,
+                    streaming: false,
+                },
+            }))
+            .await;
+        // `/tokens`: the turn reports usage like a real provider (usage ledger tests).
+        if lower.contains("/tokens") {
+            let _ = tx
+                .send(ProviderEvent::TurnUsage {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    usage: TurnUsage {
+                        input_tokens: 1_200,
+                        output_tokens: 340,
+                        cache_read_tokens: 8_000,
+                        cache_write_tokens: 500,
+                        reasoning_tokens: 0,
+                        cost_usd: 0.0,
+                        model: Some("claude-sonnet-4-5".into()),
+                    },
+                })
+                .await;
         }
 
-        let _ = tx.send(ProviderEvent::TurnCompleted {
-            thread_id: req.thread_id,
-            run_id: req.run_id,
-        });
+        let _ = tx
+            .send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            })
+            .await;
         Ok(())
     }
 
@@ -1244,5 +1349,50 @@ impl ProviderAdapter for ReplayAdapter {
             let _ = tx.send((approved, text));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn slow_consumer_backpressures_without_loss() {
+        let adapter = std::sync::Arc::new(ReplayAdapter::new("replay"));
+        let (tx, mut rx) = mpsc::channel(8);
+        let req = TurnRequest {
+            thread_id: "thr_burst".into(),
+            run_id: "run_burst".into(),
+            cwd: std::env::temp_dir(),
+            text: "/burst 1000".into(),
+            model_id: None,
+            provider_session_id: None,
+            runtime_mode: Default::default(),
+            interaction_mode: Default::default(),
+            mcp_endpoint_url: None,
+            session_mcp: Default::default(),
+            handoff_context: None,
+            model_options: None,
+            env: vec![],
+            lost_session_replay: None,
+        };
+        let a = std::sync::Arc::clone(&adapter);
+        let turn = tokio::spawn(async move { a.run_turn(req, tx).await });
+        let mut seen = Vec::new();
+        let mut events = 0usize;
+        while let Some(ev) = rx.recv().await {
+            events += 1;
+            if events % 100 == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            if let ProviderEvent::ItemUpserted(item) = ev
+                && let TurnItemKind::AssistantMessage { text, .. } = item.kind
+            {
+                seen.push(text.parse::<usize>().unwrap());
+            }
+        }
+        turn.await.unwrap().unwrap();
+        assert_eq!(seen.len(), 1000, "no event lost");
+        assert!(seen.windows(2).all(|w| w[0] + 1 == w[1]), "order kept");
     }
 }

@@ -11,7 +11,6 @@ use fondation_providers::{
     ProviderRegistry, TurnRequest,
 };
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 const FAKE_CLI: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -122,7 +121,7 @@ fn effort(e: &str) -> TurnModelOptions {
 
 /// Runs one turn and returns the records (kind, payload) the fake CLI wrote, then clears them.
 async fn turn(dir: &Path, adapter: &dyn ProviderAdapter, req: TurnRequest) -> Vec<(String, Value)> {
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, _rx) = fondation_providers::event_channel();
     let _ = tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx)).await;
     let log = dir.join("log");
     let out = std::fs::read_to_string(&log)
@@ -528,7 +527,7 @@ async fn acp_session_updates_are_liveness_and_retry_notices_a_status() {
         bin.to_string_lossy().to_string(),
         vec!["acp".into()],
     );
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(20),
         oc.run_turn(request(&dir.0, None, TurnModelOptions::default()), tx),

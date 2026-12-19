@@ -113,7 +113,7 @@ impl CodexAppServerAdapter {
         &self,
         req: &mut TurnRequest,
         model: &str,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) -> Result<CodexRunEnd, ProviderError> {
         let efforts = self.supported_efforts(model);
         let mut child = self
@@ -207,7 +207,7 @@ impl CodexAppServerAdapter {
         {
             if skipped > skipped_shown {
                 skipped_shown = skipped;
-                let _ = tx.send(oversized_line_notice(req, "Codex"));
+                let _ = tx.send(oversized_line_notice(req, "Codex")).await;
             }
             let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
@@ -264,10 +264,12 @@ impl CodexAppServerAdapter {
                 if let Some(l) = self.live.lock().get_mut(&req.thread_id) {
                     l.codex_thread = Some(codex_tid.clone());
                 }
-                let _ = tx.send(ProviderEvent::SessionBound {
-                    thread_id: req.thread_id.clone(),
-                    session_id: codex_tid.clone(),
-                });
+                let _ = tx
+                    .send(ProviderEvent::SessionBound {
+                        thread_id: req.thread_id.clone(),
+                        session_id: codex_tid.clone(),
+                    })
+                    .await;
                 let mut turn = json!({
                     "jsonrpc": "2.0",
                     "id": 3,
@@ -320,7 +322,7 @@ impl CodexAppServerAdapter {
                 Some("serverRequest/resolved") => {
                     if let Some(id) = v.pointer("/params/requestId") {
                         let gone = self.approvals.forget_rpc(&req.thread_id, id);
-                        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
+                        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx).await;
                     }
                 }
                 Some("turn/completed") => {
@@ -342,13 +344,13 @@ impl CodexAppServerAdapter {
             }
             for ev in timeline.observe(&v, now_ms()) {
                 output = true;
-                let _ = tx.send(ev);
+                let _ = tx.send(ev).await;
             }
         }
 
         // Text streamed so far stays, closed, above any failure row; unfinished tools stop.
         for ev in timeline.finish(now_ms()) {
-            let _ = tx.send(ev);
+            let _ = tx.send(ev).await;
         }
         // Stdin closed first: Codex saves the thread and exits; killed only past the grace.
         // Exited on its own (crash, refused start): its code and last stderr lines say why.
@@ -358,14 +360,16 @@ impl CodexAppServerAdapter {
         self.live.lock().remove(&req.thread_id);
         // Cards still open belong to a process that is gone: answers to them go nowhere.
         let gone = self.approvals.drain_thread(&req.thread_id);
-        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
-        close_question_items(self.approvals.take_closed(&req.thread_id), tx);
+        close_question_items(gone.into_iter().filter_map(|p| p.card()), tx).await;
+        close_question_items(self.approvals.take_closed(&req.thread_id), tx).await;
         if let Some(usage) = usage.finish() {
-            let _ = tx.send(ProviderEvent::TurnUsage {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                usage,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnUsage {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    usage,
+                })
+                .await;
         }
         // A Codex that stops before `turn/completed` (crash, closed pipe) failed the turn.
         if failure.is_none() && !finished {
@@ -468,7 +472,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        tx: mpsc::UnboundedSender<ProviderEvent>,
+        tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         // The account's catalog (`codex debug models`, cached 10 minutes) must be loaded before
         // the default is chosen: without it `default_model` falls back to the bundled manifest,
@@ -482,10 +486,12 @@ impl ProviderAdapter for CodexAppServerAdapter {
             .filter(|m| !m.is_empty() && m != "Default")
             .or_else(|| self.default_model())
             .unwrap_or_else(|| "gpt-6.3-astra".into());
-        let _ = tx.send(ProviderEvent::TurnStarted {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-        });
+        let _ = tx
+            .send(ProviderEvent::TurnStarted {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+            })
+            .await;
         let mut req = req;
         let mut end = self.run_codex_once(&mut req, &model, &tx).await?;
         // The server refused the model (a ChatGPT account without it, a retired slug): the turn
@@ -503,44 +509,52 @@ impl ProviderAdapter for CodexAppServerAdapter {
                 "codex_model_rejected_fallback"
             );
             let now = now_ms();
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now,
-                updated_at_ms: now,
-                kind: TurnItemKind::SystemNotice {
-                    level: "warning".into(),
-                    message: codex_model_fallback_notice(&model, &fallback),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                    kind: TurnItemKind::SystemNotice {
+                        level: "warning".into(),
+                        message: codex_model_fallback_notice(&model, &fallback),
+                    },
+                }))
+                .await;
             end = self.run_codex_once(&mut req, &fallback, &tx).await?;
         }
         if let Some(f) = end.failure {
             // A usage limit pauses the thread (like Claude's) instead of failing it. Codex gives
             // no reset time here: one hour ahead, never "now" (an immediate resume would loop).
             if f.code == "usage_limit" {
-                let _ = tx.send(ProviderEvent::UsageLimited {
-                    thread_id: req.thread_id,
-                    run_id: req.run_id,
-                    reset_at_ms: now_ms() + 3_600_000,
-                });
+                let _ = tx
+                    .send(ProviderEvent::UsageLimited {
+                        thread_id: req.thread_id,
+                        run_id: req.run_id,
+                        reset_at_ms: now_ms() + 3_600_000,
+                    })
+                    .await;
                 return Ok(());
             }
-            let _ = tx.send(ProviderEvent::TurnFailed {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-                code: f.code,
-                message: f.message,
-                detail: f.detail,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnFailed {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                    code: f.code,
+                    message: f.message,
+                    detail: f.detail,
+                })
+                .await;
             return Ok(());
         }
-        let _ = tx.send(ProviderEvent::TurnCompleted {
-            thread_id: req.thread_id,
-            run_id: req.run_id,
-        });
+        let _ = tx
+            .send(ProviderEvent::TurnCompleted {
+                thread_id: req.thread_id,
+                run_id: req.run_id,
+            })
+            .await;
         Ok(())
     }
 
@@ -911,7 +925,7 @@ impl CodexAppServerAdapter {
         stdin: &codex_approvals::SharedStdin,
         timeline: &codex_items::CodexTimeline,
         cancelled: &std::sync::atomic::AtomicBool,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) {
         let params = v.get("params").cloned().unwrap_or(json!({}));
         if method == codex_approvals::USER_INPUT_METHOD
@@ -949,11 +963,13 @@ impl CodexAppServerAdapter {
                     approval_item: None,
                 },
             );
-            let _ = tx.send(ProviderEvent::RequestOpened {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                item,
-            });
+            let _ = tx
+                .send(ProviderEvent::RequestOpened {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    item,
+                })
+                .await;
             return;
         }
         if !codex_approvals::is_approval_method(method) {
@@ -1004,11 +1020,13 @@ impl CodexAppServerAdapter {
                 approval_item: Some(item.clone()),
             },
         );
-        let _ = tx.send(ProviderEvent::RequestOpened {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            item,
-        });
+        let _ = tx
+            .send(ProviderEvent::RequestOpened {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                item,
+            })
+            .await;
     }
 
     /// Open approval cards of a thread (tests and diagnostics).

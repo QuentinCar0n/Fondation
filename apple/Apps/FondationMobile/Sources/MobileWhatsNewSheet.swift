@@ -68,6 +68,7 @@ struct MobileWhatsNewSheet: View {
                 .font(.caption.weight(.semibold))
                 .tracking(1.2)
                 .foregroundStyle(WhatsNewTone.indigo)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Text("What's New")
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))
                 .foregroundStyle(T3M.fg)
@@ -88,6 +89,7 @@ struct MobileWhatsNewSheet: View {
         Button(action: onContinue) {
             Text("Continue")
                 .font(.headline)
+                .foregroundStyle(WhatsNewTone.onIndigo)
                 .frame(maxWidth: .infinity, minHeight: 34)
         }
         .whatsNewProminent()
@@ -151,18 +153,21 @@ struct MobileWhatsNewHighlight: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomLeading) {
-                picture
-                if !compact {
-                    LinearGradient(colors: [.black.opacity(0), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
-                    text(onDark: true).padding(20)
+            // The art band, fading into the card, then the words below it: never text over the art.
+            picture
+                .frame(height: compact ? 120 : min(max(pictureHeight, 180), 240))
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [Self.ink.opacity(0), Self.ink], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 70)
                 }
-            }
-            .frame(height: compact ? 140 : min(max(pictureHeight, 210), 300))
-            .clipped()
-            if compact { text(onDark: false).padding(18) }
+            text(onDark: true)
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
+                .padding(.bottom, 20)
         }
-        .background(compact ? T3M.groupedCard : Color(white: 0.04))
+        .background(Self.ink)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(T3M.overlay.opacity(0.08), lineWidth: 0.5))
         .accessibilityElement(children: .combine)
@@ -170,10 +175,14 @@ struct MobileWhatsNewHighlight: View {
         .modifier(OptionalLink(enabled: highlight.link != nil, label: "Open", action: onOpen))
     }
 
+    /// Card colour: the near-black of the art, in both schemes.
+    private static let ink = Color(red: 0.043, green: 0.047, blue: 0.051)
+
     @ViewBuilder private var picture: some View {
         if let image = highlight.image {
             Image.releaseNote(image).resizable().scaledToFill()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scaleEffect(1.25) // the orb fills the band
                 .accessibilityHidden(true)
         } else {
             ZStack {

@@ -1,5 +1,7 @@
 //! Provider engine: runs a bot turn on its home thread through an existing provider.
 
+#[allow(unused_imports)]
+use crate::BotTeamTables;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -770,7 +772,7 @@ mod tests {
             .fondation()
             .bot_chain_link(
                 "in_1",
-                &fondation_store::BotChainLink {
+                &crate::BotChainLink {
                     chain_id: "chain_1".into(),
                     hop: 3,
                 },

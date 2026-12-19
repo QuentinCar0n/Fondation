@@ -1,5 +1,6 @@
 //! Persistent bot inbox: ordering, coalescing, duplicates, recovery after restart.
 
+use crate::BotTables;
 use crate::error::{BotsError, BotsResult};
 use crate::store::{BotStore, from_snake, to_snake};
 use rusqlite::{OptionalExtension, Row, Transaction, params};

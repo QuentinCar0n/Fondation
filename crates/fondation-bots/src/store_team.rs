@@ -4,24 +4,10 @@
 //! Every `bot_send` of the chain takes one exchange; the counter lives in SQLite so a daemon
 //! restart in the middle of a chain does not reset the 10-exchange guard.
 
-use super::*;
+use fondation_store::{FondationStore, StoreError};
+use rusqlite::{OptionalExtension, params};
 
-pub(crate) const SQL: &str = r#"
-CREATE TABLE IF NOT EXISTS bot_chains (
-  id TEXT PRIMARY KEY,
-  root_inbox_id TEXT NOT NULL UNIQUE,
-  exchanges INTEGER NOT NULL DEFAULT 0,
-  halted_reason TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS bot_chain_entries (
-  inbox_id TEXT PRIMARY KEY,
-  chain_id TEXT NOT NULL,
-  hop INTEGER NOT NULL
-);
-"#;
+use crate::store_tables::EXT_ID;
 
 /// Links a `bot_inbox` entry written by `bot_send` to its chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,76 +17,96 @@ pub struct BotChainLink {
     pub hop: u32,
 }
 
-impl FondationStore {
+/// Bot chain reads and writes on the store's bots tables.
+pub trait BotTeamTables {
     /// Returns the chain rooted at `root_inbox_id`, creating it on first call.
-    pub fn bot_chain_open(&self, root_inbox_id: &str, now_ms: i64) -> Result<String, StoreError> {
-        let conn = self.conn.lock();
-        let candidate = format!("chn_{}", uuid::Uuid::now_v7().simple());
-        conn.execute(
-            "INSERT OR IGNORE INTO bot_chains(id, root_inbox_id, exchanges, halted_reason, \
-             created_at, updated_at) VALUES(?1, ?2, 0, NULL, ?3, ?3)",
-            params![candidate, root_inbox_id, now_ms],
-        )?;
-        let id = conn.query_row(
-            "SELECT id FROM bot_chains WHERE root_inbox_id = ?1",
-            params![root_inbox_id],
-            |r| r.get::<_, String>(0),
-        )?;
-        Ok(id)
-    }
-
+    fn bot_chain_open(&self, root_inbox_id: &str, now_ms: i64) -> Result<String, StoreError>;
     /// Takes one exchange from the chain. Returns the new count, or `None` when the chain is
     /// unknown, halted, or already at `max`.
-    pub fn bot_chain_take_exchange(
+    fn bot_chain_take_exchange(
+        &self,
+        chain_id: &str,
+        max: u32,
+        now_ms: i64,
+    ) -> Result<Option<u32>, StoreError>;
+    /// Halts the chain with `reason`. Returns `true` only for the call that halted it.
+    fn bot_chain_halt(&self, chain_id: &str, reason: &str, now_ms: i64)
+    -> Result<bool, StoreError>;
+    /// Records the chain of an inbox entry. An entry belongs to one chain: a second link for
+    /// the same entry is an error.
+    fn bot_chain_link(&self, inbox_id: &str, link: &BotChainLink) -> Result<(), StoreError>;
+    /// The chain link of an inbox entry, if `bot_send` wrote it.
+    fn bot_chain_link_of(&self, inbox_id: &str) -> Result<Option<BotChainLink>, StoreError>;
+    /// The bot's running inbox entry as `(inbox_id, source)`.
+    fn bot_running_entry(&self, bot_id: &str) -> Result<Option<(String, String)>, StoreError>;
+    /// Global stop: fails every pending `bot` entry and halts every open chain with
+    /// `stopped`, in one transaction. Returns the number of entries failed.
+    fn bot_team_global_stop(&self, now_ms: i64) -> Result<usize, StoreError>;
+}
+
+impl BotTeamTables for FondationStore {
+    fn bot_chain_open(&self, root_inbox_id: &str, now_ms: i64) -> Result<String, StoreError> {
+        let candidate = format!("chn_{}", uuid::Uuid::now_v7().simple());
+        self.with_ext_writer(EXT_ID, |tx| {
+            tx.execute(
+                "INSERT OR IGNORE INTO bot_chains(id, root_inbox_id, exchanges, halted_reason, \
+                 created_at, updated_at) VALUES(?1, ?2, 0, NULL, ?3, ?3)",
+                params![candidate, root_inbox_id, now_ms],
+            )?;
+            tx.query_row(
+                "SELECT id FROM bot_chains WHERE root_inbox_id = ?1",
+                params![root_inbox_id],
+                |r| r.get::<_, String>(0),
+            )
+        })
+    }
+
+    fn bot_chain_take_exchange(
         &self,
         chain_id: &str,
         max: u32,
         now_ms: i64,
     ) -> Result<Option<u32>, StoreError> {
-        let conn = self.conn.lock();
-        let n = conn
-            .query_row(
+        self.with_ext_writer(EXT_ID, |tx| {
+            tx.query_row(
                 "UPDATE bot_chains SET exchanges = exchanges + 1, updated_at = ?3 \
                  WHERE id = ?1 AND exchanges < ?2 AND halted_reason IS NULL RETURNING exchanges",
                 params![chain_id, max, now_ms],
                 |r| r.get::<_, u32>(0),
             )
-            .optional()?;
-        Ok(n)
+            .optional()
+        })
     }
 
-    /// Halts the chain with `reason`. Returns `true` only for the call that halted it.
-    pub fn bot_chain_halt(
+    fn bot_chain_halt(
         &self,
         chain_id: &str,
         reason: &str,
         now_ms: i64,
     ) -> Result<bool, StoreError> {
-        let conn = self.conn.lock();
-        let n = conn.execute(
-            "UPDATE bot_chains SET halted_reason = ?2, updated_at = ?3 \
-             WHERE id = ?1 AND halted_reason IS NULL",
-            params![chain_id, reason, now_ms],
-        )?;
-        Ok(n > 0)
+        self.with_ext_writer(EXT_ID, |tx| {
+            let n = tx.execute(
+                "UPDATE bot_chains SET halted_reason = ?2, updated_at = ?3 \
+                 WHERE id = ?1 AND halted_reason IS NULL",
+                params![chain_id, reason, now_ms],
+            )?;
+            Ok(n > 0)
+        })
     }
 
-    /// Records the chain of an inbox entry. An entry belongs to one chain: a second link for
-    /// the same entry is an error.
-    pub fn bot_chain_link(&self, inbox_id: &str, link: &BotChainLink) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO bot_chain_entries(inbox_id, chain_id, hop) VALUES(?1, ?2, ?3)",
-            params![inbox_id, link.chain_id, link.hop],
-        )?;
-        Ok(())
+    fn bot_chain_link(&self, inbox_id: &str, link: &BotChainLink) -> Result<(), StoreError> {
+        self.with_ext_writer(EXT_ID, |tx| {
+            tx.execute(
+                "INSERT INTO bot_chain_entries(inbox_id, chain_id, hop) VALUES(?1, ?2, ?3)",
+                params![inbox_id, link.chain_id, link.hop],
+            )?;
+            Ok(())
+        })
     }
 
-    /// The chain link of an inbox entry, if `bot_send` wrote it.
-    pub fn bot_chain_link_of(&self, inbox_id: &str) -> Result<Option<BotChainLink>, StoreError> {
-        let conn = self.conn.lock();
-        let link = conn
-            .query_row(
+    fn bot_chain_link_of(&self, inbox_id: &str) -> Result<Option<BotChainLink>, StoreError> {
+        self.with_ext_writer(EXT_ID, |tx| {
+            tx.query_row(
                 "SELECT chain_id, hop FROM bot_chain_entries WHERE inbox_id = ?1",
                 params![inbox_id],
                 |r| {
@@ -110,47 +116,44 @@ impl FondationStore {
                     })
                 },
             )
-            .optional()?;
-        Ok(link)
+            .optional()
+        })
     }
 
-    /// The bot's running inbox entry as `(inbox_id, source)`.
-    pub fn bot_running_entry(&self, bot_id: &str) -> Result<Option<(String, String)>, StoreError> {
-        let conn = self.conn.lock();
-        let entry = conn
-            .query_row(
+    fn bot_running_entry(&self, bot_id: &str) -> Result<Option<(String, String)>, StoreError> {
+        self.with_ext_writer(EXT_ID, |tx| {
+            tx.query_row(
                 "SELECT id, source FROM bot_inbox WHERE bot_id = ?1 AND state = 'running' \
                  ORDER BY started_at DESC, id DESC LIMIT 1",
                 params![bot_id],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )
-            .optional()?;
-        Ok(entry)
+            .optional()
+        })
     }
 
-    /// Global stop: fails every pending `bot` entry and halts every open chain with
-    /// `stopped`, in one transaction. Returns the number of entries failed.
-    pub fn bot_team_global_stop(&self, now_ms: i64) -> Result<usize, StoreError> {
-        let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
-        let failed = tx.execute(
-            "UPDATE bot_inbox SET state = 'failed', finished_at = ?1 \
-             WHERE state = 'pending' AND source = 'bot'",
-            params![now_ms],
-        )?;
-        tx.execute(
-            "UPDATE bot_chains SET halted_reason = 'stopped', updated_at = ?1 \
-             WHERE halted_reason IS NULL",
-            params![now_ms],
-        )?;
-        tx.commit()?;
-        Ok(failed)
+    fn bot_team_global_stop(&self, now_ms: i64) -> Result<usize, StoreError> {
+        self.with_ext_writer(EXT_ID, |tx| {
+            let failed = tx.execute(
+                "UPDATE bot_inbox SET state = 'failed', finished_at = ?1 \
+                 WHERE state = 'pending' AND source = 'bot'",
+                params![now_ms],
+            )?;
+            tx.execute(
+                "UPDATE bot_chains SET halted_reason = 'stopped', updated_at = ?1 \
+                 WHERE halted_reason IS NULL",
+                params![now_ms],
+            )?;
+            Ok(failed)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store_tables::BotTables;
+    use rusqlite::params;
 
     fn store() -> (tempfile::TempDir, FondationStore) {
         let dir = tempfile::tempdir().unwrap();

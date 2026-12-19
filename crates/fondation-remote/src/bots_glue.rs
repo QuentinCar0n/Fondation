@@ -3899,6 +3899,7 @@ mod tests {
     #[tokio::test]
     async fn intercept_lookup_failure_lets_the_turn_through() {
         let r = rig(true).await;
+        use fondation_bots::BotTables;
         r.rt.store
             .with_bot_tables(|tx| tx.execute("ALTER TABLE bots RENAME TO bots_gone", []))
             .unwrap();

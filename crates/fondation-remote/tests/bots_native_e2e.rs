@@ -22,6 +22,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, Uri};
 use axum::response::IntoResponse;
 use fondation_auth::{AssetStore, HostIdentity};
+use fondation_bots::BotTables;
 use fondation_bots::computer::ProcessHelperClient;
 use fondation_bots::engine_native::anthropic::AnthropicClient;
 use fondation_bots::engine_native::openai_compat::OpenAiCompatClient;

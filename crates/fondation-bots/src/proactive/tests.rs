@@ -2,6 +2,7 @@ use super::files::{LogKind, LogOutcome, read_log};
 use super::loops::{LoopAction, LoopError, LoopStatus};
 use super::suggestions::SuggestionStatus;
 use super::*;
+use crate::BotTables;
 use crate::inbox::{InboxState, NewInboxEntry};
 use crate::model::BotStatus;
 use crate::test_support::{TestRuntime, runtime, test_bot};

@@ -1,6 +1,7 @@
 //! Action journal: one row per tool call, paged newest first, summarised for turn
 //! preparation and purged after the retention period.
 
+use crate::BotTables;
 use crate::error::BotsResult;
 use crate::paths::{BotPaths, valid_bot_id};
 use crate::store::{BotStore, from_snake, to_snake};

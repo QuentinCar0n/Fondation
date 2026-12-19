@@ -8,6 +8,8 @@
 //! parse is never overwritten. Each increment is one SQLite transaction
 //! (`FondationStore::update_kv`), so several ledgers on one database never lose an update.
 
+#[allow(unused_imports)]
+use crate::BotTables;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

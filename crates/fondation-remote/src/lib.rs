@@ -115,6 +115,7 @@ pub(crate) mod turn_queue;
 pub(crate) mod turn_retry;
 pub(crate) mod turn_watchdog;
 pub mod usage_limit;
+pub(crate) mod usage_limit_codex_targets;
 pub(crate) mod usage_limit_sources;
 pub(crate) mod usage_limits;
 pub(crate) mod usage_prices;
@@ -1001,6 +1002,9 @@ impl FondationRuntime {
                         .await;
                     return;
                 };
+                let _ = self
+                    .store
+                    .touch_account_instance(&provider_instance_id, now_ms());
 
                 // B6: the first turn of a worktree thread runs in that worktree, never in the
                 // main checkout: it waits for the worktree and fails when it cannot be made.
@@ -1212,6 +1216,7 @@ impl FondationRuntime {
                                 run_id,
                                 reset_at_ms,
                             } => {
+                                let limited = thread_id.clone();
                                 let _ = rt_feed
                                     .report(
                                         CommandEnvelope {
@@ -1226,6 +1231,12 @@ impl FondationRuntime {
                                         true,
                                     )
                                     .await;
+                                accounts::continue_with::on_usage_limited(
+                                    &rt_feed,
+                                    &limited,
+                                    reset_at_ms,
+                                )
+                                .await;
                             }
                             ProviderEvent::TurnUsage {
                                 thread_id,
@@ -2021,6 +2032,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(workspace_folder::workspace_folder_router())
         .merge(turn_queue::turn_queue_router())
         .merge(notice_presence::notice_presence_router())
+        .merge(accounts::accounts_router(Arc::clone(&rt)))
         .with_state(rt)
         .merge(mcp)
         .merge(cloud_relay_routes)
@@ -3348,28 +3360,8 @@ async fn api_upsert_provider(
     State(rt): State<Arc<FondationRuntime>>,
     Json(cfg): Json<ProviderInstanceConfig>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let cfg = provider_accounts::sanitize_config(cfg).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let is_new = rt
-        .store
-        .list_provider_configs()
-        .map(|l| !l.iter().any(|c| c.instance_id == cfg.instance_id))
-        .unwrap_or(false);
-    if is_new {
-        // A provider just added goes to the top of the list (and of the model picker).
-        let mut shown = rt.providers.list_statuses().await;
-        provider_order::apply(&rt.store, &mut shown);
-        let current: Vec<String> = shown.into_iter().map(|p| p.instance_id).collect();
-        provider_order::put_first(&rt.store, &cfg.instance_id, &current, now_ms());
-    }
-    rt.store
-        .upsert_provider_config(&cfg, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if cfg.enabled {
-        rt.providers.register_from_config(&cfg);
-    } else {
-        rt.providers.remove(&cfg.instance_id);
-    }
-    Ok(Json(json!({ "saved": cfg.instance_id })))
+    let saved = provider_accounts::save_provider_config(&rt, cfg).await?;
+    Ok(Json(json!({ "saved": saved })))
 }
 
 async fn api_delete_provider(

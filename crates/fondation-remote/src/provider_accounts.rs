@@ -214,6 +214,37 @@ pub fn sanitize_config(mut cfg: ProviderInstanceConfig) -> Result<ProviderInstan
     Ok(cfg)
 }
 
+/// Saves a provider instance (`POST /api/providers`, and the accounts API): a new one goes to
+/// the top of the list, an enabled one is registered at once. Answers the saved instance id.
+pub(crate) async fn save_provider_config(
+    rt: &crate::FondationRuntime,
+    cfg: ProviderInstanceConfig,
+) -> Result<String, (axum::http::StatusCode, String)> {
+    use axum::http::StatusCode;
+    let cfg = sanitize_config(cfg).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let is_new = rt
+        .store
+        .list_provider_configs()
+        .map(|l| !l.iter().any(|c| c.instance_id == cfg.instance_id))
+        .unwrap_or(false);
+    if is_new {
+        // A provider just added goes to the top of the list (and of the model picker).
+        let mut shown = rt.providers.list_statuses().await;
+        crate::provider_order::apply(&rt.store, &mut shown);
+        let current: Vec<String> = shown.into_iter().map(|p| p.instance_id).collect();
+        crate::provider_order::put_first(&rt.store, &cfg.instance_id, &current, crate::now_ms());
+    }
+    rt.store
+        .upsert_provider_config(&cfg, crate::now_ms())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if cfg.enabled {
+        rt.providers.register_from_config(&cfg);
+    } else {
+        rt.providers.remove(&cfg.instance_id);
+    }
+    Ok(cfg.instance_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -116,6 +116,14 @@ pub fn need(method: &Method, path: &str) -> Need {
     if !write {
         return Need::Nothing;
     }
+    // Rename and recolor an account from the iPhone; create, delete and sign in need full access.
+    if *method == Method::PATCH
+        && path
+            .strip_prefix("/api/accounts/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Need::Scope(AuthScope::SettingsWrite);
+    }
     write_need(path)
 }
 
@@ -229,6 +237,22 @@ mod tests {
             scopes: scopes.to_vec(),
             revoked: Default::default(),
         }
+    }
+
+    #[test]
+    fn account_routes() {
+        assert_eq!(
+            need(&Method::PATCH, "/api/accounts/acc_1"),
+            Need::Scope(AuthScope::SettingsWrite)
+        );
+        assert_eq!(need(&Method::POST, "/api/accounts"), Need::Full);
+        assert_eq!(need(&Method::DELETE, "/api/accounts/acc_1"), Need::Full);
+        assert_eq!(need(&Method::POST, "/api/accounts/acc_1/login"), Need::Full);
+        assert_eq!(need(&Method::GET, "/api/accounts"), Need::Nothing);
+        assert_eq!(
+            need(&Method::POST, "/api/threads/thr_1/continue-with"),
+            Need::Scope(AuthScope::OrchestrationOperate)
+        );
     }
 
     #[test]

@@ -12,3 +12,18 @@ pub mod mcp_copy;
 pub mod paths;
 pub mod sharing;
 pub mod watch;
+
+use std::sync::Arc;
+
+use axum::Router;
+
+use crate::FondationRuntime;
+
+/// `/api/accounts` and `/api/threads/{id}/continue-with`; starts the link check and the MCP
+/// copy loop (`watch`) when a Tokio runtime runs.
+pub fn accounts_router(rt: Arc<FondationRuntime>) -> Router<Arc<FondationRuntime>> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        watch::spawn(rt);
+    }
+    api::router().merge(continue_with::router())
+}

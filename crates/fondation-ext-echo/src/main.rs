@@ -15,6 +15,8 @@ struct Echo {
     input: Box<dyn Iterator<Item = std::io::Result<String>>>,
     next_id: u64,
     pings: u64,
+    /// The last approval answer the host sent (`event` `approval.resolved`).
+    last_approval: Value,
 }
 
 impl Echo {
@@ -100,8 +102,13 @@ impl Echo {
                 let action = params["action_id"].as_str().unwrap_or("").to_string();
                 self.invoke(&action)
             }
-            "state" => Ok(json!({"pings": self.pings})),
-            "event" => Ok(Value::Null),
+            "state" => Ok(json!({"pings": self.pings, "last_approval": self.last_approval})),
+            "event" => {
+                if params["event"]["type"] == "approval.resolved" {
+                    self.last_approval = params["event"].clone();
+                }
+                Ok(Value::Null)
+            }
             "shutdown" => {
                 if let Some(id) = id {
                     self.send(&json!({"jsonrpc": "2.0", "id": id, "result": null}));
@@ -139,6 +146,7 @@ fn main() {
         input: Box::new(BufReader::new(stdin).lines()),
         next_id: 0,
         pings: 0,
+        last_approval: Value::Null,
     };
     while let Some(Ok(line)) = echo.input.next() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {

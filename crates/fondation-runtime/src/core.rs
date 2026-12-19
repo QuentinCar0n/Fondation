@@ -25,7 +25,7 @@ use tokio::sync::broadcast;
 
 use crate::command_ring;
 use crate::sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};
-use crate::{ExtensionRegistry, StoreHost};
+use crate::{ExtensionApprovals, ExtensionRegistry, StoreHost};
 
 /// Version this daemon reports (descriptor, update checks).
 pub const DAEMON_VERSION: &str = match option_env!("FONDATION_BUILD_VERSION") {
@@ -213,11 +213,17 @@ impl CoreRuntime {
                 }
             }
         }
+        let (events_tx, _) = broadcast::channel(1024);
+        // Extension approvals and notices go out live on the event bus.
+        let approvals = Arc::new(ExtensionApprovals::new(Some(events_tx.clone())));
         let extensions = Arc::new(ExtensionRegistry::new(
             Arc::clone(&store),
-            Arc::new(StoreHost::new(Arc::clone(&store))),
+            Arc::new(StoreHost::with_approvals(
+                Arc::clone(&store),
+                Arc::clone(&approvals),
+            )),
         ));
-        let (events_tx, _) = broadcast::channel(1024);
+        extensions.set_approvals(approvals);
         Self {
             identity,
             store,

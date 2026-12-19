@@ -1,4 +1,5 @@
-//! `GET /api/extensions` and `PUT /api/extensions/{id}`.
+//! `GET /api/extensions`, `PUT /api/extensions/{id}` and the extension approvals
+//! (`GET /api/extensions/approvals`, `POST /api/extensions/{id}/approvals/{request_id}`).
 
 use std::sync::Arc;
 
@@ -15,6 +16,31 @@ use super::registry::{ExtensionRegistry, RegistryError};
 #[derive(Deserialize)]
 struct Toggle {
     enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    approved: bool,
+}
+
+async fn approvals(State(reg): State<Arc<ExtensionRegistry>>) -> Json<serde_json::Value> {
+    Json(json!({ "approvals": reg.approvals().pending() }))
+}
+
+async fn answer(
+    State(reg): State<Arc<ExtensionRegistry>>,
+    Path((id, request_id)): Path<(String, String)>,
+    Json(body): Json<Answer>,
+) -> Response {
+    if reg.resolve_approval(&id, &request_id, body.approved) {
+        Json(json!({ "request_id": request_id, "approved": body.approved })).into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "approval_unknown", "request_id": request_id })),
+        )
+            .into_response()
+    }
 }
 
 async fn list(State(reg): State<Arc<ExtensionRegistry>>) -> Json<serde_json::Value> {
@@ -51,7 +77,12 @@ impl ExtensionRegistry {
     pub fn routes(self: &Arc<Self>) -> Router {
         Router::new()
             .route("/api/extensions", get(list))
+            .route("/api/extensions/approvals", get(approvals))
             .route("/api/extensions/{id}", axum::routing::put(toggle))
+            .route(
+                "/api/extensions/{id}/approvals/{request_id}",
+                axum::routing::post(answer),
+            )
             .with_state(Arc::clone(self))
             .merge(self.router())
     }

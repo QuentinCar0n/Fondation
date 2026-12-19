@@ -1863,6 +1863,21 @@ pub enum DomainEvent {
     BotDeleted {
         bot_id: String,
     },
+    /// Something an extension wants the user to see: `source` is `extension_tripped` (stopped
+    /// after repeated crashes), `approval_request` (an approval to give through
+    /// `POST /api/extensions/{id}/approvals/{request_id}`), `approval_resolved`... Pushed live
+    /// with sequence 0, never stored in the event log.
+    #[serde(rename = "extension.notice")]
+    ExtensionNotice {
+        extension_id: String,
+        source: String,
+        #[serde(default)]
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
     /// An event from a newer peer. Clients and the projector skip it.
     #[serde(other)]
     Unknown,

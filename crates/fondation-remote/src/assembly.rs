@@ -15,7 +15,8 @@ pub fn bundled(rt: &Arc<FondationRuntime>) -> Vec<Arc<dyn Extension>> {
 }
 
 /// Registers every bundled extension once. A second router built on the same runtime finds
-/// them already registered.
+/// them already registered. Debug builds also load the development extensions of
+/// `FONDATION_DEV_EXTENSIONS`.
 pub(crate) fn register_bundled(rt: &Arc<FondationRuntime>) {
     for ext in bundled(rt) {
         match rt.extensions.register_bundled(ext) {
@@ -23,11 +24,55 @@ pub(crate) fn register_bundled(rt: &Arc<FondationRuntime>) {
             Err(e) => tracing::error!(error = %e, "bundled_extension_refused"),
         }
     }
+    #[cfg(debug_assertions)]
+    register_dev(rt, std::env::var_os("FONDATION_DEV_EXTENSIONS"));
+}
+
+/// Debug builds only: tier B extensions under development, one folder with a
+/// `manifest.toml` per entry of `FONDATION_DEV_EXTENSIONS` (a `PATH`-style list). Used by
+/// e2e scenario X1 with `crates/fondation-ext-echo`. They are not built in: the user can turn
+/// them off.
+#[cfg(debug_assertions)]
+fn register_dev(rt: &Arc<FondationRuntime>, dirs: Option<std::ffi::OsString>) {
+    let Some(dirs) = dirs else { return };
+    for dir in std::env::split_paths(&dirs).filter(|d| !d.as_os_str().is_empty()) {
+        match fondation_runtime::ProcessExtension::from_manifest(&dir) {
+            Ok(ext) => match rt.extensions.register(ext) {
+                Ok(()) => tracing::info!(dir = %dir.display(), "dev_extension_registered"),
+                Err(RegistryError::Duplicate(_)) => {}
+                Err(e) => tracing::warn!(dir = %dir.display(), error = %e, "dev_extension_refused"),
+            },
+            Err(e) => tracing::warn!(dir = %dir.display(), error = %e, "dev_extension_unreadable"),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dev_extensions_load_from_their_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let echo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fondation-ext-echo");
+        let missing = dir.path().join("nope");
+        let list = std::env::join_paths([echo, missing]).unwrap();
+        register_dev(&rt, Some(list.clone()));
+        register_dev(&rt, Some(list));
+        let ids: Vec<String> = rt
+            .extensions
+            .descriptors()
+            .into_iter()
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(
+            ids.iter().filter(|i| *i == "dev.fondation.echo").count(),
+            1,
+            "{ids:?}"
+        );
+        register_dev(&rt, None);
+    }
     use crate::{AssetStore, FondationStore, HostIdentity, ProviderRegistry, build_router};
     use axum::Router;
     use axum::http::StatusCode;

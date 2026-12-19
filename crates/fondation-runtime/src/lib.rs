@@ -16,7 +16,7 @@ pub use core::{
     TRIAGE_CAPABILITY, ThreadLocation, environment_capabilities,
 };
 pub use ext_host::{
-    CallError, Caller, ExtensionEntry, ExtensionRegistry, Policy, ProcessError, ProcessExtension,
-    RegistryError, StoreHost,
+    CallError, Caller, ExtensionApprovals, ExtensionEntry, ExtensionRegistry, PendingApproval,
+    Policy, ProcessError, ProcessExtension, RegistryError, StoreHost,
 };
 pub use sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};

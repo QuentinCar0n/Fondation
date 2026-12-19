@@ -5,7 +5,9 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use fondation_ext_api::{HostServices, Manifest, Slots};
-use fondation_runtime::{CallError, ExtensionRegistry, ProcessExtension};
+use fondation_runtime::{
+    CallError, ExtensionApprovals, ExtensionRegistry, ProcessExtension, StoreHost,
+};
 use fondation_store::FondationStore;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -236,4 +238,87 @@ async fn http_routes_reach_the_process() {
         .unwrap();
     let v: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["pings"], 1);
+}
+
+async fn json_of(app: &axum::Router, req: axum::http::Request<axum::body::Body>) -> (u16, Value) {
+    use tower::ServiceExt;
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status().as_u16();
+    let body = axum::body::to_bytes(res.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+/// The daemon's host: the approval goes live, is listed, and its answer reaches the process.
+#[tokio::test]
+async fn approval_answer_reaches_the_extension() {
+    use axum::body::Body;
+    use axum::http::Request;
+    echo_bin();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+    let (tx, mut live) = tokio::sync::broadcast::channel(16);
+    let approvals = Arc::new(ExtensionApprovals::new(Some(tx)));
+    let host = Arc::new(StoreHost::with_approvals(
+        Arc::clone(&store),
+        Arc::clone(&approvals),
+    ));
+    let reg = Arc::new(ExtensionRegistry::new(store, host));
+    reg.set_approvals(approvals);
+    let ext = ProcessExtension::build(manifest(""), echo_bin(), Vec::new(), Duration::from_secs(5));
+    reg.register(ext.clone()).unwrap();
+    let app = reg.routes();
+
+    let (status, v) = json_of(
+        &app,
+        Request::post(format!("/ext/{ID}/actions/approve"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let request_id = v["request_id"].as_str().unwrap().to_string();
+    let (seq, ev) = live.recv().await.unwrap();
+    assert_eq!(seq, 0);
+    let ev = serde_json::to_value(ev).unwrap();
+    assert_eq!(ev["type"], "extension.notice");
+    assert_eq!(ev["source"], "approval_request");
+    assert_eq!(ev["message"], "Echo wants to ping");
+
+    let (_, list) = json_of(
+        &app,
+        Request::get("/api/extensions/approvals")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(list["approvals"][0]["request_id"], request_id.as_str());
+
+    let answer = |id: &str| {
+        Request::post(format!("/api/extensions/{ID}/approvals/{id}"))
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"approved":true}"#))
+            .unwrap()
+    };
+    assert_eq!(json_of(&app, answer("extreq_404")).await.0, 404);
+    assert_eq!(json_of(&app, answer(&request_id)).await.0, 200);
+    let mut delivered = Value::Null;
+    for _ in 0..50 {
+        delivered = ext.call("state", Value::Null).await.unwrap()["last_approval"].clone();
+        if !delivered.is_null() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(delivered["request_id"], request_id.as_str());
+    assert_eq!(delivered["approved"], true);
+    let (_, list) = json_of(
+        &app,
+        Request::get("/api/extensions/approvals")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(list["approvals"], json!([]));
 }

@@ -781,7 +781,8 @@ impl FondationStore {
                 | DomainEvent::BotJournal { .. }
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
-                | DomainEvent::BotDeleted { .. } => continue,
+                | DomainEvent::BotDeleted { .. }
+                | DomainEvent::ExtensionNotice { .. } => continue,
                 // Never produced by this build's orchestrator: nothing to log or project.
                 DomainEvent::Unknown => continue,
             };
@@ -1034,6 +1035,7 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
+                | DomainEvent::ExtensionNotice { .. }
                 | DomainEvent::Unknown => {}
             }
             committed.push((last_seq, ev.clone()));

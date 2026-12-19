@@ -22,10 +22,18 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
     @State private var titleSettingLoaded = false
-    @AppStorage(Pref.responseStreaming) private var responseStreaming = "paragraph"
+    @AppStorage(Pref.responseStreaming) private var responseStreaming = "live"
     @UIModeSetting private var uiMode
 
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
+
+    private var responseStreamingDetail: String {
+        switch ResponseStreaming(stored: responseStreaming) {
+        case .live: return "Text appears as the agent writes it."
+        case .paragraph: return "Each paragraph or code block appears as soon as it is complete."
+        case .turn: return "Text appears once the agent finishes its turn."
+        }
+    }
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
@@ -208,8 +216,8 @@ struct ThreadsSettingsPage: View {
                 }) {
                     STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
                 }
-                SRow("Response streaming", responseStreaming == "turn" ? "Text appears once the agent finishes its turn." : "Each paragraph or code block appears as soon as it is complete.") {
-                    SPicker(value: $responseStreaming, options: [("turn", "Wait for the full response"), ("paragraph", "Show finished paragraphs")], width: 224, label: "Response streaming")
+                SRow("Response streaming", responseStreamingDetail) {
+                    SPicker(value: $responseStreaming, options: [("live", "Show text as it arrives"), ("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")], width: 224, label: "Response streaming")
                 }
             }
         }

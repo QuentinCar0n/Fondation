@@ -13,3 +13,13 @@ steps:
   - both: { visible: "Streaming line three.", sla_ms: 1500 }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
   - both: { count: "fd.message.user", equals: 1 }
+  # Text of a reply still streaming shows live on both devices, not only once the turn ends. A
+  # `/longturn` reply is one paragraph ("Step N done." lines): the Mac used to show only "Working"
+  # until the end (Response streaming defaulted to finished paragraphs), while the iPhone streamed it.
+  - mac: { type: "fd.composer.field", text: "please run /longturn 30" }
+  - mac: { key: "return" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - both: { visible: "Step 3 done.", timeout_ms: 8000 }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 1000 }
+  - mac: { press: "fd.composer.stop" }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 5000 }

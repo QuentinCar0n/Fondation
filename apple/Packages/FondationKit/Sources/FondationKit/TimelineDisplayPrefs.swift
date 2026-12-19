@@ -65,8 +65,12 @@ public enum TimelineToolCallFilter {
 }
 
 /// "Response streaming" (Mac Settings > Threads > Text generation, key `pref.threads.responseStreaming`):
-/// how much of a reply that is still streaming the timeline shows.
+/// how much of a reply that is still streaming the timeline shows. The default is `live`, like the iPhone:
+/// a reply written as one long paragraph (a status log, "Step N done.") showed nothing at all under
+/// `paragraph` until the turn ended, so the Mac looked stuck on "Working" while the iPhone streamed it.
 public enum ResponseStreaming: String, Sendable, CaseIterable {
+    /// The text as it arrives (the iPhone behavior).
+    case live
     /// Nothing until the agent finishes its turn.
     case turn
     /// Each paragraph or code block once it is complete.
@@ -74,11 +78,12 @@ public enum ResponseStreaming: String, Sendable, CaseIterable {
 
     public static let key = "pref.threads.responseStreaming"
 
-    public init(stored: String?) { self = stored.flatMap(Self.init(rawValue:)) ?? .paragraph }
+    public init(stored: String?) { self = stored.flatMap(Self.init(rawValue:)) ?? .live }
 
     /// The part of a streaming reply to show now.
     public func visibleText(_ text: String) -> String {
         switch self {
+        case .live: return text
         case .turn: return ""
         case .paragraph: return Self.finishedBlocks(text)
         }

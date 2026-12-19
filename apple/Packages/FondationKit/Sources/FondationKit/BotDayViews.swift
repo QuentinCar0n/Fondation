@@ -26,7 +26,8 @@ public struct BotGlanceCard: View {
 
     public var body: some View {
         DataCard(title: "Today", symbol: "sun.max.fill", hue: .accent,
-                 timestamp: updatedAt.map { "Updated \(BotProactiveText.clock($0))" }) {
+                 // At accessibility sizes the header has no room for both: the title wins.
+                 timestamp: typeSize.isAccessibilitySize ? nil : updatedAt.map { "Updated \(BotProactiveText.clock($0))" }) {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 20))
@@ -48,7 +49,7 @@ public struct BotGlanceCard: View {
     }
 
     private var ring: some View {
-        RingGauge(rings, diameter: 116) {
+        RingGauge(rings, diameter: typeSize.isAccessibilitySize ? 148 : 116) {
             VStack(spacing: 0) {
                 Text("\(digest.doneCount)")
                     .font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
@@ -58,6 +59,8 @@ public struct BotGlanceCard: View {
                 Text("done").font(.system(.caption, weight: .semibold))
                     .foregroundStyle(DataSurface.secondary(scheme))
             }
+            // The centre has a fixed room inside the ring: cap its type so it never runs over the stroke.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .accessibilityLabel(ringLabel)
     }
@@ -154,8 +157,8 @@ public struct BotHighlights: View {
             HighlightCard(title: "Work done", symbol: "checkmark.circle.fill", hue: .green, sentence: h.sentence,
                           visual: .trend(BotDayViewsMath.activeHours(digest.hourly, now: now), .bars))
         case .busiest:
-            HighlightCard(title: "Activity", symbol: "chart.bar.fill", hue: .orange, sentence: h.sentence,
-                          visual: .trend(BotDayViewsMath.activeHours(digest.hourly, now: now), .bars))
+            // Sentence only: the hour-by-hour bars already sit on the "Work done" card next to it.
+            HighlightCard(title: "Activity", symbol: "chart.bar.fill", hue: .orange, sentence: h.sentence)
         case .proactive:
             HighlightCard(title: "On its own", symbol: "sparkles", hue: .teal, sentence: h.sentence)
         case .quiet:
@@ -305,11 +308,15 @@ public struct BotSummaryCard: View {
             if size == .compact { compact } else { wide }
         }
         .dataCardSurface(scheme)
-        .overlay(alignment: .top) {
+        .overlay {
             // The bot's own tint, a thin band along the top edge: its colour without tinting the card.
-            UnevenRoundedRectangle(topLeadingRadius: DataMetrics.cardRadius, topTrailingRadius: DataMetrics.cardRadius, style: .continuous)
+            // Clipped by the card's own shape so the band follows the rounded corners.
+            Rectangle()
                 .fill(BotTint.of(botId: bot.id).color)
                 .frame(height: 3)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .ignore)
@@ -350,7 +357,7 @@ public struct BotSummaryCard: View {
             HStack(alignment: .top) {
                 BotAvatar(bot: bot, size: 34, needsYou: needsYou, ringGap: DataSurface.card(scheme))
                 Spacer(minLength: 4)
-                Sparkline(bars, style: .bars, hue: .orange).frame(width: 52, height: 22).padding(.top, 6)
+                BotActivityBars(values: bars).frame(width: 52, height: 22).padding(.top, 6)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(bot.name).font(.system(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
@@ -376,7 +383,7 @@ public struct BotSummaryCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 4) {
-                Sparkline(bars, style: .bars, hue: .orange).frame(width: 72, height: 26)
+                BotActivityBars(values: bars).frame(width: 72, height: 26)
                 doneLine
             }
             Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold))
@@ -384,6 +391,31 @@ public struct BotSummaryCard: View {
         }
         .padding(DataMetrics.cardPadding)
         .padding(.top, 3)
+    }
+}
+
+/// The last hours as bars. A quiet stretch (no activity at all) draws a flat baseline of
+/// tracks rather than a row of full bars, so "nothing yet" never reads as "very busy".
+struct BotActivityBars: View {
+    let values: [Double]
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if values.contains(where: { $0 > 0 }) {
+            Sparkline(values, style: .bars, hue: .orange)
+        } else {
+            GeometryReader { geo in
+                let w = geo.size.width / CGFloat(max(values.count, 1))
+                HStack(spacing: 0) {
+                    ForEach(values.indices, id: \.self) { _ in
+                        Capsule().fill(DataHue.orange.track(scheme))
+                            .frame(width: max(1, w * 0.62), height: 2)
+                            .frame(width: w, height: geo.size.height, alignment: .bottom)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+        }
     }
 }
 

@@ -85,3 +85,50 @@ struct BotDayViewsMathTests {
         #expect(BotDayViewsMath.activeHours(Array(repeating: 0, count: 24), now: early, calendar: utc).count >= 1)
     }
 }
+
+struct BotJournalSummaryTests {
+    @Test func countsAskedProblemsAndMedian() throws {
+        let json = """
+        [{"id":"a","tool":"click","decision":"auto","outcome":"ok","durationMs":100,"createdAt":1000},
+         {"id":"b","tool":"type","decision":"approved_once","outcome":"ok","durationMs":300,"createdAt":2000},
+         {"id":"c","tool":"key","decision":"denied","outcome":"error","durationMs":200,"createdAt":3000}]
+        """
+        let entries = try JSONDecoder().decode([BotJournalEntry].self, from: Data(json.utf8))
+        let s = BotJournalSummary(entries)
+        #expect(s.actions == 3 && s.asked == 2 && s.problems == 1)
+        #expect(s.medianMs == 200)
+        #expect(s.buckets.count == 16 && s.buckets.reduce(0, +) == 3)
+        #expect(BotJournalSummary([]).medianMs == nil)
+    }
+}
+
+struct BotDayDigestWaitingTests {
+    @Test func homeThreadCardsCountAsNeedsYou() {
+        let d = BotDayDigest(feed: BotTodayFeed(botId: "b"), needsYou: [], status: .waitingApproval, waitingElsewhere: 2)
+        #expect(d.waitingCount == 2)
+        #expect(d.approvalsWaiting == 0)
+    }
+}
+
+struct BotDayDigestBusiestTests {
+    private var utc: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }
+
+    private func at(_ h: Int, _ m: Int = 0) -> Int64 { Int64(1_766_016_000 + h * 3600 + m * 60) * 1000 }
+
+    private func feed(hours: [Int]) -> BotTodayFeed {
+        var f = BotTodayFeed(botId: "b")
+        f.done = hours.enumerated().map { BotDoneItem(id: "\($0.offset)", kind: "turn", at: at($0.element, $0.offset), title: "T") }
+        return f
+    }
+
+    @Test func busiestNeedsWorkSpreadOverHours() {
+        let oneHour = BotDayDigest(feed: feed(hours: [22, 22, 22, 22]), needsYou: [], status: .idle, calendar: utc)
+        #expect(!oneHour.highlightItems(botName: "Scout").contains { $0.kind == .busiest })
+        let spread = BotDayDigest(feed: feed(hours: [9, 9, 14]), needsYou: [], status: .idle, calendar: utc)
+        #expect(spread.highlightItems(botName: "Scout").contains { $0.kind == .busiest })
+    }
+}

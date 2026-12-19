@@ -92,6 +92,11 @@ struct MobileNativeRoot: View {
         .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
         .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
         .task { MobileConnectionPresence.shared.attach(store) } // one connection model (MobileConnectionPresence.swift)
+        .onReceive(NotificationCenter.default.publisher(for: .mobilePairedMac)) { _ in // MobilePairing.swift
+            tab = .chats
+            path = []
+            if phone { chatsOpen = true }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in // [ios-misc] Linked threads
             if let id = n.object as? String { tab = .chats; path = [.thread(id)] }
         }

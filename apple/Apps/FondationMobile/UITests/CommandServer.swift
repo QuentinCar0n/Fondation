@@ -416,7 +416,19 @@ final class CommandServer: XCTestCase {
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let match = springboard.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-            if !match.waitForExistence(timeout: timeout) {
+            // The turn Live Activity (IOS-4) makes the system ask "Allow Live Activities from
+            // Fondation?" the first time the app goes to the background; that prompt hides the
+            // banners. A user answers it once: Allow, then look for the notification.
+            let liveActivityPrompt = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Allow Live Activities")).firstMatch
+            let deadline = Date().addingTimeInterval(timeout)
+            while !match.exists, Date() < deadline {
+                if liveActivityPrompt.exists, springboard.buttons["Allow"].firstMatch.exists {
+                    springboard.buttons["Allow"].firstMatch.tap()
+                }
+                _ = match.waitForExistence(timeout: 0.5)
+            }
+            if !match.exists {
                 // Banner gone already: open Notification Center and look there.
                 let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
                 start.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))

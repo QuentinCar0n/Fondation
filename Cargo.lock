@@ -1212,6 +1212,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs",
+ "fondation-ext-api",
  "fondation-orchestrator",
  "fondation-protocol",
  "fondation-providers",

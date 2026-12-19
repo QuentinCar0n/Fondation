@@ -241,7 +241,7 @@ fn project_root(rt: &FondationRuntime, args: &Value) -> Result<PathBuf, String> 
     let mut roots = st
         .projects
         .values()
-        .filter(|p| !fondation_orchestrator::is_bot_project(&p.id));
+        .filter(|p| !fondation_bots::guard::is_bot_project(&p.id));
     match (roots.next(), roots.next()) {
         (Some(p), None) => Ok(PathBuf::from(&p.root_path)),
         (None, _) => Err("no project registered".into()),
@@ -704,7 +704,7 @@ fn guide_project(rt: &FondationRuntime, args: &Value) -> Result<String, String> 
     let mut ids = st
         .projects
         .keys()
-        .filter(|p| !fondation_orchestrator::is_bot_project(p));
+        .filter(|p| !fondation_bots::guard::is_bot_project(p));
     match (ids.next(), ids.next()) {
         (Some(p), None) => Ok(p.clone()),
         (None, _) => Err("no project registered".into()),

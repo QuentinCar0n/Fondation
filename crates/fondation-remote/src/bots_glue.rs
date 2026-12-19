@@ -33,13 +33,14 @@ use fondation_bots::computer::{
 use fondation_bots::engine_native::{
     ClientFactory, NativeEngine, NativeEngineDeps, default_client_factory,
 };
+use fondation_bots::guard::{is_bot_home_thread, is_bot_project};
 use fondation_bots::{
     Approvals, Bot, BotEngine, BotEvent, BotHost, BotMode, BotPaths, BotStore, BotSupervisor,
     BotsRuntime, CardAnswer, CardRequest, HomeTurn, InboxOrigin, InboxSource, McpTokens,
     NewInboxEntry, ProviderEngine, PushOutcome, ScreenSlots, SupervisorConfig, TurnEngine,
     TurnPoll, bots_router,
 };
-use fondation_orchestrator::{OrchestratorState, is_bot_home_thread, is_bot_project};
+use fondation_orchestrator::OrchestratorState;
 use fondation_protocol::{
     ApprovalDecision, AuthScope, CommandEnvelope, CommandReceipt, DomainEvent, InteractionMode,
     OrchestrationCommand, PreviewTarget, RunState, TurnItem, TurnItemKind,

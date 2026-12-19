@@ -274,10 +274,18 @@ impl FondationRuntime {
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
         });
-        // The Fondation MCP servers of each turn (session_hooks.rs).
-        rt.extensions
-            .add_hooks(|hooks| session_hooks::install(&rt, hooks));
+        // The Fondation MCP servers of each turn (session_hooks.rs), then the bot rules on
+        // client commands and the bot project namespace (fondation_bots::guard).
+        rt.extensions.add_hooks(|hooks| {
+            session_hooks::install(&rt, hooks);
+            fondation_bots::guard::install(hooks);
+        });
         rt
+    }
+
+    /// A project an extension keeps for itself (a bot's): never picked as a default project.
+    pub fn is_reserved_project(&self, id: &str) -> bool {
+        self.extensions.hooks().is_reserved_project(id)
     }
 
     /// The bots runtime, once `bots_glue::install` (from `build_router`) published it.
@@ -481,7 +489,10 @@ impl FondationRuntime {
                 .get_shell_snapshot(self.descriptor())
                 .ok()
                 .and_then(|s| {
-                    fondation_orchestrator::default_project(&s.projects).map(|p| p.id.clone())
+                    fondation_orchestrator::default_project(&s.projects, &|id: &str| {
+                        self.is_reserved_project(id)
+                    })
+                    .map(|p| p.id.clone())
                 })
                 .ok_or_else(|| "no project registered for scheduled task".to_string())?
         };
@@ -568,8 +579,8 @@ impl FondationRuntime {
     }
 
     /// `dispatch` for the bots runtime's own creation of a bot project and home thread: the only
-    /// caller allowed past `guard_bot_project_reserved` ("Bot projects are reserved for their
-    /// bot."). Clients only reach `dispatch`.
+    /// caller allowed past the bot project reservation ("Bot projects are reserved for their
+    /// bot.", `fondation_bots::guard`). Clients only reach `dispatch`.
     pub fn dispatch_bot_runtime(
         self: &Arc<Self>,
         envelope: CommandEnvelope,
@@ -582,12 +593,6 @@ impl FondationRuntime {
         envelope: CommandEnvelope,
         bot_runtime: bool,
     ) -> Result<CommandReceipt, String> {
-        // `decide` below: the bots runtime path skips the bot project reservation only.
-        let decide = if bot_runtime {
-            fondation_orchestrator::decide_for_bot_runtime
-        } else {
-            decide
-        };
         // The team room is read-only for the human: bots post their reports there.
         if let Some(reason) = bots_team_host::room_write_refusal(self, &envelope.command) {
             return Err(reason);
@@ -670,6 +675,16 @@ impl FondationRuntime {
                 tracing::debug!(thread_id = %item.thread_id, run_id = %item.run_id, item_id = %item.id, "superseded_run_row_dropped");
                 fondation_orchestrator::Decision::superseded_row(item)
             } else {
+                // Extension rules first (bot home thread, bot projects): the first guard that
+                // denies wins, with the wire string clients know. The bots runtime path skips
+                // the guards that do not apply to it (the bot project reservation).
+                if let fondation_ext_api::GuardDecision::Deny(why) = self
+                    .extensions
+                    .hooks()
+                    .guard_as(&state, &command, bot_runtime)
+                {
+                    return Err(why);
+                }
                 decide(&state, command, now).map_err(|e| e.to_string())?
             };
             // C6: the fork's history is copied in the fork's own transaction.

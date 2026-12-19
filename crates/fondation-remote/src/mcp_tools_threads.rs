@@ -208,7 +208,7 @@ fn resolve_project(
         .store
         .get_shell_snapshot(rt.descriptor())
         .map_err(|e| e.to_string())?;
-    fondation_orchestrator::default_project(&shell.projects)
+    fondation_orchestrator::default_project(&shell.projects, &|id: &str| rt.is_reserved_project(id))
         .cloned()
         .ok_or_else(|| "no project registered; pass project_id".to_string())
 }
@@ -1246,7 +1246,7 @@ async fn worktree_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Va
                     "note": "the thread already works in this worktree",
                 }));
             }
-            if fondation_orchestrator::is_bot_home_thread(&thread) {
+            if fondation_bots::guard::is_bot_home_thread(&thread) {
                 return Err("a bot's home thread stays in its own folder".into());
             }
             let project = state

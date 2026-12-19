@@ -8,7 +8,7 @@ use fondation_protocol::{
     DomainEvent, OrchestrationCommand, OutboxEffect, RunState, TurnItem, TurnItemKind,
 };
 
-use crate::{Decision, OrchestratorError, OrchestratorState, decide_unreserved};
+use crate::{Decision, OrchestratorError, OrchestratorState, decide};
 
 pub(crate) struct ContinueWith {
     pub thread_id: String,
@@ -32,7 +32,7 @@ pub(crate) fn decide_continue_with(
     }
     let session = thread.provider_session_id.clone();
     let switches = c.provider_instance_id != thread.provider_instance_id;
-    let mut d = decide_unreserved(
+    let mut d = decide(
         state,
         OrchestrationCommand::SendTurn {
             thread_id: c.thread_id.clone(),

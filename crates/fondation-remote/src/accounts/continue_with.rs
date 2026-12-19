@@ -180,7 +180,7 @@ pub(crate) async fn on_usage_limited(
     if let Ok(v) = serde_json::to_value(&book) {
         let _ = rt.store.put_kv(LIMIT_BOOK_KEY, &v, now);
     }
-    if fondation_orchestrator::is_bot_home_thread(thread) {
+    if fondation_bots::guard::is_bot_home_thread(thread) {
         return;
     }
     let RunState::PausedUsageLimit { run_id: paused, .. } = &thread.run_state else {

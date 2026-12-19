@@ -456,8 +456,7 @@ pub fn threads_digest(store: &BotStore) -> Vec<String> {
         .values()
         .filter(|t| t.archived_at_ms.is_none() && t.parent_thread_id.is_none())
         .filter(|t| {
-            !fondation_orchestrator::is_bot_project(&t.project_id)
-                && !fondation_orchestrator::is_bot_home_thread(t)
+            !crate::guard::is_bot_project(&t.project_id) && !crate::guard::is_bot_home_thread(t)
         })
         .filter_map(|t| {
             let what = match &t.run_state {

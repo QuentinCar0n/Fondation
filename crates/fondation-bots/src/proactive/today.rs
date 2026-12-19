@@ -98,7 +98,13 @@ pub struct TodayFeed {
     pub done: Vec<DoneItem>,
     pub quiet_checks: QuietChecks,
     pub upcoming: Upcoming,
+    /// Things done on each of the `HISTORY_DAYS` days before today, oldest first: the bot's usual
+    /// day for the Today ring and the week chart.
+    pub history: Vec<u32>,
 }
+
+/// Days of history in the feed.
+const HISTORY_DAYS: usize = 7;
 
 fn clip(s: &str, max: usize) -> String {
     let line = s
@@ -154,6 +160,55 @@ fn done_turns(rt: &BotsRuntime, bot_id: &str, since: i64) -> Vec<DoneItem> {
     }
 }
 
+/// Start of each of the `HISTORY_DAYS` local days before the one starting at `day_start`, oldest
+/// first (computed day by day, so a daylight saving change keeps every boundary at midnight).
+fn history_starts(day_start: i64) -> Vec<i64> {
+    let mut starts = Vec::with_capacity(HISTORY_DAYS);
+    let mut s = day_start;
+    for _ in 0..HISTORY_DAYS {
+        s = start_of_local_day(s - 1);
+        starts.push(s);
+    }
+    starts.reverse();
+    starts
+}
+
+/// Index of the day holding `at` in `starts` (oldest first), `None` before the first or from `end`.
+fn day_index(starts: &[i64], end: i64, at: i64) -> Option<usize> {
+    if at >= end {
+        return None;
+    }
+    starts.iter().rposition(|s| at >= *s)
+}
+
+/// Turns finished on each of the history days (heartbeats and briefings counted from the log).
+fn history_turns(rt: &BotsRuntime, bot_id: &str, starts: &[i64], end: i64) -> Vec<u32> {
+    let mut out = vec![0u32; starts.len()];
+    let Some(first) = starts.first().copied() else {
+        return out;
+    };
+    let rows = rt.store.fondation().with_bot_tables(|tx| {
+        let mut st = tx.prepare(
+            "SELECT finished_at FROM bot_inbox WHERE bot_id = ?1 AND state = 'done' \
+             AND finished_at >= ?2 AND finished_at < ?3 \
+             AND source NOT IN ('heartbeat', 'briefing')",
+        )?;
+        st.query_map(params![bot_id, first, end], |r| r.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()
+    });
+    match rows {
+        Ok(rows) => {
+            for at in rows {
+                if let Some(i) = day_index(starts, end, at) {
+                    out[i] += 1;
+                }
+            }
+        }
+        Err(e) => tracing::warn!(bot_id, error = %e, "bot_proactive_history_failed"),
+    }
+    out
+}
+
 fn schedules(rt: &BotsRuntime, bot_id: &str) -> Vec<UpcomingSchedule> {
     let fs = rt.store.fondation();
     let Ok(tasks) = fs.list_scheduled_tasks() else {
@@ -207,15 +262,21 @@ pub fn feed(rt: &BotsRuntime, bot: &Bot, now: i64) -> TodayFeed {
     due.sort_by_key(|l| l.due_at);
     needs_you.extend(due.into_iter().map(NeedsYou::Loop));
 
+    let starts = history_starts(day_start);
+    let mut history = history_turns(rt, &bot.id, &starts, day_start);
+    let log = read_log(&rt.paths, &bot.id);
+    for e in log.iter().filter(|e| e.outcome == LogOutcome::Message) {
+        if let Some(i) = day_index(&starts, day_start, e.at) {
+            history[i] += 1;
+        }
+    }
+
     let mut done = Vec::new();
     let mut quiet = QuietChecks {
         count: 0,
         since: None,
     };
-    for e in read_log(&rt.paths, &bot.id)
-        .into_iter()
-        .filter(|e| e.at >= day_start)
-    {
+    for e in log.into_iter().filter(|e| e.at >= day_start) {
         match e.outcome {
             LogOutcome::Quiet => {
                 quiet.count += 1;
@@ -289,5 +350,6 @@ pub fn feed(rt: &BotsRuntime, bot: &Bot, now: i64) -> TodayFeed {
             schedules: schedules(rt, &bot.id),
             loops: later,
         },
+        history,
     }
 }

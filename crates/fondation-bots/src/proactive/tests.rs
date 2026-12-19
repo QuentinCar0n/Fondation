@@ -986,3 +986,37 @@ async fn today_feed_groups_needs_done_and_upcoming() {
     assert!(v["upcoming"]["quietHours"].is_null());
     assert_eq!(v["quietChecks"]["count"], 0);
 }
+
+/// The feed counts the turns of each of the seven days before today, oldest first: a turn
+/// from yesterday lands last, one from three days ago fourth, today's turns and older ones
+/// stay out.
+#[tokio::test]
+async fn today_feed_history_counts_the_last_seven_days() {
+    let (_d, t) = rig();
+    let n = now(&t);
+    let today = super::start_of_local_day(n);
+    let yesterday = super::start_of_local_day(today - 1);
+    let three_ago = super::start_of_local_day(super::start_of_local_day(yesterday - 1) - 1);
+    let rows = [
+        ("h1", yesterday + 3_600_000),
+        ("h2", yesterday + 7_200_000),
+        ("h3", three_ago + 60_000),
+        ("h4", today + 60_000),
+        ("h5", three_ago - 30 * 86_400_000),
+    ];
+    t.rt.store
+        .fondation()
+        .with_bot_tables(|tx| {
+            for (id, at) in rows {
+                tx.execute(
+                    "INSERT INTO bot_inbox(id, bot_id, source, body, state, created_at, finished_at) \
+                     VALUES(?1, ?2, 'app', 'x', 'done', ?3, ?3)",
+                    rusqlite::params![id, BOT, at],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let feed = today::feed(&t.rt, &bot(&t), n);
+    assert_eq!(feed.history, vec![0, 0, 0, 0, 1, 0, 2]);
+}

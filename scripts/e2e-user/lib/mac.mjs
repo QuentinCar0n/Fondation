@@ -4,6 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import readline from "node:readline";
 import { sleep, waitFor } from "./daemon.mjs";
 
@@ -39,14 +40,26 @@ export class MacDriver {
     // E2E_FIRST_RUN=1 (A1). The guide resumes on every launch once shown, so without this the
     // first run of A1 left it covering the window for every later scenario and later run.
     // The argument domain wins over the saved defaults and writes nothing.
+    // E2E_FIRST_RUN=resume: the launch after a quit (A7, A8), with the saved state kept and no
+    // argument, so the app decides on its own whether the guide comes back.
     const firstRun = this.env.E2E_FIRST_RUN === "1";
+    const resume = this.env.E2E_FIRST_RUN === "resume";
     if (firstRun) {
       for (const k of ["onboarding.completed", "onboarding.inProgress", "onboarding.skippedSteps"]) {
         try { execFileSync("defaults", ["delete", bundleId, k], { stdio: "ignore" }); } catch { /* not set */ }
       }
+      // A first launch has no cached shell either. The app keeps one per daemon URL in
+      // ~/Library/Caches (FondationAPI shellCacheURL); the throwaway daemons reuse their port, so
+      // the cache of an earlier scenario's daemon ("1 project") made the app skip the guide (A7
+      // after A7). Only the file of this daemon's URL, never the installed app's.
+      const url = this.env.FONDATION_DAEMON_URL ?? this.daemon.base;
+      if (!/:50338\b/.test(url)) {
+        const key = url.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "_");
+        try { fs.rmSync(path.join(os.homedir(), "Library/Caches", `fondation-shell-cache-v3-${key}.json`)); } catch { /* none */ }
+      }
     }
     const fd = fs.openSync(this.logPath, "a");
-    this.app = spawn(exe, firstRun ? [] : ["-onboarding.completed", "YES"], {
+    this.app = spawn(exe, firstRun || resume ? [] : ["-onboarding.completed", "YES"], {
       env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
       stdio: ["ignore", fd, fd], detached: true,
     });

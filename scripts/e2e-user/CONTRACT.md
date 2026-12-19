@@ -50,9 +50,40 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.whatsnew.item` | Every release-note row (repeated) | |
 | `fd.whatsnew.continue` / `.close` | Continue button, round close button | |
 | `fd.whatsnew.reopen` | Settings > About: "What's New in <version>" (reopens the sheet) | |
+| `fd.onboarding.checklist` | Mac first-run guide: the setup checklist (WelcomeSetupChecklist) | |
+| `fd.onboarding.step.<step>` | One checklist row; `<step>` = `service`, `agent`, `project`, `phone`, `firstChat`. Its label is `<title>, <state>` with state `done`, `to do now`, `later` or `skipped` (an AX group has no value on macOS: scenarios match the label, e.g. `Fondation service, done`) | |
+| `fd.onboarding.skip` | "Skip setup" button of the checklist | |
+| `fd.onboarding.skipConfirm` | "Skip setup" button of the confirmation that follows | |
+| `fd.onboarding.recheck` | "Re-check" button of the checklist | |
+| `fd.onboarding.phoneSkip` | "Skip" on the phone step (shown while it is the current step) | |
+| `fd.help.topic.<id>` | One help topic, Mac Help window (window title "Fondation Help", matched as `AXWindow\|Fondation Help`) and iOS Help page (FondationKit HelpTopics ids) | |
+| `fd.help.topicTitle` | Mac Help window: title of the open topic | |
+| `fd.help.report` | Report a problem (Mac Help window footer, iOS Help page) | |
+| `fd.help.contact` | Contact support (Mac Help window footer) | |
+| `fd.help.welcome` | Welcome guide (Mac Help window footer) | |
+| `fd.help.open` | iOS Settings > About: the Help row | |
+| `fd.help.page` | iOS Help page | |
+| `fd.onboarding.welcome` | iOS welcome screen (first launch, nothing paired) | |
+| `fd.onboarding.welcomeTitle` | iOS welcome title, the screen's one brand line | |
+| `fd.onboarding.welcomeStep.<n>` | iOS welcome steps in simple mode (1 to 3) | |
+| `fd.onboarding.signIn` | iOS welcome: Sign in to Fondation Connect | |
+| `fd.onboarding.pair` | iOS welcome: Pair this iPhone (simple mode) / Connect locally instead | |
+| `fd.onboarding.pairIntro` | iOS pairing explanation sheet (MobilePairingIntro): its title | |
+| `fd.onboarding.pairIntro.close` | Its Close button | |
+| `fd.pairIntro.scan` | Its "Scan the code on your Mac" button (opens the scanner) | |
+| `fd.pairIntro.address` | Its "Enter an address instead" button | |
 
 Repeated ids (`fd.message.user`, `fd.diff.file`) are counted by the drivers; that is how B3
 checks "one user message" in the UI.
+
+Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.completed YES`)
+unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
+first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
+
+Mac problem report: with `FONDATION_REPORT_DIR=<dir>` (Debug builds only) Help > Report a
+Problem writes its zip to `<dir>` and shows "Diagnostics file ready", instead of opening Mail,
+Finder or the browser. `checks/report-redacted.mjs <dir> <token file>` then fails on any token,
+key, email address or home folder left in it (A9).
 
 ## 2. iOS command server (XCUITest)
 

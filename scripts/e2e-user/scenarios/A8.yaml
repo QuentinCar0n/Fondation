@@ -1,0 +1,22 @@
+id: A8
+title: Passer le guide de démarrage, il ne revient pas au lancement suivant
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  - daemon: { second_daemon: { offset: 10 }, as: empty }
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "1", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.onboarding.checklist", timeout_ms: 10000 }
+  - mac: { press: "fd.onboarding.skip" }
+  # "Skip setup?" confirmation: its own Skip setup button.
+  - mac: { press: "fd.onboarding.skipConfirm" }
+  - mac: { gone: "fd.onboarding.checklist", timeout_ms: 5000 }
+  - mac: { visible: "fd.empty.addProject", timeout_ms: 5000 }
+  # Next launch on the same empty daemon (nothing set up, saved state kept): no guide.
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "resume", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.empty.addProject", timeout_ms: 10000 }
+  - wait: { ms: 1500 }
+  - mac: { count: "fd.onboarding.checklist", equals: 0 }
+  - mac: { screenshot: "A8-skipped" }
+teardown:
+  - mac: { launch: true, env: {} }

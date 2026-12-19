@@ -1,0 +1,24 @@
+id: A7
+title: Le guide de démarrage reprend après avoir quitté l'app, avec les étapes faites
+persona: P1
+lane: [nightly]
+devices: [mac]
+steps:
+  - daemon: { second_daemon: { offset: 10 }, as: empty }
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "1", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.onboarding.checklist", timeout_ms: 10000 }
+  - mac: { visible: "Fondation service, done", timeout_ms: 8000 }
+  # Half way: a project is added while the guide is open (as Choose folder would), then the user quits.
+  - daemon: { on: empty, dispatch: { type: create_project, project_id: "prj_onboarding", name: "onboarding", root_path: "${repos.notes}" } }
+  - mac: { visible: "A project folder, done", timeout_ms: 8000 }
+  - mac: { terminate: true }
+  # Relaunch keeping the saved state (E2E_FIRST_RUN=resume): the guide comes back on its own even
+  # though a project now exists, and the project step is still done.
+  - mac: { launch: true, env: { E2E_FIRST_RUN: "resume", FONDATION_DAEMON_URL: "${empty.base}", FONDATION_DAEMON_TOKEN_FILE: "${empty.tokenFile}" } }
+  - mac: { visible: "fd.onboarding.checklist", timeout_ms: 10000 }
+  - mac: { visible: "Fondation service, done", timeout_ms: 8000 }
+  - mac: { visible: "A project folder, done", timeout_ms: 8000 }
+  - mac: { count: "fd.onboarding.step.", equals: 5 }
+  - mac: { screenshot: "A7-resumed" }
+teardown:
+  - mac: { launch: true, env: {} }

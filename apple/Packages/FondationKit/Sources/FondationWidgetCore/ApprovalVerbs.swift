@@ -146,6 +146,8 @@ public enum ApprovalWords {
     public static let header = "Needs your OK"
     /// Gray line of a request that closed without an answer.
     public static let expired = "Expired"
+    /// Gray line of a request closed because the run stopped before an answer.
+    public static let stopped = "Stopped"
     public static let moreOptions = "More options"
     public static let cannotRespond = "This connection cannot respond to approvals."
     /// "Decline with a note" prompt.

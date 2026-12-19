@@ -1,0 +1,111 @@
+[
+  {
+    "type": "text",
+    "text": "hello from echo",
+    "style": "headline"
+  },
+  {
+    "type": "list",
+    "items": [
+      {
+        "type": "text",
+        "text": "one"
+      }
+    ]
+  },
+  {
+    "type": "form",
+    "id": "settings",
+    "fields": [
+      {
+        "id": "name",
+        "label": "Name",
+        "kind": "text",
+        "value": "echo"
+      },
+      {
+        "id": "loud",
+        "label": "Loud",
+        "kind": "toggle",
+        "value": "true"
+      }
+    ],
+    "submit": {
+      "id": "save"
+    }
+  },
+  {
+    "type": "button",
+    "title": "Ping",
+    "action": {
+      "id": "ping"
+    }
+  },
+  {
+    "type": "time_chart",
+    "series": [
+      {
+        "name": "cpu",
+        "points": [
+          {
+            "t": 1797469200000,
+            "v": 0.25
+          },
+          {
+            "t": 1797469260000,
+            "v": 0.5
+          }
+        ]
+      }
+    ],
+    "unit": "%"
+  },
+  {
+    "type": "gauge",
+    "value": 0.4,
+    "min": 0.0,
+    "max": 1.0,
+    "label": "Memory"
+  },
+  {
+    "type": "table",
+    "columns": [
+      "Name",
+      "Value"
+    ],
+    "rows": [
+      [
+        "a",
+        "1"
+      ]
+    ]
+  },
+  {
+    "type": "image",
+    "asset_url": "/ext/dev.fondation.echo/assets/logo.png",
+    "alt": "Logo"
+  },
+  {
+    "type": "video_stream",
+    "stream_url": "/ext/dev.fondation.jumpspace/stream",
+    "codec_hint": "h264"
+  },
+  {
+    "type": "approval_card",
+    "request_id": "req_1"
+  },
+  {
+    "type": "stack",
+    "axis": "horizontal",
+    "children": [
+      {
+        "type": "text",
+        "text": "left"
+      }
+    ]
+  },
+  {
+    "type": "hologram",
+    "depth": 3
+  }
+]

@@ -40,7 +40,9 @@ let package = Package(
         .testTarget(
             name: "FondationKitTests",
             dependencies: ["FondationKit"],
-            path: "Tests/FondationKitTests"
+            path: "Tests/FondationKitTests",
+            // Read from disk by the tests (`#filePath`), shared with the Rust protocol tests.
+            exclude: ["Fixtures"]
         ),
         .target(
             name: "FondationWidgetCore",

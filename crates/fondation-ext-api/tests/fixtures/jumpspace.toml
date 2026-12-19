@@ -1,0 +1,46 @@
+id = "dev.fondation.jumpspace"
+name = "Jumpspace"
+version = "1.0.0"
+summary = "Control your Mac from your iPhone or iPad."
+publisher = "Fondation"
+min_core = ">=0.1"
+tier = "builtin"
+default_enabled = true
+removable = false
+legacy_routes = ["/api/desktop"]
+
+[permissions]
+screen_capture = true
+input_injection = true
+network = ["lan", "relay"]
+
+[daemon]
+command = "FondationComputerHelper.app"
+activation = ["on_ui_open:remote-desktop", "on_capability:desktop"]
+
+[[contributes.surface]]
+id = "remote-desktop"
+title = "Mac screen"
+platforms = ["ios", "ipados"]
+
+[[contributes.launcher]]
+id = "remote-desktop-header"
+title = "Connect to Mac"
+placement = "chatsHeader"
+platforms = ["ios", "ipados"]
+
+[[contributes.launcher]]
+id = "remote-desktop-computers"
+title = "Connect to Mac"
+placement = "computersRow"
+platforms = ["ios", "ipados"]
+
+[[contributes.settings]]
+id = "jumpspace"
+title = "Jumpspace"
+platforms = ["macos"]
+
+[[contributes.notice]]
+id = "remote-desktop-consent"
+title = "Remote control requests"
+platforms = ["macos"]

@@ -4230,6 +4230,7 @@ struct FondationMacRootView: View {
     // ── Actions ──
 
     private func submitPrompt() {
+        if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
         let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
         if cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }

@@ -1,0 +1,20 @@
+id: B9
+title: Envoyer depuis un composer Mac vide n'envoie rien
+persona: P4
+lane: [quick, nightly]
+devices: [mac]
+# Nightly 2026-12-19, explore P4: after a send, Esc then a click on Send posted a phantom "The "
+# (system inline prediction) from a composer that looked empty, and the agent ran it.
+steps:
+  - daemon: { create_thread: { title: "B9 empty send" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { type: "fd.composer.field", text: "only this one" }
+  - mac: { key: "return" }
+  - wait: { daemon: "count(items where kind=='user_message') >= 1 && run.state == 'completed'", timeout_ms: 10000 }
+  - mac: { key: "esc" }
+  - mac: { press: "fd.composer.send", optional: true }
+  - sleep: 2000
+  - mac: { screenshot: "B9-after-empty-send" }
+checks:
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - check: { daemon: "count(items where kind=='user_message' && text.toLowerCase()=='only this one') == 1", blocking: true }

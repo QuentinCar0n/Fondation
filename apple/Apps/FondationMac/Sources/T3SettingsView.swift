@@ -498,6 +498,10 @@ struct T3SettingsView: View {
         .sBorder(SettingsColors.panelBorder(scheme), radius: 12)
         // Fenêtre compacte : au-delà, la colonne de contenu flotterait au milieu d'un grand vide.
         .frame(maxWidth: Self.maxWidth)
+        // E2E bench (scripts/e2e-user/CONTRACT.md): Settings is open, on this page. The reference
+        // shots wait for it, so a launch that lands on a thread is a failure, not a wrong picture.
+        .accessibilityElement(children: .contain)
+        .e2eMarker("fd.settings.view", value: dest.slug)
         .confirmationDialog("Restore device defaults?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Restore device defaults", role: .destructive) { resetDefaults(includeServer: false) }
             Button("Restore device and server defaults", role: .destructive) { resetDefaults(includeServer: true) }

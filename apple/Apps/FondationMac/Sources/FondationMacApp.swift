@@ -2743,6 +2743,9 @@ struct FondationMacRootView: View {
     /// "Switch account" ouvre les réglages des providers.
     private func errorCard(_ item: TurnItem, threadId: String) -> some View {
         TimelineFailureItemRow(item: item, onSwitchAccount: { openSettings(.providers) })
+            // E2E bench (scripts/e2e-user/CONTRACT.md): same id as the iOS failure row.
+            .accessibilityElement(children: .contain)
+            .e2eMarker("fd.error.card", value: item.kind.code ?? "")
     }
 
     /// Row equal on its data (StableTurnItemRow): unrelated root state changes skip its body. The

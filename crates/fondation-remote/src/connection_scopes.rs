@@ -70,7 +70,10 @@ fn needed(command: &OrchestrationCommand) -> Option<(AuthScope, &'static str)> {
             AuthScope::OrchestrationOperate,
             "This connection cannot submit answers.",
         ),
-        C::SendTurn { .. } | C::QueueTurn { .. } | C::SteerRun { .. } => (
+        C::SendTurn { .. }
+        | C::QueueTurn { .. }
+        | C::SteerRun { .. }
+        | C::ContinueWithAccount { .. } => (
             AuthScope::OrchestrationOperate,
             "This connection cannot send messages.",
         ),

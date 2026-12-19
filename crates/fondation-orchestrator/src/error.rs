@@ -53,6 +53,9 @@ pub enum OrchestratorError {
     /// A `prj_bot_` project, a thread in one, or a `bot:` thread, made by anyone but the bot.
     #[error("Bot projects are reserved for their bot.")]
     BotProjectReserved,
+    /// `ContinueWithAccount` on a thread that is not paused on a usage limit.
+    #[error("This thread is not paused on a usage limit.")]
+    NotLimited,
     /// `SendTurn` with the run id of the thread's current or last run.
     #[error("run {0} already ran on this thread")]
     RunIdReused(String),

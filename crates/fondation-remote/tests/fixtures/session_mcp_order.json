@@ -1,0 +1,11 @@
+{
+  "normal_thread_defaults": {
+    "notes": 3,
+    "primary_mcp": true,
+    "servers": [
+      "fondation-browser",
+      "fondation-devices",
+      "fondation-widgets"
+    ]
+  }
+}

@@ -572,29 +572,15 @@ impl FondationRuntime {
         })
     }
 
-    /// Serializes decision + SQLite commit, notifies subscribers, and spawns outbox effects.
-    pub fn dispatch(self: &Arc<Self>, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
-        self.dispatch_with(envelope, false)
-    }
-
-    /// `dispatch` for the bots runtime's own creation of a bot project and home thread: the only
-    /// caller allowed past the bot project reservation ("Bot projects are reserved for their
-    /// bot.", `fondation_bots::guard`). Clients only reach `dispatch`.
+    /// `dispatch` (`CoreRuntime::dispatch`, the core dispatch with this crate's interceptors and
+    /// effects executor, dispatch_hooks.rs) for the bots runtime's own creation of a bot project
+    /// and home thread: the only caller allowed past the bot project reservation ("Bot projects
+    /// are reserved for their bot.", `fondation_bots::guard`). Clients only reach `dispatch`.
     pub fn dispatch_bot_runtime(
         self: &Arc<Self>,
         envelope: CommandEnvelope,
     ) -> Result<CommandReceipt, String> {
-        self.dispatch_with(envelope, true)
-    }
-
-    /// The core dispatch (`fondation_runtime::dispatch`); this crate adds the interceptors and
-    /// the effects executor (dispatch_hooks.rs).
-    fn dispatch_with(
-        self: &Arc<Self>,
-        envelope: CommandEnvelope,
-        bot_runtime: bool,
-    ) -> Result<CommandReceipt, String> {
-        self.core.dispatch_command(envelope, bot_runtime)
+        self.core.dispatch_internal(envelope)
     }
 
     async fn execute_effect(self: Arc<Self>, effect: OutboxEffect) {
@@ -1294,7 +1280,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let guard = Arc::new(local_guard::Guard::for_data_dir(rt.store.data_dir()));
     let activity = activity::activity_router(Arc::clone(&rt));
     let composer = composer::composer_router(Arc::clone(&rt));
-    let timeline = timeline::timeline_router(Arc::clone(&rt));
+    let timeline = timeline::timeline_router(Arc::clone(rt.core()));
     let peer_threads = peer_threads::peer_threads_router(Arc::clone(&rt));
     let peer_link_map = peer_link_map::peer_link_map_router(Arc::clone(&rt));
     let shell = shell::shell_router(Arc::clone(&rt));
@@ -1305,7 +1291,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     auto_settle::spawn_ticker(Arc::clone(&rt));
     let force_stop = force_stop::force_stop_router(Arc::clone(&rt));
     let restart_resume_routes = restart_resume::restart_resume_router(Arc::clone(&rt));
-    let turn_retry_routes = turn_retry::turn_retry_router(Arc::clone(&rt));
+    let turn_retry_routes = turn_retry::turn_retry_router(Arc::clone(rt.core()));
     let host_pressure = host_pressure::host_pressure_router(Arc::clone(&rt));
     let usage_prices = usage_prices::usage_prices_router(Arc::clone(&rt));
     let settings_extras = settings_extras::settings_extras_router(Arc::clone(&rt));
@@ -1369,10 +1355,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             get(api_thread_page).layer(page_compression()),
         )
         .route("/api/threads/{thread_id}/family", get(api_thread_family))
-        .route(
-            "/api/threads/{thread_id}/native-child-work",
-            get(native_child_work::api_native_child_work),
-        )
         .route("/api/threads/{thread_id}/diff", get(api_thread_diff))
         .route(
             "/api/threads/{thread_id}/repositories",
@@ -1542,7 +1524,15 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(requests::requests_router())
         .merge(host_app::host_app_router(Arc::clone(&rt)))
         .merge(extension_status::extension_status_router())
-        .merge(child_approvals::child_approvals_router())
+        .merge(child_approvals::child_approvals_router().with_state(Arc::clone(rt.core())))
+        .merge(
+            Router::new()
+                .route(
+                    "/api/threads/{thread_id}/native-child-work",
+                    get(native_child_work::api_native_child_work),
+                )
+                .with_state(Arc::clone(rt.core())),
+        )
         .merge(connection_scopes::connection_scopes_router().with_state(Arc::clone(rt.core())))
         .merge(thread_task_folder::thread_task_folder_router())
         .merge(repository_status::repository_status_router())
@@ -1563,7 +1553,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(usage_limits::usage_limits_router())
         .merge(screens_extras::screens_extras_router())
         .merge(project_icon::project_icon_router())
-        .merge(thread_links::thread_links_router())
+        .merge(thread_links::thread_links_router().with_state(Arc::clone(rt.core())))
         .merge(thread_goals::thread_goals_router())
         .merge(thread_bulk::thread_bulk_router())
         .merge(thread_merge_back::thread_merge_back_router())

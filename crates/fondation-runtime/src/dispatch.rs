@@ -69,6 +69,17 @@ impl CoreRuntime {
             .unwrap_or_else(|| Arc::new(NoExecutor))
     }
 
+    /// Dispatches a client command (every guard and interceptor applies).
+    pub fn dispatch(&self, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
+        self.dispatch_command(envelope, false)
+    }
+
+    /// Dispatches a command of an extension's own runtime (the bots runtime creating a bot's
+    /// project and home thread): guards that do not apply to it are skipped.
+    pub fn dispatch_internal(&self, envelope: CommandEnvelope) -> Result<CommandReceipt, String> {
+        self.dispatch_command(envelope, true)
+    }
+
     /// Serializes decision and SQLite commit, notifies subscribers, and hands the effects to the
     /// executor. `internal` is an extension's own runtime (the bots runtime creating a bot's
     /// project): guards and interceptors that do not apply to it are skipped.

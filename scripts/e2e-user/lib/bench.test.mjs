@@ -194,6 +194,13 @@ test("shardScenarios keeps Mac, pairing variants, E6 and H4 on lane 0 and A2 fir
   assert.deepEqual(l1.ids, ["A2", "A11", "D5", "E5", "G1", "G2", "G3"]);
 });
 
+test("shardScenarios keeps a scenario pinned with simulators: on lane 0", () => {
+  const list = [sc("G2", { devices: ["ios"] }), sc("G3", { devices: ["ios"] }), sc("G7", { devices: ["ios"], simulators: ["iPhone"] })];
+  const [l0, l1] = shardScenarios(list, 2, { pairing: false });
+  assert.ok(l0.ids.includes("G7"));
+  assert.ok(!l1.ids.includes("G7"));
+});
+
 test("shardScenarios balances by duration, Direct mode needs no A2", () => {
   const list = [sc("C1"), sc("G1", { devices: ["ios"] }), sc("G2", { devices: ["ios"] }), sc("G3", { devices: ["ios"] }), sc("E5", { devices: ["ios"] })];
   const durations = { C1: 60_000, G1: 30_000, G2: 30_000, G3: 50_000, E5: 600_000 };

@@ -155,7 +155,8 @@ export function shardScenarios(scenarios, laneCount, { durations = {}, pairing =
   const movable = [];
   for (const s of scenarios) {
     if (s.id === "A2" && pairing) continue; // placed below, in every lane
-    const fixed = needsMac(s) || s.mode === "pairing" || FIRST_LANE_ONLY.has(s.id) || laneCount === 1;
+    // `simulators:` pins a scenario to the first lane, the standard "iPhone" in --shard-ios "iPhone,...".
+    const fixed = needsMac(s) || s.mode === "pairing" || FIRST_LANE_ONLY.has(s.id) || Boolean(s.simulators) || laneCount === 1;
     if (fixed) { lanes[0].list.push(s); lanes[0].load += est(s); } else movable.push(s);
   }
   for (const s of [...movable].sort((x, y) => est(y) - est(x) || order.get(x.id) - order.get(y.id))) {

@@ -43,6 +43,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.pair.manualSubmit` | iOS pairing screen: connect button for the manual URI | |
 | `fd.pair.error` | iOS pairing screen: error message | |
 | `fd.thread.menu` | Thread actions menu button (rename, pin, archive...) | |
+| `fd.settings.view` | Mac Settings (container), shown while Settings is open | page slug (`general`...) |
 | `fd.whatsnew.sheet` | What's New sheet (iOS and Mac), container | edition version (`0.1.0`) |
 | `fd.whatsnew.title` / `.highlight` | Its title, its highlight card | |
 | `fd.whatsnew.section.<kind>` | Section header; `<kind>` = `new`, `improved`, `fixed` | |
@@ -109,5 +110,63 @@ Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches 
 | `gone <text> <timeout_ms>` | Polls until no element matches; exit 2 on timeout. |
 | `value <text> [nth]` | Prints the element's AXValue (or title). |
 | `count <text>` | Prints the number of matching elements. |
-| `windowid` | Prints the CGWindowID of the app's first window (for `screencapture -l`). |
+| `windowid [onscreen]` | Prints the CGWindowID of the app's largest window (for `screencapture -l`); with `onscreen`, an on-screen window or exit 2, never a hidden one. |
 | `serve` | Reads one JSON command per stdin line (`{"cmd":"press","args":["=fd.x"]}`), answers one JSON line each: avoids a process per step. |
+
+## 4. Running the bench: builds, locks, captures
+
+**Build path.** The bench builds into `E2E_BUILD_DIR`, default `/tmp/fd-e2e-build` (`mac/` and
+`ios/` DerivedData, `mac-ax`, and one `stamp-<mac|ios>.json` per app). It is a fixed path on
+purpose: it used to be under `os.tmpdir()`, and each sandboxed session has its own TMPDIR, so
+runs used different builds. It is not the agents' `/tmp/fd-agents-dd-*` folders: those build
+other bundle ids.
+
+**Which binary runs.** At start the bench prints, for the daemon, the Mac app and the iOS app,
+the exact executable path, its build time and the commit it was built from (from the stamp the
+bench writes after its own build: `HEAD` short hash, `-dirty` when `apple/` had uncommitted
+changes). It refuses to run (BUILD, BLOCKED, exit 2) when a Swift app was built before HEAD's
+latest Swift commit, unless `--reuse-build` is given. The stamp counts only for the binary it
+was written for (same mtime): an app rebuilt by someone else since is judged by its own mtime.
+
+**Locks.** Every agent wraps simulator and Mac test app use in
+`until mkdir /tmp/fd-agents-e2e.lock 2>/dev/null; do sleep 20; done; ( ... ); rmdir /tmp/fd-agents-e2e.lock`
+and every `xcodebuild` / `swift build` in the same with `/tmp/fd-agents-build.lock`. The bench
+does it itself: it takes `/tmp/fd-agents-e2e.lock` first (waiting for it, with a message once a
+minute), holds it for the whole run, build included, and takes `/tmp/fd-agents-build.lock`
+around its build only. Both are given back on every exit (end, error, crash, Ctrl-C, SIGTERM);
+only a SIGKILL leaves them, then `rmdir` them by hand once sure no run is alive. A caller that
+already holds a lock does not deadlock: the bench sees `mkdir <lock>` in the command line of a
+parent process (the usual `until mkdir ...; ( node run.mjs ... )` wrapper) and does not wait for
+it. Any other caller that holds one sets `E2E_LOCK_HELD=1` (or `E2E_BUILD_LOCK_HELD=1`). The pid files `/tmp/fd-e2e-user-<mac|sim-...>.lock` stay: one bench run per device.
+
+**Captures.** Every screenshot step and reference waits for the screen to settle: captures are
+repeated (up to 8, 400 ms apart) until two in a row show the same picture (under 0.2 % of the
+pixels differ, so a caret or a spinner still settles). A blank capture (one flat color: a window
+not drawn, a hidden window) never counts; still blank after 8 tries fails the step. The Mac
+capture is the app's largest on-screen window by id (`windowid onscreen`). `run.jsonl` has one
+`shot` row per capture (settled or not, tries, size).
+
+**References** (`--references`, nightly). Each reference waits for the element that proves its
+screen (`fd.message.assistant`, `fd.approval.card`, `fd.error.card`, `fd.plan.card`,
+`fd.question.card`, `fd.composer.stop`, `fd.settings.view`) and for `fd.thread.view` = the
+expected thread; without it the reference is not captured (a `-WRONG-SCREEN.png` is kept for
+the record) and the run gets a `REFS` row in FAIL. iOS: light and dark (simulator appearance,
+launched with `-fondation.mobile.colorScheme system`), sizes large and accessibility-extra-large.
+Mac: light and dark (the daemon's `theme` setting, restored after), named
+`mac-ref-<screen>-<light|dark>.png`. The approval reference uses a fresh supervised thread whose
+approval nobody answers (the seeded one expires after the replay agent's 300 s).
+
+**Holding an approval** (daemon steps). `respond_approval: <decision>` with `hold_ms: <n>` waits
+for the approval (`timeout_ms`, default 10 s), keeps it pending `n` ms, fails if anything else
+answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never answers: it waits
+for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
+in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
+
+**UI score** (`--score`, nightly). `ui-grid.md` is applied by `claude -p` to the references
+only, three times in parallel. `ui-score.json` (version 2) keeps every grading (`runs`) and per
+capture the three sums, their median and the median of each criterion. The gate fails the run
+when a capture's median is lower than its median in the previous run of the same lane (a
+previous score without medians is not compared).
+
+**Tests** of the pure helpers (PNG reading, settled capture, medians, build freshness, lock):
+`node --test scripts/e2e-user/lib/bench.test.mjs`.

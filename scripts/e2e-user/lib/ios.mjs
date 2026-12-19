@@ -171,7 +171,8 @@ export class IOSDriver {
 
   async screenshot(file) {
     if (!this.device) {
-      try { simctl("io", SIMULATOR, "screenshot", file); return { ok: true, value: file }; } catch (e) { return { ok: false, error: e.message }; }
+      // Quiet: run.mjs repeats captures until the screen settles, and simctl tells each one on stderr.
+      try { execFileSync("xcrun", ["simctl", "io", SIMULATOR, "screenshot", file], { stdio: "pipe" }); return { ok: true, value: file }; } catch (e) { return { ok: false, error: String(e.stderr ?? e.message).trim() }; }
     }
     const r = await this.cmd({ op: "screenshot" });
     if (r.ok) fs.writeFileSync(file, Buffer.from(r.value, "base64"));

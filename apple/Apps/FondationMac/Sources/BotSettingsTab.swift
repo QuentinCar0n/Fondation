@@ -312,7 +312,8 @@ struct BotSettingsTab: View {
     /// Name of an installed app, else the bundle ID.
     static func appName(_ bundleId: String) -> String {
         if let known = appNames[bundleId] { return known }
-        var name = bundleId
+        // An app that is not installed still gets a readable name, never its bundle id.
+        var name = BotAppName.displayName(bundleId)
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
             name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }

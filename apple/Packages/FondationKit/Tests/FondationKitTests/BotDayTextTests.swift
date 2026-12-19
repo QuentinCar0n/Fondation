@@ -25,7 +25,8 @@ struct BotDayTextTests {
     @Test func usualNeedsThreeActiveDays() {
         #expect(BotDayText.usual([0, 0, 0, 0, 0, 2, 4]) == nil)
         #expect(BotDayText.usual([1, 0, 0, 0, 0, 2, 4]) == 1)
-        #expect(BotDayText.usualText(3.26) == "3.5")
+        #expect(BotDayText.usualText(3.26) == "3")
+        #expect(BotDayText.usualText(3.67) == "4")
         #expect(BotDayText.usualText(4) == "4")
     }
 

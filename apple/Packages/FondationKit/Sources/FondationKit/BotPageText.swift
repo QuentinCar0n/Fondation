@@ -49,7 +49,9 @@ public enum BotAppName {
         "com.apple.systempreferences": "System Settings", "com.apple.facetime": "FaceTime",
         "com.apple.maps": "Maps", "com.apple.shortcuts": "Shortcuts",
         "com.apple.iphonesimulator": "Simulator", "com.apple.activitymonitor": "Activity Monitor",
-        "com.apple.console": "Console",
+        "com.apple.console": "Console", "com.apple.keychainaccess": "Keychain Access",
+        "com.apple.passwords": "Passwords", "com.1password.1password": "1Password",
+        "com.agilebits.onepassword7": "1Password 7", "com.bitwarden.desktop": "Bitwarden",
     ]
 
     /// "com.apple.TextEdit" gives "TextEdit", "com.example.my-app" gives "My app".

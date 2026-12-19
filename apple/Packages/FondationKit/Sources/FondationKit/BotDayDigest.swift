@@ -39,8 +39,9 @@ public struct BotDayDigest: Equatable, Sendable {
     /// Runs still planned for today (scheduled tasks, briefings, checks before midnight).
     public let plannedToday: Int
 
-    /// The usual day (mean of the past week once 3 days had work), nil before.
-    public var usual: Double? { BotDayText.usual(history) }
+    /// The usual day: the mean of the six days before today, the same days the week chart shows
+    /// next to today, so "3 on a usual day" and the chart's average agree. Nil until 3 days had work.
+    public var usual: Double? { BotDayText.usual(Array(history.suffix(6))) }
 
     /// What is still to do today: waiting for you, running, planned.
     public var toDo: Int { waitingCount + (running ? 1 : 0) + plannedToday }

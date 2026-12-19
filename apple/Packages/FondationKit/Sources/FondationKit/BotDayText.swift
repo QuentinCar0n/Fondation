@@ -94,10 +94,9 @@ public enum BotDayText {
         return Double(history.reduce(0, +)) / Double(history.count)
     }
 
-    /// "4", "4.5": a usual count, rounded to a half.
+    /// "4": a usual count, rounded to a whole thing like the chart's average label.
     public static func usualText(_ v: Double) -> String {
-        let r = (v * 2).rounded() / 2
-        return r == r.rounded() ? "\(Int(r))" : String(format: "%.1f", r)
+        "\(Int(v.rounded()))"
     }
 }
 

@@ -171,7 +171,7 @@ public final class FondationStoreViewModel {
     nonisolated static let streamPingTimeout: TimeInterval = 4
 
     /// Rebuilt by `applyLocalAuth` when the local daemon's token header changes (I11).
-    @ObservationIgnored var session: URLSession
+    @ObservationIgnored public internal(set) var session: URLSession
     /// The local daemon's API token, for the bot actions that need it on loopback (I11).
     @ObservationIgnored let localAuth: LocalDaemonAuth
     private var cacheURL: URL

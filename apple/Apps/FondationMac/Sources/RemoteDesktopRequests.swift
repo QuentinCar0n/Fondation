@@ -1,5 +1,6 @@
 import Foundation
 import FondationKit
+import FondationJumpspace
 
 /// Remote desktop requests on the Mac app side: a device (most often the iPhone through
 /// Fondation Connect) asks to control this Mac and waits for one answer.
@@ -34,6 +35,8 @@ final class RemoteDesktopRequests {
     /// One read of the pending requests. Returns whether remote desktop is on.
     private func poll() async -> Bool {
         guard let store else { return false }
+        // Jumpspace turned off (Settings > Extensions): no request can come, pending banners go.
+        guard Jumpspace.isEnabled() else { apply([]); return false }
         guard let status = await store.desktopStatus() else { return false }
         apply(status.requests)
         return status.enabled

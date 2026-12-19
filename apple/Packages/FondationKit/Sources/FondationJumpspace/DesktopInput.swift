@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import FondationKit
 
 // Bureau à distance : commandes d'entrée envoyées au démon (spec 5.1 et 5.2, messages texte JSON)
 // et machine à états des gestes tactiles (spec 8, modes trackpad et direct). Tout est pur et

@@ -120,7 +120,7 @@ public final class LocalDaemonAuth: DaemonRequestAuthorizer, @unchecked Sendable
 
     // MARK: Pure parts
 
-    static func isLoopback(_ url: URL) -> Bool {
+    public static func isLoopback(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
     }
@@ -177,7 +177,7 @@ extension FondationStoreViewModel {
 
     /// A request to the daemon through `via` (the store's session by default) with the local
     /// token and one retry after a 401 (see `LocalDaemonAuth.send`).
-    func daemonData(for request: URLRequest, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
+    public func daemonData(for request: URLRequest, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
         let s = other ?? session
         // Logged like DaemonClient's own requests (REL3): a `try?` caller still leaves a trace.
         let result = try await DaemonClient.logged(request) { try await localAuth.send(request) { try await s.data(for: $0) } }
@@ -186,7 +186,7 @@ extension FondationStoreViewModel {
     }
 
     /// GET `url` like `daemonData(for:)`, with the store's 15 s read timeout.
-    func daemonData(from url: URL, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
+    public func daemonData(from url: URL, via other: URLSession? = nil) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         return try await daemonData(for: request, via: other)

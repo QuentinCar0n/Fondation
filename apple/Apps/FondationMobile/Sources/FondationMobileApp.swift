@@ -1,6 +1,7 @@
 import FondationKit
 import SwiftUI
 import UIKit
+import FondationJumpspace
 
 enum MobileSurface: String, CaseIterable, Identifiable {
     case diff = "Diff"
@@ -37,6 +38,7 @@ struct FondationMobileApp: App {
         MobilePref.migrate() // settings saved under a former key ("Show usage consumed")
         MobileLanguage.applyStored() // Settings > General > Language, read by iOS at launch
         MobileBotActivity.wireStopBridge() // [bots] Live Activity Stop, ready before any intent runs
+        Jumpspace.register() // bundled extension: its entries follow Settings > Extensions (plan 5.6)
         MSTurnActivity.wireBridge() // [IOS-4] turn Live Activity Stop, Allow, Not now
         #if targetEnvironment(simulator)
         // Simulator tests against the Mac's own daemon: the simulator shares the Mac's loopback and

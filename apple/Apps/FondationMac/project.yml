@@ -20,6 +20,9 @@ targets:
       - path: AppIcon.icon
     dependencies:
       - package: FondationKit
+      # Jumpspace, a bundled extension (plan 2026-12-19, phase 5).
+      - package: FondationKit
+        product: FondationJumpspace
       - package: Sparkle
     settings:
       base:

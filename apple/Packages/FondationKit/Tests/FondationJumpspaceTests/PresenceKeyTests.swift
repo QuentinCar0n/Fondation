@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Testing
 @testable import FondationKit
+@testable import FondationJumpspace
 
 // Preuve de présence (spec 2026-12-17-trusted-device-biometric-design.md) : formats de la clé et
 // de la signature, ordre des appels du client, réinscription, fixture lue par le test Rust

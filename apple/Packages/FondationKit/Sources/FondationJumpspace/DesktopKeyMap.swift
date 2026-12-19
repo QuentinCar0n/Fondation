@@ -1,4 +1,5 @@
 import Foundation
+import FondationKit
 
 // Bureau à distance : codes HID du clavier (`UIKeyboardHIDUsage`, page 0x07) vers codes de touches
 // virtuelles macOS (`kVK_*` de Carbon), et drapeaux de modificateurs. Neutre vis-à-vis de la

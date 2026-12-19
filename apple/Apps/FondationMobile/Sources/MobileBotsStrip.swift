@@ -110,7 +110,8 @@ struct MobileBotsStrip: View {
 
     private var newBot: some View {
         Button { showNewBot = true } label: {
-            VStack(spacing: 6) {
+            // Same 2 pt gap as before, without the negative padding that clipped the label (G3 textClipped).
+            VStack(spacing: 2) {
                 Image(systemName: "plus")
                     .font(.scaled(22, weight: .regular))
                     .foregroundStyle(T3M.muted)
@@ -118,7 +119,7 @@ struct MobileBotsStrip: View {
                     .background(T3M.groupedCard, in: Circle())
                     .padding(4)
                 Text("New bot").font(.scaled(11.5, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
-                    .padding(.top, -4)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: 70)
             .contentShape(Rectangle())

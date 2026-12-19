@@ -261,7 +261,10 @@ public final class SystemNoticeDeliverer: NoticeDeliverer {
         c.userInfo = info
         if sound { c.sound = .default }
         c.interruptionLevel = r.priority >= .high && r.category.staysOpen ? .timeSensitive : sound ? .active : .passive
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: r.key, content: c, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: r.key, content: c, trigger: nil)) { error in
+            // Never the text: a notification the system refused is otherwise silent.
+            if let error { AccountRelayTunnel.appendDiagnostic("[notice] system add failed: \(error.localizedDescription)") }
+        }
     }
 
     public func playSound(_ r: NoticeRecord) {

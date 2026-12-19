@@ -253,9 +253,18 @@ struct MobileHomeConnectedLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(StatusCapsule.color(.success, scheme)).frame(width: 6, height: 6)
-            Text("\(machine) · Connected").font(.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+            Text("\(machine) · Connected").font(.footnote).foregroundStyle(T3M.fg.opacity(0.75)).lineLimit(1)
         }
+        // 44 pt target for its long-press actions (G3 hitRegion) without moving the home: the extra
+        // height is given back with negative padding, so the layout keeps the line's own height. The
+        // band behind it is the plain screen colour: the hero's breathing glow under a 44 pt frame
+        // made the contrast audit fail.
+        .padding(.horizontal, 10)
+        .frame(minHeight: 44)
+        .background(T3M.screen, in: Capsule())
+        .contentShape(Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("fd.connection.connected")
+        .padding(.vertical, -14)
     }
 }

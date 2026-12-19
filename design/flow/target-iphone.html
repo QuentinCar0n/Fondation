@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Target iPhone flow</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;background:#F2F2F4;color:#111;padding:40px 36px 48px;width:1720px}
+h1{font-size:26px;font-weight:700;margin-bottom:6px}
+.sub{font-size:15px;color:#666;margin-bottom:28px}
+.row{display:flex;gap:34px;align-items:flex-start}
+.col{width:375px}
+.cap{font-size:14px;font-weight:600;margin:0 0 10px 4px;color:#333}
+.cap span{display:inline-block;background:#111;color:#fff;border-radius:10px;padding:1px 8px;margin-right:6px;font-size:12px}
+.phone{width:375px;height:760px;border-radius:44px;background:#fff;border:1px solid #DDD;box-shadow:0 10px 30px rgba(0,0,0,.08);position:relative;overflow:hidden}
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font-size:15px;font-weight:600}
+.bar{display:flex;align-items:center;justify-content:space-between;padding:6px 16px}
+.circle{width:44px;height:44px;border-radius:22px;background:#F4F4F6;border:1px solid #E4E4E8;display:flex;align-items:center;justify-content:center;font-size:18px}
+.title{font-size:17px;font-weight:600}
+.greet{font-size:30px;font-weight:500;text-align:center;margin-top:210px;letter-spacing:-.4px}
+.composer{position:absolute;left:12px;right:12px;bottom:26px;border:1px solid #E2E2E6;border-radius:26px;padding:14px 16px 12px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.composer .ph{color:#999;font-size:17px;margin-bottom:16px}
+.composer .ctl{display:flex;align-items:center;gap:14px;font-size:15px}
+.composer .send{margin-left:auto;width:34px;height:34px;border-radius:17px;background:#E9E9EC;display:flex;align-items:center;justify-content:center}
+.note{position:absolute;background:#FFF4D6;border:1px solid #F0D58A;color:#6B4E00;font-size:12px;line-height:1.35;padding:6px 9px;border-radius:9px;max-width:190px;z-index:5}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.drawer{position:absolute;top:0;bottom:0;left:0;width:310px;background:#fff;border-right:1px solid #E4E4E8;padding-top:44px}
+.search{margin:8px 14px 10px;height:38px;border-radius:12px;background:#F1F1F4;color:#888;font-size:15px;display:flex;align-items:center;padding-left:12px}
+.nav{padding:2px 8px 8px}
+.nav div{display:flex;align-items:center;gap:12px;height:40px;padding:0 10px;font-size:16px;border-radius:10px}
+.nav div b{width:22px;text-align:center;font-weight:400}
+.nav .badge{margin-left:auto;font-size:12px;color:#fff;background:#C0392B;border-radius:9px;padding:1px 7px}
+.sec{font-size:13px;color:#888;font-weight:600;padding:12px 18px 4px}
+.chat{padding:9px 18px;font-size:15px}
+.chat small{display:block;color:#999;font-size:12px;margin-top:2px}
+.me{position:absolute;bottom:0;left:0;right:0;border-top:1px solid #EEE;height:64px;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:15px;background:#fff}
+.av{width:34px;height:34px;border-radius:17px;background:#5B6CF0;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600}
+.bubble{background:#F1F1F4;border-radius:18px;padding:10px 14px;font-size:15px;max-width:250px;margin:16px 16px 10px auto}
+.reply{font-size:15px;line-height:1.45;padding:4px 18px;color:#222}
+.group{margin:8px 16px;background:#F6F6F8;border-radius:14px}
+.group div{height:46px;display:flex;align-items:center;padding:0 14px;font-size:15px;border-bottom:1px solid #EBEBEE}
+.group div:last-child{border-bottom:0}
+.group div i{margin-left:auto;color:#AAA;font-style:normal}
+.gh{font-size:12px;color:#888;text-transform:uppercase;letter-spacing:.4px;padding:12px 30px 2px}
+.seg{display:flex;background:#EFEFF2;border-radius:16px;padding:2px;width:220px;font-size:13px;font-weight:600}
+.seg div{flex:1;text-align:center;padding:6px 0;border-radius:14px;color:#777}
+.seg .on{background:#fff;color:#111;box-shadow:0 0 0 .5px #DDD}
+</style></head><body>
+<h1>Target: one home, one sidebar, one settings (iPhone)</h1>
+<div class="sub">Home is the root. The sidebar holds every destination. Your profile at the bottom of the sidebar is the only door to Settings. No tab bar on iPhone.</div>
+<div class="row">
+ <div class="col"><div class="cap"><span>1</span>Home (new chat)</div>
+  <div class="phone"><div class="status"><span>9:41</span><span>●●●</span></div>
+   <div class="bar"><div class="circle">☰</div><div class="title">notes-app ⌄</div><div class="circle">✎</div></div>
+   <div class="greet">Morning, how are things?</div>
+   <div class="composer"><div class="ph">Ask anything</div><div class="ctl"><b>＋</b><span>Replay V1 ⌄</span><span style="margin-left:auto">🎙</span><div class="send" style="margin-left:0">↑</div></div></div>
+   <div class="note" style="top:104px;left:14px;max-width:150px">☰ opens the sidebar. Same button on every top-level screen.</div>
+   <div class="note" style="top:176px;right:14px;max-width:150px">Project picker moves into the title.</div>
+   <div class="note" style="top:104px;right:14px;max-width:130px">✎ always means New chat.</div>
+  </div></div>
+ <div class="col"><div class="cap"><span>2</span>Sidebar (☰ or swipe from the left edge)</div>
+  <div class="phone"><div class="status"><span>9:41</span><span>●●●</span></div>
+   <div class="dim"></div>
+   <div class="drawer">
+    <div class="search">🔍 Search chats</div>
+    <div class="nav">
+     <div><b>✎</b>New chat</div>
+     <div><b>🤖</b>Bots<span class="badge">1</span></div>
+     <div><b>⇅</b>Pull requests &amp; issues</div>
+     <div><b>♡</b>Health</div>
+     <div><b>▥</b>Usage <span style="margin-left:auto;color:#999;font-size:13px">85%</span></div>
+    </div>
+    <div class="sec">Pinned</div><div class="chat">Fil épinglé<small>notes-app · 17m</small></div>
+    <div class="sec">Recent</div><div class="chat">Fil en cours<small>notes-app · 7m</small></div><div class="chat">Question<small>needs you · 12m</small></div><div class="chat">Discussion simple<small>17m</small></div>
+    <div class="chat" style="color:#888">Archived (6)</div>
+    <div class="me"><div class="av">Q</div><div>Quentin<br><small style="color:#999">Settings, accounts, computers</small></div><span style="margin-left:auto;color:#AAA">⚙︎</span></div>
+   </div>
+   <div class="note" style="top:250px;right:6px;max-width:58px;font-size:11px">Tap outside closes</div>
+   <div class="note" style="bottom:72px;left:200px;max-width:160px">Profile row = the one door to Settings.</div>
+  </div></div>
+ <div class="col"><div class="cap"><span>3</span>Thread</div>
+  <div class="phone"><div class="status"><span>9:41</span><span>●●●</span></div>
+   <div class="bar"><div class="circle">☰</div><div style="text-align:center"><div class="title">Fil en cours</div><div style="font-size:12px;color:#888">notes-app</div></div><div style="display:flex;gap:8px"><div class="circle">⋯</div><div class="circle">✎</div></div></div>
+   <div class="bubble">Add a dark mode toggle to settings</div>
+   <div class="reply">Done. I added the toggle under General and wired it to the theme store.<br><br><span style="color:#888">Ran 3 commands ›</span></div>
+   <div class="composer"><div class="ph">Reply</div><div class="ctl"><b>＋</b><span>Replay V1 ⌄</span><span style="margin-left:auto">🎙</span><div class="send" style="margin-left:0">↑</div></div></div>
+   <div class="note" style="top:330px;left:18px;max-width:300px">No back arrow to a list: ☰ or edge swipe shows the sidebar, where the chat stays selected.</div>
+  </div></div>
+ <div class="col"><div class="cap"><span>4</span>Settings: one sheet, one close button</div>
+  <div class="phone"><div class="status"><span>9:41</span><span>●●●</span></div>
+   <div class="bar"><div class="title" style="font-size:28px;font-weight:700">Settings</div><div class="circle">✕</div></div>
+   <div class="group" style="margin-top:12px"><div><div class="av" style="width:40px;height:40px;margin-right:12px">Q</div>Quentin · Fondation account<i>›</i></div></div>
+   <div class="gh">You</div>
+   <div class="group"><div>AI accounts<i>›</i></div><div>Computers<i>›</i></div><div>Usage &amp; limits<i>›</i></div></div>
+   <div class="gh">App</div>
+   <div class="group"><div>General<i>›</i></div><div>Notifications<i>›</i></div><div>Chats &amp; projects<i>›</i></div><div>Extensions<i>›</i></div><div>Archived chats<i>›</i></div></div>
+   <div class="gh">More</div>
+   <div class="group"><div>Advanced<i>›</i></div><div>About<i>›</i></div></div>
+  </div></div>
+</div>
+<div class="row" style="margin-top:28px;gap:16px;align-items:center">
+ <div style="font-size:14px;color:#444;margin-right:8px"><b>Pull requests &amp; issues</b> page header:</div>
+ <div class="bar" style="background:#fff;border-radius:14px;border:1px solid #E4E4E8;width:375px"><div class="circle">☰</div><div class="seg"><div class="on">Pull requests</div><div>Issues</div></div><div class="circle">🔍</div></div>
+ <div style="font-size:13px;color:#666;max-width:620px">Every sidebar destination (Bots, Pull requests &amp; issues, Health, Usage) opens as a full page with ☰ top-left, so the way back is always the same button.</div>
+</div>
+</body></html>

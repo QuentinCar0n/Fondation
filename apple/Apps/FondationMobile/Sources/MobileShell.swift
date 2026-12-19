@@ -1163,6 +1163,8 @@ struct MobileShellView: View {
                 onReturnSend: { guard canSend else { return false }; submit(); return true })
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
+            // A risky mode (Full access) stays visible as one quiet line, the chip itself left the row.
+            if !dictation.recording { MobilePermissionNote(permission: $permission) }
             composerAccessoryRow
         }
         .animation(MobileMotion.snappy, value: dictation.recording)
@@ -1181,20 +1183,15 @@ struct MobileShellView: View {
         } else {
             HStack(spacing: isPad ? 8 : 0) {
                 // plateau "Add to message" (MobileAttachmentTray.swift)
-                MobileComposerAttachControl(actions: trayActions, open: $showAttachTray, isPad: isPad)
-                // THR-3: permission mode always visible, left of the model (MobilePermissionChip.swift).
-                if !isPad { MobilePermissionChip(permission: $permission, showsTitle: false) }
-                // iPhone : logo du fournisseur et pastille du compte à portée du pouce, juste après le +.
+                // Four resting controls only (UI reference audit 2026-12-19, item 1): +, model, mic, send.
+                // Permissions, the thread's devices and tabs, and compaction live in the + menu.
+                MobileComposerAttachControl(actions: trayActions, open: $showAttachTray, isPad: isPad,
+                                            extras: AnyView(composerPlusExtras))
+                    .e2eMarker("fd.composer.mode", value: MobileE2E.modeValue(permission)) // E2E contract
+                // iPhone : modèle à portée du pouce, juste après le +.
                 if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
                 Spacer(minLength: 4)
-                if let tid = store.selectedThreadId { // devices and browser tabs of the thread (glyph + count)
-                    AnyView(MobileScreensThreadPreviewControls(store: store, threadId: tid, inline: true))
-                }
-                if let tid = store.selectedThreadId { MobileThreadB1CompactControl(store: store, threadId: tid) } // [threads-B1]
-                if isPad {
-                    MobilePermissionChip(permission: $permission, showsTitle: true)
-                    modelChip
-                }
+                if isPad { modelChip }
                 MobileComposerVoiceControl(
                     store: store, dictation: dictation, isPad: isPad,
                     rawAudioMic: W4RawAudio.handlesMic(model: shownModelRaw) || W4RawAudio.shared.recording,
@@ -1221,6 +1218,15 @@ struct MobileShellView: View {
             }
             .padding(.horizontal, isPad ? 8 : 4)
             .padding(.bottom, isPad ? 8 : 4)
+        }
+    }
+
+    /// What the + menu holds after the attachments: permissions, the thread's surfaces, compaction.
+    @ViewBuilder private var composerPlusExtras: some View {
+        Section { MobilePermissionMenuItems(permission: $permission) }
+        if let tid = store.selectedThreadId {
+            MobileThreadSurfacesMenuItems(store: store)
+            MobileThreadB1CompactMenuItem(store: store, threadId: tid) // [threads-B1]
         }
     }
 

@@ -103,14 +103,17 @@ struct MobileComposerPromptField: View {
 }
 
 /// Bouton + du plateau "Add to message" (MobileAttachmentTray.swift).
+/// Also holds what left the resting row (UI reference audit 2026-12-19, item 1): permissions,
+/// the thread's devices and browser tabs, and compaction.
 struct MobileComposerAttachControl: View {
     let actions: MobileAttachmentTrayActions
     @Binding var open: Bool
     let isPad: Bool
+    var extras: AnyView = AnyView(EmptyView())
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        MobileAttachButton(actions: actions, open: $open) {
+        MobileAttachButton(actions: actions, open: $open, extras: extras) {
             if isPad {
                 T3Icon(name: .attach, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
             } else {

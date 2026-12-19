@@ -861,6 +861,8 @@ struct MobileAttachmentTrayActions {
 struct MobileAttachButton<Label: View>: View {
     let actions: MobileAttachmentTrayActions
     @Binding var open: Bool
+    /// Composer controls folded into + (permissions, devices and tabs, compaction), after attachments.
+    var extras: AnyView = AnyView(EmptyView())
     @ViewBuilder let label: () -> Label
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -883,6 +885,7 @@ struct MobileAttachButton<Label: View>: View {
                     if let sk = actions.onSkills { Button(action: sk) { SwiftUI.Label("Skills", systemImage: "wand.and.stars") } }
                 }
             }
+            extras
         } label: {
             label()
         }

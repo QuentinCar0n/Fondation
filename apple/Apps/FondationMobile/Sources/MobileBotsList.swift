@@ -144,8 +144,13 @@ struct MobileBotsList: View {
     /// counted as needing you, as its card says, not as working.
     private var countLine: String {
         let n = store.bots.count
-        let working = store.bots.filter { $0.status == .working }.count
-        let waiting = store.bots.filter { $0.status == .waitingApproval }.count
+        // The same words as the cards: a bot with an approval waiting reads "Needs you" there,
+        // even while its turn still runs.
+        let words = store.bots.map {
+            BotStatusWord.of($0, waiting: MobileBotsData.waiting($0, store: store) > 0, allStopped: store.botsStopped)
+        }
+        let working = words.filter { $0 == .working }.count
+        let waiting = words.filter { $0.isNeedsYou }.count
         var parts = [n == 1 ? "1 bot" : "\(n) bots"]
         if working > 0 { parts.append("\(working) working") }
         if waiting > 0 { parts.append("\(waiting) \(waiting == 1 ? "needs" : "need") you") }

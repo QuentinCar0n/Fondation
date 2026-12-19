@@ -13,5 +13,6 @@ pub mod observability;
 pub mod panic_guard;
 pub mod presence;
 pub mod store_reads;
+pub mod store_unavailable;
 pub mod stream_deltas;
 pub mod ws_outbound;

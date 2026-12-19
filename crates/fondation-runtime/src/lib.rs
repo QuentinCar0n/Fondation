@@ -11,6 +11,7 @@ pub mod core;
 pub mod ext_host;
 pub mod server;
 pub mod sys;
+pub mod thread;
 
 pub use core::{
     CommandOutputHub, CoreRuntime, DAEMON_VERSION, LocationIndex, ONE_TIME_SCHEDULES_CAPABILITY,

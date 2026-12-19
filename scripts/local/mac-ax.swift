@@ -18,7 +18,7 @@
 //   mac-ax <pid> gone <text> <timeout_ms>     polls until nothing matches; prints elapsed ms; exit 2 on timeout
 //   mac-ax <pid> value <text> [nth]           prints the element's AXValue (or its title)
 //   mac-ax <pid> count <text>                 prints the number of matching elements
-//   mac-ax <pid> windowid                     prints the CGWindowID of the app's first window (screencapture -l)
+//   mac-ax <pid> windowid [onscreen]          prints the CGWindowID of the app's largest window (screencapture -l)
 //   mac-ax <pid> serve                        one JSON command per stdin line ({"cmd":"press","args":["=fd.x"]}),
 //                                             one JSON answer per line: {"ok":true,"ms":12,"value":"..."} or
 //                                             {"ok":false,"ms":3,"code":2,"error":"not found"}; never exits on an error
@@ -319,11 +319,22 @@ func run(_ a: [String]) throws -> String {
         guard a.count > 1 else { throw Failure(code: 64, message: "usage: count <text>") }
         return String(findAll(a[1]).count)
     case "windowid":
+        // The largest on-screen window of the app. The first window in the list was sometimes a
+        // hidden 500x500 one (SwiftUI keeps windows that are not shown): every capture of it was white.
         let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        guard let w = windows.first(where: {
+        func area(_ w: [String: Any]) -> Double {
+            let b = w[kCGWindowBounds as String] as? [String: Double] ?? [:]
+            return (b["Width"] ?? 0) * (b["Height"] ?? 0)
+        }
+        let mine = windows.filter {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
                 && (($0[kCGWindowBounds as String] as? [String: Double])?["Height"] ?? 0) > 100
-        }), let id = w[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no window") }
+        }
+        let onScreen = mine.filter { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
+        // `windowid onscreen`: an on-screen window or nothing (captures), never a hidden one.
+        if a.count > 1, a[1] == "onscreen", onScreen.isEmpty { throw Failure(code: 2, message: "no window on screen") }
+        guard let w = (onScreen.isEmpty ? mine : onScreen).max(by: { area($0) < area($1) }),
+              let id = w[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no window") }
         return String(id)
     default:
         throw Failure(code: 64, message: "unknown command \(cmd)")

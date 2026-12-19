@@ -157,10 +157,15 @@ export class MacDriver {
     return r;
   }
 
+  /// One capture of the app's largest on-screen window, by its id. Never the whole screen and
+  /// never a hidden window: SwiftUI keeps an off-screen 500x500 window, and capturing it (or
+  /// capturing before the main window is on screen) gave the white references. run.mjs wraps this
+  /// in settledCapture (two identical captures in a row, never a blank one).
   async screenshot(file) {
-    const w = await this.cmd("windowid");
+    const w = await waitFor(async () => { const r = await this.cmd("windowid", "onscreen"); return r.ok ? r : null; }, 5000, 200);
+    if (!w) return { ok: false, error: "no window of the app on screen after 5 s" };
     try {
-      execFileSync("screencapture", ["-x", "-o", ...(w.ok ? [`-l${w.value}`] : []), file]);
+      execFileSync("screencapture", ["-x", "-o", `-l${w.value}`, file]);
       return { ok: true, value: file };
     } catch (e) { return { ok: false, error: String(e.message) }; }
   }

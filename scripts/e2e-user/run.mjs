@@ -16,6 +16,10 @@
 // --references (reference screenshots), --score (UI grid by an agent), --seed <n> (P4 choices),
 // --sleep-max-ms <n> (or E2E_SLEEP_MAX_MS: caps every sleep step, to try H4 without its 30 min).
 // Two lanes at once: E2E_SIM="iPhone Duo" ... --no-mac --no-build --port 47960 next to a Mac lane.
+// --reuse-build: run on apps built before HEAD's latest Swift change (refused otherwise).
+// Builds go to E2E_BUILD_DIR (default /tmp/fd-e2e-build). The run holds /tmp/fd-agents-e2e.lock
+// from start to exit (E2E_LOCK_HELD=1 when the caller already holds it) and its build holds
+// /tmp/fd-agents-build.lock (E2E_BUILD_LOCK_HELD=1 likewise). See CONTRACT.md section 4.
 //
 // Rules (spec section 1): throwaway daemon only, bundle ids .e2e only, simulator "iPhone" only,
 // everything stopped and removed at the end, one driver per app or simulator (lock files).
@@ -28,10 +32,11 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { parseYaml } from "./lib/yaml.mjs";
 import { Daemon, evalOracle, oracleContext, sleep, uid, waitFor } from "./lib/daemon.mjs";
-import { MacDriver, findApp } from "./lib/mac.mjs";
+import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
-import { seed } from "./fixtures/seed.mjs";
+import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
+import { acquireDirLock, aggregateScores, buildFreshness, releaseDirLock, scoreDrops, settledCapture } from "./lib/bench.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -63,10 +68,11 @@ const O = {
   references: flag("references"),
   score: flag("score"),
   help: flag("help"),
+  reuseBuild: flag("reuse-build"),
   sleepMaxMs: Number(opt("sleep-max-ms", process.env.E2E_SLEEP_MAX_MS ?? "0")) || null,
 };
 if (O.help || (!O.lane && !O.only && !O.replay)) {
-  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 20).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+  console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 25).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(O.help ? 0 : 64);
 }
 const LANE = O.lane ?? (O.replay ? "replay" : "only");
@@ -76,7 +82,9 @@ const SHOTS = path.join(OUT, "shots");
 const VIDEO = path.join(OUT, "video");
 for (const d of [OUT, SHOTS, VIDEO]) fs.mkdirSync(d, { recursive: true });
 const RUN = fs.mkdtempSync(path.join(os.tmpdir(), "fd-e2e-user-"));
-const BUILD = path.join(os.tmpdir(), "fd-e2e-build"); // DerivedData of the bench, reused across runs
+// DerivedData of the bench, reused across runs and shared by every agent: a fixed path, never
+// os.tmpdir() (each sandboxed session has its own TMPDIR, so runs used three different builds).
+const BUILD = path.resolve(process.env.E2E_BUILD_DIR ?? "/tmp/fd-e2e-build");
 const MAC_DD = path.join(BUILD, "mac");
 const IOS_DD = path.join(BUILD, "ios");
 const IOS_PROJECT = path.join(REPO, "apple/Apps/FondationMobile/FondationMobile.xcodeproj");
@@ -85,6 +93,9 @@ const MAC_PROJECT = path.join(REPO, "apple/Apps/FondationMac/FondationMac.xcodep
 const DAEMON_BIN = process.env.E2E_DAEMON_BIN ?? path.join(REPO, "target/debug/fondationd");
 const AX_BIN = path.join(BUILD, "mac-ax");
 // One lock per driven resource, under /tmp so every session sees the same files.
+// The lock every agent takes around simulator and Mac test app use, and the one around builds.
+const AGENTS_E2E_LOCK = "/tmp/fd-agents-e2e.lock";
+const AGENTS_BUILD_LOCK = "/tmp/fd-agents-build.lock";
 const LOCKS = [!O.noMac && "mac", !O.noIos && !O.device && `sim-${SIMULATOR.replace(/\W+/g, "-")}`, O.device && `device-${O.device}`]
   .filter(Boolean).map((k) => path.join("/tmp", `fd-e2e-user-${k}.lock`));
 
@@ -111,6 +122,40 @@ const dropLock = () => {
   for (const lock of LOCKS) { try { if (Number(fs.readFileSync(lock, "utf8")) === process.pid) fs.rmSync(lock); } catch { /* none */ } }
 };
 
+// ── Shared agents locks ─────────────────────────────────────────────────────────────────────
+// Other agents drive the same simulator and Mac test app: they take /tmp/fd-agents-e2e.lock (a
+// directory, `until mkdir ...; do sleep 20; done; ...; rmdir ...`). The bench takes it itself for
+// its whole life and gives it back on every exit (normal end, error, Ctrl-C, SIGTERM): the
+// 'exit' handler below runs for all of them. Only a SIGKILL leaves it behind.
+const held = new Set();
+/// True when a parent process of this run took `dir` itself (`until mkdir <dir> ...; ( node
+/// run.mjs ... )`): waiting for it would wait forever on our own caller (seen on 2026-12-18, an
+/// onboarding run held both locks in its shell and the bench waited 30 min for them).
+function heldByAncestor(dir) {
+  let pid = process.ppid;
+  for (let depth = 0; pid > 1 && depth < 12; depth++) {
+    let line;
+    try { line = execFileSync("ps", ["-o", "ppid=,command=", "-p", String(pid)], { encoding: "utf8" }).trim(); } catch { return false; }
+    const m = line.match(/^(\d+)\s+([\s\S]*)$/);
+    if (!m) return false;
+    if (m[2].includes(`mkdir ${dir}`)) return true;
+    pid = Number(m[1]);
+  }
+  return false;
+}
+async function takeAgentsLock(dir, skipEnv) {
+  if (process.env[skipEnv] === "1") { say(`${dir}: held by the caller (${skipEnv}=1)`); return; }
+  if (fs.existsSync(dir) && heldByAncestor(dir)) { say(`${dir}: held by the shell that started this run (until mkdir ...), not waiting for it`); return; }
+  const r = await acquireDirLock(dir, {
+    pollMs: 5000, sleep,
+    onWait: (ms) => say(`waiting for ${dir} (${Math.round(ms / 1000)} s): another agent drives the simulator, the Mac app or a build. If this shell holds it, run with ${skipEnv}=1`),
+  });
+  held.add(dir);
+  say(`took ${dir}${r.waitedMs > 1000 ? ` after ${Math.round(r.waitedMs / 1000)} s` : ""}`);
+}
+function giveAgentsLock(dir) { if (held.delete(dir)) releaseDirLock(dir); }
+process.on("exit", () => { for (const d of [...held]) giveAgentsLock(d); dropLock(); });
+
 // ── Build ───────────────────────────────────────────────────────────────────────────────────
 function run(cmd, args, opts = {}) {
   say("$", cmd, args.join(" ").slice(0, 200));
@@ -123,7 +168,11 @@ function run(cmd, args, opts = {}) {
 }
 
 const buildNotes = [];
-function build() {
+async function build() {
+  await takeAgentsLock(AGENTS_BUILD_LOCK, "E2E_BUILD_LOCK_HELD");
+  try { buildUnlocked(); } finally { giveAgentsLock(AGENTS_BUILD_LOCK); }
+}
+function buildUnlocked() {
   // The working tree is shared with other sessions: a build broken by their unfinished edit
   // falls back to the last good binary, and the report says so.
   try { run("cargo", ["build", "-p", "fondationd"]); }
@@ -135,15 +184,19 @@ function build() {
   }
   run("swiftc", ["-O", "scripts/local/mac-ax.swift", "-o", AX_BIN]);
   if (!O.noMac) {
+    const macStarted = Date.now();
     run("xcodegen", ["generate"], { cwd: path.join(REPO, "apple/Apps/FondationMac") });
     run("xcodebuild", ["build", "-project", MAC_PROJECT, "-scheme", "FondationMac", "-configuration", "Debug",
       "-derivedDataPath", MAC_DD, "PRODUCT_BUNDLE_IDENTIFIER=com.ultra.fondation.mac.e2e", "CODE_SIGNING_ALLOWED=NO", "-quiet"]);
+    writeStamp("mac", macStarted);
   }
   if (!O.noIos) {
+    const iosStarted = Date.now();
     run("xcodegen", ["generate"], { cwd: path.join(REPO, "apple/Apps/FondationMobile") });
     run("xcodebuild", ["build-for-testing", "-project", IOS_PROJECT, "-scheme", IOS_SCHEME,
       "-destination", O.device ? `id=${O.device}` : `platform=iOS Simulator,name=${SIMULATOR}`,
       "-derivedDataPath", IOS_DD, "E2E_BUNDLE_SUFFIX=.e2e", ...(O.device ? [] : ["CODE_SIGNING_ALLOWED=NO"]), "-quiet"]);
+    writeStamp("ios", iosStarted);
   }
   // Release guard: a failure is a finding of the run (report), not a reason to skip the scenarios.
   const g = spawnSync("bash", ["scripts/check-debug-hooks.sh"], { cwd: REPO, encoding: "utf8" });
@@ -152,6 +205,56 @@ function build() {
     say("WARN", buildNotes[buildNotes.length - 1]);
   }
 }
+
+// ── Build identity: which binary runs, when it was built, from which commit ──────────────────
+const git = (...a) => { try { return execFileSync("git", a, { cwd: REPO, encoding: "utf8" }).trim(); } catch { return ""; } };
+/// The executable the bench will run for `kind` (mac, ios), or null when it is not built.
+function appBinary(kind) {
+  if (kind === "mac") {
+    const app = findApp(path.join(MAC_DD, "Build/Products/Debug"));
+    return app ? appExecutable(app).exe : null;
+  }
+  const dir = path.join(IOS_DD, "Build/Products", O.device ? "Debug-iphoneos" : "Debug-iphonesimulator");
+  if (!fs.existsSync(dir)) return null;
+  const app = fs.readdirSync(dir).find((f) => f.endsWith(".app") && !f.includes("Runner"));
+  if (!app) return null;
+  const exe = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleExecutable", path.join(dir, app, "Info.plist")], { encoding: "utf8" }).trim();
+  return path.join(dir, app, exe);
+}
+const stampFile = (kind) => path.join(BUILD, `stamp-${kind}.json`);
+/// After a successful build: the commit it was built from (plus "-dirty" when apple/ had
+/// uncommitted changes), when it started (the sources it read), and which binary (its mtime: an incremental build that changed
+/// nothing keeps the old one, and the stamp says it is still current).
+function writeStamp(kind, startedMs) {
+  const exe = appBinary(kind);
+  if (!exe) return;
+  const dirty = git("status", "--porcelain", "--", "apple") ? "-dirty" : "";
+  fs.writeFileSync(stampFile(kind), JSON.stringify({ commit: git("rev-parse", "--short", "HEAD") + dirty, builtAtMs: startedMs, binaryMtimeMs: fs.statSync(exe).mtimeMs, exe }, null, 2));
+}
+/// Prints and returns the exact binaries of this run. A Swift app built before HEAD's latest
+/// Swift change is refused unless --reuse-build: agents tested stale or someone else's builds.
+function checkBuilds() {
+  const latestSwiftMs = Number(git("log", "-1", "--format=%ct", "HEAD", "--", "*.swift")) * 1000 || null;
+  const latestSwift = git("log", "-1", "--format=%h", "HEAD", "--", "*.swift");
+  const rows = [], stale = [];
+  const daemonMs = fs.existsSync(DAEMON_BIN) ? fs.statSync(DAEMON_BIN).mtimeMs : null;
+  rows.push({ kind: "daemon", exe: DAEMON_BIN, builtAt: daemonMs ? new Date(daemonMs).toISOString() : null, commit: null });
+  for (const kind of [!O.noMac && "mac", !O.noIos && "ios"].filter(Boolean)) {
+    const exe = appBinary(kind);
+    let stamp = null;
+    try { stamp = JSON.parse(fs.readFileSync(stampFile(kind), "utf8")); } catch { /* never built by the bench */ }
+    const f = buildFreshness({ binaryMtimeMs: exe ? fs.statSync(exe).mtimeMs : null, stamp, latestSwiftMs });
+    rows.push({ kind, exe, builtAt: f.builtAtMs ? new Date(f.builtAtMs).toISOString() : null, commit: f.commit, fresh: f.fresh, reason: f.reason });
+    if (!f.fresh) stale.push(`${kind}: ${exe ?? "not built"} (${f.reason})`);
+  }
+  for (const r of rows) say(`build ${r.kind}: ${r.exe ?? "not built"}, built ${r.builtAt ?? "?"}${r.commit ? `, commit ${r.commit}` : r.kind === "daemon" ? "" : ", commit unknown (not built by the bench)"}`);
+  say(`HEAD ${git("rev-parse", "--short", "HEAD")}, latest Swift change ${latestSwift} at ${latestSwiftMs ? new Date(latestSwiftMs).toISOString() : "?"}`);
+  journal({ builds: rows, head: git("rev-parse", "--short", "HEAD"), latest_swift: latestSwift });
+  buildInfo.push(...rows.map((r) => `Build ${r.kind} : \`${r.exe ?? "absent"}\`, construit ${r.builtAt ?? "?"}${r.commit ? `, commit ${r.commit}` : ""}${r.fresh === false ? " (ANTÉRIEUR au dernier changement Swift, --reuse-build)" : ""}.`));
+  if (stale.length && !O.reuseBuild) throw new Error(`stale build, refusing to run (pass --reuse-build to accept it):\n${stale.join("\n")}`);
+  if (stale.length) for (const x of stale) say(`WARN --reuse-build: ${x}`);
+}
+const buildInfo = [];
 
 // ── Scenarios ───────────────────────────────────────────────────────────────────────────────
 function loadScenarios() {
@@ -169,7 +272,7 @@ function pickScenarios(all) {
 }
 
 // ── Context ─────────────────────────────────────────────────────────────────────────────────
-const ctx = { extraDaemons: [], daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
+const ctx = { extraDaemons: [], benchThreads: new Set(), daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
 
 function subst(v, vars) {
   if (typeof v === "string") {
@@ -225,7 +328,7 @@ async function uiAction(name, drv, a, vars, mark) {
     }, timeout, 150);
     const last = got ?? (await drv.value(a.value));
     r = { ok: !!got, value: last.value, error: `value of ${a.value} = ${JSON.stringify(last.value)}, expected ${JSON.stringify(a.equals)}` };
-  } else if (a.screenshot !== undefined) r = await drv.screenshot(path.join(SHOTS, `${name}-${a.screenshot}.png`));
+  } else if (a.screenshot !== undefined) r = await shot(name, drv, path.join(SHOTS, `${name}-${a.screenshot}.png`));
   else if (a.swipe !== undefined) r = await drv.swipe?.(a.on ?? null, a.swipe) ?? { ok: false, error: "swipe: iOS only" };
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
@@ -254,6 +357,36 @@ async function uiAction(name, drv, a, vars, mark) {
   return { ...r, ms };
 }
 
+/// A capture once the screen has settled: two identical captures in a row, never a blank one
+/// (lib/bench.mjs settledCapture). A screen that keeps moving (a spinner, a timer) is kept and
+/// journaled as not settled; a blank one fails the step.
+async function shot(name, drv, file) {
+  const r = await settledCapture((f) => drv.screenshot(f), file, { sleep });
+  journal({ shot: path.relative(OUT, file), device: name, settled: r.settled ?? null, tries: r.tries, size: r.width ? `${r.width}x${r.height}` : null, error: r.ok ? undefined : r.error, note: r.note });
+  if (r.ok && r.settled === false) say(`  note: ${path.basename(file)} did not settle in ${r.tries} captures (animation on screen), last one kept`);
+  return r;
+}
+
+/// The pending approval of `tid` on daemon `d`, or null.
+async function pendingApproval(d, tid) {
+  const p = await d.page(tid).catch(() => null);
+  return p?.items.find((i) => i.kind.type === "approval_request" && !i.kind.decision) ?? null;
+}
+/// Waits for a pending approval and keeps it pending for `holdMs` (nobody answers it here), so
+/// both apps show the card for captures. Fails when it does not open, or when something else
+/// answers it during the hold (an Auto-accept or Full access thread approves on its own: C1's
+/// card never showed). Returns the request.
+async function holdApproval(d, tid, { timeoutMs = 10_000, holdMs = 0 } = {}) {
+  const req = await waitFor(() => pendingApproval(d, tid), timeoutMs, 150);
+  if (!req) throw new StepError(`no pending approval on ${tid} after ${timeoutMs} ms (a thread in Auto-accept or Full access approves by itself: create it with mode supervised)`);
+  if (holdMs > 0) {
+    await sleep(holdMs);
+    const still = await pendingApproval(d, tid);
+    if (still?.kind.request_id !== req.kind.request_id) throw new StepError(`approval ${req.kind.request_id} was answered during the ${holdMs} ms hold`);
+  }
+  return req;
+}
+
 async function daemonStep(a, vars) {
   // `on: <name>`: a daemon started by `second_daemon` (`as: <name>`), else the bench daemon.
   const d = a.on ? ctx.extraDaemons.find((x) => x.port === vars[a.on]?.port) : ctx.daemon;
@@ -268,10 +401,20 @@ async function daemonStep(a, vars) {
   if (a.send !== undefined) { const run = await d.sendTurn(a.thread ?? vars.thread, a.send, a.extra ?? {}); vars.run = run; return { value: run }; }
   if (a.dispatch) return { value: await d.dispatch(a.dispatch) };
   if (a.respond_approval) {
-    const p = await d.page(vars.thread);
-    const req = p.items.find((i) => i.kind.type === "approval_request" && !i.kind.decision);
+    // `hold_ms`: the card stays pending that long first (captures of the pending card), then the
+    // answer goes; `timeout_ms`: how long to wait for the approval to open (default: none, as before).
+    const req = a.hold_ms || a.timeout_ms
+      ? await holdApproval(d, vars.thread, { timeoutMs: a.timeout_ms ?? 10_000, holdMs: a.hold_ms ?? 0 })
+      : await pendingApproval(d, vars.thread);
     if (!req) throw new StepError("no pending approval");
     return { value: await d.dispatch({ type: "respond_approval", thread_id: vars.thread, request_id: req.kind.request_id, decision: a.respond_approval }) };
+  }
+  if (a.hold_approval) {
+    // Never answers: waits for the approval, checks it is still pending after `ms` (default 0).
+    const h = typeof a.hold_approval === "object" ? a.hold_approval : {};
+    const req = await holdApproval(d, vars.thread, { timeoutMs: h.timeout_ms ?? 10_000, holdMs: h.ms ?? 0 });
+    vars.approval = req.kind.request_id;
+    return { value: req.kind.request_id };
   }
   if (a.settings) return { value: await d.setSettings(a.settings) };
   if (a.approve_pairing) {
@@ -295,7 +438,7 @@ async function daemonStep(a, vars) {
   if (a.find_thread) {
     // A thread the UI created: newest active thread of the project that the seed did not make.
     const f = a.find_thread;
-    const known = new Set([...Object.values(ctx.seed.threads), ...(f.except ?? [])]);
+    const known = new Set([...Object.values(ctx.seed.threads), ...ctx.benchThreads, ...(f.except ?? [])]);
     const found = await waitFor(async () => {
       const sh = await d.shell();
       const c = (sh?.active_threads ?? []).filter((t) => (!f.project || t.project_id === f.project) && !known.has(t.id)
@@ -539,7 +682,7 @@ async function invariants(vars) {
 
 // ── Scenario runner ─────────────────────────────────────────────────────────────────────────
 async function runScenario(s, attempt) {
-  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
+  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
   const state = { lastAction: Date.now() };
   const needs = s.devices ?? ["mac", "ios"];
   for (const dev of needs) {
@@ -657,56 +800,118 @@ async function stopAll() {
 }
 
 // ── Reference screenshots (spec 7.3) ────────────────────────────────────────────────────────
+const REF_APPROVAL_TITLE = "Approbation à décider";
 async function references() {
+  // Each reference names the element that proves the intended screen is up: the capture waits
+  // for it, and a reference without it is a problem of the run (REFS row, FAIL), never a picture
+  // of the wrong screen (the iPhone welcome screen, a thread instead of Settings).
+  // `title`: on the Mac an AX group has no value, so the open thread is told by fd.thread.title
+  // (its label is the thread title); on iOS by the value of fd.thread.view (the thread id).
+  const title = (key) => SEED_THREADS.find((t) => t.key === key).title;
   const screens = [
-    { name: "markdown", thread: ctx.seed.threads.markdown },
-    { name: "approval", thread: ctx.seed.threads.approval },
-    { name: "error", thread: ctx.seed.threads.providerError },
-    { name: "plan", thread: ctx.seed.threads.plan },
-    { name: "question", thread: ctx.seed.threads.question },
-    { name: "running", thread: ctx.seed.threads.running },
+    { name: "markdown", thread: ctx.seed.threads.markdown, title: title("markdown"), expect: "fd.message.assistant" },
+    { name: "approval", thread: null, title: REF_APPROVAL_TITLE, expect: "fd.approval.card" }, // fresh, held pending (below)
+    { name: "error", thread: ctx.seed.threads.providerError, title: title("providerError"), expect: "fd.error.card" },
+    { name: "plan", thread: ctx.seed.threads.plan, title: title("plan"), expect: "fd.plan.card" },
+    { name: "question", thread: ctx.seed.threads.question, title: title("question"), expect: "fd.question.card" },
+    { name: "running", thread: ctx.seed.threads.running, title: title("running"), expect: "fd.composer.stop" },
   ];
   const shots = [];
-  for (const appearance of ["light", "dark"]) {
-    for (const size of ["large", "accessibility-extra-large"]) {
-      if (ctx.ios && !O.device) { ctx.ios.setAppearance(appearance); ctx.ios.setContentSize(size); }
-      for (const sc of screens) {
-        if (ctx.ios) {
-          await ctx.ios.launch(["-FONDATION_THREAD", sc.thread]);
-          await sleep(1500);
-          const f = path.join(SHOTS, `ios-ref-${sc.name}-${appearance}-${size}.png`);
-          if ((await ctx.ios.screenshot(f)).ok) shots.push(f);
+  const problems = [];
+  // The seeded approval was opened at seed time and the replay agent gives up after 300 s, so a
+  // late reference showed no card. Each pass gets its own supervised thread whose approval nobody
+  // answers (holdApproval), opened right before its captures.
+  const approvalThread = async () => {
+    const id = `thr_ref_approval_${uid()}`;
+    await ctx.daemon.createThread({ id, project: "notes-app", title: REF_APPROVAL_TITLE, provider: "replay", mode: "supervised", worktree: false, model: null });
+    ctx.benchThreads.add(id);
+    await ctx.daemon.sendTurn(id, "/approve push");
+    await holdApproval(ctx.daemon, id, { timeoutMs: 10_000 });
+    return id;
+  };
+  let approvalId = null;
+  const heldApproval = async () => {
+    if (!approvalId || !(await pendingApproval(ctx.daemon, approvalId))) approvalId = await approvalThread();
+    return approvalId;
+  };
+  const capture = async (device, drv, sc, file, label) => {
+    const up = await drv.wait(sc.expect, 10_000);
+    let wrong = null;
+    if (up.ok && sc.thread && device === "ios") {
+      const view = await drv.value("fd.thread.view");
+      if (String(view.value ?? "") !== sc.thread) wrong = `fd.thread.view shows ${JSON.stringify(view.value)}, not ${sc.thread}`;
+    } else if (up.ok && sc.thread && device === "mac") {
+      // mac-ax matches the element's dump line: role|subrole|label|...|id.
+      if (!(await drv.wait(`|${sc.title}|||fd.thread.title`, 3000)).ok) wrong = `fd.thread.title is not "${sc.title}"`;
+    }
+    if (!up.ok || wrong) {
+      const why = !up.ok ? `no ${sc.expect} after 10 s` : wrong;
+      problems.push(`${device} ${label}: ${why}`);
+      say(`  FAIL reference ${device} ${label}: ${why}`);
+      const failed = file.replace(/\.png$/, "-WRONG-SCREEN.png");
+      await drv.screenshot(failed).catch(() => {});
+      return;
+    }
+    const r = await shot(device, drv, file);
+    if (r.ok) shots.push(file);
+    else problems.push(`${device} ${label}: ${r.error}`);
+  };
+  // In the pairing lane the iPhone is not paired yet here (A2 pairs it): a plain launch shows the
+  // welcome screen. Point each reference launch at the bench daemon directly; launch arguments
+  // live in the argument domain and are not saved, so the next plain launch is unpaired again.
+  const direct = O.pairing ? ["-FONDATION_DAEMON_URL", ctx.daemon.base, "-FONDATION_DAEMON_TOKEN_FILE", ctx.daemon.tokenFile] : [];
+  if (ctx.ios) {
+    for (const appearance of ["light", "dark"]) {
+      for (const size of ["large", "accessibility-extra-large"]) {
+        if (!O.device) { ctx.ios.setAppearance(appearance); ctx.ios.setContentSize(size); }
+        for (const sc of screens) {
+          const thread = sc.thread ?? await heldApproval();
+          // The app forces dark unless Settings > Appearance says System: set it for this launch
+          // only, or every "light" reference was dark.
+          await ctx.ios.launch([...direct, "-FONDATION_THREAD", thread, "-fondation.mobile.colorScheme", "system"]);
+          await capture("ios", ctx.ios, { ...sc, thread }, path.join(SHOTS, `ios-ref-${sc.name}-${appearance}-${size}.png`), `${sc.name} ${appearance} ${size}`);
         }
       }
     }
   }
   if (ctx.mac) {
-    for (const sc of screens) {
-      await ctx.mac.quit();
-      ctx.mac.env = { FONDATION_THREAD: sc.thread };
-      await ctx.mac.launch();
-      await sleep(1500);
-      const f = path.join(SHOTS, `mac-ref-${sc.name}.png`);
-      if ((await ctx.mac.screenshot(f)).ok) shots.push(f);
+    // The Mac app follows the daemon's theme setting (Settings > Appearance), not the system.
+    const before = (await ctx.daemon.get("/api/settings")).json?.theme;
+    for (const appearance of ["light", "dark"]) {
+      await ctx.daemon.setSettings({ theme: appearance });
+      for (const sc of screens) {
+        const thread = sc.thread ?? await heldApproval();
+        await ctx.mac.quit();
+        ctx.mac.env = { FONDATION_THREAD: thread };
+        await ctx.mac.launch();
+        await capture("mac", ctx.mac, { ...sc, thread }, path.join(SHOTS, `mac-ref-${sc.name}-${appearance}.png`), `${sc.name} ${appearance}`);
+      }
+      for (const page of ["general", "about", "access"]) {
+        await ctx.mac.quit();
+        // FONDATION_SETTINGS=1 opens Settings (1.5 s after launch); the page alone opened nothing,
+        // and every settings reference was a picture of the last thread.
+        ctx.mac.env = { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: page };
+        await ctx.mac.launch();
+        await capture("mac", ctx.mac, { name: `settings-${page}`, thread: null, expect: "fd.settings.view" }, path.join(SHOTS, `mac-ref-settings-${page}-${appearance}.png`), `settings ${page} ${appearance}`);
+      }
     }
-    for (const page of ["general", "about", "access"]) {
-      await ctx.mac.quit();
-      ctx.mac.env = { FONDATION_SETTINGS_PAGE: page, FONDATION_SETTINGS_SHEET: "1" };
-      await ctx.mac.launch();
-      await sleep(1500);
-      const f = path.join(SHOTS, `mac-ref-settings-${page}.png`);
-      if ((await ctx.mac.screenshot(f)).ok) shots.push(f);
-    }
+    if (before !== undefined) await ctx.daemon.setSettings({ theme: before });
     await ctx.mac.quit();
     ctx.mac.env = {};
     await ctx.mac.launch();
   }
   if (ctx.ios && !O.device) { ctx.ios.setAppearance("dark"); ctx.ios.setContentSize("large"); }
-  // The last reference launch forced a thread (-FONDATION_THREAD): the scenarios start from a
-  // plain launch, as the Mac app does above.
-  if (ctx.ios) await ctx.ios.launch([]);
-  journal({ references: shots.map((f) => path.relative(OUT, f)) });
-  return shots;
+  if (ctx.ios && O.pairing && !O.device) {
+    // The direct launches above left the app with a saved computer: reinstall it, so the pairing
+    // scenarios (A10 welcome, A2 pairing) start from a fresh install as before.
+    await ctx.ios.cmd({ op: "quit" });
+    try { ctx.ios.runner?.kill("SIGTERM"); } catch { /* gone */ }
+    await sleep(1500);
+    ctx.ios.resetApp();
+    await ctx.ios.start(ctx.ios.startOpts ?? { direct: false });
+  } else if (ctx.ios) await ctx.ios.launch([]); // scenarios start from a plain launch
+  journal({ references: shots.map((f) => path.relative(OUT, f)), reference_problems: problems });
+  return { shots, problems };
 }
 
 // ── Explore lane (spec section 6): an agent plays a persona through the UI only ──────────────
@@ -834,27 +1039,41 @@ function exploreMetrics(file) {
 }
 
 // ── UI score (spec 7) ───────────────────────────────────────────────────────────────────────
-function scoreUI() {
-  const shots = fs.readdirSync(SHOTS).filter((f) => f.includes("-ref-")).map((f) => path.join(SHOTS, f));
+// The grid is graded by an agent (claude -p): the same capture got scores up to 5 points apart,
+// so one grading could fail the gate by chance. Each pass grades every reference GRADINGS times
+// (in parallel, references only), keeps every grading in ui-score.json, and the gate compares
+// the per-screen medians with the previous run's medians.
+const GRADINGS = 3;
+function gradeOnce(prompt, i) {
+  return new Promise((ok) => {
+    const p = spawn("claude", ["-p", prompt, "--allowedTools", "Read", "--output-format", "text"], { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (d) => { out += d; });
+    p.stderr.on("data", () => {});
+    const killer = setTimeout(() => p.kill("SIGTERM"), 900_000);
+    p.on("exit", (code) => {
+      clearTimeout(killer);
+      const json = out.match(/\{[\s\S]*\}/)?.[0];
+      let score;
+      try { score = JSON.parse(json); } catch { score = { error: `unparsable (exit ${code})`, raw: out.slice(0, 4000) }; }
+      // Names as the grader wrote them: drop any folder or extension it added.
+      if (score.screens) score.screens = Object.fromEntries(Object.entries(score.screens).map(([k, v]) => [path.basename(k).replace(/\.png$/, ""), v]));
+      ok({ grading: i + 1, ...score });
+    });
+  });
+}
+async function scoreUI() {
+  const shots = fs.readdirSync(SHOTS).filter((f) => f.includes("-ref-") && f.endsWith(".png") && !f.includes("WRONG-SCREEN")).sort().map((f) => path.join(SHOTS, f));
   if (!shots.length) return null;
   const grid = fs.readFileSync(path.join(HERE, "ui-grid.md"), "utf8");
   const prompt = `${grid}\n\nCaptures de référence de la passe (lis chacune avec Read) :\n${shots.join("\n")}\n\nÉcris UNIQUEMENT un objet JSON : {"screens": {"<nom de capture sans extension>": {"U1":0|1|2, ..., "U9":n, "S1":n, ..., "S7":n, "notes":"..."}}, "total": n}.`;
-  const r = spawnSync("claude", ["-p", prompt, "--allowedTools", "Read", "--output-format", "text"], { cwd: REPO, encoding: "utf8", timeout: 900_000, maxBuffer: 1 << 26 });
-  const json = (r.stdout ?? "").match(/\{[\s\S]*\}/)?.[0];
-  let score = null;
-  try { score = JSON.parse(json); } catch { score = { error: "unparsable", raw: (r.stdout ?? "").slice(0, 4000) }; }
+  say(`UI score: ${shots.length} references, ${GRADINGS} gradings`);
+  const runs = await Promise.all(Array.from({ length: GRADINGS }, (_, i) => gradeOnce(prompt, i)));
+  const score = aggregateScores(runs);
   fs.writeFileSync(path.join(OUT, "ui-score.json"), JSON.stringify(score, null, 2));
-  // Regression gate: a lower score on a screen than the previous run of the same lane.
-  const prev = previousRun("ui-score.json");
-  const drops = [];
-  if (prev?.screens && score?.screens) {
-    for (const [screen, s] of Object.entries(score.screens)) {
-      const p = prev.screens[screen];
-      if (!p) continue;
-      const sum = (o) => Object.entries(o).filter(([k]) => /^[US]\d$/.test(k)).reduce((a, [, v]) => a + Number(v), 0);
-      if (sum(s) < sum(p)) drops.push({ screen, before: sum(p), after: sum(s) });
-    }
-  }
+  if (score.parsed < GRADINGS) say(`WARN UI score: ${GRADINGS - score.parsed} grading(s) unparsable, medians over ${score.parsed}`);
+  // Regression gate: a lower median on a screen than the previous run of the same lane.
+  const drops = scoreDrops(score, previousRun("ui-score.json"));
   return { score, drops };
 }
 
@@ -933,6 +1152,7 @@ function writeReport(results, extra = {}) {
   const lines = [
     `# E2E utilisateur : voie ${LANE}, ${today}`, "",
     `Daemon \`${path.relative(REPO, DAEMON_BIN)}\` sur ${O.port}, Mac ${ctx.mac ? "oui" : "non"}, iOS ${ctx.ios ? (O.device ? `iPhone réel ${O.device}` : `simulateur ${SIMULATOR}`) : "non"}, mode ${O.pairing ? "appairage réel" : "Direct"}. Durée ${((Date.now() - t0) / 60000).toFixed(1)} min.`, "",
+    ...buildInfo.map((n) => `- ${n}`), "",
     ...buildNotes.map((n) => `> ${n}\n`),
     `**${count("PASS")} PASS, ${count("FAIL")} FAIL, ${count("FLAKY")} FLAKY, ${count("BLOCKED")} BLOCKED** sur ${results.length}.`, "",
     "| Id | Titre | Verdict | Preuve |", "|---|---|---|---|",
@@ -940,7 +1160,12 @@ function writeReport(results, extra = {}) {
     "",
   ];
   if (extra.perf) lines.push("## Performance", "", `Propagation Mac ↔ iPhone p95 : ${extra.perf.H2_propagation_p95_ms ?? "n/a"} ms (${extra.perf.H2_samples.length} mesures).`, "");
-  if (extra.ui?.drops?.length) lines.push("## Baisse du score UI (bloque la passe)", "", ...extra.ui.drops.map((d) => `- ${d.screen} : ${d.before} -> ${d.after}`), "");
+  if (extra.ui?.score?.screens) {
+    const sc = extra.ui.score;
+    lines.push("## Score UI (médiane de " + sc.parsed + " notations)", "", "| Capture | Médiane | Notations |", "|---|---|---|",
+      ...Object.entries(sc.screens).map(([n, v]) => `| ${n} | ${v.median} | ${v.runs.join(", ")} |`), "");
+  }
+  if (extra.ui?.drops?.length) lines.push("## Baisse du score UI (médianes, bloque la passe)", "", ...extra.ui.drops.map((d) => `- ${d.screen} : ${d.before} -> ${d.after} (notations ${d.runs.join(", ")})`), "");
   if (extra.explore) lines.push("## Sessions explore", "", ...Object.entries(extra.explore).map(([p, m]) => `- ${p} : ${JSON.stringify(m)}`), "");
   const flaky = flakyHistory(results);
   if (flaky.length) lines.push("## Quarantaine (3 FLAKY sur 7 nuits)", "", ...flaky.map((f) => `- ${f}`), "");
@@ -963,18 +1188,31 @@ function flakyHistory(results) {
 
 // ── Main ────────────────────────────────────────────────────────────────────────────────────
 async function main() {
+  // The shared lock first (it can wait for other agents), then the bench's own pid locks.
+  await takeAgentsLock(AGENTS_E2E_LOCK, "E2E_LOCK_HELD");
   takeLock();
-  process.on("SIGINT", async () => { say("interrupted: cleaning up"); await stopAll(); process.exit(130); });
-  journal({ start: true, options: O, run: RUN });
-  if (!O.noBuild) {
-    try { build(); }
-    catch (e) {
-      say("build error:", e.message);
-      writeReport([{ id: "BUILD", title: "Build", status: "BLOCKED", reason: e.message }]);
-      dropLock();
-      process.exit(2);
-    }
-  } else if (!fs.existsSync(AX_BIN) && !O.noMac) run("swiftc", ["-O", "scripts/local/mac-ax.swift", "-o", AX_BIN]);
+  let stopping = false;
+  const bail = async (why, code) => {
+    if (stopping) return;
+    stopping = true;
+    say(`${why}: cleaning up`);
+    try { await stopAll(); } catch (e) { say("cleanup:", e.message); }
+    process.exit(code);
+  };
+  for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(sig, () => bail(`${sig}`, code));
+  process.on("uncaughtException", (e) => { say("crash:", e.stack ?? e); bail("crash", 1); });
+  process.on("unhandledRejection", (e) => { say("crash:", e?.stack ?? e); bail("crash", 1); });
+  journal({ start: true, options: O, run: RUN, build_dir: BUILD });
+  say(`build dir ${BUILD}`);
+  try {
+    if (!O.noBuild) await build();
+    else if (!fs.existsSync(AX_BIN) && !O.noMac) run("swiftc", ["-O", "scripts/local/mac-ax.swift", "-o", AX_BIN]);
+    checkBuilds();
+  } catch (e) {
+    say("build error:", e.message);
+    writeReport([{ id: "BUILD", title: "Build", status: "BLOCKED", reason: e.message }]);
+    process.exit(2);
+  }
   const results = [];
   const extra = {};
   try {
@@ -982,7 +1220,13 @@ async function main() {
     memorySample("start");
     if (ctx.mac) ctx.mac.startVideo(path.join(VIDEO, "mac-run.mov"));
     if (ctx.ios) ctx.ios.startVideo(path.join(VIDEO, "ios-run.mp4"));
-    if (O.references) await references();
+    if (O.references) {
+      const refs = await references();
+      // A reference of the wrong screen is a failure of the run, not a picture to grade.
+      results.push(refs.problems.length
+        ? { id: "REFS", title: "Captures de référence", rep: 0, status: "FAIL", reason: `${refs.problems.length} capture(s) sans l'écran attendu`, evidence: refs.problems }
+        : { id: "REFS", title: "Captures de référence", rep: 0, status: "PASS", reason: `${refs.shots.length} captures, écran vérifié avant chacune` });
+    }
 
     let scenarios;
     if (O.replay) {
@@ -1020,7 +1264,7 @@ async function main() {
         results.push({ ...row, rep: 0 });
       }
     }
-    if (O.score) extra.ui = scoreUI();
+    if (O.score) extra.ui = await scoreUI();
   } catch (e) {
     say("bench error:", e.message);
     journal({ error: String(e.stack ?? e) });

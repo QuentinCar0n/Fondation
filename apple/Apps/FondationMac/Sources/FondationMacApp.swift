@@ -71,6 +71,7 @@ struct FondationMacApp: App {
                 WordmarkHeroSnapshots.runIfRequested() // inert without FONDATION_RENDER_WORDMARK_HERO
                 HealthSnapshots.runIfRequested() // inert without FONDATION_RENDER_HEALTH
                 SettingsSnapshots.runIfRequested() // inert without FONDATION_RENDER_SETTINGS
+                WhatsNewSnapshots.runIfRequested() // inert without FONDATION_RENDER_WHATS_NEW
             }
         }
     }
@@ -84,6 +85,7 @@ struct FondationMacApp: App {
                 .modifier(AppFontsRoot()) // Settings > Appearance: text size and fonts (AppFontsRoot.swift)
                 .frame(minWidth: 1120, minHeight: 700)
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
+                .macWhatsNew() // release notes once per edition, Help > What's New (MacWhatsNew.swift)
                 .task {
                     // Lecture à voix haute hébergée : un refus du fournisseur ou une clé absente devient un toast.
                     VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
@@ -139,6 +141,7 @@ struct FondationMacApp: App {
             FondationCommands()
             BotsCommands(store: store) // [menus] Bots menu (BotsMenus.swift)
             CheckForUpdatesCommand()
+            WhatsNewCommand() // Help > What's New in Fondation (MacWhatsNew.swift)
         }
 
         WindowGroup("Surface", id: "popout-surface", for: String.self) { $surfaceName in

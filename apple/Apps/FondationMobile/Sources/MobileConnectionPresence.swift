@@ -6,10 +6,11 @@ import UIKit
 // One visible connection model for the whole app (design review IOS-1). Every screen reads
 // `MobileConnectionPresence.shared`, fed once from the store and the network path, so a weak
 // network shows the same words, the same delays and the same component everywhere:
-// - calm (connected, or down less than 3 s): nothing; the home screen says "<Mac> · Connected";
+// - calm (connected, or down less than 3 s): nothing, the home screen included (minimal home,
+//   2026-12-19: silence when all is well; "Connected to <Mac>" shows only when it comes back);
 // - reconnecting (3 to 20 s): one glass capsule "Reconnecting to <Mac>  0:12" with Retry;
-// - offline (over 20 s, or no network on the device): the capsule grows into a card with the
-//   cause in one line, Retry and Computers.
+// - offline (over 20 s, or no network on the device): the same slim capsule in red with Retry;
+//   a tap opens Computers, a long press shows the cause.
 // The thread shows it above the composer, the home screen under the brand, the lists as a short
 // pill by their title, full screens (terminal, review, files) in their middle.
 // Test hook (DEBUG): FONDATION_TEST_CONNECTION_ESCALATE_S shortens the 20 s before the card.
@@ -157,8 +158,6 @@ struct MobileConnectionPresenceView: View {
             StatusCapsule(tone: .success, title: "Connected to \(machine)")
                 .accessibilityElement(children: .combine)
                 .transition(.statusCapsule)
-        } else if context == .home && MobileConnectionPhase.of(store) == .connected {
-            MobileHomeConnectedLine(machine: machine).transition(.opacity)
         } else if context == .screen && MobileConnectionPhase.of(store) != .connected {
             ProgressView().tint(T3M.muted)
         }
@@ -191,80 +190,27 @@ struct MobileConnectionPresenceView: View {
 
     private var trouble: ConnectionTrouble? { store.presenceTrouble }
 
-    private var icon: String {
-        if !presence.model.deviceOnline { return "wifi.exclamationmark" }
-        switch trouble {
-        case .noNetwork: return "wifi.exclamationmark"
-        case .macUnreachable, .notRunning: return "laptopcomputer.slash"
-        case .relayDown: return "icloud.slash"
-        default: return "bolt.horizontal.circle"
-        }
-    }
-
+    /// Offline (minimal screens, 2026-12-19): one slim capsule, same shape as the reconnecting one,
+    /// with Retry as its only button. A tap on the capsule opens Computers; a long press shows the
+    /// cause with Retry and Computers. The two-button card read heavy above the composer.
     private var card: some View {
         let title = presence.title(machine: machine) ?? "\(machine) is offline"
-        return HStack(alignment: .center, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium)).foregroundStyle(T3M.warning)
-                .frame(width: 32, height: 32)
-                .background(T3M.warning.opacity(0.12), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                Text(ConnectionPresence.cause(trouble, deviceOnline: presence.model.deviceOnline))
-                    .font(.caption).foregroundStyle(T3M.muted).lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
-            VStack(spacing: 6) {
-                Button { retry() } label: {
-                    HStack(spacing: 5) {
-                        if retrying { ProgressView().controlSize(.mini).tint(T3M.inverseFg) }
-                        Text(retrying ? "Retrying" : "Retry").font(.caption.weight(.semibold)).foregroundStyle(T3M.inverseFg)
-                    }
-                    .padding(.horizontal, 12).frame(minWidth: 92, minHeight: 30)
-                    .background(Capsule().fill(T3M.fg))
-                    .contentShape(Capsule())
+        let cause = ConnectionPresence.cause(trouble, deviceOnline: presence.model.deviceOnline)
+        return StatusCapsule(tone: .failure, title: title,
+                             actionTitle: retrying ? "Retrying" : "Retry", action: retrying ? {} : { retry() })
+            .contentShape(Capsule())
+            .onTapGesture { MobileScreens.push(.environments) }
+            .contextMenu {
+                Section(cause) {
+                    Button { retry() } label: { Label("Retry now", systemImage: "arrow.clockwise") }
+                    Button { MobileScreens.push(.environments) } label: { Label("Computers", systemImage: "desktopcomputer") }
                 }
-                .buttonStyle(.plain)
-                .disabled(retrying)
-                .accessibilityLabel(retrying ? "Retrying" : "Retry now")
-                Button { MobileScreens.push(.environments) } label: {
-                    Text("Computers").font(.caption.weight(.semibold)).foregroundStyle(T3M.fg)
-                        .padding(.horizontal, 12).frame(minWidth: 92, minHeight: 30)
-                        .overlay(Capsule().stroke(T3M.fg.opacity(0.18), lineWidth: 1))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
             }
-        }
-        .padding(12)
-        .fondationGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .contain)
+            .accessibilityLabel(title)
+            .accessibilityValue(cause)
+            .accessibilityHint("Tap to open Computers")
+            .accessibilityAction(named: "Computers") { MobileScreens.push(.environments) }
+            .accessibilityAction(named: "Retry now") { retry() }
     }
 }
 
-/// Home screen, calm: "<Mac> · Connected" with a small green dot, under the brand.
-struct MobileHomeConnectedLine: View {
-    let machine: String
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(StatusCapsule.color(.success, scheme)).frame(width: 6, height: 6)
-            Text("\(machine) · Connected").font(.footnote).foregroundStyle(T3M.fg.opacity(0.75)).lineLimit(1)
-        }
-        // 44 pt target for its long-press actions (G3 hitRegion) without moving the home: the extra
-        // height is given back with negative padding, so the layout keeps the line's own height. The
-        // band behind it is the plain screen colour: the hero's breathing glow under a 44 pt frame
-        // made the contrast audit fail.
-        .padding(.horizontal, 10)
-        .frame(minHeight: 44)
-        .background(T3M.screen, in: Capsule())
-        .contentShape(Capsule())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("fd.connection.connected")
-        .padding(.vertical, -14)
-    }
-}

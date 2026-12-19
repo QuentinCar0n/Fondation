@@ -1339,7 +1339,13 @@ struct SteerMarker: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "arrow.turn.down.right").font(.system(size: 10))
+            #if os(iOS)
+            // iPhone (minimal thread, 2026-12-19): a read steer is a bare arrow; words only while
+            // the agent has not read it yet. VoiceOver keeps the full label.
+            if unread { Text("Waiting to be read") }
+            #else
             Text(unread ? "Steer · waiting to be read" : "Steer")
+            #endif
         }
         .font(.system(size: 12))
         .foregroundStyle(.secondary)

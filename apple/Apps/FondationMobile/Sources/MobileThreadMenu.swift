@@ -69,7 +69,7 @@ struct MobileThreadMenuTop: View {
     ]
 }
 
-/// Bottom of the menu: Copy Link, Archive, Delete.
+/// Bottom of the menu: Computers, Copy Link, Archive, Delete.
 struct MobileThreadMenuBottom: View {
     var store: FondationStoreViewModel
     let threadId: String
@@ -78,6 +78,11 @@ struct MobileThreadMenuBottom: View {
 
     var body: some View {
         if let t = thread {
+            // Computers (minimal thread, 2026-12-19): it left the offline capsule, which keeps Retry only.
+            Button { MobileScreens.push(.environments) } label: {
+                Label("Computers", systemImage: "desktopcomputer")
+            }
+            .accessibilityIdentifier("fd.thread.menu.computers")
             // The link that MobileThreadB2.openThreadLink opens.
             Button { MobileCopy.copy("fondation://thread/\(t.id)", confirmation: "Link copied") } label: {
                 Label("Copy Link", systemImage: "link")

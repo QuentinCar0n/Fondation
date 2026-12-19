@@ -88,6 +88,7 @@ pub(crate) mod screens_extras;
 pub mod secret_providers;
 pub(crate) mod secret_requests;
 pub mod self_update;
+pub(crate) mod session_hooks;
 pub(crate) mod settings_extras;
 pub(crate) mod shell;
 pub(crate) mod sim_stream;
@@ -265,14 +266,18 @@ impl FondationRuntime {
         fondation_usage::UsageListener::install(&core.store);
         fondation_usage::listener::spawn_backfill(Arc::clone(&core.store));
         ext_host_glue::wire(&core.extensions);
-        Arc::new(Self {
+        let rt = Arc::new(Self {
             core: Arc::new(core),
             dispatch_lock: Mutex::new(()),
             secret_vault: Mutex::new(HashMap::new()),
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
             worktree_gates: turn_effects::WorktreeGates::default(),
-        })
+        });
+        // The Fondation MCP servers of each turn (session_hooks.rs).
+        rt.extensions
+            .add_hooks(|hooks| session_hooks::install(&rt, hooks));
+        rt
     }
 
     /// The bots runtime, once `bots_glue::install` (from `build_router`) published it.
@@ -1148,16 +1153,18 @@ impl FondationRuntime {
                 // A native bot turn runs inside the daemon (bots_native.rs): no MCP session,
                 // so no `fondation-computer` token is issued for it.
                 let native = provider_instance_id == bots_native::NATIVE_INSTANCE_ID;
-                let bot_turn = if native {
-                    bots_glue::BotTurnSession::default()
-                } else {
-                    bots_glue::session_for_turn(self.as_ref(), &thread_id)
+                // The primary endpoint and the Fondation MCP servers of the session come
+                // from the hooks (session_hooks.rs): browser, devices, a bot's servers, device
+                // connectors, OnePass, memory, widgets, health. A native turn gets none.
+                let turn_ctx = fondation_ext_api::TurnCtx {
+                    thread_id: thread_id.clone(),
+                    http_port: self.http_port,
+                    data_dir: self.store.data_dir().to_path_buf(),
+                    native,
+                    ..Default::default()
                 };
-                let mcp_endpoint_url = if native {
-                    None
-                } else {
-                    bot_turn.primary_mcp_url(self.http_port, &thread_id)
-                };
+                let (mcp_endpoint_url, session_mcp) =
+                    self.extensions.hooks().session_mcp(&turn_ctx);
                 let req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
@@ -1169,58 +1176,7 @@ impl FondationRuntime {
                     runtime_mode,
                     interaction_mode,
                     mcp_endpoint_url,
-                    // Fondation MCP servers of the session. `fondation-browser` (agent browser
-                    // access, agent_browser.rs) or an "off" note; `fondation-device` (device
-                    // connectors and secrets vault) joins only when the user enabled a connector.
-                    session_mcp: 'session: {
-                        if native {
-                            break 'session fondation_providers::SessionMcp::default();
-                        }
-                        // `fondation-computer` and the bot's notes: bot home threads only. A
-                        // webhook turn of a bot gets that alone (Ruling I10): no browser,
-                        // devices, connectors, memory or widgets for webhook data to reach.
-                        let b = bot_turn.session;
-                        if bot_turn.webhook {
-                            break 'session b;
-                        }
-                        let mut s = agent_browser::session_for(self.as_ref(), &thread_id);
-                        // `fondation-devices` (simulators, agent-device): on unless "Allow
-                        // agents to control devices" is turned off.
-                        let d = agent_devices::session_for(self.as_ref(), &thread_id);
-                        s.servers.extend(d.servers);
-                        s.notes.extend(d.notes);
-                        s.servers.extend(b.servers);
-                        s.notes.extend(b.notes);
-                        s.servers.extend(device_connectors::session_server(
-                            self.http_port,
-                            &thread_id,
-                        ));
-                        // OnePass (Passwords > OnePass on): its own stdio relay, same command
-                        // as `onepass-mcp install`; OnePass pairs and approves the agent.
-                        if let Some(onepass) = device_connectors::onepass_session_server() {
-                            s.servers.push(onepass);
-                            s.notes
-                                .push(device_connectors::password_sources::ONEPASS_NOTE.into());
-                        }
-                        // `fondation-memory` (conversation backup as memory) and the project's
-                        // MEMORY.md when "Use memory in new threads" is on.
-                        let m = memory_backup::session_for(&self, &thread_id);
-                        s.servers.extend(m.servers);
-                        s.notes.extend(m.notes);
-                        // `fondation-widgets`: Home Screen widgets the agent writes as JSON.
-                        let w = widgets::mcp::session_for(self.http_port, &thread_id);
-                        s.servers.extend(w.servers);
-                        s.notes.extend(w.notes);
-                        // `fondation-health`: only while Health is on and a category is allowed.
-                        let h = health::mcp::session_for(
-                            &health::shared(self.store.data_dir()),
-                            self.http_port,
-                            &thread_id,
-                        );
-                        s.servers.extend(h.servers);
-                        s.notes.extend(h.notes);
-                        s
-                    },
+                    session_mcp,
                     handoff_context,
                     model_options,
                     env,

@@ -77,6 +77,13 @@ public enum DiagnosticsSharing {
             let batch = Array(reports[start..<min(start + batchSize, reports.count)])
             do {
                 try await uploader.upload(try DiagnosticsUploadPayload.current(reports: batch).encoded())
+            } catch let HTTPDiagnosticsUploader.UploadError.status(code) where isPermanentRejection(code) {
+                // The server refused this batch for good (bad format, too large): sending it
+                // again cannot succeed, so it is dropped instead of blocking every later batch.
+                FondationLog.failure(.diagnostics, "crash_reports.rejected", HTTPDiagnosticsUploader.UploadError.status(code))
+                sent.formUnion(batch.map(\.id))
+                saveSent(sent, to: sentFile)
+                continue
             } catch {
                 FondationLog.failure(.diagnostics, "crash_reports.upload", error)
                 break
@@ -87,6 +94,13 @@ public enum DiagnosticsSharing {
         }
         if count > 0 { FondationLog.notice(.diagnostics, "crash_reports.uploaded", "\(count)") }
         return count
+    }
+
+    /// 400 (bad format), 413 (too large), 415 (content type) and 422: the account service's
+    /// `POST /diagnostics` will refuse the same batch again. Anything else (404 before the
+    /// server is deployed, 429, 5xx) is retried at the next launch.
+    static func isPermanentRejection(_ code: Int) -> Bool {
+        [400, 413, 415, 422].contains(code)
     }
 
     public static var defaultSentFile: URL {
@@ -117,8 +131,7 @@ public enum DiagnosticsSharing {
     }
 }
 
-/// Sends one encoded `DiagnosticsUploadPayload`. Pluggable: tests and a future account-service
-/// endpoint provide their own.
+/// Sends one encoded `DiagnosticsUploadPayload`. Pluggable: tests provide their own.
 public protocol DiagnosticsUploader: Sendable {
     func upload(_ body: Data) async throws
 }
@@ -158,15 +171,22 @@ public struct DiagnosticsUploadPayload: Codable, Sendable, Equatable {
         public let frames: [String]
         public let detail: String
 
+        /// Bounds the account service enforces per report (`services/account`, diagnostics.go):
+        /// the detail is cut to 64 KiB, the summary to 1 KiB, at most 32 frames of 256 bytes.
+        public static let maxDetailBytes = 64 * 1024
+        public static let maxSummaryBytes = 1024
+        public static let maxFrames = 32
+        public static let maxFrameBytes = 256
+
         public init(crash r: CrashDiagnosticRecord) {
             id = r.id
             kind = "crash"
             timestamp = r.timestamp
             appVersion = r.appVersion
             build = r.build
-            summary = r.reason
-            frames = r.frames
-            detail = r.detail
+            summary = Self.cut(r.reason, to: Self.maxSummaryBytes)
+            frames = r.frames.prefix(Self.maxFrames).map { Self.cut($0, to: Self.maxFrameBytes) }
+            detail = Self.cut(r.detail, to: Self.maxDetailBytes)
         }
 
         public init(event r: DiagnosticEventRecord) {
@@ -175,9 +195,24 @@ public struct DiagnosticsUploadPayload: Codable, Sendable, Equatable {
             timestamp = r.timestamp
             appVersion = r.appVersion
             build = r.build
-            summary = r.summary
-            frames = r.frames
-            detail = r.detail
+            summary = Self.cut(r.summary, to: Self.maxSummaryBytes)
+            frames = r.frames.prefix(Self.maxFrames).map { Self.cut($0, to: Self.maxFrameBytes) }
+            detail = Self.cut(r.detail, to: Self.maxDetailBytes)
+        }
+
+        /// At most `limit` UTF-8 bytes, marker included, never splitting a character.
+        static func cut(_ text: String, to limit: Int) -> String {
+            guard text.utf8.count > limit else { return text }
+            let marker = "...[cut]"
+            var out = ""
+            var used = 0
+            for ch in text {
+                let n = String(ch).utf8.count
+                if used + n > limit - marker.utf8.count { break }
+                out.append(ch)
+                used += n
+            }
+            return out + marker
         }
     }
 

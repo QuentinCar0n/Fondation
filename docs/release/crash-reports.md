@@ -43,15 +43,22 @@ Settings > Diagnostics (Mac: Crashes tab; iOS: "Help improve Fondation"). The sw
 Records are sent only when the switch is on **and** the build names an endpoint:
 
 - Info.plist key `FondationDiagnosticsUploadURL`, filled from the build setting
-  `FONDATION_DIAGNOSTICS_UPLOAD_URL` (both `InfoExtra.plist` files). Unset or empty: the switch
-  is disabled and says "Not available in this build".
-- Development override: environment variable `FONDATION_DIAGNOSTICS_UPLOAD_URL`.
+  `FONDATION_DIAGNOSTICS_UPLOAD_URL` (both `InfoExtra.plist` files). Both apps set it in
+  `project.yml` (`settings.base`, so Debug and Release) to the account service:
+  `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/diagnostics`
+  (`AccountStore.builtInServiceURL` + `/diagnostics`). Unset or empty: the switch is disabled
+  and says "Not available in this build".
+- Development override: environment variable `FONDATION_DIAGNOSTICS_UPLOAD_URL` (for example
+  `http://127.0.0.1:58080/diagnostics` against the docker-compose service).
 - Only `https://` URLs are accepted, or `http://` on loopback for a local test server.
 
 The upload is `POST <url>` with `Content-Type: application/json`, on an ephemeral session (no
 cookie, no daemon credential), in batches of 25, a few seconds after launch and after each
 MetricKit delivery. Sent ids are kept in `Diagnostics/uploaded.json` so a report goes out once.
-A failure is logged under the `diagnostics` category and retried at the next launch.
+A network failure or any other status (404, 429, 5xx) is logged under the `diagnostics`
+category and retried at the next launch. A 400, 413, 415 or 422 means the server will refuse
+that batch again: it is logged (`crash_reports.rejected`) and marked sent, so it never blocks
+the later batches.
 
 Payload (schema 1):
 
@@ -78,21 +85,92 @@ Payload (schema 1):
 ```
 
 `kind` is one of `crash`, `hang`, `cpuException`, `diskWriteException`, `dailyMetrics`. There is
-no device id, account id or IP-derived field in the body; the receiving server must not log
-client IPs against reports if the privacy policy promises anonymity.
+no device id, account id or IP-derived field in the body. Before sending, the app bounds each
+report (`DiagnosticsUploadPayload.Report`): `detail` cut to 64 KiB, `summary` to 1 KiB, at most
+32 frames of 256 bytes each (a cut text ends with `...[cut]`).
 
 The uploader is a protocol (`DiagnosticsUploader`): `HTTPDiagnosticsUploader` is the default,
-tests and a future account-service endpoint plug in their own.
+tests plug in their own.
 
-### Decision left to the owner
+### Server: `POST /diagnostics` on the account service
 
-The Fondation account service (`services/account`) has no diagnostics endpoint today, so no URL
-is configured and sharing is off in every build. To turn it on, pick one:
+Code: `services/account/internal/app/diagnostics.go`, migration
+`internal/db/migrations/0006_diagnostics.sql`. Public route (no account, no token).
 
-1. Add `POST /v1/diagnostics/reports` to the account service (unauthenticated, rate limited per
-   IP, body capped at 1 MB, stored for 90 days), then set `FONDATION_DIAGNOSTICS_UPLOAD_URL` to
-   it in the release configuration.
-2. Point the build setting at another collector you operate that accepts the payload above.
+| Check | Answer |
+| --- | --- |
+| More than 20 requests per hour from one client IP (in-memory token bucket, the IP is never stored) | 429 `rate_limited`, `Retry-After: 3600` |
+| `Content-Type` other than `application/json` (parameters such as `charset` allowed) | 415 `content_type` |
+| Body over 4 MiB | 413 `too_large` |
+| Body that is not JSON of the shape above | 400 `bad_json` |
+| `schema` not 1, `platform` not `mac`/`ios`, missing `osVersion` or `appVersion`, a report without `id`, known `kind` or `timestamp`, a control character in an id or version | 400 `invalid` |
+| 0 or more than 25 reports | 400 `batch_size` |
+| A report over its limits (`detail` 80 KiB, `summary` 2 KiB, 64 frames of 512 bytes, 96 KiB in all) | 413 `report_too_large` |
+| Database failure | 500 `internal` |
+| Accepted | 200 `{"received": n, "stored": m}` |
+
+Errors use the service's usual body `{"error": {"code", "message"}}`. A rejected batch stores
+nothing. Unknown JSON fields are ignored and never stored.
+
+Stored in table `diagnostic_reports`, one row per report: `received_at`, `platform`,
+`app_version`, `os_version` (from the batch) and `body` (jsonb: the report object above, rebuilt
+from the known fields only). No account id, device id or IP address. A unique index on
+`body->>'id'` keeps a resent report once (`stored` counts only new rows). Rows older than 30
+days are deleted every hour by the service (`diagnosticsJanitor`).
+
+Logs (zerolog, module `api`): `diagnostics_received` (info: report count, stored count,
+platform, app version), `diagnostics_rejected` (debug: reason, status),
+`diagnostics_store_failed` (error), `diagnostics_purged` (info: count),
+`diagnostics_purge_failed` (warn). Report contents never reach a log. The shared access log
+line keeps its usual `remote_ip` field: at debug (silent by default) for an accepted request,
+at info for a refused one; no line holds both an IP and a report.
+
+Metrics (`GET /metrics`): `fondation_account_diagnostics_reports_received_total`,
+`fondation_account_diagnostics_reports_stored_total`,
+`fondation_account_diagnostics_rejected_total{reason}` (the codes of the table above, plus
+`store_failed`), `fondation_account_diagnostics_reports_purged_total`.
+
+### Reading the reports
+
+```sh
+scripts/diagnostics/fetch-recent                 # last 7 days, 50 newest, one line each
+scripts/diagnostics/fetch-recent --kind crash --days 30 --full
+scripts/diagnostics/fetch-recent --json | jq .
+```
+
+The script reads `DIAGNOSTICS_DATABASE_URL`, or the Key Vault secret `database-url` with `az`.
+It runs read only. The Azure Postgres firewall admits only Azure services; open it for your
+address while you read, then close it:
+
+```sh
+IP=$(curl -s https://api.ipify.org)
+az postgres flexible-server firewall-rule create -g fondation-account -n fondacct-pg-6sjx2f \
+  -r read-diagnostics --start-ip-address "$IP" --end-ip-address "$IP"
+scripts/diagnostics/fetch-recent
+az postgres flexible-server firewall-rule delete -g fondation-account -n fondacct-pg-6sjx2f \
+  -r read-diagnostics --yes
+```
+
+The same query by hand:
+
+```sql
+SELECT received_at, platform, app_version, os_version, body->>'kind' AS kind,
+       body->>'summary' AS summary, body->'frames' AS frames
+FROM diagnostic_reports
+WHERE received_at > now() - interval '7 days'
+ORDER BY received_at DESC
+LIMIT 50;
+```
+
+### Deploying
+
+1. Build and deploy the account service with this change (it is 0.1.8 or later): migration
+   `0006_diagnostics.sql` runs by itself at start (`migrations_applied` in `service_starting`).
+   No new environment variable or secret. See `services/account/infra/README.md`.
+2. Check: `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json'
+   -d '{}' <url>` answers 400 (the route exists and validates).
+3. Ship app builds made from this `project.yml`: the switch is then available. Builds made
+   before step 1 reaches production get 404 and retry at the next launch.
 
 Before enabling it in a store build: update the privacy policy and the App Store privacy label
 (Diagnostics > Crash Data, Performance Data; not linked to the user).

@@ -45,6 +45,8 @@ Push vers le mobile (0.1.6) : migration `0005_push.sql` (additive : colonne `dev
 
 Nom de l'appareil (0.1.7) : route `POST /v1/devices/name` (l'appareil appelant corrige son propre nom, sans migration). Déployé sans repasser par le Bicep, comme 0.1.5.
 
+Rapports de plantage (0.1.8) : route publique `POST /diagnostics` (lots de 25 rapports au plus, 4 Mio, limite par IP en mémoire), migration `0006_diagnostics.sql` (table `diagnostic_reports`, sans compte, appareil ni IP, purgée après 30 jours). Aucune variable ni aucun secret en plus. Déployable sans repasser par le Bicep, comme 0.1.5. Lecture : `scripts/diagnostics/fetch-recent`, voir `docs/release/crash-reports.md`.
+
 Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 
 ## Mode test explicite des e-mails

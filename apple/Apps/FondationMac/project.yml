@@ -43,6 +43,10 @@ targets:
         # post-build script from packaging/update-public-key.txt and git.
         INFOPLIST_FILE: InfoExtra.plist
         INFOPLIST_KEY_NSAppleEventsUsageDescription: "Fondation opens commands in Terminal when you ask it to."
+        # "Share crash reports" endpoint (Info.plist FondationDiagnosticsUploadURL, Debug and
+        # Release): POST /diagnostics on the account service, AccountStore.builtInServiceURL.
+        # See docs/release/crash-reports.md.
+        FONDATION_DIAGNOSTICS_UPLOAD_URL: "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/diagnostics"
         # Signed Xcode builds carry the account capabilities; the release signer falls back to
         # Fondation.entitlements when no Developer ID provisioning profile is given.
         CODE_SIGN_ENTITLEMENTS: FondationAccount.entitlements

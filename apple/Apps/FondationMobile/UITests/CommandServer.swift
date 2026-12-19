@@ -417,22 +417,31 @@ final class CommandServer: XCTestCase {
             let match = springboard.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
             // The turn Live Activity (IOS-4) makes the system ask "Allow Live Activities from
-            // Fondation?" the first time the app goes to the background; that prompt hides the
-            // banners. A user answers it once: Allow, then look for the notification.
+            // Fondation?" (later "Do you want to continue to allow Live Activities…") when the app
+            // goes to the background; that prompt hides the banners. A user answers it: Allow,
+            // then look for the notification.
             let liveActivityPrompt = springboard.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS %@", "Allow Live Activities")).firstMatch
-            let deadline = Date().addingTimeInterval(timeout)
-            while !match.exists, Date() < deadline {
-                if liveActivityPrompt.exists, springboard.buttons["Allow"].firstMatch.exists {
-                    springboard.buttons["Allow"].firstMatch.tap()
+                .matching(NSPredicate(format: "label CONTAINS %@", "Live Activities")).firstMatch
+            // The prompt shows on the Lock Screen and in Notification Center, under the activity.
+            func waitAnsweringPrompt(_ seconds: TimeInterval) -> Bool {
+                let deadline = Date().addingTimeInterval(seconds)
+                while !match.exists, Date() < deadline {
+                    if liveActivityPrompt.exists {
+                        // "Allow" (first time) or "Always Allow" (later). The activity above it has
+                        // its own Allow, which would answer the approval: take the lowest button.
+                        let answers = springboard.buttons.matching(NSPredicate(format: "label == 'Allow' OR label == 'Always Allow'"))
+                            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+                        answers.max { $0.frame.minY < $1.frame.minY }?.tap()
+                    }
+                    _ = match.waitForExistence(timeout: 0.5)
                 }
-                _ = match.waitForExistence(timeout: 0.5)
+                return match.exists
             }
-            if !match.exists {
+            if !waitAnsweringPrompt(timeout) {
                 // Banner gone already: open Notification Center and look there.
                 let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
                 start.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
-                guard match.waitForExistence(timeout: 3) else { throw CommandError.failed("no notification containing \(text)") }
+                guard waitAnsweringPrompt(5) else { throw CommandError.failed("no notification containing \(text)") }
             }
             match.tap()
             _ = app.wait(for: .runningForeground, timeout: 5)

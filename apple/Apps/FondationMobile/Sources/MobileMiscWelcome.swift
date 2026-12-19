@@ -61,6 +61,8 @@ struct MobileWelcomeScreen: View {
         .accessibilityIdentifier("fd.onboarding.welcome")
         .tint(.white)
         .background(Color.black.ignoresSafeArea())
+        // A pairing link opened while Welcome is up: its cover hides the root banner (MobilePairing.swift).
+        .overlay(alignment: .top) { PairingApprovalBanner(store: store) }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
         .sheet(isPresented: $pairIntro) { MobilePairingIntro(store: store) }

@@ -1,40 +1,100 @@
 import SwiftUI
 
-// Shared chrome of the Health page: one surface for every card, the system Liquid Glass button
-// styles, and the iPhone navigation bar (large title, glass toolbar items, system back button).
+// Shared chrome of the Health page, on the data visual language
+// (docs/design/2026-12-19-data-visual-language.md): one hue per category, solid cards, solid
+// buttons (no glass on data screens), and the iPhone navigation bar (system large title, system
+// toolbar items, system back button).
 
-extension View {
-    /// The one card surface of the Health page: a quiet fill, no border, no gradient.
-    func healthSurface(_ scheme: ColorScheme, radius: CGFloat = 12) -> some View {
-        background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(T3.pill(scheme).opacity(0.55)))
-    }
-
-    /// System Liquid Glass button (`.glass`, or `.glassProminent` for the one primary action),
-    /// bordered styles before macOS 26 / iOS 26.
-    /// The prominent one takes the theme accent (coral in Claude, the Codex accent otherwise),
-    /// never the system blue.
-    func healthGlassButton(prominent: Bool = false) -> some View {
-        modifier(HealthGlassButtonStyle(prominent: prominent))
-    }
-}
-
-private struct HealthGlassButtonStyle: ViewModifier {
-    let prominent: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, iOS 26.0, *) {
-            if prominent { content.buttonStyle(.glassProminent).tint(T3.accent(scheme)) } else { content.buttonStyle(.glass) }
-        } else {
-            if prominent { content.buttonStyle(.borderedProminent).tint(T3.accent(scheme)) } else { content.buttonStyle(.bordered) }
+public extension HealthSection {
+    /// The category's hue, the same on the card, the chart, the detail and the setup tile.
+    var hue: DataHue {
+        switch self {
+        case .activity: .orange
+        case .heart: .red
+        case .sleep: .purple
+        case .body: .blue
+        case .mindfulness: .mint
+        case .workouts: .green
         }
     }
 }
 
+public extension HealthMetric {
+    /// One hue per category: a metric wears its section's hue.
+    var hue: DataHue { section.hue }
+
+    /// Up is good for activity and sleep, down is good for resting and walking heart rate; body
+    /// measurements have no direction without a goal.
+    var higherIsBetter: Bool? {
+        switch self {
+        case .steps, .activeEnergy, .exerciseMinutes, .sleep, .mindfulMinutes, .workouts, .hrv: true
+        case .restingHeartRate, .walkingHeartRate: false
+        case .heartRate, .weight, .bodyFat, .leanBodyMass, .waist: nil
+        }
+    }
+
+    /// The value as number and unit runs for `MetricTile` (display units in, sleep in hours).
+    var parts: @Sendable (Double) -> [DataValuePart] {
+        let m = self
+        switch m {
+        case .sleep: return { hours in DataValueFormat.minutes(hours * 60) }
+        default:
+            return { v in [DataValuePart(m.format(v, unit: false), m.unit == "%" ? "%" : m.unit)] }
+        }
+    }
+
+    /// Bars for daily totals, a line for measurements.
+    var trendStyle: TrendChart.Style { kind == .total ? .bar : .line }
+}
+
+extension View {
+    /// The card surface of the Health page (the shared data card surface).
+    func healthSurface(_ scheme: ColorScheme, radius: CGFloat = DataMetrics.cardRadius) -> some View {
+        dataCardSurface(scheme, radius: radius)
+    }
+
+    /// A solid button: the accent capsule for the one primary action, a neutral capsule otherwise.
+    /// Data screens carry no glass, so the Health page draws its own buttons.
+    func healthButton(prominent: Bool = false) -> some View {
+        buttonStyle(HealthSolidButtonStyle(prominent: prominent))
+    }
+}
+
+struct HealthSolidButtonStyle: ButtonStyle {
+    let prominent: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func height(_ large: Bool) -> CGFloat {
+        #if os(macOS)
+        large ? 36 : 28
+        #else
+        large ? 50 : 36
+        #endif
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let large = size == .large || size == .extraLarge
+        configuration.label
+            .font(.system(large ? .body : .subheadline, weight: .semibold))
+            .padding(.horizontal, large ? 20 : 14)
+            .frame(minHeight: Self.height(large))
+            .foregroundStyle(prominent ? T3.onAccent(scheme) : DataSurface.primary(scheme))
+            .background(
+                Capsule().fill(prominent ? DataHue.accent.mark(scheme) : DataSurface.inset(scheme))
+            )
+            .overlay(Capsule().fill(Color.black.opacity(configuration.isPressed ? 0.12 : 0)))
+            .opacity(enabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .contentShape(Capsule())
+    }
+}
+
 /// iPhone and iPad: the page sits in the app's NavigationStack, so the title, the back button and
-/// the toolbar items are the system ones (Liquid Glass on iOS 26, interactive swipe back).
-/// The Mac keeps its own header (`HealthPage.header`).
+/// the toolbar items are the system ones (interactive swipe back). The Mac keeps its own header.
 struct HealthNavChrome<Menu: View>: ViewModifier {
     let active: Bool
     let title: String
@@ -52,7 +112,7 @@ struct HealthNavChrome<Menu: View>: ViewModifier {
                     if showsMenu {
                         ToolbarItem(placement: .topBarTrailing) {
                             SwiftUI.Menu { menu() } label: { Label("More", systemImage: "ellipsis") }
-                                .tint(T3.textStrong(scheme))
+                                .tint(DataSurface.primary(scheme))
                         }
                     }
                 }

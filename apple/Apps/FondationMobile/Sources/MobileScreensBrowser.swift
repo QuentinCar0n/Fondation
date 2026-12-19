@@ -809,7 +809,7 @@ struct MobileScreensBrowserScreen: View {
                 if d.kind != .alert {
                     Button("Dismiss") { finish(d, false) }.buttonStyle(.bordered).frame(maxWidth: .infinity)
                 }
-                Button("Accept") { finish(d, true) }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                Button("Accept") { finish(d, true) }.fAccentProminentButton(glass: false).frame(maxWidth: .infinity)
             }
         }
         .padding(20)

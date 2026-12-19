@@ -71,6 +71,10 @@ public enum FStatus: String, CaseIterable, Codable, Sendable {
     /// least 4.5:1 (WCAG AA) on white, cards, grouped cards and glass (5.37 on white, 4.80 on #F2F2F3).
     public static let needsYouHexLight: UInt32 = 0x9C5B00
     public static let needsYouHexDark: UInt32 = 0xE0A030
+    /// Label on a "Needs you" amber fill: white on the deep light amber (5.4:1), ink on the bright
+    /// dark amber (white there is only 2.2:1).
+    public static let onNeedsYouHexLight: UInt32 = 0xFFFFFF
+    public static let onNeedsYouHexDark: UInt32 = 0x1F1400
 
     // MARK: Wire values
 
@@ -105,6 +109,9 @@ import SwiftUI
 public extension FStatus {
     /// The single "Needs you" amber, adapting to light and dark.
     static var needsYouColor: Color { adaptive(light: needsYouHexLight, dark: needsYouHexDark) }
+
+    /// Label colour on a `needsYouColor` fill (white light, ink dark).
+    static var onNeedsYouColor: Color { adaptive(light: onNeedsYouHexLight, dark: onNeedsYouHexDark) }
 
     /// Color of the status word and mark.
     var color: Color {

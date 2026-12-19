@@ -591,7 +591,7 @@ public struct PreviewStreamView: View {
                         .accessibilityIdentifier("previewStreamRelease")
                 } else {
                     Button("Take control") { client.takeControl() }
-                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .fAccentProminentButton(glass: false).controlSize(.small)
                         .disabled(c.controller == "another-viewer")
                         .accessibilityIdentifier("previewStreamTake")
                 }
@@ -803,12 +803,8 @@ struct BrowserInterventionCard: View {
             if !resolved, let tab = item.kind.tabId {
                 HStack(spacing: 8) {
                     Button("Prendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
-                        .buttonStyle(.borderedProminent)
-                        // App accent is white on iOS: give the primary action its own readable colors.
-                        .tint(.orange)
-                        #if os(iOS)
-                        .foregroundStyle(.black)
-                        #endif
+                        // Its own orange (the app accent can be white), the label picked by contrast.
+                        .fProminentButton(fill: 0xFF9500, glass: false)
                         .accessibilityIdentifier("browserInterventionTake")
                     Button("Rendre la main") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
                         .buttonStyle(.bordered)

@@ -295,7 +295,7 @@ public struct AvatarCropView: View {
                     if let data = AvatarImageIO.croppedJPEG(image, rect: crop.cropRect) { onDone(data) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+                .fAccentProminentButton(glass: false)
             }
             .frame(width: viewport)
         }

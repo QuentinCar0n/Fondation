@@ -116,7 +116,7 @@ struct CitationCommentEditor: View {
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
                 Button(tooLong ? "Shorten comment" : "Save") { onSave(value) }
                     .disabled(tooLong)
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
             }
         }
         .padding(12)

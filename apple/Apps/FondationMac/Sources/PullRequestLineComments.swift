@@ -51,7 +51,7 @@ struct PrLineDraftEditor: View {
                 Button("Cancel", action: onCancel)
                 Button("Add to review") { onAdd(trimmed) }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                     .disabled(trimmed.isEmpty)
             }
             .controlSize(.small)

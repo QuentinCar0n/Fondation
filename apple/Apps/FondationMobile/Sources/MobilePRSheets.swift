@@ -255,7 +255,7 @@ struct MobilePRReviewersScreen: View {
                 Button { Task { await update(id, request: true) } } label: {
                     Text("Request review").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
                 }
-                .buttonStyle(.borderedProminent).disabled(!allowed || id.isEmpty || pending)
+                .fAccentProminentButton(glass: false).disabled(!allowed || id.isEmpty || pending)
                 Button { Task { await update(id, request: false) } } label: {
                     Text("Remove review request").font(.scaled(15, weight: .medium)).frame(maxWidth: .infinity).frame(height: 44)
                 }

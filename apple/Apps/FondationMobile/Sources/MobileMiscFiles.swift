@@ -1004,7 +1004,7 @@ struct MobilePDFPreview: View {
                     MobileScreensSecretField(placeholder: "File password", text: $password, onSubmit: unlock) // [ios-screens] SecretTextInput
                         .padding(.leading, 10)
                         .background(T3M.overlay.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                    Button("Unlock", action: unlock).buttonStyle(.borderedProminent).disabled(password.isEmpty)
+                    Button("Unlock", action: unlock).fAccentProminentButton(glass: false).disabled(password.isEmpty)
                 }
                 .padding(32).frame(maxWidth: 360, maxHeight: .infinity)
             } else {
@@ -1193,8 +1193,8 @@ struct MobileZipArchiveView: View {
                     Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
                     Text(size.map(mobileFileSize) ?? detail ?? "").font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     HStack(spacing: 12) {
-                        if canLoad { Button("Load anyway") { loadAnyway = true; start() }.buttonStyle(.borderedProminent) }
-                        else if retry { Button("Try again") { start() }.buttonStyle(.borderedProminent) }
+                        if canLoad { Button("Load anyway") { loadAnyway = true; start() }.fAccentProminentButton(glass: false) }
+                        else if retry { Button("Try again") { start() }.fAccentProminentButton(glass: false) }
                         Button("Save ZIP", action: onShare).buttonStyle(.bordered)
                     }
                     .padding(.top, 6)
@@ -1474,14 +1474,10 @@ extension View {
         }
     }
 
-    /// `.buttonStyle(.glassProminent)` on iOS 26 (the main action of a bar), prominent before.
+    /// The shared accent button (glass prominent on iOS 26, label on `T3.onAccent`): the main action of a bar.
     @ViewBuilder
     func filesGlassProminentButton() -> some View {
-        if #available(iOS 26.0, *) {
-            self.buttonStyle(.glassProminent)
-        } else {
-            self.buttonStyle(.borderedProminent)
-        }
+        fAccentProminentButton()
     }
 }
 

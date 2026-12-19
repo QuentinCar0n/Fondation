@@ -10,20 +10,30 @@ public extension View {
     /// Primary action in the theme accent. `glass: false` keeps the bordered style everywhere
     /// (static renders, surfaces that must stay opaque).
     func fAccentProminentButton(glass: Bool = true) -> some View {
-        modifier(AccentProminentButton(glass: glass))
+        modifier(AccentProminentButton(glass: glass, fill: nil))
+    }
+
+    /// Primary action on a fixed colour that is not the accent (a brand or warning fill), the label
+    /// picked by contrast (white or ink, whichever reads best on `fill`).
+    func fProminentButton(fill: UInt32, glass: Bool = true) -> some View {
+        modifier(AccentProminentButton(glass: glass, fill: fill))
     }
 }
 
 private struct AccentProminentButton: ViewModifier {
     let glass: Bool
+    let fill: UInt32?
     @Environment(\.colorScheme) private var scheme
+
+    private var tint: Color { fill.map { T3.hex($0) } ?? T3.accent(scheme) }
+    private var label: Color { fill.map { T3.hex(AccentMath.bestOn($0)) } ?? T3.onAccent(scheme) }
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if glass, #available(macOS 26.0, iOS 26.0, *) {
-            content.buttonStyle(.glassProminent).tint(T3.accent(scheme)).foregroundStyle(T3.onAccent(scheme))
+            content.buttonStyle(.glassProminent).tint(tint).foregroundStyle(label)
         } else {
-            content.buttonStyle(.borderedProminent).tint(T3.accent(scheme)).foregroundStyle(T3.onAccent(scheme))
+            content.buttonStyle(.borderedProminent).tint(tint).foregroundStyle(label)
         }
     }
 }

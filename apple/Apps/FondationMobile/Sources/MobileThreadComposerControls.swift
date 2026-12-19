@@ -174,7 +174,7 @@ struct MobileComposerActionButton: View {
             .accessibilityIdentifier("fd.composer.stop") // E2E contract
         } else if working && uiMode == .simple {
             Button { onSend(nil) } label: {
-                circle(icon: followUp.icon, fill: T3M.primary, tint: .white)
+                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
@@ -194,7 +194,7 @@ struct MobileComposerActionButton: View {
                     }
                 }
             } label: {
-                circle(icon: followUp.icon, fill: T3M.primary, tint: .white)
+                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
             } primaryAction: {
                 onSend(nil)
             }

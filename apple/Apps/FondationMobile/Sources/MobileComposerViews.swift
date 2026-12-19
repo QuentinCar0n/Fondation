@@ -1286,9 +1286,7 @@ struct MobileThreadSettingsSheet: View {
                         if let d = draftModel { recents.record(d) }
                         dismiss()
                     } label: { Image(systemName: "checkmark") }
-                        .buttonStyle(.borderedProminent)
-                        .tint(T3M.primary)
-                        .foregroundStyle(T3M.onPrimary)
+                        .fAccentProminentButton(glass: false)
                         .accessibilityLabel("Done")
                 }
             }

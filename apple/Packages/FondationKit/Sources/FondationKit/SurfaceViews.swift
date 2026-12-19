@@ -3555,7 +3555,7 @@ public struct BrowserPreviewView: View {
                     NotificationCenter.default.post(name: .fondationAddToChat, object: url.path)
                     withAnimation { captureSaved = nil }
                 }
-                .buttonStyle(.borderedProminent).controlSize(.small)
+                .fAccentProminentButton(glass: false).controlSize(.small)
                 Button(capturePathCopied ? "Copied!" : "Copy path") {
                     if fondationCopyPathChecked(url.path) { capturePathCopied = true } else { showToast("Unable to copy screenshot path") }
                 }
@@ -3671,7 +3671,7 @@ public struct BrowserPreviewView: View {
                     NotificationCenter.default.post(name: .fondationAddToChat, object: url.path)
                     withAnimation { recordingSaved = nil }
                 }
-                .buttonStyle(.borderedProminent).controlSize(.small)
+                .fAccentProminentButton(glass: false).controlSize(.small)
                 Button("Copy path") {
                     if fondationCopyPathChecked(url.path) { showToast("Copied!") } else { showToast("Unable to copy recording path") }
                 }
@@ -3822,7 +3822,7 @@ public struct BrowserPreviewView: View {
                 Text(error).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).textSelection(.enabled)
             }
             HStack(spacing: 8) {
-                Button("Reload") { loadError = nil; reloadToken = UUID() }.buttonStyle(.borderedProminent)
+                Button("Reload") { loadError = nil; reloadToken = UUID() }.fAccentProminentButton(glass: false)
                 Button("Open in browser") { openExternally() }
                 Button("Details") { showErrorDetails.toggle() }
             }

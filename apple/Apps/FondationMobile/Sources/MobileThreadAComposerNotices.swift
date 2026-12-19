@@ -332,7 +332,7 @@ struct MobileThreadAManagedModeNotice: View {
                     Button { permission = target } label: {
                         Text("Switch to \(label)").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .fAccentProminentButton(glass: false)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)

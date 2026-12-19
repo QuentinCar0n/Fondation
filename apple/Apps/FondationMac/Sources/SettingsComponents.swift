@@ -1041,11 +1041,11 @@ struct SButton: View {
     }
 }
 
-/// `.borderedProminent` ou `.bordered`.
+/// Accent prominent (`fAccentProminentButton`, label lisible sur l'accent) ou `.bordered`.
 struct SNativeButtonStyle: ViewModifier {
     let prominent: Bool
     func body(content: Content) -> some View {
-        if prominent { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
+        if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
     }
 }
 

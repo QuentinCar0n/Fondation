@@ -198,7 +198,7 @@ private struct MSDownloadedGlyph: View {
     var body: some View {
         Image(systemName: "tray.and.arrow.down").font(.scaled(20)).foregroundStyle(T3M.fg)
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "checkmark").font(.scaled(7, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "checkmark").font(.scaled(7, weight: .bold)).foregroundStyle(T3M.onPrimary)
                     .frame(width: 13, height: 13).background(T3M.primary, in: Circle()).offset(x: 5, y: 4)
             }
             .frame(width: 24, height: 24)

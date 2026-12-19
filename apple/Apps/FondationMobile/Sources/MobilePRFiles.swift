@@ -95,10 +95,10 @@ struct MobilePRFilesScreen: View {
                     } else if visible.isEmpty && !all.isEmpty {
                         if hideViewed && all.allSatisfy({ viewed.contains($0.path) || (hideTests && Self.isTest($0.path)) }) && !all.allSatisfy({ Self.isTest($0.path) }) {
                             empty(nextPage != nil ? "No unviewed files loaded yet" : "All files are hidden", "Viewed files are hidden from this review.")
-                            Button("Show viewed files") { hideViewed = false }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                            Button("Show viewed files") { hideViewed = false }.fAccentProminentButton(glass: false).frame(maxWidth: .infinity)
                         } else {
                             empty(nextPage != nil ? "No non-test files loaded yet" : "Only test files changed", "Test files are hidden from this review.")
-                            Button("Show test files") { hideTests = false }.buttonStyle(.borderedProminent).frame(maxWidth: .infinity)
+                            Button("Show test files") { hideTests = false }.fAccentProminentButton(glass: false).frame(maxWidth: .infinity)
                         }
                     }
                     // [ios-parity2] T3 ChangeBreakdownLine : Code / Tests / Mocks / Generated / Docs, toutes pages chargées.

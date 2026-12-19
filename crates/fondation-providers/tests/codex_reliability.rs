@@ -12,7 +12,6 @@ use fondation_providers::{
     codex_foreign_event,
 };
 use serde_json::json;
-use tokio::sync::mpsc;
 
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -118,7 +117,7 @@ fn request(dir: &Path, mode: &str) -> TurnRequest {
 }
 
 async fn run(a: &CodexAppServerAdapter, dir: &Path, mode: &str) -> Vec<ProviderEvent> {
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), a.run_turn(request(dir, mode), tx))
         .await
         .expect("turn ends")
@@ -149,7 +148,7 @@ async fn a_steer_goes_to_the_live_turn_with_turn_steer() {
     let dir = temp_dir();
     let a = adapter(&dir.0);
     assert!(a.steer_turn("t", "s0", "early").await.is_err());
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let runner = Arc::clone(&a);
     let req = request(&dir.0, "steer");
     let task = tokio::spawn(async move { runner.run_turn(req, tx).await });

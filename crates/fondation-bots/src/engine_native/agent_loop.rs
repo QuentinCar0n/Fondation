@@ -122,7 +122,7 @@ pub struct LoopDeps<'a> {
     pub client: &'a dyn ModelClient,
     pub gate: &'a dyn ToolGate,
     pub ledger: &'a CostLedger,
-    pub events: &'a mpsc::UnboundedSender<ProviderEvent>,
+    pub events: &'a mpsc::Sender<ProviderEvent>,
     pub now_ms: &'a (dyn Fn() -> i64 + Send + Sync),
 }
 
@@ -263,11 +263,12 @@ impl Run<'_, '_> {
         self.turn.redactor.redact(s).into_owned()
     }
 
-    fn emit(&self, item: &TurnItem) {
+    async fn emit(&self, item: &TurnItem) {
         let _ = self
             .deps
             .events
-            .send(ProviderEvent::ItemUpserted(item.clone()));
+            .send(ProviderEvent::ItemUpserted(item.clone()))
+            .await;
     }
 
     fn stopped(&self) -> bool {
@@ -299,7 +300,7 @@ impl Run<'_, '_> {
             for block in &reply.blocks {
                 match block {
                     ReplyBlock::Text(t) if !t.trim().is_empty() => {
-                        self.emit(&assistant_row(self.turn, t));
+                        self.emit(&assistant_row(self.turn, t)).await;
                         last_text = Some(t.clone());
                     }
                     ReplyBlock::ToolUse(c) => calls.push(c.clone()),
@@ -475,7 +476,7 @@ impl Run<'_, '_> {
         for call in calls {
             let routed = route(call);
             let result = if end == CallEnd::Stopped || self.stopped() {
-                self.stopped_row(&routed);
+                self.stopped_row(&routed).await;
                 end = CallEnd::Stopped;
                 CallResult::stopped()
             } else if let CallEnd::Limit(which) = &end {
@@ -509,7 +510,7 @@ impl Run<'_, '_> {
     }
 
     /// Row of a call skipped by a stop, `stopped`.
-    fn stopped_row(&self, routed: &Routed) {
+    async fn stopped_row(&self, routed: &Routed) {
         let mut row = match routed {
             Routed::Computer { tool, args, .. } => computer_row(self.turn, tool, args),
             Routed::Wait(_) => computer_row(self.turn, "wait", &json!({})),
@@ -529,7 +530,7 @@ impl Run<'_, '_> {
             Routed::Invalid(_) | Routed::Team { .. } => return,
         };
         set_status(&mut row, RowStatus::Stopped, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
     }
 
     async fn run_call(&mut self, name: &str, routed: Routed) -> CallResult {
@@ -555,7 +556,7 @@ impl Run<'_, '_> {
             } => self.shell(&command, cwd.as_deref(), timeout).await,
             Routed::ReadFile { path } => self.read(&path).await,
             Routed::WriteFile { path, content } => self.write(&path, &content).await,
-            Routed::Proactive { tool, args } => self.proactive(&tool, &args),
+            Routed::Proactive { tool, args } => self.proactive(&tool, &args).await,
             Routed::LocalData { tool, args } => self.local_data(&tool, &args).await,
         }
     }
@@ -564,7 +565,7 @@ impl Run<'_, '_> {
     /// no action, shown as the same `fondation-computer` row as the provider engine's.
     async fn local_data(&self, tool: &str, args: &Value) -> CallResult {
         let mut row = computer_row(self.turn, tool, args);
-        self.emit(&row);
+        self.emit(&row).await;
         let (status, result) = match self.deps.gate.local_data(self.turn, tool, args).await {
             Ok(text) => (
                 RowStatus::Completed,
@@ -576,15 +577,15 @@ impl Run<'_, '_> {
             ),
         };
         set_status(&mut row, status, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
         result
     }
 
     /// A proactive tool: the bot's own loop and suggestion files, no card and no action. Its
     /// row is the `fondation-computer` tool row the provider engine shows for the same call.
-    fn proactive(&self, tool: &str, args: &Value) -> CallResult {
+    async fn proactive(&self, tool: &str, args: &Value) -> CallResult {
         let mut row = computer_row(self.turn, tool, args);
-        self.emit(&row);
+        self.emit(&row).await;
         let (status, result) = match self.deps.gate.proactive(self.turn, tool, args) {
             Ok(text) => (
                 RowStatus::Completed,
@@ -596,7 +597,7 @@ impl Run<'_, '_> {
             ),
         };
         set_status(&mut row, status, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
         result
     }
 
@@ -645,21 +646,25 @@ impl Run<'_, '_> {
     /// A `fondation-computer` call through the gate, `repeat` times (each one an action).
     async fn computer(&mut self, tool: &str, args: Value, repeat: u32) -> CallResult {
         let mut row = computer_row(self.turn, tool, &args);
-        self.emit(&row);
+        self.emit(&row).await;
         let mut last = None;
         for i in 0..repeat.max(1) {
             if i > 0 && self.stopped() {
-                return self.settle(row, RowStatus::Stopped, CallResult::stopped());
+                return self
+                    .settle(row, RowStatus::Stopped, CallResult::stopped())
+                    .await;
             }
             let out = tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => {
-                    return self.settle(row, RowStatus::Stopped, CallResult::stopped());
+                    return self.settle(row, RowStatus::Stopped, CallResult::stopped()).await;
                 }
                 o = self.deps.gate.computer(self.turn, tool, args.clone()) => o,
             };
             if let Some(which) = out.limit_reached {
-                return self.settle(row, RowStatus::Failed, CallResult::limit(which));
+                return self
+                    .settle(row, RowStatus::Failed, CallResult::limit(which))
+                    .await;
             }
             match out.result {
                 Ok(resp) => last = Some(resp),
@@ -667,11 +672,16 @@ impl Run<'_, '_> {
                     return match (out.decision, out.outcome) {
                         (JournalDecision::Denied | JournalDecision::Timeout, _) => {
                             self.settle(row, RowStatus::Denied, CallResult::error(DENIED_TEXT))
+                                .await
                         }
                         (_, JournalOutcome::Stopped) => {
                             self.settle(row, RowStatus::Stopped, CallResult::stopped())
+                                .await
                         }
-                        _ => self.settle(row, RowStatus::Failed, CallResult::error(text)),
+                        _ => {
+                            self.settle(row, RowStatus::Failed, CallResult::error(text))
+                                .await
+                        }
                     };
                 }
             }
@@ -684,13 +694,13 @@ impl Run<'_, '_> {
             ..CallResult::ok(text)
         };
         set_status(&mut row, RowStatus::Completed, None, resp.duration_ms);
-        self.emit(&row);
+        self.emit(&row).await;
         result
     }
 
-    fn settle(&self, mut row: TurnItem, status: RowStatus, result: CallResult) -> CallResult {
+    async fn settle(&self, mut row: TurnItem, status: RowStatus, result: CallResult) -> CallResult {
         set_status(&mut row, status, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
         result
     }
 
@@ -781,7 +791,7 @@ impl Run<'_, '_> {
     }
 
     /// A local call that does not run: its row, journal entry and result.
-    fn not_allowed(
+    async fn not_allowed(
         &self,
         tool: &str,
         mut row: TurnItem,
@@ -812,7 +822,7 @@ impl Run<'_, '_> {
             ),
         };
         set_status(&mut row, status, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
         self.journal(tool, target, decision, outcome, started);
         result
     }
@@ -835,7 +845,7 @@ impl Run<'_, '_> {
         };
         let id = command_id();
         let mut row = shell_row(self.turn, &id, command, &cwd);
-        self.emit(&row);
+        self.emit(&row).await;
         let target = json!({
             "command": clip(command, JOURNAL_COMMAND_MAX),
             "cwd": cwd.to_string_lossy(),
@@ -845,13 +855,16 @@ impl Run<'_, '_> {
             .await
         {
             Ok((d, _)) => d,
-            Err(why) => return self.not_allowed("shell", row, target, why, started),
+            Err(why) => return self.not_allowed("shell", row, target, why, started).await,
         };
+        // The callback is sync: chunks go through a local queue (at most COMMAND_OUTPUT_MAX
+        // bytes, so bounded) and are forwarded in order on the bounded event channel.
         let events = self.deps.events.clone();
         let chunk_id = id.clone();
+        let (chunks_tx, mut chunks_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
         let mut sent = 0usize;
         let mut capped = false;
-        let mut on_chunk = move |c: &[u8]| {
+        let on_chunk = move |c: &[u8]| {
             if capped {
                 return;
             }
@@ -865,20 +878,25 @@ impl Run<'_, '_> {
             if data.is_empty() {
                 return;
             }
-            let _ = events.send(ProviderEvent::CommandOutput {
-                command_id: chunk_id.clone(),
-                data,
-            });
+            let _ = chunks_tx.send(data);
         };
-        let ran = run_shell(
-            command,
-            &cwd,
-            timeout,
-            self.cancel,
-            &self.turn.redactor,
-            &mut on_chunk,
-        )
-        .await;
+        let forward = async move {
+            while let Some(data) = chunks_rx.recv().await {
+                let _ = events
+                    .send(ProviderEvent::CommandOutput {
+                        command_id: chunk_id.clone(),
+                        data,
+                    })
+                    .await;
+            }
+        };
+        let (cwd_ref, cancel, redactor) = (&cwd, self.cancel, &self.turn.redactor);
+        let shell = async move {
+            // Owns the callback: the queue closes when the command ends.
+            let mut on_chunk = on_chunk;
+            run_shell(command, cwd_ref, timeout, cancel, redactor, &mut on_chunk).await
+        };
+        let (ran, ()) = tokio::join!(shell, forward);
         let (result, outcome, status, exit, ms) = match ran {
             Err(e) => (
                 CallResult::error(format!("shell: cannot start the command: {}", e.kind())),
@@ -919,7 +937,7 @@ impl Run<'_, '_> {
             }
         };
         set_status(&mut row, status, exit, ms);
-        self.emit(&row);
+        self.emit(&row).await;
         self.journal("shell", target, decision, outcome, started);
         result
     }
@@ -935,7 +953,7 @@ impl Run<'_, '_> {
             }
         };
         let mut row = read_file_row(self.turn, &path);
-        self.emit(&row);
+        self.emit(&row).await;
         let target = json!({ "path": path.to_string_lossy() });
         let decision = match self
             .allow(
@@ -946,7 +964,11 @@ impl Run<'_, '_> {
             .await
         {
             Ok((d, _)) => d,
-            Err(why) => return self.not_allowed("read_file", row, target, why, started),
+            Err(why) => {
+                return self
+                    .not_allowed("read_file", row, target, why, started)
+                    .await;
+            }
         };
         let (result, outcome, status) = match read_file(&path) {
             Ok(text) => (
@@ -961,7 +983,7 @@ impl Run<'_, '_> {
             ),
         };
         set_status(&mut row, status, None, None);
-        self.emit(&row);
+        self.emit(&row).await;
         self.journal("read_file", target, decision, outcome, started);
         result
     }
@@ -987,7 +1009,11 @@ impl Run<'_, '_> {
             .await
         {
             Ok(allowed) => allowed,
-            Err(why) => return self.not_allowed("write_file", pending, target, why, started),
+            Err(why) => {
+                return self
+                    .not_allowed("write_file", pending, target, why, started)
+                    .await;
+            }
         };
         let full = effective_mode(mode, self.cfg.origin) == BotMode::FullAccess;
         let (result, outcome) = match write_file(&path, content, full) {
@@ -995,7 +1021,7 @@ impl Run<'_, '_> {
                 let mut row = file_change_row(self.turn, &path, &w);
                 row.id = pending.id.clone();
                 set_status(&mut row, RowStatus::Completed, None, None);
-                self.emit(&row);
+                self.emit(&row).await;
                 (
                     CallResult::ok(format!(
                         "Wrote {}: {} lines added, {} removed.",
@@ -1009,7 +1035,7 @@ impl Run<'_, '_> {
             Err(m) => {
                 let mut row = pending;
                 set_status(&mut row, RowStatus::Failed, None, None);
-                self.emit(&row);
+                self.emit(&row).await;
                 (
                     CallResult::error(format!("write_file: {m}")),
                     JournalOutcome::Error,

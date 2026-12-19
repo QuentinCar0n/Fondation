@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
-use tokio::sync::mpsc;
 
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, sys
@@ -79,7 +78,7 @@ async fn invalid_utf8_line_does_not_drop_the_rest_of_the_turn() {
         env: vec![],
         lost_session_replay: None,
     };
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx))
         .await
         .expect("turn finished")

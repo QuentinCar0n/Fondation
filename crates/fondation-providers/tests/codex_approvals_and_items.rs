@@ -19,7 +19,6 @@ use std::time::Duration;
 use fondation_protocol::{APPROVE_SESSION_TEXT, InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{CodexAppServerAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -197,7 +196,7 @@ async fn run(
     stop_on_card: bool,
 ) -> (Vec<ProviderEvent>, Arc<CodexAppServerAdapter>) {
     let adapter = Arc::new(CodexAppServerAdapter::new("codex-default", Some(fake(dir))));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let a = Arc::clone(&adapter);
     let req = request(dir, mode);
     let turn = tokio::spawn(async move { a.run_turn(req, tx).await });

@@ -121,6 +121,18 @@ impl std::fmt::Debug for ReplayContext {
     }
 }
 
+/// Room in a turn's event channel. A full channel makes the adapter wait (and the CLI block on
+/// its stdout pipe) instead of growing the daemon's memory without bound.
+pub const PROVIDER_EVENT_CAPACITY: usize = 1024;
+
+/// The bounded channel a turn's events travel on (`ProviderAdapter::run_turn`).
+pub fn event_channel() -> (
+    tokio::sync::mpsc::Sender<ProviderEvent>,
+    tokio::sync::mpsc::Receiver<ProviderEvent>,
+) {
+    tokio::sync::mpsc::channel(PROVIDER_EVENT_CAPACITY)
+}
+
 #[derive(Debug, Clone)]
 pub enum ProviderEvent {
     SessionBound {
@@ -224,7 +236,7 @@ pub trait ProviderAdapter: Send + Sync {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        events_tx: mpsc::UnboundedSender<ProviderEvent>,
+        events_tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError>;
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError>;
     /// T3 "Force stop": kills the turn's process at once (SIGKILL) when it ignores Stop.
@@ -881,7 +893,7 @@ mod hidden_adapter_tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            events_tx: mpsc::UnboundedSender<ProviderEvent>,
+            events_tx: mpsc::Sender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             self.0.run_turn(req, events_tx).await
         }

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, ProviderInstanceConfig, RuntimeMode};
 use fondation_providers::{ProviderAdapter, ProviderRegistry, TurnRequest, codex_home_from_args};
-use tokio::sync::mpsc;
 
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -79,7 +78,7 @@ fn config(id: &str, bin: &Path, args: Vec<String>) -> ProviderInstanceConfig {
 
 /// Runs one turn and returns the `CODEX_HOME` the fake CLI saw.
 async fn recorded_home(dir: &Path, adapter: &dyn ProviderAdapter) -> Option<String> {
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, _rx) = fondation_providers::event_channel();
     let req = TurnRequest {
         thread_id: "t".into(),
         run_id: "r".into(),

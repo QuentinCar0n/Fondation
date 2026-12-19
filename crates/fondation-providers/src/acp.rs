@@ -435,7 +435,7 @@ impl ProviderAdapter for AcpStdioAdapter {
     async fn run_turn(
         &self,
         mut req: TurnRequest,
-        tx: mpsc::UnboundedSender<ProviderEvent>,
+        tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         let mut child = Command::new(exe(Path::new(&self.command)))
             .args(&self.args)
@@ -458,10 +458,12 @@ impl ProviderAdapter for AcpStdioAdapter {
         let stdin: claude_permissions::SharedStdin =
             Arc::new(tokio::sync::Mutex::new(child.stdin.take()));
 
-        let _ = tx.send(ProviderEvent::TurnStarted {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-        });
+        let _ = tx
+            .send(ProviderEvent::TurnStarted {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+            })
+            .await;
 
         let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut acc = String::new();
@@ -475,18 +477,20 @@ impl ProviderAdapter for AcpStdioAdapter {
 
         // One exit path for every ending: text closed, process stopped, pid and cards cleared.
         if !acc.is_empty() {
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: msg_id,
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now_ms(),
-                updated_at_ms: now_ms(),
-                kind: TurnItemKind::AssistantMessage {
-                    text: acc,
-                    streaming: false,
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: msg_id,
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now_ms(),
+                    updated_at_ms: now_ms(),
+                    kind: TurnItemKind::AssistantMessage {
+                        text: acc,
+                        streaming: false,
+                    },
+                }))
+                .await;
         }
         let status = stop_child_gracefully(&mut child, &stdin).await;
         let stderr_tail = bounded_stderr_tail(stderr_task).await;
@@ -497,7 +501,8 @@ impl ProviderAdapter for AcpStdioAdapter {
                 .map(|p| p.item)
                 .chain(self.permissions.take_closed(&req.thread_id)),
             &tx,
-        );
+        )
+        .await;
         let failure = match ending {
             AcpEnding::Completed => None,
             AcpEnding::Failed {
@@ -512,10 +517,12 @@ impl ProviderAdapter for AcpStdioAdapter {
         };
         match failure {
             None => {
-                let _ = tx.send(ProviderEvent::TurnCompleted {
-                    thread_id: req.thread_id,
-                    run_id: req.run_id,
-                });
+                let _ = tx
+                    .send(ProviderEvent::TurnCompleted {
+                        thread_id: req.thread_id,
+                        run_id: req.run_id,
+                    })
+                    .await;
             }
             Some((code, message, detail)) => {
                 tracing::warn!(thread_id = %req.thread_id, code = %code, "acp turn failed: {message}");
@@ -526,13 +533,15 @@ impl ProviderAdapter for AcpStdioAdapter {
                     (None, false) => Some(tail.to_string()),
                     (None, true) => None,
                 };
-                let _ = tx.send(ProviderEvent::TurnFailed {
-                    thread_id: req.thread_id,
-                    run_id: req.run_id,
-                    code,
-                    message,
-                    detail,
-                });
+                let _ = tx
+                    .send(ProviderEvent::TurnFailed {
+                        thread_id: req.thread_id,
+                        run_id: req.run_id,
+                        code,
+                        message,
+                        detail,
+                    })
+                    .await;
             }
         }
         Ok(())
@@ -693,7 +702,7 @@ impl AcpStdioAdapter {
         stdout: tokio::process::ChildStdout,
         msg_id: &str,
         acc: &mut String,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) -> AcpEnding {
         let init = json!({
             "jsonrpc": "2.0",
@@ -762,7 +771,7 @@ impl AcpStdioAdapter {
         {
             if skipped > skipped_shown {
                 skipped_shown = skipped;
-                let _ = tx.send(oversized_line_notice(req, &label));
+                let _ = tx.send(oversized_line_notice(req, &label)).await;
             }
             let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
@@ -848,7 +857,7 @@ impl AcpStdioAdapter {
                     let _ = tx.send(notice(format!(
                         "{label} did not switch to the selected {what}: {}. This turn uses the agent's current {what}.",
                         rpc_error_text(&v)
-                    )));
+                    ))).await;
                 }
                 if acp_session.is_none() {
                     let result = v.get("result").cloned().unwrap_or(Value::Null);
@@ -865,10 +874,12 @@ impl AcpStdioAdapter {
                         );
                     };
                     loading = None;
-                    let _ = tx.send(ProviderEvent::SessionBound {
-                        thread_id: req.thread_id.clone(),
-                        session_id: sid.clone(),
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::SessionBound {
+                            thread_id: req.thread_id.clone(),
+                            session_id: sid.clone(),
+                        })
+                        .await;
                     // The session's own list decides how the model is set (T3 applyModelSelection).
                     let catalog =
                         acp_models::parse_session_result(&result).or_else(|| self.model_catalog());
@@ -913,11 +924,13 @@ impl AcpStdioAdapter {
                     );
                 }
                 if let Some(usage) = turn_usage::acp_usage(&v) {
-                    let _ = tx.send(ProviderEvent::TurnUsage {
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        usage,
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::TurnUsage {
+                            thread_id: req.thread_id.clone(),
+                            run_id: req.run_id.clone(),
+                            usage,
+                        })
+                        .await;
                 }
                 if v.pointer("/result/stopReason").and_then(Value::as_str) == Some("cancelled") {
                     return AcpEnding::failed(
@@ -934,25 +947,29 @@ impl AcpStdioAdapter {
             {
                 if retrying {
                     retrying = false;
-                    let _ = tx.send(ProviderEvent::ExtensionStatus {
-                        thread_id: req.thread_id.clone(),
-                        key: acp_models::RETRY_STATUS_KEY.into(),
-                        text: String::new(),
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::ExtensionStatus {
+                            thread_id: req.thread_id.clone(),
+                            key: acp_models::RETRY_STATUS_KEY.into(),
+                            text: String::new(),
+                        })
+                        .await;
                 }
                 acp_models::append_answer_chunk(acc, chunk, std::mem::take(&mut text_break));
-                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                    id: msg_id.to_string(),
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now_ms(),
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::AssistantMessage {
-                        text: acc.clone(),
-                        streaming: true,
-                    },
-                }));
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: msg_id.to_string(),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now_ms(),
+                        updated_at_ms: now_ms(),
+                        kind: TurnItemKind::AssistantMessage {
+                            text: acc.clone(),
+                            streaming: true,
+                        },
+                    }))
+                    .await;
             } else if method == Some("session/update") {
                 // Title, usage, config, commands, tool calls: the agent is alive even when it is
                 // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
@@ -960,16 +977,20 @@ impl AcpStdioAdapter {
                 text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
                 if let Some(text) = acp_models::retry_status(&v, &label) {
                     retrying = true;
-                    let _ = tx.send(ProviderEvent::ExtensionStatus {
-                        thread_id: req.thread_id.clone(),
-                        key: acp_models::RETRY_STATUS_KEY.into(),
-                        text,
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::ExtensionStatus {
+                            thread_id: req.thread_id.clone(),
+                            key: acp_models::RETRY_STATUS_KEY.into(),
+                            text,
+                        })
+                        .await;
                 }
-                let _ = tx.send(ProviderEvent::AgentActivity {
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                });
+                let _ = tx
+                    .send(ProviderEvent::AgentActivity {
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                    })
+                    .await;
             }
         }
         AcpEnding::Exited
@@ -985,7 +1006,7 @@ impl AcpStdioAdapter {
         rpc_id: &Value,
         v: &Value,
         stdin: &claude_permissions::SharedStdin,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) {
         if method != acp_permissions::PERMISSION_METHOD {
             tracing::info!(thread_id = %req.thread_id, method, "acp_agent_request_unsupported");
@@ -1024,11 +1045,13 @@ impl AcpStdioAdapter {
                 item: item.clone(),
             },
         );
-        let _ = tx.send(ProviderEvent::RequestOpened {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            item,
-        });
+        let _ = tx
+            .send(ProviderEvent::RequestOpened {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                item,
+            })
+            .await;
     }
 
     /// Open permission cards of a thread (tests and diagnostics).

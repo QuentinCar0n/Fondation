@@ -10,7 +10,6 @@ use fondation_providers::{
     ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, SessionMcp, SessionMcpServer,
     TurnRequest,
 };
-use tokio::sync::mpsc;
 
 const FAKE_AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -112,7 +111,7 @@ fn request(cwd: &Path, session: SessionMcp) -> TurnRequest {
 }
 
 async fn run(adapter: &dyn ProviderAdapter, req: TurnRequest) {
-    let (tx, _rx) = mpsc::unbounded_channel();
+    let (tx, _rx) = fondation_providers::event_channel();
     let _ = tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx)).await;
 }
 

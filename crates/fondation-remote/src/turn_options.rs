@@ -50,11 +50,13 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            tx: mpsc::UnboundedSender<ProviderEvent>,
+            tx: mpsc::Sender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             let (thread_id, run_id) = (req.thread_id.clone(), req.run_id.clone());
             *self.seen.lock() = Some(req);
-            let _ = tx.send(ProviderEvent::TurnCompleted { thread_id, run_id });
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted { thread_id, run_id })
+                .await;
             Ok(())
         }
         async fn cancel_turn(&self, _thread_id: &str) -> Result<(), ProviderError> {
@@ -240,7 +242,7 @@ mod tests {
         assert_eq!(codex_effort(Some(&opts("max", true))), Some("xhigh"));
         assert!(claude_option_args(None).is_empty());
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = fondation_providers::event_channel();
         let req = TurnRequest {
             thread_id: "t".into(),
             run_id: "r".into(),

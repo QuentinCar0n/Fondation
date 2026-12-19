@@ -12,7 +12,6 @@ use fondation_protocol::{APPROVE_SESSION_TEXT, InteractionMode, RuntimeMode, Tur
 use fondation_providers::claude_permissions::permission_args;
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys
@@ -143,7 +142,7 @@ async fn turn_answering(
     text: Option<&str>,
 ) -> (Vec<ProviderEvent>, Vec<(String, Value)>) {
     let adapter = Arc::new(ClaudeCliAdapter::new("claude-test", Some(fake(dir))));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let run = {
         let a = Arc::clone(&adapter);
         let req = request(dir, mode);

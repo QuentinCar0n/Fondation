@@ -832,7 +832,7 @@ impl FondationRuntime {
                 let Some(cwd) = self.existing_thread_dir(&thread_id) else {
                     return self.fail_turn_thread_dir_missing(thread_id, run_id).await;
                 };
-                let (tx, mut rx) = mpsc::unbounded_channel();
+                let (tx, mut rx) = fondation_providers::event_channel();
                 // First-event watchdog: a turn whose agent never answers fails with a reason.
                 let progress = turn_watchdog::Progress::default();
                 let feed_progress = progress.clone();

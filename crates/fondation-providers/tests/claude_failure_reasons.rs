@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
-use tokio::sync::mpsc;
 
 /// Fake `claude` replaying what 2.1.347 prints for an empty `CLAUDE_CONFIG_DIR`.
 const FAKE_CLI: &str = r#"#!/usr/bin/env python3
@@ -64,7 +63,7 @@ async fn not_signed_in_is_one_failure_row_naming_the_account() {
         env: vec![],
         lost_session_replay: None,
     };
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(Duration::from_secs(20), adapter.run_turn(req, tx))
         .await
         .expect("turn ends")

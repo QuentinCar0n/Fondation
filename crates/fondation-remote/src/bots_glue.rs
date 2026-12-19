@@ -1753,7 +1753,7 @@ mod tests {
         async fn run_turn(
             &self,
             req: TurnRequest,
-            _events_tx: mpsc::UnboundedSender<ProviderEvent>,
+            _events_tx: mpsc::Sender<ProviderEvent>,
         ) -> Result<(), ProviderError> {
             self.modes.lock().push(req.runtime_mode);
             self.cwds.lock().push(req.cwd.clone());

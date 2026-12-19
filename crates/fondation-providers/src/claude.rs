@@ -114,14 +114,14 @@ impl ClaudeCliAdapter {
         &self,
         req: &TurnRequest,
         resume: Option<&str>,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
         turn_started: &mut bool,
     ) -> Result<ClaudeRunOutcome, ProviderError> {
         let out = self.run_claude_process(req, resume, tx, turn_started).await;
         self.running_pids.lock().remove(&req.thread_id);
         self.live.lock().remove(&req.thread_id);
         let gone = self.permissions.clear_thread(&req.thread_id);
-        close_question_cards(gone, tx);
+        close_question_cards(gone, tx).await;
         out
     }
 
@@ -129,7 +129,7 @@ impl ClaudeCliAdapter {
         &self,
         req: &TurnRequest,
         resume: Option<&str>,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
         turn_started: &mut bool,
     ) -> Result<ClaudeRunOutcome, ProviderError> {
         let mut cmd = Command::new(exe(&self.binary));
@@ -207,10 +207,12 @@ impl ClaudeCliAdapter {
 
         if !*turn_started {
             *turn_started = true;
-            let _ = tx.send(ProviderEvent::TurnStarted {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnStarted {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                })
+                .await;
         }
 
         let stdout = child
@@ -269,7 +271,7 @@ impl ClaudeCliAdapter {
             follow_up = false;
             if skipped > skipped_shown {
                 skipped_shown = skipped;
-                let _ = tx.send(oversized_line_notice(req, "Claude Code"));
+                let _ = tx.send(oversized_line_notice(req, "Claude Code")).await;
             }
             if line.trim().is_empty() {
                 continue;
@@ -290,10 +292,12 @@ impl ClaudeCliAdapter {
                     .and_then(Value::as_str)
                     .filter(|_| !resume_failed)
                 {
-                    let _ = tx.send(ProviderEvent::SessionBound {
-                        thread_id: req.thread_id.clone(),
-                        session_id: sid.to_string(),
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::SessionBound {
+                            thread_id: req.thread_id.clone(),
+                            session_id: sid.to_string(),
+                        })
+                        .await;
                 }
 
                 if let Some(change) = hooks.observe(&val) {
@@ -303,29 +307,33 @@ impl ClaudeCliAdapter {
                             // its row stops streaming while the hook runs. A hook that asks to
                             // continue gets the next text in a new row.
                             if event == "Stop" && !accumulated.is_empty() {
-                                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                                    id: msg_id.clone(),
-                                    thread_id: req.thread_id.clone(),
-                                    run_id: req.run_id.clone(),
-                                    ordinal: 0,
-                                    created_at_ms: now_ms(),
-                                    updated_at_ms: now_ms(),
-                                    kind: TurnItemKind::AssistantMessage {
-                                        text: std::mem::take(&mut accumulated),
-                                        streaming: false,
-                                    },
-                                }));
+                                let _ = tx
+                                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                                        id: msg_id.clone(),
+                                        thread_id: req.thread_id.clone(),
+                                        run_id: req.run_id.clone(),
+                                        ordinal: 0,
+                                        created_at_ms: now_ms(),
+                                        updated_at_ms: now_ms(),
+                                        kind: TurnItemKind::AssistantMessage {
+                                            text: std::mem::take(&mut accumulated),
+                                            streaming: false,
+                                        },
+                                    }))
+                                    .await;
                                 msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
                             }
                             status
                         }
                         claude_hooks::HookChange::Ended { status } => status,
                     };
-                    let _ = tx.send(ProviderEvent::ExtensionStatus {
-                        thread_id: req.thread_id.clone(),
-                        key: claude_hooks::HOOK_STATUS_KEY.into(),
-                        text: status,
-                    });
+                    let _ = tx
+                        .send(ProviderEvent::ExtensionStatus {
+                            thread_id: req.thread_id.clone(),
+                            key: claude_hooks::HOOK_STATUS_KEY.into(),
+                            text: status,
+                        })
+                        .await;
                     continue;
                 }
 
@@ -352,8 +360,8 @@ impl ClaudeCliAdapter {
                                             .and_then(Value::as_str)
                                             .filter(|t| !t.trim().is_empty())
                                         {
-                                            let _ =
-                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                            let _ = tx
+                                                .send(ProviderEvent::ItemUpserted(TurnItem {
                                                     id: format!(
                                                         "itm_{}",
                                                         uuid::Uuid::now_v7().simple()
@@ -368,7 +376,8 @@ impl ClaudeCliAdapter {
                                                         duration_ms: None,
                                                         collapsed: true,
                                                     },
-                                                }));
+                                                }))
+                                                .await;
                                         }
                                     }
                                     Some("text") => {
@@ -381,8 +390,8 @@ impl ClaudeCliAdapter {
                                             }
                                             accumulated.push_str(t);
                                             any_text |= !t.is_empty();
-                                            let _ =
-                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                            let _ = tx
+                                                .send(ProviderEvent::ItemUpserted(TurnItem {
                                                     id: msg_id.clone(),
                                                     thread_id: req.thread_id.clone(),
                                                     run_id: req.run_id.clone(),
@@ -393,15 +402,16 @@ impl ClaudeCliAdapter {
                                                         text: accumulated.clone(),
                                                         streaming: true,
                                                     },
-                                                }));
+                                                }))
+                                                .await;
                                         }
                                     }
                                     Some("tool_use") => {
                                         // The text so far is done: its row stops streaming
                                         // and the text after this tool gets its own row.
                                         if !accumulated.is_empty() {
-                                            let _ =
-                                                tx.send(ProviderEvent::ItemUpserted(TurnItem {
+                                            let _ = tx
+                                                .send(ProviderEvent::ItemUpserted(TurnItem {
                                                     id: msg_id.clone(),
                                                     thread_id: req.thread_id.clone(),
                                                     run_id: req.run_id.clone(),
@@ -412,7 +422,8 @@ impl ClaudeCliAdapter {
                                                         text: std::mem::take(&mut accumulated),
                                                         streaming: false,
                                                     },
-                                                }));
+                                                }))
+                                                .await;
                                             msg_id =
                                                 format!("itm_{}", uuid::Uuid::now_v7().simple());
                                         }
@@ -497,7 +508,7 @@ impl ClaudeCliAdapter {
                                             kind: item_kind,
                                         };
                                         tool_items.insert(tool_key, item.clone());
-                                        let _ = tx.send(ProviderEvent::ItemUpserted(item));
+                                        let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
                                     }
                                     _ => {}
                                 }
@@ -517,17 +528,20 @@ impl ClaudeCliAdapter {
                                 };
                                 let content = claude_tools::result_text(b);
                                 if !content.is_empty() {
-                                    let _ = tx.send(ProviderEvent::CommandOutput {
-                                        command_id: cid.to_string(),
-                                        data: content.as_bytes().to_vec(),
-                                    });
+                                    let _ = tx
+                                        .send(ProviderEvent::CommandOutput {
+                                            command_id: cid.to_string(),
+                                            data: content.as_bytes().to_vec(),
+                                        })
+                                        .await;
                                 }
                                 // The call is over: exit code, duration, final status. The item
                                 // stays in `tool_items` so a denial can still mark it.
                                 if let Some(item) = tool_items.get_mut(cid)
                                     && claude_tools::finish_item(item, b, &content, now_ms())
                                 {
-                                    let _ = tx.send(ProviderEvent::ItemUpserted(item.clone()));
+                                    let _ =
+                                        tx.send(ProviderEvent::ItemUpserted(item.clone())).await;
                                 }
                             }
                         }
@@ -538,7 +552,7 @@ impl ClaudeCliAdapter {
                     "control_cancel_request" => {
                         if let Some(id) = val.get("request_id").and_then(Value::as_str) {
                             let gone = self.permissions.cancel_cli_request(id);
-                            close_question_cards(gone, tx);
+                            close_question_cards(gone, tx).await;
                         }
                     }
                     "result" => {
@@ -548,11 +562,11 @@ impl ClaudeCliAdapter {
                         claude_permissions::close(&stdin).await;
                         let steered = steers.swap(0, std::sync::atomic::Ordering::SeqCst);
                         got_result = true;
-                        self.mark_denials(req, &val, &mut tool_items, tx);
+                        self.mark_denials(req, &val, &mut tool_items, tx).await;
                         // Calls that never got a result (the turn ended first) stop spinning.
                         for item in tool_items.values_mut() {
                             if claude_tools::stop_unfinished(item, now_ms()) {
-                                let _ = tx.send(ProviderEvent::ItemUpserted(item.clone()));
+                                let _ = tx.send(ProviderEvent::ItemUpserted(item.clone())).await;
                             }
                         }
                         if val.get("is_error").and_then(Value::as_bool) == Some(true) {
@@ -567,11 +581,13 @@ impl ClaudeCliAdapter {
                                 && let Some(reset_at_ms) = reset
                             {
                                 rate_limited = true;
-                                let _ = tx.send(ProviderEvent::UsageLimited {
-                                    thread_id: req.thread_id.clone(),
-                                    run_id: req.run_id.clone(),
-                                    reset_at_ms,
-                                });
+                                let _ = tx
+                                    .send(ProviderEvent::UsageLimited {
+                                        thread_id: req.thread_id.clone(),
+                                        run_id: req.run_id.clone(),
+                                        reset_at_ms,
+                                    })
+                                    .await;
                             }
                         } else if let Some(res) = val.get("result").and_then(Value::as_str) {
                             // `result` repeats the last text: used only when nothing streamed.
@@ -579,18 +595,20 @@ impl ClaudeCliAdapter {
                                 accumulated = res.to_string();
                             }
                             if !accumulated.is_empty() {
-                                let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                                    id: msg_id.clone(),
-                                    thread_id: req.thread_id.clone(),
-                                    run_id: req.run_id.clone(),
-                                    ordinal: 0,
-                                    created_at_ms: now_ms(),
-                                    updated_at_ms: now_ms(),
-                                    kind: TurnItemKind::AssistantMessage {
-                                        text: accumulated.clone(),
-                                        streaming: false,
-                                    },
-                                }));
+                                let _ = tx
+                                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                                        id: msg_id.clone(),
+                                        thread_id: req.thread_id.clone(),
+                                        run_id: req.run_id.clone(),
+                                        ordinal: 0,
+                                        created_at_ms: now_ms(),
+                                        updated_at_ms: now_ms(),
+                                        kind: TurnItemKind::AssistantMessage {
+                                            text: accumulated.clone(),
+                                            streaming: false,
+                                        },
+                                    }))
+                                    .await;
                             }
                         }
                         finished_ok = val.get("is_error").and_then(Value::as_bool) != Some(true);
@@ -614,11 +632,13 @@ impl ClaudeCliAdapter {
         claude_permissions::close(&stdin).await;
         // A CLI that ended mid-hook (killed, crashed) never sent the hook's end.
         if hooks.any_running() {
-            let _ = tx.send(ProviderEvent::ExtensionStatus {
-                thread_id: req.thread_id.clone(),
-                key: claude_hooks::HOOK_STATUS_KEY.into(),
-                text: String::new(),
-            });
+            let _ = tx
+                .send(ProviderEvent::ExtensionStatus {
+                    thread_id: req.thread_id.clone(),
+                    key: claude_hooks::HOOK_STATUS_KEY.into(),
+                    text: String::new(),
+                })
+                .await;
         }
         // Nobody reads stdout any more: a CLI still writing would block forever and `wait`
         // with it. Ending it turns the read failure into a visible failed turn.
@@ -681,11 +701,13 @@ impl ClaudeCliAdapter {
             resume_missing = true;
         }
         if let Some(usage) = usage.finish() {
-            let _ = tx.send(ProviderEvent::TurnUsage {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                usage,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnUsage {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    usage,
+                })
+                .await;
         }
         let exited_ok = status.is_some_and(|s| s.success());
         let success = finished_ok || (!got_result && exited_ok);
@@ -709,7 +731,7 @@ impl ClaudeCliAdapter {
         req: &TurnRequest,
         val: &Value,
         stdin: &claude_permissions::SharedStdin,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) {
         let Some(cli_id) = val.get("request_id").and_then(Value::as_str) else {
             return;
@@ -769,11 +791,13 @@ impl ClaudeCliAdapter {
                     approval_item: None,
                 },
             );
-            let _ = tx.send(ProviderEvent::RequestOpened {
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                item,
-            });
+            let _ = tx
+                .send(ProviderEvent::RequestOpened {
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    item,
+                })
+                .await;
             return;
         }
         let card_id = format!("apr_{}", uuid::Uuid::now_v7().simple());
@@ -801,21 +825,23 @@ impl ClaudeCliAdapter {
                 approval_item: Some(item.clone()),
             },
         );
-        let _ = tx.send(ProviderEvent::RequestOpened {
-            thread_id: req.thread_id.clone(),
-            run_id: req.run_id.clone(),
-            item,
-        });
+        let _ = tx
+            .send(ProviderEvent::RequestOpened {
+                thread_id: req.thread_id.clone(),
+                run_id: req.run_id.clone(),
+                item,
+            })
+            .await;
     }
 
     /// Tool calls the turn's `result` lists as refused: their rows show it, and a refusal the
     /// user never saw a card for gets a notice saying why and what to change.
-    fn mark_denials(
+    async fn mark_denials(
         &self,
         req: &TurnRequest,
         result: &Value,
         tool_items: &mut HashMap<String, TurnItem>,
-        tx: &mpsc::UnboundedSender<ProviderEvent>,
+        tx: &mpsc::Sender<ProviderEvent>,
     ) {
         let Some(denials) = result.get("permission_denials").and_then(Value::as_array) else {
             return;
@@ -838,7 +864,7 @@ impl ClaudeCliAdapter {
                 };
                 if changed {
                     item.updated_at_ms = now_ms();
-                    let _ = tx.send(ProviderEvent::ItemUpserted(item));
+                    let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
                 }
             }
             if !tool_use_id.is_empty() && self.permissions.was_asked(tool_use_id) {
@@ -846,39 +872,41 @@ impl ClaudeCliAdapter {
             }
             let input = d.get("tool_input").cloned().unwrap_or(json!({}));
             let now = now_ms();
-            let _ = tx.send(ProviderEvent::ItemUpserted(TurnItem {
-                id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
-                thread_id: req.thread_id.clone(),
-                run_id: req.run_id.clone(),
-                ordinal: 0,
-                created_at_ms: now,
-                updated_at_ms: now,
-                kind: TurnItemKind::SystemNotice {
-                    level: "warning".into(),
-                    message: claude_permissions::denial_notice(tool_name, &input),
-                },
-            }));
+            let _ = tx
+                .send(ProviderEvent::ItemUpserted(TurnItem {
+                    id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                    thread_id: req.thread_id.clone(),
+                    run_id: req.run_id.clone(),
+                    ordinal: 0,
+                    created_at_ms: now,
+                    updated_at_ms: now,
+                    kind: TurnItemKind::SystemNotice {
+                        level: "warning".into(),
+                        message: claude_permissions::denial_notice(tool_name, &input),
+                    },
+                }))
+                .await;
         }
     }
 }
 
 /// Cards (question forms and approvals) whose call ended unanswered (process gone, CLI withdrew
 /// it) show as closed instead of waiting forever with buttons that do nothing.
-pub(crate) fn close_question_cards(
+pub(crate) async fn close_question_cards(
     gone: Vec<claude_permissions::PendingPermission>,
-    tx: &mpsc::UnboundedSender<ProviderEvent>,
+    tx: &mpsc::Sender<ProviderEvent>,
 ) {
-    close_question_items(gone.into_iter().filter_map(|p| p.card()), tx);
+    close_question_items(gone.into_iter().filter_map(|p| p.card()), tx).await;
 }
 
-pub(crate) fn close_question_items(
+pub(crate) async fn close_question_items(
     items: impl IntoIterator<Item = TurnItem>,
-    tx: &mpsc::UnboundedSender<ProviderEvent>,
+    tx: &mpsc::Sender<ProviderEvent>,
 ) {
     for mut item in items {
         if claude_permissions::expire_card(&mut item.kind) {
             item.updated_at_ms = now_ms();
-            let _ = tx.send(ProviderEvent::ItemUpserted(item));
+            let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
         }
     }
 }
@@ -1007,7 +1035,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
     async fn run_turn(
         &self,
         req: TurnRequest,
-        tx: mpsc::UnboundedSender<ProviderEvent>,
+        tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
         // T3: a session whose transcript is gone (cleaned up, or made under another account) is
         // not resumed: `claude --resume` would exit 1 on every message.
@@ -1044,10 +1072,12 @@ impl ProviderAdapter for ClaudeCliAdapter {
             return Ok(());
         }
         if out.success {
-            let _ = tx.send(ProviderEvent::TurnCompleted {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnCompleted {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                })
+                .await;
         } else {
             let config_root =
                 claude_session::claude_config_root(&req.env, self.config_dir.as_deref());
@@ -1069,13 +1099,15 @@ impl ProviderAdapter for ClaudeCliAdapter {
                 "claude turn failed: {}",
                 failure.message
             );
-            let _ = tx.send(ProviderEvent::TurnFailed {
-                thread_id: req.thread_id,
-                run_id: req.run_id,
-                code: failure.code,
-                message: failure.message,
-                detail: Some(failure.detail),
-            });
+            let _ = tx
+                .send(ProviderEvent::TurnFailed {
+                    thread_id: req.thread_id,
+                    run_id: req.run_id,
+                    code: failure.code,
+                    message: failure.message,
+                    detail: Some(failure.detail),
+                })
+                .await;
         }
         Ok(())
     }

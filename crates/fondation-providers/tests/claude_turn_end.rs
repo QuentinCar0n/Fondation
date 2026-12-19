@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use fondation_protocol::{InteractionMode, RuntimeMode};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
-use tokio::sync::mpsc;
 
 const LINGERING_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, sys, time
@@ -87,7 +86,7 @@ fn request(dir: &Path) -> TurnRequest {
 async fn the_turn_completes_at_the_result_line_while_the_cli_lingers() {
     let dir = TempDir::new();
     let adapter = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, LINGERING_CLAUDE)));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     let start = Instant::now();
     tokio::time::timeout(
         Duration::from_secs(15),
@@ -116,7 +115,7 @@ async fn the_turn_completes_at_the_result_line_while_the_cli_lingers() {
 async fn an_error_result_still_waits_for_the_exit_and_fails() {
     let dir = TempDir::new();
     let adapter = ClaudeCliAdapter::new("claude-default", Some(fake(&dir.0, FAILING_CLAUDE)));
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(
         Duration::from_secs(20),
         adapter.run_turn(request(&dir.0), tx),

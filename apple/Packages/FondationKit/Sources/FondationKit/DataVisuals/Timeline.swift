@@ -48,6 +48,9 @@ public struct TimelineRow<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
+        // The rail line stretches to the row's height; without this a row in a taller container
+        // grows with it and the rows drift apart.
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 

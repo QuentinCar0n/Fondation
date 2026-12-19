@@ -12,6 +12,7 @@ fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-store = { path = "../fondation-store" }
 fondation-usage = { path = "../fondation-usage" }
 fondation-runtime = { path = "../fondation-runtime" }
+fondation-ext-api = { path = "../fondation-ext-api" }
 fondation-git = { path = "../fondation-git" }
 fondation-bots = { path = "../fondation-bots" }
 fondation-automations = { path = "../fondation-automations" }

@@ -26,7 +26,7 @@ use fondation_automations::{
     AgentHandle, AgentPoll, AgentRunner, ApiState, AutomationStore, AutomationsRuntime, Deps,
     DiffInfo, Digest, Evidence, FixRequest, FoundIssue, GithubWriter, Hooks, IssueSource,
     ListedIssue, PrRequest, ProjectInfo, ProjectKind, SystemClock, TurnUsage, Workspace,
-    automations_router,
+    automations_routes,
 };
 use fondation_protocol::AuthScope;
 use fondation_usage::UsageLedger;
@@ -44,7 +44,14 @@ pub fn runtime(rt: &FondationRuntime) -> Option<Arc<AutomationsRuntime>> {
     runtimes().lock().get(rt.store.data_dir()).cloned()
 }
 
-/// Builds the runtime on first call (restart recovery included) and returns the routes.
+/// Whether the user (or managed policy) left the Automations extension on.
+fn enabled(rt: &FondationRuntime) -> bool {
+    rt.extensions
+        .is_enabled(fondation_automations::extension::ID)
+}
+
+/// Builds the runtime on first call (restart recovery included) and returns the routes,
+/// relative to their mount point (`/api/automations`).
 pub fn install(rt: &Arc<FondationRuntime>) -> Router {
     let key = rt.store.data_dir().to_path_buf();
     let existing = runtimes().lock().get(&key).cloned();
@@ -74,7 +81,7 @@ pub fn install(rt: &Arc<FondationRuntime>) -> Router {
             art
         }
     };
-    automations_router(ApiState {
+    automations_routes(ApiState {
         rt: art,
         can_write: || crate::connection_scopes::has(AuthScope::OrchestrationOperate),
     })
@@ -82,6 +89,9 @@ pub fn install(rt: &Arc<FondationRuntime>) -> Router {
 
 /// Called every scheduler tick (20 s): watcher pass when due, night start when due.
 pub fn on_scheduler_tick(rt: &Arc<FondationRuntime>) {
+    if !enabled(rt) {
+        return;
+    }
     let Some(art) = runtime(rt) else { return };
     art.tick(&|trigger, last_start| {
         let opts = crate::schedule_options::ScheduleOptions {
@@ -96,6 +106,9 @@ pub fn on_scheduler_tick(rt: &Arc<FondationRuntime>) {
 
 /// The Issues tab just read these issues: labeled ones join the queues.
 pub fn on_issues_listed(rt: &FondationRuntime, items: &[crate::activity::AggregatedIssue]) {
+    if !enabled(rt) {
+        return;
+    }
     let Some(art) = runtime(rt) else { return };
     let list: Vec<ListedIssue> = items
         .iter()

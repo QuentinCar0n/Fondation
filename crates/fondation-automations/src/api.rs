@@ -49,55 +49,38 @@ fn write_guard(s: &ApiState) -> ApiResult<()> {
     }
 }
 
+/// `/api/automations` routes, at their historical paths.
 pub fn automations_router(state: ApiState) -> Router {
+    Router::new().nest("/api/automations", automations_routes(state))
+}
+
+/// The same routes relative to their mount point (`/` is the list). The extension host mounts
+/// them at `/api/automations` and `/ext/dev.fondation.automations`.
+pub fn automations_routes(state: ApiState) -> Router {
     Router::new()
-        .route("/api/automations", get(api_list).post(api_create))
-        .route("/api/automations/templates", get(api_templates))
-        .route("/api/automations/stop", post(api_stop_all))
-        .route("/api/automations/resume", post(api_resume_all))
+        .route("/", get(api_list).post(api_create))
+        .route("/templates", get(api_templates))
+        .route("/stop", post(api_stop_all))
+        .route("/resume", post(api_resume_all))
         .route(
-            "/api/automations/{id}",
+            "/{id}",
             get(api_detail).patch(api_update).delete(api_delete),
         )
-        .route("/api/automations/{id}/queue", get(api_queue))
-        .route(
-            "/api/automations/{id}/queue/refresh",
-            post(api_queue_refresh),
-        )
-        .route(
-            "/api/automations/{id}/queue/reorder",
-            post(api_queue_reorder),
-        )
-        .route(
-            "/api/automations/{id}/queue/{key}/remove",
-            post(api_queue_remove),
-        )
-        .route(
-            "/api/automations/{id}/queue/{key}/requeue",
-            post(api_queue_requeue),
-        )
-        .route("/api/automations/{id}/runs", get(api_runs))
-        .route("/api/automations/{id}/runs/{run}", get(api_run))
-        .route("/api/automations/{id}/runs/{run}/seen", post(api_run_seen))
-        .route("/api/automations/{id}/items", get(api_items))
-        .route(
-            "/api/automations/{id}/items/{item}/report.pdf",
-            get(api_report_pdf),
-        )
-        .route(
-            "/api/automations/{id}/items/{item}/report.html",
-            get(api_report_html),
-        )
-        .route(
-            "/api/automations/{id}/review/{item}/dismiss",
-            post(api_review_dismiss),
-        )
-        .route(
-            "/api/automations/{id}/review/{item}/retry",
-            post(api_review_retry),
-        )
-        .route("/api/automations/{id}/run-now", post(api_run_now))
-        .route("/api/automations/{id}/stop", post(api_stop_one))
+        .route("/{id}/queue", get(api_queue))
+        .route("/{id}/queue/refresh", post(api_queue_refresh))
+        .route("/{id}/queue/reorder", post(api_queue_reorder))
+        .route("/{id}/queue/{key}/remove", post(api_queue_remove))
+        .route("/{id}/queue/{key}/requeue", post(api_queue_requeue))
+        .route("/{id}/runs", get(api_runs))
+        .route("/{id}/runs/{run}", get(api_run))
+        .route("/{id}/runs/{run}/seen", post(api_run_seen))
+        .route("/{id}/items", get(api_items))
+        .route("/{id}/items/{item}/report.pdf", get(api_report_pdf))
+        .route("/{id}/items/{item}/report.html", get(api_report_html))
+        .route("/{id}/review/{item}/dismiss", post(api_review_dismiss))
+        .route("/{id}/review/{item}/retry", post(api_review_retry))
+        .route("/{id}/run-now", post(api_run_now))
+        .route("/{id}/stop", post(api_stop_one))
         .with_state(state)
 }
 

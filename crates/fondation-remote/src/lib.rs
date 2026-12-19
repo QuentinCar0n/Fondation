@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;
 pub(crate) mod agent_tokens;
+pub mod assembly;
 pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
 pub mod boot_recovery;
@@ -1767,8 +1768,9 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let review_guide = review_guide::review_guide_router(Arc::clone(&rt));
     // `/api/bots` and `POST /mcp/computer/{thread_id}`, behind the same guard (bots_glue.rs).
     let bots_routes = bots_glue::install(&rt, None);
-    // `/api/automations` (automations_glue.rs, docs/automations/SPEC.md).
-    let automations_routes = automations_glue::install(&rt);
+    // Bundled extensions (assembly.rs), mounted with `extension_routes`: automations at
+    // `/api/automations` (docs/automations/SPEC.md).
+    assembly::register_bundled(&rt);
     let workflows_routes =
         workflows_labs::workflows_labs_router(Some(Arc::new(workflows_labs::RuntimeAgentHost {
             rt: Arc::clone(&rt),
@@ -2044,7 +2046,6 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(mobile_pr)
         .merge(review_guide)
         .merge(bots_routes)
-        .merge(automations_routes)
         .merge(workflows_routes)
         .merge(usage_prices)
         .merge(settings_extras)

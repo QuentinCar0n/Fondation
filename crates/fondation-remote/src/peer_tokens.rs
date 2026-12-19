@@ -8,6 +8,8 @@
 //!   daemon redeems it at `{endpoint}/api/pair/exchange`; when that machine asks its user to
 //!   approve, the answer is 202 with `request_id`, and the caller posts again with it.
 //! - Every call to a linked machine goes through [`client`], which sends the stored token.
+//! - A link-back token minted here ([`mint_for_peer`]) carries the scopes of the link's access
+//!   level ([`scopes_for_access`]); `local_guard` checks them like any paired client's.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -84,13 +86,32 @@ pub fn client(rt: &FondationRuntime, env_id: &str, timeout: Duration) -> Option<
         .ok()
 }
 
+/// The client token scopes behind a link's access level: what the linked machine may do here.
+/// Read-only stays read-only, full access (or no level, as before levels existed) gets every
+/// scope, and the agent modes in between may run threads but not change settings, terminals,
+/// files or source control directly.
+pub fn scopes_for_access(access: Option<&str>) -> Vec<fondation_protocol::AuthScope> {
+    match access {
+        None | Some("full-access") => fondation_protocol::AuthScope::ALL.to_vec(),
+        Some("approval-required" | "auto-accept-edits" | "auto") => {
+            crate::settings_extras::scopes_for("read-only,threads")
+        }
+        // "read-only" and any level this build does not know.
+        Some(_) => crate::settings_extras::scopes_for("read-only"),
+    }
+}
+
 /// A client token of this daemon for the linked machine `peer_name`, sent with a link-back.
-pub fn mint_for_peer(rt: &FondationRuntime, peer_name: &str) -> Option<(String, String)> {
+/// Its scopes follow the access level chosen for the link ([`scopes_for_access`]).
+pub fn mint_for_peer(
+    rt: &FondationRuntime,
+    peer_name: &str,
+    access: Option<&str>,
+) -> Option<(String, String)> {
     let clients = crate::local_guard::client_tokens::for_data_dir(rt.store.data_dir());
     let label = format!("Linked machine: {peer_name}");
-    let scopes = fondation_protocol::AuthScope::ALL.to_vec();
     clients
-        .create(&label, scopes)
+        .create(&label, scopes_for_access(access))
         .ok()
         .map(|(token, info)| (token, info.id))
 }
@@ -123,13 +144,14 @@ pub(crate) struct PeerUpsert {
 }
 
 /// What redeeming a pairing secret at the other machine gave.
-enum Exchange {
+pub(crate) enum Exchange {
     Token(String),
     Pending(Value),
     Refused(String),
 }
 
-async fn exchange(endpoint: &str, secret: &str, request_id: Option<&str>) -> Exchange {
+/// Redeems the `#secret=` of a pairing link at `{endpoint}/api/pair/exchange`.
+pub(crate) async fn exchange(endpoint: &str, secret: &str, request_id: Option<&str>) -> Exchange {
     let base = endpoint.trim().trim_end_matches('/');
     let Ok(c) = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
@@ -165,42 +187,73 @@ pub(crate) async fn api_upsert_peer(
     State(rt): State<Arc<FondationRuntime>>,
     Json(body): Json<PeerUpsert>,
 ) -> Response {
-    let peer = body.link;
-    if let Err(e) = rt.store.upsert_peer_link(&peer, now_ms()) {
-        return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+    let (status, out) = upsert(
+        &rt,
+        &body.link,
+        body.token,
+        body.pairing_secret,
+        body.request_id.as_deref(),
+    )
+    .await;
+    if status.is_server_error() {
+        let detail = out["detail"].as_str().unwrap_or_default().to_string();
+        return (status, detail).into_response();
+    }
+    (status, Json(out)).into_response()
+}
+
+/// Saves the link `peer` and its credential: `token` as given, or the token a pairing `secret`
+/// redeems at that machine. Answers 202 with `request_id` and `verification_code` while that
+/// machine waits for its user to approve. Shared by `POST /api/peers` (the Mac's `upsertPeer`)
+/// and the agent tool `t3_environment_link` (`peer_link_agent.rs`).
+pub(crate) async fn upsert(
+    rt: &FondationRuntime,
+    peer: &PeerLink,
+    token: Option<String>,
+    secret: Option<String>,
+    request_id: Option<&str>,
+) -> (StatusCode, Value) {
+    if let Err(e) = rt.store.upsert_peer_link(peer, now_ms()) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({ "detail": e.to_string() }),
+        );
     }
     let data_dir = rt.store.data_dir();
-    let token = body.token.filter(|t| !t.trim().is_empty());
-    let secret = body.pairing_secret.filter(|s| !s.trim().is_empty());
-    let mut out = serde_json::to_value(&peer).unwrap_or_default();
+    let token = token.filter(|t| !t.trim().is_empty());
+    let secret = secret.filter(|s| !s.trim().is_empty());
+    let mut out = serde_json::to_value(peer).unwrap_or_default();
     let credential = match (token, secret) {
         (Some(t), _) => Exchange::Token(t),
-        (None, Some(s)) => exchange(&peer.endpoint, &s, body.request_id.as_deref()).await,
+        (None, Some(s)) => exchange(&peer.endpoint, &s, request_id).await,
         (None, None) => {
             let known = get(data_dir, &peer.environment_id).is_some();
             out["credential"] = json!(if known { "saved" } else { "missing" });
-            return Json(out).into_response();
+            return (StatusCode::OK, out);
         }
     };
     match credential {
         Exchange::Token(t) => {
             if let Err(e) = set(data_dir, &peer.environment_id, t.trim()) {
                 tracing::warn!(error = %e, "peer_token_not_saved");
-                return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "detail": e.to_string() }),
+                );
             }
             out["credential"] = json!("saved");
-            Json(out).into_response()
+            (StatusCode::OK, out)
         }
         Exchange::Pending(v) => {
             out["credential"] = json!("pending");
             out["request_id"] = v["request_id"].clone();
             out["verification_code"] = v["verification_code"].clone();
-            (StatusCode::ACCEPTED, Json(out)).into_response()
+            (StatusCode::ACCEPTED, out)
         }
         Exchange::Refused(why) => {
             out["credential"] = json!("refused");
             out["detail"] = json!(why);
-            Json(out).into_response()
+            (StatusCode::OK, out)
         }
     }
 }
@@ -238,5 +291,36 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn link_back_scopes_follow_the_access_level() {
+        use crate::local_guard::client_routes::refusal;
+        use crate::local_guard::client_tokens::ClientGrant;
+        use axum::http::Method;
+        use fondation_protocol::AuthScope;
+        let grant = |access: Option<&str>| ClientGrant {
+            id: "cli_t".into(),
+            label: "t".into(),
+            scopes: scopes_for_access(access),
+            revoked: Default::default(),
+        };
+        let read_only = grant(Some("read-only"));
+        assert!(!read_only.scopes.contains(&AuthScope::OrchestrationOperate));
+        assert!(refusal(&Method::GET, "/api/peers", &read_only).is_none());
+        assert!(refusal(&Method::POST, "/api/threads/t/retry-turn", &read_only).is_some());
+        assert!(refusal(&Method::POST, "/api/peers", &read_only).is_some());
+        let auto = grant(Some("auto"));
+        assert!(refusal(&Method::POST, "/api/threads/t/retry-turn", &auto).is_none());
+        assert!(refusal(&Method::POST, "/api/settings", &auto).is_some());
+        for full in [grant(Some("full-access")), grant(None)] {
+            assert!(full.is_full());
+            assert!(refusal(&Method::POST, "/api/peers", &full).is_none());
+        }
+        // A level this build does not know gets the least.
+        assert_eq!(
+            scopes_for_access(Some("root")),
+            scopes_for_access(Some("read-only"))
+        );
     }
 }

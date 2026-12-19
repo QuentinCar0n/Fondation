@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use fondation_mcp::McpRuntimeBridge;
 use fondation_protocol::{
-    CommandEnvelope, InteractionMode, McpServerConfig, OrchestrationCommand, PeerLink, RuntimeMode,
+    CommandEnvelope, InteractionMode, McpServerConfig, OrchestrationCommand, RuntimeMode,
     ScheduledTask,
 };
 use serde_json::{Value, json};
@@ -699,38 +699,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let peers = rt.store.list_peer_links().map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(peers).unwrap_or_default())
             }
-            "t3_environment_link" => {
-                let peer = PeerLink {
-                    environment_id: args
-                        .get("environment_id")
-                        .and_then(Value::as_str)
-                        .map(String::from)
-                        .unwrap_or_else(|| format!("env_{}", uuid::Uuid::now_v7().simple())),
-                    name: args
-                        .get("hint")
-                        .or_else(|| args.get("name"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("Remote Mac")
-                        .into(),
-                    endpoint: args
-                        .get("endpoint")
-                        .and_then(Value::as_str)
-                        .unwrap_or("wss://remote.local:7433")
-                        .into(),
-                    host_pubkey_b64: args
-                        .get("pubkey")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .into(),
-                    status: "paired".into(),
-                    linked_at_ms: now_ms(),
-                    access: args.get("access").and_then(Value::as_str).map(String::from),
-                };
-                rt.store
-                    .upsert_peer_link(&peer, now_ms())
-                    .map_err(|e| e.to_string())?;
-                Ok(serde_json::to_value(peer).unwrap_or_default())
-            }
+            "t3_environment_link" => crate::peer_link_agent::call(rt, &args).await,
             "t3_environment_unlink" => {
                 let eid = args
                     .get("environment_id")

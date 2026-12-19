@@ -18,14 +18,13 @@ struct MobileWelcomeScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                MobileScreensBrandMark(stageLabel: nil)
-                    .padding(.bottom, 28)
-                    .accessibilityHidden(true)
+                // One brand line: the title. The wordmark header above it said the name a second time.
                 Text("Welcome to Fondation")
                     .font(.scaled(32, weight: .bold)).tracking(-1.25)
                     .lineSpacing(39 - 38.2)
                     .multilineTextAlignment(.center).foregroundStyle(.white)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("fd.onboarding.welcomeTitle")
                 Text("Sign in once to connect to all your computers.")
                     .font(.scaled(17)).lineSpacing(24 - 20.3)
                     .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
@@ -40,6 +39,7 @@ struct MobileWelcomeScreen: View {
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("fd.onboarding.signIn")
                 .padding(.top, 36)
                 Button { if uiMode == .simple { pairIntro = true } else { addEnvironment = true } } label: {
                     Text(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
@@ -50,6 +50,7 @@ struct MobileWelcomeScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
                 .accessibilityHint("Pair with a QR code or address")
+                .accessibilityIdentifier("fd.onboarding.pair")
                 .padding(.top, 8)
             }
             .padding(.horizontal, 32)
@@ -57,6 +58,7 @@ struct MobileWelcomeScreen: View {
             .frame(maxWidth: .infinity, minHeight: UIScreen.main.bounds.height - 120)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("fd.onboarding.welcome")
         .tint(.white)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -97,6 +99,7 @@ extension MobileWelcomeScreen {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Step \(n), \(title). \(detail)")
+        .accessibilityIdentifier("fd.onboarding.welcomeStep.\(n)")
     }
 }
 

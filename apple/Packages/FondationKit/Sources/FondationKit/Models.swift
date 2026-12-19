@@ -4,10 +4,16 @@ import Foundation
 public struct ExtensionDescriptor: Codable, Sendable, Equatable, Hashable {
     public let id: String
     public let version: String
+    /// Absent from older daemons: read as enabled.
+    public var enabled: Bool? = nil
+    /// Absent from older daemons: read as not built in.
+    public var builtin: Bool? = nil
 
-    public init(id: String, version: String) {
+    public init(id: String, version: String, enabled: Bool? = nil, builtin: Bool? = nil) {
         self.id = id
         self.version = version
+        self.enabled = enabled
+        self.builtin = builtin
     }
 }
 

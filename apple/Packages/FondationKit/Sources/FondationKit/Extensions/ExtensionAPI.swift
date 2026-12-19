@@ -10,15 +10,26 @@ public struct ExtensionPermissions: Codable, Sendable, Equatable, Hashable {
     public var inputInjection: Bool
     /// "lan", "relay"...
     public var network: [String]
+    /// Folders the extension reads or writes.
+    public var filesystem: [String]
+    /// Starts processes.
+    public var processes: Bool
+    /// Gives tools to the agents.
+    public var agentTools: Bool
 
-    public init(screenCapture: Bool = false, inputInjection: Bool = false, network: [String] = []) {
+    public init(screenCapture: Bool = false, inputInjection: Bool = false, network: [String] = [],
+                filesystem: [String] = [], processes: Bool = false, agentTools: Bool = false) {
         self.screenCapture = screenCapture
         self.inputInjection = inputInjection
         self.network = network
+        self.filesystem = filesystem
+        self.processes = processes
+        self.agentTools = agentTools
     }
 
     enum CodingKeys: String, CodingKey {
-        case screenCapture = "screen_capture", inputInjection = "input_injection", network
+        case screenCapture = "screen_capture", inputInjection = "input_injection", network, filesystem, processes
+        case agentTools = "agent_tools"
     }
 
     public init(from decoder: Decoder) throws {
@@ -26,6 +37,9 @@ public struct ExtensionPermissions: Codable, Sendable, Equatable, Hashable {
         screenCapture = (try? c.decodeIfPresent(Bool.self, forKey: .screenCapture)) ?? false
         inputInjection = (try? c.decodeIfPresent(Bool.self, forKey: .inputInjection)) ?? false
         network = (try? c.decodeIfPresent([String].self, forKey: .network)) ?? []
+        filesystem = (try? c.decodeIfPresent([String].self, forKey: .filesystem)) ?? []
+        processes = (try? c.decodeIfPresent(Bool.self, forKey: .processes)) ?? false
+        agentTools = (try? c.decodeIfPresent(Bool.self, forKey: .agentTools)) ?? false
     }
 
     /// Screen or input access: only the Mac may turn such an extension on.
@@ -94,7 +108,7 @@ public struct ExtensionInfo: Codable, Sendable, Identifiable, Equatable, Hashabl
     public var name: String
     public var version: String
     public var summary: String
-    /// "builtin" (tier A) or "process" (tier B).
+    /// "builtin" (tier A), "declarative" (tier B) or "web".
     public var tier: String
     public var builtin: Bool
     public var removable: Bool

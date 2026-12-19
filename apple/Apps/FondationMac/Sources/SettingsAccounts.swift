@@ -184,7 +184,7 @@ private struct AddAccountSheet: View {
                             .overlay(Circle().strokeBorder(.primary.opacity(color == hex ? 0.8 : 0), lineWidth: 2))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(hex)
+                    .accessibilityLabel(ProviderAccountColors.name(hex))
                     .accessibilityAddTraits(color == hex ? .isSelected : [])
                 }
             }

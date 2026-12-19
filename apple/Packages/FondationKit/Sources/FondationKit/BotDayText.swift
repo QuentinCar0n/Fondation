@@ -100,3 +100,41 @@ public enum BotDayText {
         return r == r.rounded() ? "\(Int(r))" : String(format: "%.1f", r)
     }
 }
+
+/// Words of a journal row (Wave 2): an action in plain words, never a raw tool id, and the app by
+/// its name, never its bundle id.
+public enum BotJournalText {
+    /// "read_window" reads "Read window", "app_list" reads "List apps".
+    public static func action(_ tool: String) -> String {
+        let known: [String: String] = [
+            "app_list": "List apps", "open_app": "Open app", "type_text": "Type text", "read_window": "Read window",
+            "screenshot": "Take a screenshot", "click": "Click", "double_click": "Double-click", "right_click": "Right-click",
+            "scroll": "Scroll", "drag": "Drag", "key": "Press keys", "keys": "Press keys", "wait": "Wait",
+        ]
+        if let k = known[tool] { return k }
+        let words = tool.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// The symbol of an action, for the row's tile when it has no screenshot.
+    public static func symbol(_ tool: String) -> String {
+        switch tool {
+        case "click", "double_click", "right_click": "cursorarrow.click"
+        case "type_text", "key", "keys": "keyboard"
+        case "screenshot": "camera.viewfinder"
+        case "read_window": "text.viewfinder"
+        case "open_app", "app_list": "square.grid.2x2"
+        case "scroll": "arrow.up.and.down"
+        case "drag": "hand.draw"
+        default: "bolt"
+        }
+    }
+
+    /// The time of an action: hours and minutes today, the day before.
+    public static func time(_ ms: Int64, now: Date = Date()) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        return Calendar.current.isDate(date, inSameDayAs: now)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+    }
+}

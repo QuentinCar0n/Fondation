@@ -159,7 +159,7 @@ public struct BotDayTimelineCard: View {
 
     private func row(_ e: BotDayDigest.Event, first: Bool, last: Bool) -> some View {
         let style = Self.style(e.kind)
-        return TimelineRow(time: BotProactiveText.clock(e.at), title: e.title,
+        return BotTimelineRow(time: BotProactiveText.clock(e.at), title: e.title,
                            detail: e.past ? e.detail : BotDayDigest.when(e.at, now: now).capitalizedFirst,
                            hue: style.hue, symbol: style.symbol, isFirst: first, isLast: last) {
             if e.kind == .waiting {
@@ -227,17 +227,8 @@ public struct BotSummaryCard: View {
             if size == .compact { compact } else { wide }
         }
         .dataCardSurface(scheme)
-        .overlay {
-            // The bot's own tint, a thin band along the top edge: its colour without tinting the card.
-            // Clipped by the card's own shape so the band follows the rounded corners.
-            Rectangle()
-                .fill(BotTint.of(botId: bot.id).color)
-                .frame(height: 3)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        // No tinted band along the top: on a dark bot tint it read as a broken border. The
+        // mascot already carries the bot's colour.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
     }

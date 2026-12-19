@@ -121,13 +121,15 @@ struct MobileBotPhonePage: View {
     /// Chat · Today · Screen · Journal; Today carries the "Needs you" count.
     private func segmentPicker(_ bot: Bot) -> some View {
         let n = MobileBotsData.waiting(bot, store: store)
-        return Picker("Section", selection: $segment.animation(MobileMotion.fade)) {
-            ForEach(MobileBotTab.segments) { t in
-                Text(t == .today && n > 0 ? "Today · \(n)" : t.segmentTitle).tag(t)
-            }
+        // Solid tabs, the same control as the iPad page and the Mac header (Wave 2), not the
+        // glassy system chips.
+        return BotSegmentedTabs(MobileBotTab.segments.map { t in
+            BotSegment(id: t, title: t.segmentTitle, badge: t == .today ? n : 0)
+        }, selection: segment) { t in
+            withAnimation(MobileMotion.fade) { segment = t }
         }
-        .pickerStyle(.segmented)
-        .controlSize(.small)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Section")
         .haptic(.switchChoice, trigger: segment)
         .accessibilityIdentifier("fd.bot.segments")
     }

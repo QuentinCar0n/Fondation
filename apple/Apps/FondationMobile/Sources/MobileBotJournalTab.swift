@@ -248,10 +248,10 @@ struct MobileBotJournalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            MobileBotJournalThumb(url: thumbURL)
+            MobileBotJournalThumb(url: thumbURL, symbol: BotJournalText.symbol(entry.tool))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(entry.tool).font(.scaled(14, weight: .medium, design: .monospaced)).foregroundStyle(T3M.fg)
+                    Text(BotJournalText.action(entry.tool)).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
                         .lineLimit(1)
                     Spacer(minLength: 6)
                     Text(Self.timeLabel(entry.createdAt))
@@ -280,7 +280,7 @@ struct MobileBotJournalRow: View {
     static func timeLabel(_ ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
         return Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .standard)
+            ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(date: .abbreviated, time: .shortened)
     }
 
@@ -295,7 +295,7 @@ struct MobileBotJournalRow: View {
             }
         }
         var parts: [String] = []
-        if let app = str("app") ?? str("bundleId") { parts.append(app) }
+        if let app = str("app") ?? str("bundleId") { parts.append(BotAppName.displayName(app)) }
         if let title = str("title") { parts.append("\u{201C}\(title)\u{201D}") }
         if let role = str("role") { parts.append(role) }
         if let el = str("elementId"), str("title") == nil { parts.append("element \(el)") }
@@ -316,7 +316,10 @@ struct MobileBotJournalRow: View {
 struct MobileBotJournalThumb: View {
     /// nil: the entry has no thumbnail.
     let url: URL?
+    /// The action's symbol, drawn when there is no capture (Wave 2: never an empty frame).
+    var symbol: String = "bolt"
     @State private var image: UIImage?
+    @Environment(\.colorScheme) private var scheme
     /// Thumbnails already loaded: scrolling back does not fetch them again.
     @MainActor private static let cache = NSCache<NSURL, UIImage>()
 
@@ -328,8 +331,10 @@ struct MobileBotJournalThumb: View {
                 if let image {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: url != nil ? "photo" : "minus")
-                        .font(.scaled(12, weight: .light)).foregroundStyle(T3M.tertiary.opacity(0.6))
+                    Image(systemName: url != nil ? "photo" : symbol)
+                        .font(.scaled(15, weight: .semibold)).foregroundStyle(DataHue.orange.ink(scheme))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(DataHue.orange.wash(scheme))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

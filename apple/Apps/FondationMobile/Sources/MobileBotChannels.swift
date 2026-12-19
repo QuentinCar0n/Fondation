@@ -93,7 +93,7 @@ struct MobileBotChannels: View {
         let t = tg
         let has = view?.telegram != nil
         Section {
-            Toggle("Telegram", isOn: Binding(get: { t.enabled }, set: { on in Task { await setTelegram(on) } }))
+            Toggle("Use Telegram", isOn: Binding(get: { t.enabled }, set: { on in Task { await setTelegram(on) } }))
                 .disabled(busy.contains(Self.telegram))
             errorRow(.telegramSwitch)
             ForEach(BotChannelGuide.telegram(has ? t : nil)) { step in
@@ -264,7 +264,7 @@ struct MobileBotChannels: View {
         let m = im
         let has = view?.imessage != nil
         Section {
-            Toggle("iMessage", isOn: Binding(get: { m.enabled }, set: { on in Task { await setIMessage(on) } }))
+            Toggle("Use iMessage", isOn: Binding(get: { m.enabled }, set: { on in Task { await setIMessage(on) } }))
                 .disabled(busy.contains(Self.imessage))
             errorRow(.imessageSwitch)
             ForEach(BotChannelGuide.imessage(has ? m : nil)) { step in

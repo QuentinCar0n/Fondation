@@ -78,3 +78,13 @@ struct BotDayGoalTests {
         #expect(week?.points.count == 7 && week?.bucket == .day)
     }
 }
+
+struct BotJournalTextTests {
+    @Test func actionsInWords() {
+        #expect(BotJournalText.action("read_window") == "Read window")
+        #expect(BotJournalText.action("app_list") == "List apps")
+        #expect(BotJournalText.action("custom_tool") == "Custom tool")
+        #expect(BotJournalText.symbol("click") == "cursorarrow.click")
+        #expect(BotAppName.displayName("com.apple.Notes") == "Notes")
+    }
+}

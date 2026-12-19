@@ -164,7 +164,7 @@ public struct BotGlanceCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: f.symbol).font(.system(.footnote, weight: .semibold))
                 .foregroundStyle(f.tone == .needsYou ? BotStyle.amber : f.hue.ink(scheme))
-                .frame(width: 18)
+                .frame(minWidth: 18) // grows with the text size: a fixed width let it run into the value
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(f.value)

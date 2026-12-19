@@ -173,3 +173,14 @@ control. Found and fixed:
 Reviewed and kept: the Journal activity bars alternate bar and dash because the demo actions fall
 in every other bucket (honest data). The Mac Channels page keeps the system settings look of the
 Mac sheet, the same as every other Mac settings page.
+
+## Round 3
+
+Shots `round-3/`. Round 2 fixes confirmed: Today reads "A usual day's work, done" with "4 on a
+usual day" next to the chart's "Avg 4 things"; the tabs keep whole words at accessibility sizes;
+Settings > Bots names 1Password 7 and Bitwarden. One gap left:
+
+1. The Bots list still said "1 working": Ops' turn runs while its approval waits, so the daemon
+   status is working. The count line now uses the same status words as the cards.
+
+No other meaningful gap on iPhone (light, dark, large text) or Mac (light, dark).

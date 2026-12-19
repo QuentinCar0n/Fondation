@@ -105,8 +105,16 @@ private struct ExtensionSettingsRow: View {
         .padding(.horizontal, FMetrics.hPadding)
         .padding(.vertical, FMetrics.rowVPadding)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("fd.extensions.row.\(info.id)")
-        .accessibilityValue(row.stateValue)
+        // E2E: on macOS a container has no AXValue, so a hidden text carries the row's id and
+        // state (as fd.thread.status in ShellViews.swift).
+        .overlay(alignment: .topLeading) {
+            Text(row.stateValue)
+                .font(.system(size: 1))
+                .foregroundStyle(.clear)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("fd.extensions.row.\(info.id)")
+        }
     }
 
     static func symbol(_ id: String) -> String {

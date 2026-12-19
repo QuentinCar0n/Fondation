@@ -931,6 +931,10 @@ async function references() {
     ctx.mac.env = {};
     await ctx.mac.launch();
   }
+  // The held approval was for the captures only: deny it, or it stays open for every scenario
+  // after (the bell counted it, and G3 audited a chat list it does not see alone).
+  const held = approvalId && await pendingApproval(ctx.daemon, approvalId);
+  if (held) await ctx.daemon.dispatch({ type: "respond_approval", thread_id: approvalId, request_id: held.kind.request_id, decision: { deny: { feedback: "bench cleanup" } } }).catch(() => {});
   if (ctx.ios && !O.device) { ctx.ios.setAppearance("dark"); ctx.ios.setContentSize("large"); }
   if (ctx.ios && O.pairing && !O.device) {
     // The direct launches above left the app with a saved computer: reinstall it, so the pairing

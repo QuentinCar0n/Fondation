@@ -266,6 +266,24 @@ struct NoticeSourceTests {
         #expect(back.drafts.isEmpty)
     }
 
+    @Test func threadLeavingTheListWhileWaitingResolves() {
+        var w = NoticeThreadWatcher()
+        _ = w.update([st("a", "running"), st("b", "running")])
+        _ = w.update([st("a", "awaiting_input", approvals: 1, req: "approval"), st("b", "idle")])
+        // "a" is archived with its approval open (a deleted bot's home thread): it leaves the list.
+        let gone = w.update([st("b", "idle")])
+        #expect(gone.resolved == [NoticeKeys.attention("a")])
+        // A thread that left idle clears nothing.
+        #expect(w.update([]).resolved.isEmpty)
+    }
+
+    @Test func waitingThreadGoneSinceLastLaunchResolves() {
+        // Kinds kept from the previous run: the thread waited then; it is gone now.
+        var w = NoticeThreadWatcher(last: ["a": "awaiting_input", "b": "idle"])
+        let c = w.update([st("b", "idle")])
+        #expect(c.resolved == [NoticeKeys.attention("a")])
+    }
+
     @Test func questionAndFailureAndLimit() {
         var w = NoticeThreadWatcher()
         _ = w.update([st("a", "running"), st("b", "running"), st("c", "running")])

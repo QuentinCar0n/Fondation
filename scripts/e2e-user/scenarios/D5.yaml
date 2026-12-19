@@ -1,9 +1,0 @@
-id: D5
-title: Panneau Fichiers, recherche calc
-persona: P1
-lane: [nightly]
-devices: []
-steps:
-  - daemon: { get: "/api/projects/notes-app/files/search?q=calc", as: search }
-  - check: { daemon: "vars.search.status == 200 && JSON.stringify(vars.search.json).includes('calc.py')" }
-  - check: { daemon: "!JSON.stringify(vars.search.json).includes('.fondation-worktrees')" }

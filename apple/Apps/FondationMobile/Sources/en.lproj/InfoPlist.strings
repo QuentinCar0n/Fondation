@@ -1,3 +1,0 @@
-/* Name shown to the user (menu bar, About, Quit, Home Screen). Target and module names stay internal. */
-"CFBundleName" = "Fondation";
-"CFBundleDisplayName" = "Fondation";

@@ -1,5 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Report a security vulnerability
-    url: https://github.com/QuentinCar0n/fondation/security/advisories/new
-    about: Report vulnerabilities privately, not in public issues.

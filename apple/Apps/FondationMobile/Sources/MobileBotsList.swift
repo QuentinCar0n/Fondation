@@ -17,6 +17,7 @@ struct MobileBotsList: View {
     /// The Mac did not answer the last load: the list is unknown, not empty.
     @State private var loadFailed = false
     @State private var notices = MobileBotNotices.shared
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ScrollView {
@@ -31,29 +32,26 @@ struct MobileBotsList: View {
                 if store.bots.isEmpty {
                     emptyState
                 } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
+                    // One solid card per bot (data visual language): face, status, activity bars, done today.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: DataMetrics.gridSpacing)],
+                              spacing: DataMetrics.gridSpacing) {
+                        ForEach(store.bots) { bot in
                             Button { MobileScreens.push(.bot(id: bot.id)) } label: {
                                 MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
-                                    .mobileZoomSource(.bot(bot.id), background: T3M.groupedCard) // [motion]
+                                    .mobileZoomSource(.bot(bot.id), cornerRadius: DataMetrics.cardRadius, background: DataSurface.card(scheme)) // [motion]
                             }
-                            .buttonStyle(MobileRowPressStyle())
-                            .overlay(alignment: .top) {
-                                if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 66) }
-                            }
+                            .buttonStyle(DataCardPressStyle())
                         }
                     }
-                    .background(T3M.groupedCard)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, DataMetrics.pageMargin)
             .padding(.top, 8)
             .padding(.bottom, 32)
-            .frame(maxWidth: 720)
+            .frame(maxWidth: DataMetrics.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(DataSurface.page(scheme).ignoresSafeArea())
         .navigationTitle("Bots")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -138,8 +136,8 @@ struct MobileBotsList: View {
                 }
             }
         }
-        .padding(store.botsStopped ? 14 : 16)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+        .padding(DataMetrics.cardPadding)
+        .dataCardSurface(scheme)
     }
 
     /// "2 bots · 1 working" above the stop control.
@@ -206,7 +204,7 @@ struct MobileBotsList: View {
                 MobileBotWideButton(title: "Create a bot", icon: "plus", tint: T3M.primary) { showNewBot = true }
             }
             .padding(20)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            .dataCardSurface(scheme)
         }
     }
 
@@ -227,7 +225,8 @@ struct MobileBotsList: View {
     }
 }
 
-/// One bot in the list: the mascot, name, status word (with the reason of a block), chevron.
+/// One bot in the list as a solid card: the mascot, name, status word (with the reason of a block),
+/// the activity of the last hours, what it did today, chevron.
 struct MobileBotRow: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
@@ -235,28 +234,19 @@ struct MobileBotRow: View {
 
     var body: some View {
         let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
-        HStack(spacing: 14) {
-            BotAvatar(bot: bot, size: 36, needsYou: word.isNeedsYou, ringGap: T3M.groupedCard)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(bot.name).font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
-                HStack(spacing: 6) {
-                    MobileBotStatusText(word: word, size: 13)
-                    if bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty {
-                        // A missing permission reads "Screen Recording is off", not the daemon's words.
-                        let permission = BotPermission(reason: reason)
-                        Text(permission.map { "· \($0.title) is off" } ?? "· \(reason)")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 13)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(bot.name), \(word.label)")
-        .accessibilityAddTraits(.isButton)
+        let proactive = BotProactiveStore.shared
+        let digest = BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status,
+                                  waitingElsewhere: waiting)
+        BotSummaryCard(bot: bot, statusText: word.label, needsYou: word.isNeedsYou, working: word == .working,
+                       digest: digest, size: .wide, detail: blockDetail)
+            .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+            .accessibilityAddTraits(.isButton)
+    }
+
+    /// A missing permission reads "Screen Recording is off", not the daemon's words.
+    private var blockDetail: String? {
+        guard bot.status == .blocked, let reason = bot.statusReason, !reason.isEmpty else { return nil }
+        return BotPermission(reason: reason).map { "\($0.title) is off" } ?? reason
     }
 }
 

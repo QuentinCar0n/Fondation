@@ -1,0 +1,1154 @@
+{
+  "/actions/{action}": [
+    404,
+    404
+  ],
+  "/api/accounts": [
+    200,
+    405
+  ],
+  "/api/accounts/{id}": [
+    405,
+    404
+  ],
+  "/api/accounts/{id}/login": [
+    405,
+    405
+  ],
+  "/api/activity/issues": [
+    200,
+    405
+  ],
+  "/api/activity/projects/{pid}/assignees": [
+    404,
+    405
+  ],
+  "/api/activity/projects/{pid}/labels": [
+    404,
+    405
+  ],
+  "/api/activity/pull-requests": [
+    200,
+    405
+  ],
+  "/api/agents/catalog": [
+    200,
+    405
+  ],
+  "/api/agents/{id}/enable": [
+    405,
+    405
+  ],
+  "/api/agents/{id}/install": [
+    405,
+    405
+  ],
+  "/api/assets": [
+    405,
+    405
+  ],
+  "/api/assets/{hash}": [
+    404,
+    405
+  ],
+  "/api/automations": [
+    200,
+    405
+  ],
+  "/api/bots": [
+    401,
+    405
+  ],
+  "/api/bots/helper": [
+    401,
+    405
+  ],
+  "/api/bots/helper/test": [
+    401,
+    405
+  ],
+  "/api/bots/journal/{entry}/thumb": [
+    401,
+    405
+  ],
+  "/api/bots/local-data/status": [
+    401,
+    405
+  ],
+  "/api/bots/native/vendors": [
+    401,
+    405
+  ],
+  "/api/bots/resume-all": [
+    401,
+    405
+  ],
+  "/api/bots/room": [
+    401,
+    405
+  ],
+  "/api/bots/state": [
+    401,
+    405
+  ],
+  "/api/bots/stop-all": [
+    401,
+    405
+  ],
+  "/api/bots/vms": [
+    401,
+    405
+  ],
+  "/api/bots/vms/host": [
+    401,
+    405
+  ],
+  "/api/bots/vms/{vm_id}/install": [
+    401,
+    405
+  ],
+  "/api/bots/vms/{vm_id}/show": [
+    401,
+    405
+  ],
+  "/api/bots/vms/{vm_id}/start": [
+    401,
+    405
+  ],
+  "/api/bots/vms/{vm_id}/stop": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/bench-turn": [
+    401,
+    404
+  ],
+  "/api/bots/{id}/channels": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/channels/{kind}/test": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/cost": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/inbox": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/journal": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/loops": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/loops/{loop_id}/{action}": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/pause": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/resume": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/schedules": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/screen": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/team": [
+    401,
+    405
+  ],
+  "/api/bots/{id}/today": [
+    401,
+    405
+  ],
+  "/api/cloud/direct": [
+    401,
+    405
+  ],
+  "/api/cloud/enabled": [
+    401,
+    405
+  ],
+  "/api/cloud/forget": [
+    401,
+    405
+  ],
+  "/api/cloud/identity": [
+    401,
+    405
+  ],
+  "/api/cloud/link": [
+    401,
+    405
+  ],
+  "/api/cloud/link-code": [
+    401,
+    405
+  ],
+  "/api/cloud/request": [
+    401,
+    405
+  ],
+  "/api/cloud/status": [
+    401,
+    405
+  ],
+  "/api/cloud/unlink": [
+    401,
+    405
+  ],
+  "/api/command-output/{command_id}": [
+    401,
+    405
+  ],
+  "/api/composer/catalog": [
+    200,
+    405
+  ],
+  "/api/connection/scopes": [
+    200,
+    405
+  ],
+  "/api/desktop/requests/answer": [
+    401,
+    405
+  ],
+  "/api/desktop/settings": [
+    401,
+    405
+  ],
+  "/api/desktop/status": [
+    401,
+    405
+  ],
+  "/api/desktop/stop": [
+    401,
+    405
+  ],
+  "/api/desktop/stream": [
+    401,
+    405
+  ],
+  "/api/device-connectors": [
+    401,
+    405
+  ],
+  "/api/device-connectors/grants": [
+    401,
+    405
+  ],
+  "/api/device-connectors/password-sources": [
+    401,
+    405
+  ],
+  "/api/devices": [
+    200,
+    405
+  ],
+  "/api/devices/discovery": [
+    200,
+    405
+  ],
+  "/api/devices/focus": [
+    200,
+    405
+  ],
+  "/api/devices/hosts": [
+    200,
+    405
+  ],
+  "/api/devices/toolchain": [
+    200,
+    405
+  ],
+  "/api/devices/{device_id}/action": [
+    405,
+    405
+  ],
+  "/api/devices/{device_id}/boot": [
+    405,
+    405
+  ],
+  "/api/devices/{device_id}/detail": [
+    200,
+    405
+  ],
+  "/api/devices/{device_id}/events": [
+    200,
+    405
+  ],
+  "/api/devices/{device_id}/frame": [
+    400,
+    405
+  ],
+  "/api/devices/{device_id}/input": [
+    405,
+    405
+  ],
+  "/api/diagnostics": [
+    200,
+    405
+  ],
+  "/api/diagnostics/processes": [
+    401,
+    405
+  ],
+  "/api/diagnostics/processes/{pid}/signal": [
+    401,
+    405
+  ],
+  "/api/diagnostics/reclaim": [
+    405,
+    405
+  ],
+  "/api/diagnostics/resources": [
+    200,
+    405
+  ],
+  "/api/diagnostics/telemetry": [
+    200,
+    405
+  ],
+  "/api/diagnostics/telemetry/restart": [
+    405,
+    405
+  ],
+  "/api/diagnostics/traces": [
+    200,
+    405
+  ],
+  "/api/dispatch": [
+    405,
+    405
+  ],
+  "/api/extensions": [
+    200,
+    405
+  ],
+  "/api/extensions/approvals": [
+    200,
+    405
+  ],
+  "/api/extensions/{id}": [
+    405,
+    405
+  ],
+  "/api/github-app": [
+    401,
+    405
+  ],
+  "/api/github-app/config": [
+    401,
+    405
+  ],
+  "/api/github-app/guide": [
+    401,
+    405
+  ],
+  "/api/github-app/reach": [
+    401,
+    405
+  ],
+  "/api/github-app/sign-in": [
+    401,
+    405
+  ],
+  "/api/github-app/sign-in/cancel": [
+    401,
+    405
+  ],
+  "/api/github-app/sign-in/wait": [
+    401,
+    405
+  ],
+  "/api/github-app/sign-out": [
+    401,
+    405
+  ],
+  "/api/handoff/projects": [
+    200,
+    405
+  ],
+  "/api/handoff/receive": [
+    405,
+    405
+  ],
+  "/api/health": [
+    200,
+    405
+  ],
+  "/api/health-data": [
+    401,
+    405
+  ],
+  "/api/health-data/context": [
+    401,
+    405
+  ],
+  "/api/health-data/data": [
+    401,
+    405
+  ],
+  "/api/health-data/settings": [
+    401,
+    405
+  ],
+  "/api/health-data/summary": [
+    401,
+    405
+  ],
+  "/api/health-data/sync": [
+    401,
+    405
+  ],
+  "/api/hooks/{token}": [
+    405,
+    405
+  ],
+  "/api/host-pressure": [
+    200,
+    405
+  ],
+  "/api/host/app": [
+    200,
+    405
+  ],
+  "/api/host/app/open": [
+    405,
+    405
+  ],
+  "/api/host/relaunch": [
+    405,
+    405
+  ],
+  "/api/import/t3-settings": [
+    405,
+    405
+  ],
+  "/api/labs/workflows/definitions": [
+    401,
+    405
+  ],
+  "/api/labs/workflows/runs": [
+    401,
+    405
+  ],
+  "/api/labs/workflows/runs/{id}/{action}": [
+    401,
+    405
+  ],
+  "/api/managed-policy": [
+    404,
+    405
+  ],
+  "/api/mcp-oauth/check": [
+    401,
+    405
+  ],
+  "/api/mcp-oauth/servers": [
+    401,
+    405
+  ],
+  "/api/mcp-oauth/sign-in/complete": [
+    401,
+    405
+  ],
+  "/api/mcp-oauth/sign-in/start": [
+    401,
+    405
+  ],
+  "/api/mcp-oauth/sign-out": [
+    401,
+    405
+  ],
+  "/api/mcp-servers/{name}": [
+    401,
+    405
+  ],
+  "/api/media": [
+    400,
+    405
+  ],
+  "/api/media/meta": [
+    400,
+    405
+  ],
+  "/api/media/open": [
+    405,
+    405
+  ],
+  "/api/memory": [
+    401,
+    405
+  ],
+  "/api/memory/backup-now": [
+    401,
+    405
+  ],
+  "/api/memory/config": [
+    401,
+    405
+  ],
+  "/api/memory/connect": [
+    401,
+    405
+  ],
+  "/api/memory/create-repo": [
+    401,
+    405
+  ],
+  "/api/memory/disconnect": [
+    401,
+    405
+  ],
+  "/api/memory/import-existing": [
+    401,
+    405
+  ],
+  "/api/memory/repos": [
+    401,
+    405
+  ],
+  "/api/memory/search": [
+    401,
+    405
+  ],
+  "/api/mobile/authors": [
+    200,
+    405
+  ],
+  "/api/mobile/projects/{pid}/prs/{number}": [
+    400,
+    405
+  ],
+  "/api/mobile/pull-requests": [
+    200,
+    405
+  ],
+  "/api/no-such-route": [
+    404,
+    404
+  ],
+  "/api/notifications/presence": [
+    200,
+    405
+  ],
+  "/api/notifications/presence/{device_id}": [
+    405,
+    405
+  ],
+  "/api/notifications/read": [
+    405,
+    405
+  ],
+  "/api/observability": [
+    401,
+    405
+  ],
+  "/api/observability/check": [
+    401,
+    405
+  ],
+  "/api/observability/settings": [
+    401,
+    405
+  ],
+  "/api/pair": [
+    401,
+    405
+  ],
+  "/api/pair/clients": [
+    401,
+    405
+  ],
+  "/api/pair/clients/{id}": [
+    401,
+    405
+  ],
+  "/api/pair/redeem": [
+    401,
+    405
+  ],
+  "/api/pair/requests": [
+    401,
+    405
+  ],
+  "/api/pair/requests/{id}": [
+    401,
+    405
+  ],
+  "/api/pair/requests/{id}/approve": [
+    401,
+    405
+  ],
+  "/api/pair/requests/{id}/deny": [
+    401,
+    405
+  ],
+  "/api/pair/scoped": [
+    401,
+    405
+  ],
+  "/api/peer-tokens/delegated/{id}": [
+    405,
+    405
+  ],
+  "/api/peers/{env_id}": [
+    405,
+    405
+  ],
+  "/api/peers/{env_id}/link-back": [
+    405,
+    405
+  ],
+  "/api/peers/{env_id}/links": [
+    404,
+    405
+  ],
+  "/api/peers/{env_id}/unlink": [
+    405,
+    405
+  ],
+  "/api/policy": [
+    401,
+    405
+  ],
+  "/api/presence/challenge": [
+    401,
+    405
+  ],
+  "/api/presence/register": [
+    401,
+    405
+  ],
+  "/api/presence/verify": [
+    401,
+    405
+  ],
+  "/api/presence/{device_id}": [
+    401,
+    405
+  ],
+  "/api/preview": [
+    200,
+    405
+  ],
+  "/api/preview-host": [
+    200,
+    405
+  ],
+  "/api/preview-stream/download": [
+    404,
+    405
+  ],
+  "/api/preview-stream/upload": [
+    405,
+    405
+  ],
+  "/api/preview-stream/ws": [
+    400,
+    405
+  ],
+  "/api/preview/{tab_id}": [
+    405,
+    405
+  ],
+  "/api/preview/{tab_id}/control": [
+    200,
+    405
+  ],
+  "/api/project-repositories": [
+    200,
+    405
+  ],
+  "/api/projects/{project_id}/clone": [
+    200,
+    405
+  ],
+  "/api/projects/{project_id}/files": [
+    401,
+    405
+  ],
+  "/api/projects/{project_id}/git/init": [
+    405,
+    405
+  ],
+  "/api/projects/{project_id}/git/publish": [
+    405,
+    405
+  ],
+  "/api/projects/{project_id}/git/pull": [
+    405,
+    405
+  ],
+  "/api/projects/{project_id}/git/push": [
+    405,
+    405
+  ],
+  "/api/projects/{project_id}/git/refs": [
+    404,
+    405
+  ],
+  "/api/projects/{project_id}/git/status": [
+    404,
+    405
+  ],
+  "/api/projects/{project_id}/icon": [
+    404,
+    405
+  ],
+  "/api/projects/{project_id}/layout-commands": [
+    404,
+    405
+  ],
+  "/api/projects/{project_id}/paths": [
+    401,
+    405
+  ],
+  "/api/projects/{project_id}/prs/{number}": [
+    400,
+    405
+  ],
+  "/api/projects/{project_id}/search": [
+    401,
+    405
+  ],
+  "/api/providers/acp-registry": [
+    200,
+    405
+  ],
+  "/api/providers/configs": [
+    200,
+    405
+  ],
+  "/api/providers/refresh": [
+    405,
+    405
+  ],
+  "/api/providers/{instance_id}": [
+    405,
+    405
+  ],
+  "/api/providers/{instance_id}/sign-out": [
+    405,
+    405
+  ],
+  "/api/remote-agents/start": [
+    405,
+    405
+  ],
+  "/api/schedules/{id}": [
+    405,
+    405
+  ],
+  "/api/schedules/{id}/deliveries": [
+    200,
+    405
+  ],
+  "/api/schedules/{id}/deliveries/{delivery_id}": [
+    404,
+    405
+  ],
+  "/api/schedules/{id}/rotate-webhook": [
+    405,
+    405
+  ],
+  "/api/schedules/{id}/run": [
+    405,
+    405
+  ],
+  "/api/search": [
+    400,
+    405
+  ],
+  "/api/secret-providers": [
+    401,
+    405
+  ],
+  "/api/secret-providers/check": [
+    401,
+    405
+  ],
+  "/api/server/update": [
+    200,
+    405
+  ],
+  "/api/server/update/check": [
+    405,
+    405
+  ],
+  "/api/settings": [
+    200,
+    405
+  ],
+  "/api/shell": [
+    200,
+    405
+  ],
+  "/api/shell/agent-alive": [
+    400,
+    405
+  ],
+  "/api/shell/force-stop": [
+    405,
+    405
+  ],
+  "/api/shell/no-project": [
+    405,
+    405
+  ],
+  "/api/shell/threads/{thread_id}/move": [
+    405,
+    405
+  ],
+  "/api/shell/usage-limit/auto-resume": [
+    405,
+    405
+  ],
+  "/api/source-control/app-sign-in": [
+    200,
+    405
+  ],
+  "/api/source-control/discovery": [
+    200,
+    405
+  ],
+  "/api/sources/browse": [
+    401,
+    405
+  ],
+  "/api/sources/clone": [
+    401,
+    405
+  ],
+  "/api/sources/clone-background": [
+    401,
+    405
+  ],
+  "/api/sources/discover": [
+    401,
+    405
+  ],
+  "/api/sources/github-repo": [
+    401,
+    405
+  ],
+  "/api/sources/github-repos": [
+    401,
+    405
+  ],
+  "/api/sources/import": [
+    401,
+    405
+  ],
+  "/api/sources/local": [
+    401,
+    405
+  ],
+  "/api/sources/new-project": [
+    401,
+    405
+  ],
+  "/api/speech/models": [
+    200,
+    405
+  ],
+  "/api/speech/models/link": [
+    405,
+    405
+  ],
+  "/api/speech/models/{id}": [
+    405,
+    405
+  ],
+  "/api/speech/models/{id}/cancel": [
+    405,
+    405
+  ],
+  "/api/speech/models/{id}/install": [
+    405,
+    405
+  ],
+  "/api/speech/models/{id}/select": [
+    405,
+    405
+  ],
+  "/api/terminals/status": [
+    401,
+    405
+  ],
+  "/api/terminals/{terminal_id}": [
+    401,
+    405
+  ],
+  "/api/thread-links": [
+    200,
+    405
+  ],
+  "/api/threads/archive": [
+    405,
+    405
+  ],
+  "/api/threads/archive-settled": [
+    405,
+    405
+  ],
+  "/api/threads/archived": [
+    200,
+    405
+  ],
+  "/api/threads/goals/active": [
+    200,
+    405
+  ],
+  "/api/threads/regenerate-titles": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/conflicts": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/conflicts/abort": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/conflicts/file": [
+    400,
+    405
+  ],
+  "/api/threads/{thread_id}/conflicts/start": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/diff": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/family": [
+    200,
+    405
+  ],
+  "/api/threads/{thread_id}/goal": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/handoff/adopt": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/handoff/cancel": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/handoff/options": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/links/watch": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/links/watched": [
+    200,
+    405
+  ],
+  "/api/threads/{thread_id}/queue": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/queue/resume": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/retry-turn": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/task-folder": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/workspace": [
+    404,
+    405
+  ],
+  "/api/threads/{thread_id}/workspace-folder": [
+    405,
+    405
+  ],
+  "/api/threads/{thread_id}/worktree-setup": [
+    404,
+    405
+  ],
+  "/api/triage/prepare": [
+    405,
+    405
+  ],
+  "/api/usage": [
+    200,
+    405
+  ],
+  "/api/usage-limit-sources": [
+    200,
+    405
+  ],
+  "/api/usage-limit-sources/read": [
+    200,
+    405
+  ],
+  "/api/usage/limits/reset-credit": [
+    405,
+    405
+  ],
+  "/api/usage/prices": [
+    200,
+    405
+  ],
+  "/api/voice/openrouter/callback": [
+    200,
+    405
+  ],
+  "/api/voice/openrouter/start": [
+    405,
+    405
+  ],
+  "/api/voice/openrouter/status": [
+    200,
+    405
+  ],
+  "/api/voice/prepare": [
+    405,
+    405
+  ],
+  "/api/voice/status": [
+    200,
+    405
+  ],
+  "/api/voice/unload": [
+    405,
+    405
+  ],
+  "/api/voice/unload-timeout": [
+    405,
+    405
+  ],
+  "/api/widgets": [
+    200,
+    405
+  ],
+  "/api/widgets/spec": [
+    200,
+    405
+  ],
+  "/api/widgets/templates": [
+    200,
+    405
+  ],
+  "/api/widgets/templates/{template}": [
+    405,
+    405
+  ],
+  "/api/widgets/{id}/actions/{action}": [
+    405,
+    405
+  ],
+  "/api/widgets/{id}/refresh": [
+    405,
+    405
+  ],
+  "/boom": [
+    404,
+    404
+  ],
+  "/ext/dev.fondation.automations": [
+    200,
+    405
+  ],
+  "/ext/dev.fondation.jumpspace/requests/answer": [
+    405,
+    405
+  ],
+  "/ext/dev.fondation.jumpspace/settings": [
+    405,
+    405
+  ],
+  "/ext/dev.fondation.jumpspace/status": [
+    200,
+    405
+  ],
+  "/ext/dev.fondation.jumpspace/stop": [
+    405,
+    405
+  ],
+  "/ext/dev.fondation.jumpspace/stream": [
+    400,
+    405
+  ],
+  "/hub/v0/management/auth-files": [
+    404,
+    404
+  ],
+  "/legal": [
+    200,
+    405
+  ],
+  "/mcp": [
+    405,
+    405
+  ],
+  "/mcp/device": [
+    405,
+    405
+  ],
+  "/ok": [
+    404,
+    404
+  ],
+  "/ping": [
+    404,
+    404
+  ],
+  "/quota": [
+    404,
+    404
+  ],
+  "/state": [
+    404,
+    404
+  ],
+  "/status": [
+    404,
+    404
+  ],
+  "/ui/{contribution}": [
+    404,
+    404
+  ],
+  "/v1/models": [
+    404,
+    404
+  ],
+  "/ws": [
+    400,
+    405
+  ],
+  "/ws-json": [
+    400,
+    405
+  ]
+}

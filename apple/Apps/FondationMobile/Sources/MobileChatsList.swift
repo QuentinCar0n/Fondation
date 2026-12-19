@@ -399,7 +399,11 @@ struct MobileChatsListScreen: View {
         pendingRows
         // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
         if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
-        if query.isEmpty && projectScope == "all" { MobileBotsEntry(store: store, sidebar: sidebar) }
+        // iPhone without bots: no empty "Bots / New bot" row; both live in the More menu (UI reference
+        // audit 2026-12-19, item 7). The strip comes back with the first bot.
+        if query.isEmpty && projectScope == "all" && (sidebar || !store.bots.isEmpty || store.botsStopped) {
+            MobileBotsEntry(store: store, sidebar: sidebar)
+        }
         if boringSidebar {
             organizedEntries(MobileChatsSections(model, shell: store.shell, settled: store.settledThreads,
                                                  scope: projectScope, query: query, groups: projectGrouping.groups(store.shell)))
@@ -815,6 +819,8 @@ struct MobileChatsListScreen: View {
             .task(id: settledExpanded) {
                 if settledExpanded && store.settledThreads.isEmpty { await store.refreshSettledThreads() }
                 await store.refreshArchivedThreads()
+                // The bots strip loads them itself, but it only shows once a bot exists (iPhone).
+                if !sidebar && store.bots.isEmpty { await store.refreshBots() }
             }
             .task(id: store.shell?.activeThreads.filter { $0.runState.isWorking }.map(\.id)) {
                 await MobileThreadGoalIndex.shared.refresh(store.baseURL)
@@ -1061,12 +1067,15 @@ struct MobileChatsListScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(selecting ? "Cancel selection" : "Select threads")
                 }
-                // T3 ArchivedThreadsScreen, ouvert depuis la liste des fils.
-                Button { showArchived = true } label: {
-                    chip(store.archivedThreadIds.isEmpty ? "Archived" : "Archived \(store.archivedThreadIds.count)", icon: "archivebox")
+                // T3 ArchivedThreadsScreen. iPhone: in the More menu of the header, not a chip here
+                // (UI reference audit 2026-12-19, item 7). The iPad sidebar has no More menu: it keeps the chip.
+                if sidebar {
+                    Button { showArchived = true } label: {
+                        chip(store.archivedThreadIds.isEmpty ? "Archived" : "Archived \(store.archivedThreadIds.count)", icon: "archivebox")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Archived chats")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Archived chats")
             }
             .padding(.horizontal, 20)
         }

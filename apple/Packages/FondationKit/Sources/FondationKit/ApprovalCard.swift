@@ -36,19 +36,32 @@ public extension ApprovalDecisionValue {
         }
     }
 
-    /// Notes the daemon writes when it closes a request nobody answered: the provider stopped
-    /// waiting (`CARD_EXPIRED_NOTE`, "Expired: ..."), a bot card timed out (`timeout`), or the run
-    /// ended first (`stopped`: a stop, a crash, a restart). On the wire these are declines.
-    static let unansweredNotes: Set<String> = ["timeout", "stopped"]
+    /// Notes the daemon writes when it closes a request nobody answered in time: the provider
+    /// stopped waiting (`CARD_EXPIRED_NOTE`, "Expired: ...") or a bot card timed out (`timeout`).
+    /// On the wire these are declines.
+    static let expiredNotes: Set<String> = ["timeout"]
+    /// Note of a request closed because the run stopped first (a Stop, a crash, a restart).
+    static let stoppedNote = "stopped"
 
-    /// True when the request closed without an answer: the line says "Expired", not "Declined".
-    var expired: Bool {
-        guard case .deny(let feedback) = self, let note = feedback?.trimmingCharacters(in: .whitespaces) else { return false }
-        return Self.unansweredNotes.contains(note) || note.hasPrefix("Expired")
+    private var note: String? {
+        guard case .deny(let feedback) = self else { return nil }
+        return feedback?.trimmingCharacters(in: .whitespaces)
     }
 
-    /// The outcome the answered line shows: the scope sent, or nil ("Expired") when nobody answered.
-    var shownScope: ApprovalScope? { expired ? nil : scope }
+    /// True when the request timed out: the line says "Expired", not "Declined".
+    var expired: Bool {
+        guard let note else { return false }
+        return Self.expiredNotes.contains(note) || note.hasPrefix("Expired")
+    }
+
+    /// True when the run stopped before an answer: the line says "Stopped".
+    var stopped: Bool { note == Self.stoppedNote }
+
+    /// The scope the answered line shows: nil when nobody answered (expired or stopped).
+    var shownScope: ApprovalScope? { expired || stopped ? nil : scope }
+
+    /// The word of the answered line: "Allowed", "Declined", "Expired" or "Stopped".
+    var outcomeWord: String { stopped ? ApprovalWords.stopped : ApprovalWords.outcome(shownScope) }
 }
 
 
@@ -172,7 +185,11 @@ public struct ApprovalTraceLine: View {
         self.fontSize = fontSize
     }
 
-    /// One quiet glyph per outcome, same grey for all: allowed, declined, expired.
+    /// One quiet glyph per outcome, same grey for all: allowed, declined, expired, stopped.
+    static func symbol(for decision: ApprovalDecisionValue?) -> String {
+        decision?.stopped == true ? "stop" : symbol(decision?.shownScope)
+    }
+
     static func symbol(_ scope: ApprovalScope?) -> String {
         switch scope {
         case .once, .session: "checkmark"
@@ -184,7 +201,7 @@ public struct ApprovalTraceLine: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: ApprovalTraceLine.symbol(decision?.shownScope))
+                Image(systemName: ApprovalTraceLine.symbol(for: decision))
                     .font(.system(size: fontSize - 2, weight: .semibold))
                     .foregroundStyle(T3.fgMuted(scheme))
                     .frame(width: fontSize + 2)
@@ -192,7 +209,7 @@ public struct ApprovalTraceLine: View {
                 // Theme muted grey, not .secondary: in light mode .secondary is 3.4:1 on white and
                 // .secondary at 75 % is under 3:1 (E2E G2 light audit, 12 pt text). fgMuted is
                 // 4.5:1 or more on every theme background.
-                Text(ApprovalWords.outcome(decision?.shownScope)).foregroundStyle(T3.fgMuted(scheme))
+                Text(decision?.outcomeWord ?? ApprovalWords.expired).foregroundStyle(T3.fgMuted(scheme))
                 if !action.isEmpty {
                     Text("· \(action)")
                         .foregroundStyle(T3.fgMuted(scheme))

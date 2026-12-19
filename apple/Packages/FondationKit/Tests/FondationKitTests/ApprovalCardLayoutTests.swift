@@ -52,21 +52,29 @@ import Testing
         let expired: [ApprovalDecisionValue] = [
             .deny(feedback: "Expired: the agent no longer waits for this answer."),
             .deny(feedback: "timeout"),
-            .deny(feedback: "stopped"),
         ]
         for d in expired {
-            #expect(d.expired)
+            #expect(d.expired && !d.stopped)
             #expect(d.shownScope == nil)
-            #expect(ApprovalWords.outcome(d.shownScope) == "Expired")
-            #expect(ApprovalTraceLine.symbol(d.shownScope) == "clock")
+            #expect(d.outcomeWord == "Expired")
+            #expect(ApprovalTraceLine.symbol(for: d) == "clock")
             // The E2E value stays the daemon's decision string.
             #expect(d.scope.decision == "decline")
         }
+        // The run stopped before an answer (a Stop, a crash, a restart): Stopped, square glyph.
+        let stopped = ApprovalDecisionValue.deny(feedback: "stopped")
+        #expect(stopped.stopped && !stopped.expired)
+        #expect(stopped.shownScope == nil)
+        #expect(stopped.outcomeWord == "Stopped")
+        #expect(ApprovalTraceLine.symbol(for: stopped) == "stop")
+        #expect(stopped.scope.decision == "decline")
         // A real decline, with or without a note, stays Declined.
         for d in [ApprovalDecisionValue.deny(feedback: nil), .deny(feedback: "use staging")] {
-            #expect(!d.expired)
-            #expect(ApprovalWords.outcome(d.shownScope) == "Declined")
+            #expect(!d.expired && !d.stopped)
+            #expect(d.outcomeWord == "Declined")
+            #expect(ApprovalTraceLine.symbol(for: d) == "xmark")
         }
+        #expect(ApprovalTraceLine.symbol(for: nil) == "clock")
         #expect(ApprovalDecisionValue.approveOnce.shownScope == .once)
         #expect(ApprovalDecisionValue.approveSession.shownScope == .session)
     }

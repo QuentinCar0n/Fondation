@@ -23,8 +23,9 @@ public enum BotApprovalText {
         previewPath?.hasPrefix("/api/bots/") == true
     }
 
-    /// Resolved card trace: "Allowed", "Allowed for this session", "Declined" or "Expired" ([CORE-1] words).
+    /// Resolved card trace: "Allowed", "Allowed for this session", "Declined", "Expired" or
+    /// "Stopped" ([CORE-1] words).
     public static func decisionLabel(_ decision: ApprovalDecisionValue?) -> String {
-        ApprovalWords.outcome(decision?.shownScope)
+        decision?.outcomeWord ?? ApprovalWords.expired
     }
 }

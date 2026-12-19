@@ -28,5 +28,7 @@ import Testing
         #expect(BotApprovalText.decisionLabel(.deny(feedback: nil)) == "Declined")
         // A bot card nobody answered in time closes as a decline with "timeout": it reads Expired.
         #expect(BotApprovalText.decisionLabel(.deny(feedback: "timeout")) == "Expired")
+        // A card closed because the run stopped first reads Stopped.
+        #expect(BotApprovalText.decisionLabel(.deny(feedback: "stopped")) == "Stopped")
     }
 }

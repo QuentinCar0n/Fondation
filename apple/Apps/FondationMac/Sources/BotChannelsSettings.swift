@@ -74,7 +74,7 @@ struct BotChannelsSettings: View {
         SSection("Telegram", subtitle: quiet ? "" : "Talk to this bot from Telegram. Only the people you allow reach it.") {
             HStack(spacing: 10) {
                 BotChannelStatusBadge(t?.status, enabled: t?.enabled ?? false)
-                SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: { setTelegram($0) }), label: "Telegram")
+                SSwitch(isOn: Binding(get: { t?.enabled ?? false }, set: { setTelegram($0) }), label: "Use Telegram")
                     .disabled(busy)
             }
         } content: {
@@ -246,7 +246,7 @@ struct BotChannelsSettings: View {
         SSection("iMessage", subtitle: quiet ? "" : "Uses the Apple ID signed in to Messages on this Mac. Use a separate Apple ID for bots.") {
             HStack(spacing: 10) {
                 BotChannelStatusBadge(m?.status, enabled: m?.enabled ?? false)
-                SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: { setIMessage($0) }), label: "iMessage")
+                SSwitch(isOn: Binding(get: { m?.enabled ?? false }, set: { setIMessage($0) }), label: "Use iMessage")
                     .disabled(busy)
             }
         } content: {

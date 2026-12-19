@@ -96,3 +96,80 @@ edge of the horizontal strip). Mac Today, Journal and Settings unchanged and cle
 No meaningful gap left: the review stops here.
 
 Final shots: `design/e2e/2026-12-19-bots-redesign/round-4/shots/`.
+
+# Wave 2
+
+The owner reviewed Today and listed what still felt dead or wrong, then asked for the screens the
+first wave left in the old look. Scenario: `scripts/e2e-user/scenarios/J2.yaml`, seeded by
+`scripts/e2e-user/fixtures/bots-demo.sh` (six past days of finished work, nine journal actions).
+Shots: `design/e2e/2026-12-19-bots-redesign-2/round-N/shots/`.
+
+## Decisions
+
+- **Today hero.** One number (things done today) in a ring. The ring fills against the goal, the
+  larger of a usual day and what is done plus what is planned, so a full ring always means the
+  goal was reached. A faint tick marks the usual day. A sentence says how the day goes ("Busier
+  than usual", "On pace", "All done"). Secondary facts appear only when they say something; all
+  zeros collapse to "Nothing waiting".
+- **Usual day.** The daemon's Today feed now carries seven days of finished turns (`history`). A
+  usual day is the mean once three days had work; before that the card does not pretend.
+- **Work done.** A 7 day chart with an axis and an average line once three days had work, else a
+  24 hour chart once three hours had work, else a sentence and a small sparkline.
+- **Timeline titles.** The slash command is stripped; the source says Scheduled, You, the channel,
+  On its own, or nothing.
+- **Times** follow the user's 12 or 24 hour setting everywhere (`Date.FormatStyle` with the locale).
+- **Tabs.** One solid segmented control (`BotSegmentedTabs`) on iPhone, iPad and Mac, also used for
+  the engine choice.
+- **Settings.** Grouped solid cards, a coloured rounded-square glyph per row (Apple Health
+  settings), a footer under each section. The Mac sheet shows the name as text until clicked.
+- **Journal.** Actions in words ("Read window", "List apps"), app names instead of bundle ids,
+  minutes not seconds, an orange symbol tile when an action has no capture.
+- **Bot cards** lose the tinted top band: on dark tints it read as a broken border.
+
+## Round 1
+
+Shots `round-1/`. Found and fixed:
+
+1. iPhone bot page still showed the native picker (the phone route builds its own header). Fixed.
+2. 12 hour times ("12:31 AM") wrapped in the Today timeline. Fixed with `BotTimelineRow`.
+3. Journal rows showed `read_window`, `com.apple.Notes`, seconds and empty grey thumbnails. Fixed.
+4. Dark tab thumb looked darker than its track. Fixed with a lighter solid thumb.
+5. Mac shots of settings pages all showed the first page: the launch opens the bot twice and the
+   page applied only to the first sheet. Fixed.
+6. Mac settings sheet opened with the name selected. Fixed.
+7. Mac shots ran with every bot stopped (the issue step came first). The scenario now resumes.
+8. Settings > Bots on Mac needs advanced mode; the scenario turns it on for that shot only.
+9. Channels: section "Telegram" over a row "Telegram". The switch now reads "Use Telegram".
+10. Engine choice used the native segmented picker. Now the shared control.
+11. Accessibility size: the Today fact icon ran into its value; the Work done caption truncated
+    the title. Fixed.
+
+Reviewed and kept: hero "Busier than usual" with the ring full and the usual tick, "3 on a usual
+day", "Nothing waiting", the 7 day chart with Avg, clean titles with "You", the Journal summary
+(Actions 9, Asked you 5, Went wrong 2, Typical 650ms), settings glyphs and footers, New bot cards,
+issue card.
+
+Left for DataVisuals (not changed here, Bots copies instead): `TimelineRow` needs a wider time
+column for 12 hour clocks; `DataCard` header truncates its title at accessibility sizes when it
+has a timestamp; the "Avg" label of `TrendChart` can sit on a bar.
+
+## Round 2
+
+Shots `round-2/`. Round 1 fixes confirmed: Mac settings pages open on their page, the name is
+text, the Mac shots run with bots resumed, Settings > Bots shows in advanced mode, the Journal
+reads in words with symbol tiles, the bot cards have no band, the engine choice uses the shared
+control. Found and fixed:
+
+1. Today said "3 on a usual day" while the week chart said "Avg 4 things": the usual day took the
+   seven days before today, the chart six days and today. The usual day now takes the same six
+   days the chart shows, rounded to a whole thing like the chart's label.
+2. At accessibility sizes the four tabs truncated to "Ch...", "To...". Labels stop growing at
+   xxLarge, as the system segmented control does, and a long press shows them large.
+3. Settings > Bots on Mac listed `com.agilebits.onepassword7` and `com.bitwarden.desktop`: apps
+   that are not installed now get a readable name too.
+4. The Bots list said "1 working" while the only busy bot was waiting on an approval (its card
+   says "Needs you"). The count line now says "1 needs you".
+
+Reviewed and kept: the Journal activity bars alternate bar and dash because the demo actions fall
+in every other bucket (honest data). The Mac Channels page keeps the system settings look of the
+Mac sheet, the same as every other Mac settings page.

@@ -52,6 +52,9 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
         .background(Capsule(style: .continuous).fill(DataSurface.inset(scheme)))
         .overlay(Capsule(style: .continuous).strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
         .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: selection)
+        // Four labels share one row: past xxLarge they truncated to "Ch...". Like the system
+        // segmented control, the labels stop growing there and a long press shows them large.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func segment(_ s: BotSegment<ID>) -> some View {
@@ -62,6 +65,7 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
                     .font(font)
                     .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if s.badge > 0 {
                     Text("\(s.badge)")
                         .font(.system(.caption2, design: .rounded, weight: .bold).monospacedDigit())
@@ -86,6 +90,9 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        #if os(iOS)
+        .accessibilityShowsLargeContentViewer { Text(s.title) }
+        #endif
         .accessibilityLabel(s.badge > 0 ? "\(s.title), \(s.badge) need you" : s.title)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }

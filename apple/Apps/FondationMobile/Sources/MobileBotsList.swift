@@ -140,12 +140,16 @@ struct MobileBotsList: View {
         .dataCardSurface(scheme)
     }
 
-    /// "2 bots · 1 working" above the stop control.
+    /// "2 bots · 1 working · 1 needs you" above the stop control. A bot held on an approval is
+    /// counted as needing you, as its card says, not as working.
     private var countLine: String {
         let n = store.bots.count
-        let working = store.bots.filter { $0.status == .working || $0.status == .waitingApproval }.count
-        let count = n == 1 ? "1 bot" : "\(n) bots"
-        return working > 0 ? "\(count) · \(working) working" : count
+        let working = store.bots.filter { $0.status == .working }.count
+        let waiting = store.bots.filter { $0.status == .waitingApproval }.count
+        var parts = [n == 1 ? "1 bot" : "\(n) bots"]
+        if working > 0 { parts.append("\(working) working") }
+        if waiting > 0 { parts.append("\(waiting) \(waiting == 1 ? "needs" : "need") you") }
+        return parts.joined(separator: " · ")
     }
 
     private func stopAll() {

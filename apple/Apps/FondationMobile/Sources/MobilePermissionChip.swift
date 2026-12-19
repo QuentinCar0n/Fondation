@@ -1,20 +1,18 @@
 import FondationKit
 import SwiftUI
 
-/// Shield chip of the composer accessory row, left of the model (design review THR-3): the runtime
-/// mode stays visible in every thread, Simple mode included. In Advanced mode the menu picks one of
-/// the four modes; in Simple mode it explains the current one (the picker is advanced, PLAN 2.3).
+/// Permission mode inside the composer's + menu (UI reference audit 2026-12-19, item 1): the resting
+/// composer row shows only +, model, mic and send. In Advanced mode the submenu picks one of the four
+/// modes; in Simple mode it explains the current one (the picker is advanced, PLAN 2.3).
 /// The picked mode is stored and sent as is (`RuntimeModes.validated`, audit SEC3).
-struct MobilePermissionChip: View {
-    @Environment(\.colorScheme) private var scheme
+struct MobilePermissionMenuItems: View {
     @Binding var permission: String
-    /// iPad shows the short title next to the shield; iPhone shows the shield only (narrow row).
-    var showsTitle: Bool
+    /// `true`: the choices themselves (inside a menu of their own); `false`: a "Permissions" submenu.
+    var flat = false
     @UIModeSetting private var uiMode
     @State private var limits = MobileThreadAManagedLimits.shared
 
     private var display: PermissionModeDisplay { PermissionModeDisplay(permission) }
-    private var tint: Color { display.isWarning ? FTone.warning.color : T3.fgMuted(scheme) }
 
     private var selection: Binding<String> {
         Binding(get: { RuntimeModes.validated(permission) }, set: { new in
@@ -25,41 +23,68 @@ struct MobilePermissionChip: View {
     }
 
     var body: some View {
-        Menu {
-            if uiMode == .advanced {
-                Picker("Permissions", selection: selection) {
-                    ForEach(PermissionModeDisplay.all, id: \.mode) { d in
-                        Label(d.title, systemImage: d.systemImage).tag(d.mode)
-                            // Managed policy: a mode above the ceiling stays listed, disabled.
-                            .disabled(limits.target(for: d.mode) != nil)
-                    }
-                }
-                Section { Text(display.detail) }
-            } else {
-                Section(display.title) {
-                    Text(display.detail)
-                    Text(PermissionModeDisplay.simpleModeNote)
+        if flat {
+            choices
+        } else {
+            Menu { choices } label: {
+                Label {
+                    Text("Permissions")
+                    Text(display.title)
+                } icon: {
+                    Image(systemName: display.systemImage)
                 }
             }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: display.systemImage)
-                    .font(.system(size: 14, weight: .medium))
-                if showsTitle {
-                    Text(display.chipTitle)
-                        .font(.system(size: 14, weight: display.isWarning ? .medium : .regular))
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(tint)
-            .padding(.horizontal, showsTitle ? 8 : 0)
-            .frame(minWidth: showsTitle ? nil : 36, minHeight: 28)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .accessibilityLabel(display.accessibilityLabel)
+            .accessibilityHint(uiMode == .advanced ? "Changes what the agent may do without asking." : display.detail)
         }
-        .fixedSize()
-        .accessibilityLabel(display.accessibilityLabel)
-        .accessibilityHint(uiMode == .advanced ? "Changes what the agent may do without asking." : display.detail)
-        .e2eMarker("fd.composer.mode", value: MobileE2E.modeValue(permission)) // E2E contract
+    }
+
+    @ViewBuilder private var choices: some View {
+        if uiMode == .advanced {
+            Picker("Permissions", selection: selection) {
+                ForEach(PermissionModeDisplay.all, id: \.mode) { d in
+                    Label(d.title, systemImage: d.systemImage).tag(d.mode)
+                        // Managed policy: a mode above the ceiling stays listed, disabled.
+                        .disabled(limits.target(for: d.mode) != nil)
+                }
+            }
+            Section { Text(display.detail) }
+        } else {
+            Section(display.title) {
+                Text(display.detail)
+                Text(PermissionModeDisplay.simpleModeNote)
+            }
+        }
+    }
+}
+
+/// One quiet line above the composer's control row, shown only when the mode is not a safe default
+/// (for example "Full access"), so a risky mode stays visible without a resting chip (THR-3).
+/// A tap opens the same choices as the + menu.
+struct MobilePermissionNote: View {
+    @Binding var permission: String
+
+    private var display: PermissionModeDisplay { PermissionModeDisplay(permission) }
+
+    var body: some View {
+        if display.isWarning {
+            Menu {
+                MobilePermissionMenuItems(permission: $permission, flat: true)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: display.systemImage).font(.scaled(12, weight: .medium))
+                    Text(display.chipTitle).font(.scaled(13, weight: .medium)).lineLimit(1)
+                }
+                .foregroundStyle(FTone.warning.color)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(display.accessibilityLabel)
+            .accessibilityHint("Shows the permission choices")
+            .transition(.opacity)
+        }
     }
 }

@@ -61,49 +61,45 @@ private func mobileTabTitle(_ t: PreviewTabInfo) -> String {
 
 // MARK: - Pastilles du fil (floating-working-control.tsx 236-248) et flottant (ThreadBrowserFloat.tsx)
 
+/// Devices and browser tabs of the thread as + menu items (UI reference audit 2026-12-19, item 1):
+/// they left the composer's resting row, the + menu lists them only while one is open.
+struct MobileThreadSurfacesMenuItems: View {
+    @Bindable var store: FondationStoreViewModel
+    private let registry = MobileScreensPreviewRegistry.shared
+    @Environment(\.mobileBotChrome) private var botChrome
+
+    var body: some View {
+        let tabs = registry.tabs
+        // [bots] simulators booted on the Mac say nothing about a bot's conversation.
+        let devices = botChrome == nil ? store.devices.filter { $0.state == "Booted" } : []
+        if !devices.isEmpty || !tabs.isEmpty {
+            Section {
+                if let d = devices.first {
+                    Button { MobileScreens.push(.device(deviceId: d.id)) } label: {
+                        Label(devices.count == 1 ? "View device" : "View \(devices.count) devices", systemImage: "iphone")
+                    }
+                    .accessibilityHint("Watch and control devices open in this thread")
+                }
+                if !tabs.isEmpty {
+                    Button { MobileScreens.push(.browser(tabId: nil)) } label: {
+                        Label(tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs", systemImage: "globe")
+                    }
+                    .accessibilityHint("Watch and control browser tabs open in this thread")
+                }
+            }
+        }
+    }
+}
+
 struct MobileScreensThreadPreviewControls: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     /// Calm bottom stack: "Model unavailable" joins the same pill, so one quiet capsule sits over the composer.
     var modelUnavailable = false
     var onModel: () -> Void = {}
-    /// `true`: devices and browser tabs as quiet glyphs inside the composer's accessory row (iPhone feedback
-    /// 2026-12-17: the floating "2 devices" pill covered the messages). `false`: the bottom stack keeps only
-    /// the floating browser preview and "Model unavailable", and refreshes both lists.
-    var inline = false
     private let registry = MobileScreensPreviewRegistry.shared
-    @Environment(\.mobileBotChrome) private var botChrome
 
-    private var bootedDevices: [DeviceInfo] { store.devices.filter { $0.state == "Booted" } }
-
-    var body: some View {
-        if inline { inlineBody } else { stackBody }
-    }
-
-    /// Glyph and count of each open surface, sized like the other 44 pt accessory controls.
-    @ViewBuilder private var inlineBody: some View {
-        let tabs = registry.tabs
-        // [bots] simulators booted on the Mac say nothing about a bot's conversation.
-        let devices = botChrome == nil ? bootedDevices : []
-        HStack(spacing: 0) {
-            if !devices.isEmpty {
-                // fg at 75 %: muted nearly failed the contrast audit on the composer (E2E G3).
-                segment(icon: "iphone", tint: T3M.fg.opacity(0.75), text: "\(devices.count)",
-                        label: devices.count == 1 ? "View device" : "View \(devices.count) devices",
-                        hint: "Watch and control devices open in this thread", height: 44) {
-                    if let d = devices.first { MobileScreens.push(.device(deviceId: d.id)) }
-                }
-            }
-            if !tabs.isEmpty {
-                segment(icon: "globe", tint: T3M.muted, text: "\(tabs.count)",
-                        label: tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs",
-                        hint: "Watch and control browser tabs open in this thread", height: 44) {
-                    MobileScreens.push(.browser(tabId: nil))
-                }
-            }
-        }
-        .animation(MobileMotion.snappy, value: devices.count + tabs.count)
-    }
+    var body: some View { stackBody }
 
     @ViewBuilder private var stackBody: some View {
         let tabs = registry.tabs

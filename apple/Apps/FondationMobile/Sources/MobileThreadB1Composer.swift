@@ -105,41 +105,36 @@ final class MobileThreadB1ComposerState {
     }
 }
 
-/// Compaction control of the composer row (T3 compactControl).
-struct MobileThreadB1CompactControl: View {
+/// Compaction choice as a + menu toggle (UI reference audit 2026-12-19, item 1): on means the next
+/// send compacts the history first. Advanced only (PLAN 2.3), like the old composer row control.
+struct MobileThreadB1CompactMenuItem: View {
     let store: FondationStoreViewModel
     let threadId: String
     private var state = MobileThreadB1ComposerState.shared
+    @UIModeSetting private var uiMode
 
     init(store: FondationStoreViewModel, threadId: String) {
         self.store = store
         self.threadId = threadId
     }
 
-    // Simple mode (PLAN 2.3): advanced; the next send compacts as set.
-    var body: some View { control.advancedOnly() }
-
-    @ViewBuilder private var control: some View {
-        if let n = state.compactionTokens(store, threadId: threadId) {
+    var body: some View {
+        if uiMode == .advanced, let n = state.compactionTokens(store, threadId: threadId) {
             let t = MobileThreadB1ComposerState.formatTokens(n)
-            let keep = state.keepFullHistory.contains(threadId)
-            Button {
-                if keep { state.keepFullHistory.remove(threadId) } else { state.keepFullHistory.insert(threadId) }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left").font(.scaled(12))
-                    Text(t).font(.scaled(13, weight: .medium)).monospacedDigit()
+            let compact = Binding(get: { !state.keepFullHistory.contains(threadId) }, set: { on in
+                if on { state.keepFullHistory.remove(threadId) } else { state.keepFullHistory.insert(threadId) }
+            })
+            Section {
+                Toggle(isOn: compact) {
+                    Label {
+                        Text("Compact history first")
+                        Text("\(t) tokens before the next send")
+                    } icon: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    }
                 }
-                .foregroundStyle(keep ? T3M.muted : T3M.fg)
-                .padding(.horizontal, 8).frame(height: 30)
-                .background(keep ? Color.clear : T3M.fg.opacity(0.08), in: Capsule())
-                .contentShape(Rectangle())
+                .disabled(!MobileThreadB2Scopes.shared.canOperateThread)
             }
-            .buttonStyle(.plain)
-            .disabled(!MobileThreadB2Scopes.shared.canOperateThread)
-            .accessibilityLabel(keep ? "Next send keeps all \(t) tokens of history" : "Next send compacts \(t) tokens of history first")
-            .accessibilityHint(keep ? "Compacts first" : "Keeps the full history")
-            .accessibilityAddTraits(keep ? [] : .isSelected)
         }
     }
 }

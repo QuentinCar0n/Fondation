@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // iPhone Chats list header (design review NAV-7): the list is the root of the Chats tab, its header
-// carries Search, the bell, a "More" menu and New chat. Health, the Mac screen, Archived, Select chats,
+// carries Search, the bell, a "More" menu and New chat. Health, the Mac screen, Bots, Archived, Select chats,
 // recent searches and Settings live in the menu. The usage ring becomes a badge on the Usage tab when
 // a limit passes the alert threshold. The iPad sidebar keeps its own header.
 
@@ -36,6 +36,14 @@ struct MobileChatsMoreMenu: View {
                 if let s = desktop.status(for: store), s.enabled {
                     Button { desktop.open = true } label: { Label("Mac screen", systemImage: "display") }
                         .accessibilityLabel("Connect to \(MobileRemoteDesktop.name(s))")
+                }
+            }
+            // Bots: the strip of the list shows them once one exists; the way in stays here too.
+            Section {
+                Button { MobileScreens.push(.bots()) } label: { Label("Bots", systemImage: "sparkles") }
+                    .accessibilityIdentifier("fd.chats.more.bots")
+                if store.bots.isEmpty {
+                    Button { MobileScreens.push(.bots(newBot: true)) } label: { Label("New bot", systemImage: "plus") }
                 }
             }
             Section {

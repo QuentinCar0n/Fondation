@@ -24,6 +24,7 @@ pub(crate) mod connection_scopes;
 pub(crate) mod desktop;
 pub(crate) mod device_approval;
 pub mod device_connectors;
+pub mod device_hosts;
 pub(crate) mod devices;
 pub mod extension_status;
 pub(crate) mod faults;
@@ -1740,6 +1741,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let cloud_relay_routes = cloud_relay::cloud_relay_router(Arc::clone(&rt));
     let agent_browser_routes = agent_browser::agent_browser_router(Arc::clone(&rt));
     let agent_devices_routes = agent_devices::agent_devices_router(Arc::clone(&rt));
+    let device_hosts_routes = device_hosts::device_hosts_router(Arc::clone(&rt));
     let desktop_routes = desktop::desktop_router(Arc::clone(&rt));
     let presence_routes = presence::presence_router(Arc::clone(&rt));
     let github_app_routes = github_app::github_app_router(Arc::clone(&rt));
@@ -1995,6 +1997,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(turn_retry_routes)
         .merge(host_pressure)
         .merge(devices::devices_router())
+        .merge(device_hosts_routes)
         .merge(device_approval)
         .merge(device_connectors_routes)
         .merge(pr_code)

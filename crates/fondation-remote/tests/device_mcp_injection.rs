@@ -265,3 +265,54 @@ async fn agent_session_gets_the_device_tools_and_can_list_them() {
     );
     assert!(!lines.iter().any(|l| l.starts_with("TOOLS ")));
 }
+
+/// One `tools/call` on the session's device server, with the session's own token.
+async fn call_device_list(srv: &Value) -> Value {
+    let r = reqwest::Client::new()
+        .post(srv["url"].as_str().unwrap())
+        .header("Authorization", srv["headers"]["Authorization"].as_str().unwrap())
+        .json(&json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "device_list", "arguments": {}}}))
+        .send()
+        .await
+        .unwrap();
+    r.json().await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn turning_agent_access_off_refuses_a_running_session_and_on_allows_it_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = spawn(dir.path()).await;
+    send(&rt, "r1");
+    let lines = wait_log(dir.path(), "CALL ").await;
+    let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
+    let cfg: Value = serde_json::from_str(
+        argv.iter()
+            .find_map(|a| a.strip_prefix("--mcp-config="))
+            .unwrap(),
+    )
+    .unwrap();
+    let srv = cfg["mcpServers"]["fondation-devices"].clone();
+    wait_done(&rt, "r1").await;
+
+    // Off while the agent still holds its device server: the call is refused in plain words.
+    rt.store
+        .put_kv("devices.agent_access", &json!(false), 1)
+        .unwrap();
+    let off = call_device_list(&srv).await;
+    assert_eq!(off["result"]["isError"], true, "{off}");
+    assert_eq!(
+        off["result"]["content"][0]["text"],
+        "Agents are not allowed to control devices. Turn on Allow agents to control devices in Set up devices.",
+        "{off}"
+    );
+
+    // On again: the same call answers with the device list.
+    rt.store
+        .put_kv("devices.agent_access", &json!(true), 2)
+        .unwrap();
+    let on = call_device_list(&srv).await;
+    assert_eq!(on["result"]["isError"], false, "{on}");
+    let listed: Value =
+        serde_json::from_str(on["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(listed["devices"].is_array(), "{listed}");
+}

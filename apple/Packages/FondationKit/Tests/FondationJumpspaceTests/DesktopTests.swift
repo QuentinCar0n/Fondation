@@ -4,6 +4,7 @@ import CoreVideo
 import VideoToolbox
 import XCTest
 @testable import FondationKit
+@testable import FondationJumpspace
 
 // Bureau à distance (spec 2026-12-16, section 10) : lecture des paquets (format HEVC et H.264,
 // image), table des touches, gestes vers commandes, géométrie de la vue.

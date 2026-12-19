@@ -1,6 +1,7 @@
 import AppKit
 import FondationKit
 import SwiftUI
+import FondationJumpspace
 
 // Réglages « Remote desktop » (spec 2026-12-16-remote-desktop-design.md, section 8), posés dans
 // la page Devices : interrupteur (PUT /api/desktop/settings), demandes en attente en tête

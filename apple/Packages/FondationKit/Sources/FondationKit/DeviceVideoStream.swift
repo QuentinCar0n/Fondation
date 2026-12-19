@@ -423,7 +423,7 @@ public struct DeviceVideoLayerView: NSViewRepresentable {
 
     /// Le calque vidéo suit la vue sans animation implicite (pas de traîne au redimensionnement).
     public final class LayerHost: NSView {
-        var hosted: CALayer?
+        public var hosted: CALayer?
         var turn: DeviceScreenTurn = .none
         public override func layout() {
             super.layout()
@@ -450,7 +450,7 @@ public struct DeviceVideoLayerView: UIViewRepresentable {
     public func updateUIView(_ v: LayerHost, context: Context) { v.turn = turn; v.setNeedsLayout() }
 
     public final class LayerHost: UIView {
-        var hosted: CALayer?
+        public var hosted: CALayer?
         var turn: DeviceScreenTurn = .none
         public override func layoutSubviews() {
             super.layoutSubviews()

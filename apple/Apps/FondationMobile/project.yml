@@ -19,6 +19,9 @@ targets:
       - path: Shared
     dependencies:
       - package: FondationKit
+      # Jumpspace, a bundled extension (plan 2026-12-19, phase 5).
+      - package: FondationKit
+        product: FondationJumpspace
       # [ios-parity2] Widgets : données partagées avec l'extension, extension intégrée à l'app.
       - package: FondationKit
         product: FondationWidgetCore

@@ -1,5 +1,6 @@
 import FondationKit
 import SwiftUI
+import FondationJumpspace
 
 // Bureau à distance du Mac, côté iPhone et iPad. Deux entrées, aucune dans un projet ni dans un fil :
 // - un bouton « écran » dans la barre du haut de la liste des fils, visible quand le démon répond
@@ -16,11 +17,15 @@ final class MobileRemoteDesktop {
     private var statusURL: URL?
     var open = false
 
+    /// nil while Jumpspace is turned off in Settings > Extensions: every entry hides.
     func status(for store: FondationStoreViewModel) -> DesktopStatus? {
-        statusURL == store.baseURL ? status : nil
+        guard Jumpspace.isEnabled() else { return nil }
+        return statusURL == store.baseURL ? status : nil
     }
 
     func reload(_ store: FondationStoreViewModel) async {
+        // Turned off: no read (the 30 s loop and the foreground reload skip it).
+        guard Jumpspace.isEnabled() else { status = nil; statusURL = nil; return }
         let url = store.baseURL
         let s = await store.desktopStatus()
         guard url == store.baseURL else { return }

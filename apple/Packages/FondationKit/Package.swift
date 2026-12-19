@@ -12,7 +12,9 @@ let package = Package(
         // Dictée (moteurs, découpage, cloud) : aussi utilisée par l'assistant `fondation-speech` du démon.
         .library(name: "FondationSpeech", targets: ["FondationSpeech"]),
         // Widgets iOS : données et textes partagés par l'app et l'extension WidgetKit (sans SwiftUI lourd).
-        .library(name: "FondationWidgetCore", targets: ["FondationWidgetCore"])
+        .library(name: "FondationWidgetCore", targets: ["FondationWidgetCore"]),
+        // Jumpspace (remote control of the Mac), a bundled extension: the apps import it beside the Kit.
+        .library(name: "FondationJumpspace", targets: ["FondationJumpspace"])
     ],
     targets: [
         // The one authenticated HTTP gateway to a daemon (DaemonClient), shared by every target.
@@ -48,6 +50,16 @@ let package = Package(
             name: "FondationWidgetCore",
             dependencies: ["FondationHTTP"],
             path: "Sources/FondationWidgetCore"
+        ),
+        .target(
+            name: "FondationJumpspace",
+            dependencies: ["FondationKit"],
+            path: "Sources/FondationJumpspace"
+        ),
+        .testTarget(
+            name: "FondationJumpspaceTests",
+            dependencies: ["FondationJumpspace", "FondationKit"],
+            path: "Tests/FondationJumpspaceTests"
         ),
         .testTarget(
             name: "FondationWidgetCoreTests",

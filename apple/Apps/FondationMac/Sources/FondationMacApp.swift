@@ -2,6 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 import UniformTypeIdentifiers
+import FondationJumpspace
 
 @main
 struct FondationMacApp: App {
@@ -102,6 +103,7 @@ struct FondationMacApp: App {
                     // Always allow et l'approbation d'un appareil demandent Touch ID ou le mot de passe.
                     HelperEventGuard.install()
                     NoticeCenter.shared.confirmOwner = { reason in await OwnerAuthentication.confirm(reason: reason) }
+                    Jumpspace.register() // bundled extension: store, surface and launchers in the registry (plan 5.5)
                     RemoteDesktopRequests.shared.start(store) // demande de contrôle du Mac : notification et bandeau Always allow / Allow once / Deny
                     SnapShotService.shared.start() // Settings > SnapShots : raccourci global de capture
                     BotsStopHotkey.shared.start(store) // bots: global stop shortcut (KV bots.stop_hotkey)

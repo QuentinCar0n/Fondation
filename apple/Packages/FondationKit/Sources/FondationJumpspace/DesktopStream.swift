@@ -3,6 +3,7 @@ import CoreMedia
 import Foundation
 import QuartzCore
 import VideoToolbox
+import FondationKit
 
 // Bureau à distance (spec 2026-12-16-remote-desktop-design.md, 5.2) : client WebSocket de
 // `GET /api/desktop/stream`. Le démon relaie l'écran du Mac encodé par le helper (HEVC, repli

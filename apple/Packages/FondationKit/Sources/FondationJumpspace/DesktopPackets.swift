@@ -1,4 +1,5 @@
 import Foundation
+import FondationKit
 
 // Bureau à distance (spec 2026-12-16-remote-desktop-design.md, 5.2) : lecture pure des messages
 // du socket `/api/desktop/stream`. Binaire : `[u8 kind]` puis la charge utile du helper, sans

@@ -3433,6 +3433,3 @@ mod tests {
         assert_eq!(store.item_id_at_ordinal("t1", 99).unwrap(), None);
     }
 }
-
-// Automations tables (automations.rs), declared apart from the bots modules above.
-pub mod automations;

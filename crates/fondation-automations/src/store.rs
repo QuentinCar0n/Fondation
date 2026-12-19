@@ -1,5 +1,5 @@
 //! SQLite persistence of automations, their queue, runs and run items (tables in
-//! `fondation-store/src/automations.rs`), plus the global stop flag (KV).
+//! `store_tables.rs`), plus the global stop flag (KV).
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::error::{AutomationsError, AutomationsResult};
 use crate::model::*;
+use crate::store_tables::AutomationTables;
 
 pub const KV_STOPPED: &str = "automations.stopped";
 
@@ -143,7 +144,12 @@ pub struct AutomationStore {
 }
 
 impl AutomationStore {
+    /// Brings the automations tables to this build's schema. The core created them in its
+    /// migration 1, so a failure is logged and the tables stay usable.
     pub fn new(store: Arc<FondationStore>) -> Self {
+        if let Err(e) = crate::store_tables::migrate(&store) {
+            tracing::error!(error = %e, "automations_tables_migrate_failed");
+        }
         Self { store }
     }
 

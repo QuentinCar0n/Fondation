@@ -215,10 +215,10 @@ struct BotJournalRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            BotJournalThumb(url: thumbURL)
+            BotJournalThumb(url: thumbURL, symbol: BotJournalText.symbol(entry.tool))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(entry.tool).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(T3.fg(scheme))
+                    Text(BotJournalText.action(entry.tool)).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.fg(scheme))
                     Text(Self.targetSummary(entry.target)).font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(Self.timeLabel(entry.createdAt))
@@ -242,7 +242,7 @@ struct BotJournalRow: View {
     static func timeLabel(_ ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
         return Calendar.current.isDateInToday(date)
-            ? date.formatted(date: .omitted, time: .standard)
+            ? date.formatted(date: .omitted, time: .shortened)
             : date.formatted(date: .abbreviated, time: .shortened)
     }
 
@@ -257,7 +257,7 @@ struct BotJournalRow: View {
             }
         }
         var parts: [String] = []
-        if let app = str("app") ?? str("bundleId") { parts.append(app) }
+        if let app = str("app") ?? str("bundleId") { parts.append(BotAppName.displayName(app)) }
         if let title = str("title") { parts.append("\u{201C}\(title)\u{201D}") }
         if let role = str("role") { parts.append(role) }
         if let el = str("elementId"), str("title") == nil { parts.append("element \(el)") }
@@ -279,6 +279,8 @@ struct BotJournalThumb: View {
     @Environment(\.colorScheme) private var scheme
     /// nil: the entry has no thumbnail.
     let url: URL?
+    /// The action's symbol, drawn when there is no capture (Wave 2: never an empty frame).
+    var symbol: String = "bolt"
     @State private var image: NSImage?
     /// Thumbnails already loaded: scrolling back does not fetch them again.
     private static let cache = NSCache<NSURL, NSImage>()
@@ -291,9 +293,11 @@ struct BotJournalThumb: View {
                 if let image {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
-                    // No capture for this action (reads, keys): an empty frame, not a spinner look-alike.
-                    Image(systemName: url != nil ? "photo" : "minus")
-                        .font(.system(size: 12, weight: .light)).foregroundStyle(T3.textDim(scheme).opacity(0.6))
+                    // No capture for this action (reads, keys): its symbol on the activity wash.
+                    Image(systemName: url != nil ? "photo" : symbol)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(DataHue.orange.ink(scheme))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(DataHue.orange.wash(scheme))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))

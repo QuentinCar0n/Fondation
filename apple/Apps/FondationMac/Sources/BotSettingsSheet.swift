@@ -72,6 +72,7 @@ struct BotSettingsSheet: View {
     /// Height of the first page's content: the sheet fits it, up to `maxHeight`.
     @State private var rootHeight: CGFloat = 560
     @FocusState private var naming: Bool
+    @State private var renaming = false
     @Environment(\.colorScheme) private var scheme
 
     static let maxHeight: CGFloat = 720
@@ -105,9 +106,11 @@ struct BotSettingsSheet: View {
         }
         .onAppear {
             if let start { path = [start] }
-            if let raw = ProcessInfo.processInfo.environment["FONDATION_BOT_PAGE"], !Self.launchPageApplied,
-               let p = BotSheetDest.launch(raw) {
-                Self.launchPageApplied = true
+            // The launch opens the bot twice (now and 2 s later), which builds the sheet again:
+            // the launch page applies for a few seconds, not only to the first sheet.
+            if let raw = ProcessInfo.processInfo.environment["FONDATION_BOT_PAGE"],
+               let p = BotSheetDest.launch(raw), Date() < (Self.launchPageUntil ?? .distantFuture) {
+                if Self.launchPageUntil == nil { Self.launchPageUntil = Date().addingTimeInterval(6) }
                 path = p
             }
         }
@@ -117,11 +120,11 @@ struct BotSettingsSheet: View {
             await proactive.refresh(botId, store: store)
         }
         .onChange(of: bot?.name) { _, new in if !naming, let new { name = new } }
-        .onChange(of: naming) { was, now in if was && !now { saveName() } }
+        .onChange(of: naming) { was, now in if was && !now { saveName(); renaming = false } }
         .onChange(of: bot == nil) { _, gone in if gone { close() } }
     }
 
-    @MainActor private static var launchPageApplied = false
+    @MainActor private static var launchPageUntil: Date?
 
     private func back() {
         if path.isEmpty { close() } else { withAnimation(.snappy(duration: 0.2)) { _ = path.removeLast() } }
@@ -172,14 +175,29 @@ struct BotSettingsSheet: View {
                 HStack(spacing: 14) {
                     BotAvatar(bot: bot, size: 52)
                     VStack(alignment: .leading, spacing: 2) {
-                        TextField("Name", text: $name)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(T3.fg(scheme))
-                            .focused($naming)
-                            .onSubmit { naming = false }
-                            .accessibilityLabel("Name")
+                        // The name is text until clicked: a field would take the focus when the
+                        // sheet opens and show the name selected.
+                        if renaming {
+                            TextField("Name", text: $name)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 19, weight: .bold))
+                                .foregroundStyle(T3.fg(scheme))
+                                .focused($naming)
+                                .onSubmit { naming = false }
+                                .onAppear { naming = true }
+                                .accessibilityLabel("Name")
+                        } else {
+                            Button { renaming = true } label: {
+                                Text(name.isEmpty ? bot.name : name)
+                                    .font(.system(size: 19, weight: .bold))
+                                    .foregroundStyle(T3.fg(scheme))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Name, \(name.isEmpty ? bot.name : name)")
+                            .accessibilityHint("Renames the bot")
                             .help("Click to rename")
+                        }
                         Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
                     }
                 }

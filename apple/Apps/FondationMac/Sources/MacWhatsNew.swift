@@ -93,6 +93,8 @@ struct MacWhatsNewSheet: View {
     var still = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// An inactive window greys the prominent button: its label goes back to the system colour.
+    @Environment(\.controlActiveState) private var activeState
     @State private var shown = 0
 
     private var sections: [(kind: ReleaseNoteItem.Kind, items: [ReleaseNoteItem])] { edition.sections(for: .mac) }
@@ -113,7 +115,7 @@ struct MacWhatsNewSheet: View {
                 Spacer()
                 Button(action: onContinue) {
                     Text("Continue").font(.system(size: 13, weight: .semibold)).frame(minWidth: 96)
-                        .foregroundStyle(MacWhatsNewTone.onIndigo(scheme))
+                        .foregroundStyle(activeState == .inactive ? AnyShapeStyle(.secondary) : AnyShapeStyle(MacWhatsNewTone.onIndigo(scheme)))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(MacWhatsNewTone.indigo(scheme))

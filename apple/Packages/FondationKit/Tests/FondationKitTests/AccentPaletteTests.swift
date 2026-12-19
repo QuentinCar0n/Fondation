@@ -27,6 +27,25 @@ import Testing
         }
     }
 
+    /// Every theme's label on its accent reaches 4.5:1 once read through `readableOn` (the label
+    /// colour of T3.onAccent and of every accent-filled button), light and dark.
+    @Test func everyThemeLabelOnAccentMeetsWCAGAA() {
+        let themes: [(String, ThemePalette)] = [
+            ("claude dark", .claudeDark), ("claude light", .claudeLight), ("codex dark", .codexDark),
+            ("codex light", .codexLight), ("t3 dark", .t3Dark), ("t3 light", .t3Light),
+        ]
+        for (name, p) in themes {
+            let label = AccentMath.readableOn(p.accent, preferred: p.onAccent)
+            #expect(AccentMath.contrast(label, p.accent) >= 4.5, "\(name)")
+        }
+        let green = AccentMath.readableOn(ThemePalette.codexGreen, preferred: 0xFFFFFF)
+        #expect(AccentMath.contrast(green, ThemePalette.codexGreen) >= 4.5, "codex green")
+        // Dark-mode indigo #8EA5FD took white at 2.3:1: it now takes ink.
+        #expect(AccentMath.readableOn(0x8EA5FD, preferred: 0xFFFFFF) == AccentMath.ink)
+        // A readable theme colour is kept.
+        #expect(AccentMath.readableOn(0x4353D6, preferred: 0xFFFFFF) == 0xFFFFFF)
+    }
+
     @Test func storeReadsSelectionAndHalves() {
         let suite = "accent.tests.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: suite)!

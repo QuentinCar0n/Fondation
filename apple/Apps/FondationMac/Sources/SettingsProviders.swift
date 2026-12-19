@@ -57,7 +57,14 @@ extension ProviderRecipes {
     /// Variables d'environnement de l'instance (`CLAUDE_CONFIG_DIR=~/.claude-ska`, …) placées
     /// devant une commande, pour que connexion et déconnexion visent le bon compte.
     static func withInstanceEnv(_ command: String, args: [String]) -> String {
-        let env = args.filter { $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*=\S*$"#, options: .regularExpression) != nil }
+        // Account folders live under Application Support: a value with spaces is single-quoted.
+        let env = args.compactMap { arg -> String? in
+            if ProviderRecipesQuoting.isEnvAssignment(arg) { return arg }
+            guard let eq = arg.firstIndex(of: "="),
+                  arg[..<eq].range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else { return nil }
+            let value = arg[arg.index(after: eq)...].replacingOccurrences(of: "'", with: "'\\''")
+            return "\(arg[..<eq])='\(value)'"
+        }
         return env.isEmpty ? command : env.joined(separator: " ") + " " + command
     }
 }

@@ -60,6 +60,9 @@ struct CustomizeSettingsPage: View {
                 SRow("Providers", "Agents and models Fondation can run, with their sign-in and limits.") {
                     trailing(store.providers.isEmpty ? nil : "\(store.providers.count) added") { open(.providers) }
                 }
+                SRow("Accounts", "Claude and Codex accounts, what they share, and what happens at a limit.") {
+                    trailing(store.providerAccounts.count > 1 ? "\(store.providerAccounts.count) accounts" : nil) { open(.accounts) }
+                }
                 SRow("MCP servers", "Tools agents can call during a thread.") {
                     trailing("\(store.mcpServers.count) added") { open(.tools) }
                 }

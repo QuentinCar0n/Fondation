@@ -42,10 +42,14 @@ const INVALID_LINK: &str =
     "This pairing link is invalid, expired or already used. Create a new link on the Mac.";
 
 /// Device requests filed for a pairing link: request id to the link's ticket, so a request
-/// approved on the Mac only releases the ticket it was filed for.
-fn link_requests() -> &'static Mutex<HashMap<String, String>> {
-    static R: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    R.get_or_init(Mutex::default)
+/// approved on the Mac only releases the ticket it was filed for. One map per data directory:
+/// the clean-up below checks the tickets of one runtime, and must not drop the requests of
+/// another runtime in the same process (tests run several).
+fn link_requests(rt: &FondationRuntime) -> Arc<Mutex<HashMap<String, String>>> {
+    type Maps = HashMap<std::path::PathBuf, Arc<Mutex<HashMap<String, String>>>>;
+    static R: OnceLock<Mutex<Maps>> = OnceLock::new();
+    let mut maps = R.get_or_init(Mutex::default).lock();
+    Arc::clone(maps.entry(rt.store.data_dir().to_path_buf()).or_default())
 }
 
 /// When "Approve new devices" asks for this device: None once the Mac approved this ticket's
@@ -63,15 +67,20 @@ fn approval_gate(
         tracing::warn!("pairing_exchange_refused");
         return Some(error(StatusCode::UNAUTHORIZED, INVALID_LINK));
     };
-    let filed =
-        request_id.filter(|id| link_requests().lock().get(*id).is_some_and(|t| t == secret));
+    let filed = request_id.filter(|id| {
+        link_requests(rt)
+            .lock()
+            .get(*id)
+            .is_some_and(|t| t == secret)
+    });
     let request = match filed {
         Some(id) => {
             device_approval::relay_request_status(id).map(|status| (id.to_string(), status))
         }
         None => {
             let r = device_approval::file_link_request(&ticket.session_id, now_ms());
-            let mut filed = link_requests().lock();
+            let map = link_requests(rt);
+            let mut filed = map.lock();
             // Requests of tickets that expired or were redeemed meanwhile are dropped.
             filed.retain(|_, t| rt.tickets.peek(t).is_ok());
             filed.insert(r.id.clone(), secret.to_string());
@@ -131,7 +140,7 @@ async fn api_exchange(
         return error(StatusCode::UNAUTHORIZED, INVALID_LINK);
     };
     if let Some(id) = &body.request_id {
-        link_requests().lock().remove(id);
+        link_requests(&rt).lock().remove(id);
     }
     let clients = client_tokens::for_data_dir(rt.store.data_dir());
     match clients.create(&ticket.session_id, ticket.scopes) {

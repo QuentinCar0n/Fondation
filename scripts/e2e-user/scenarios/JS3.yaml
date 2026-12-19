@@ -1,0 +1,31 @@
+id: JS3
+title: Jumpspace off on the Mac hides it on the iPhone, back on shows it again
+persona: P1
+lane: [nightly]
+devices: [mac, ios]
+# Plan task 5.7 (J3 of the plan). Needs the daemon side (tasks 5.1 to 5.3).
+steps:
+  - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true } }
+  - daemon: { put: "/api/desktop/settings", body: { enabled: true, ask_each_time: false } }
+  - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}"] }
+  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.jumpspace.entry", timeout_ms: 10000 }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "extensions" } }
+  - mac: { press: "fd.extensions.toggle.dev.fondation.jumpspace" }
+  - mac: { value: "fd.extensions.row.dev.fondation.jumpspace", equals: "disabled", timeout_ms: 5000 }
+  - daemon: { get: "/api/extensions", as: "ext" }
+  - check: { daemon: "vars.ext.json.extensions.find((e) => e.id === 'dev.fondation.jumpspace').enabled === false" }
+  - daemon: { get: "/api/desktop/status", as: "desk" }
+  - check: { daemon: "vars.desk.json.enabled === false" }
+  # The iPhone reads the catalog again on the live notice or the next stream subscription.
+  - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}"] }
+  - ios: { tap: "fd.chats.more" }
+  - ios: { gone: "fd.jumpspace.entry", timeout_ms: 35000 }
+  - mac: { press: "fd.extensions.toggle.dev.fondation.jumpspace" }
+  - mac: { value: "fd.extensions.row.dev.fondation.jumpspace", equals: "enabled", timeout_ms: 5000 }
+  - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}"] }
+  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.jumpspace.entry", timeout_ms: 35000 }
+teardown:
+  - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true }, optional: true }
+  - daemon: { put: "/api/desktop/settings", body: { enabled: false }, optional: true }

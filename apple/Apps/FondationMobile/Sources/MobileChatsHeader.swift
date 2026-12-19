@@ -47,6 +47,7 @@ struct MobileChatsMoreMenu: View {
                     Button { MobileScreens.push(.bots(newBot: true)) } label: { Label("New bot", systemImage: "plus") }
                 }
             }
+                        .accessibilityIdentifier("fd.jumpspace.entry")
             Section {
                 Button(action: onArchived) {
                     Label(store.archivedThreadIds.isEmpty ? "Archived" : "Archived (\(store.archivedThreadIds.count))",
@@ -93,7 +94,7 @@ struct MobileRemoteDesktopHost: ViewModifier {
                 if phase == .active { Task { await model.reload(store) } }
             }
             .fullScreenCover(isPresented: $model.open, onDismiss: { Task { await model.reload(store) } }) {
-                RemoteDesktopView(store: store) { model.open = false }
+                RemoteDesktopView(store: store) { model.open = false }.accessibilityIdentifier("fd.jumpspace.view")
             }
     }
 }

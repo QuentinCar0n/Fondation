@@ -97,6 +97,13 @@ Mac first run (`lib/mac.mjs`): every launch is a returning user (`-onboarding.co
 | `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
 | `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
 | `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
+| `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen" (label "Connect to <Mac>"), shown while Jumpspace is on and remote control allowed | |
+| `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
+| `fd.jumpspace.view` | iOS full screen Mac viewer | |
+| `fd.settings.page.extensions` | Settings > Extensions page (Mac `FONDATION_SETTINGS_PAGE=extensions`, iOS `-FONDATION_SETTINGS_PAGE Extensions`) | |
+| `fd.extensions.row.<id>` | Settings > Extensions: one extension row; `<id>` = extension id (`dev.fondation.automations`) | `enabled` \| `disabled` |
+| `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
+| `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
 unless the scenario's env sets `E2E_FIRST_RUN`: `1` clears the guide's saved state first (a real
 first launch), `resume` keeps it and passes nothing (the launch after a quit, A7 and A8).
 

@@ -1,0 +1,20 @@
+id: JS1
+title: Jumpspace is built in, Settings > Extensions lists it on, with its permissions and no uninstall
+persona: P1
+lane: [quick, nightly]
+devices: [mac]
+# Plan 2026-12-19-extensions-phases-1-5, task 5.7 (J1 of the plan; J1 and J2 are the Bots
+# scenarios). Needs the daemon side (tasks 5.1 to 5.3): before it, /api/extensions does not list
+# Jumpspace and the row is missing.
+steps:
+  - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true }, optional: true }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "extensions" } }
+  - mac: { visible: "fd.settings.page.extensions", timeout_ms: 10000 }
+  - mac: { value: "fd.extensions.row.dev.fondation.jumpspace", equals: "enabled", timeout_ms: 10000 }
+  - mac: { count: "fd.extensions.uninstall.", equals: 0 }
+  - mac: { visible: "fd.extensions.permissions.dev.fondation.jumpspace" }
+  - mac: { screenshot: "JS1-extensions" }
+  - daemon: { get: "/api/extensions", as: "ext" }
+  - check: { daemon: "vars.ext.json.extensions.some((e) => e.id === 'dev.fondation.jumpspace' && e.builtin && !e.removable && e.enabled)" }
+  - daemon: { get: "/api/desktop/status", as: "desk" }
+  - check: { daemon: "vars.desk.status === 200" }

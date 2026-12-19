@@ -155,7 +155,7 @@ public struct HealthDetailChart: View {
                         Text("Goal \(metric.format(goal))")
                             .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Capsule().fill(DataSurface.card(scheme).opacity(0.85)))
+                            .background(Capsule().fill(DataSurface.card(scheme)))
                             .foregroundStyle(HealthPalette.axis(scheme))
                     }
             }

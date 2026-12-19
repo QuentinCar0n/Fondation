@@ -146,7 +146,7 @@ struct HealthMetricDetail: View {
                 VStack(alignment: .leading, spacing: 8) {
                     chart(points)
                         .frame(height: platform == .mac ? 300 : 260)
-                        .padding(.top, 30) // room for the scrub callout
+                        .padding(.top, metric == .sleep ? 4 : 30) // room for the scrub callout (sleep: its legend)
                     if points.count < 3 {
                         Text("Only \(points.count) \(points.count == 1 ? "reading" : "readings") in this range.")
                             .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))

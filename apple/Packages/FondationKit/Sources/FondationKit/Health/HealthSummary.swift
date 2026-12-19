@@ -39,14 +39,23 @@ struct HealthTodayCard: View {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 16) { rings; legend(items) }
                 } else {
-                    HStack(alignment: .center, spacing: 20) { rings; legend(items) }
+                    HStack(alignment: .center, spacing: 20) {
+                        rings
+                        // Wide windows lay the three goals out in a row so the card has no empty half.
+                        ViewThatFits(in: .horizontal) {
+                            legend(items, axis: .horizontal).padding(.leading, 12)
+                            legend(items)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private func legend(_ items: [Item]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func legend(_ items: [Item], axis: Axis = .vertical) -> some View {
+        let layout = axis == .horizontal ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
+                                         : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        return layout {
             ForEach(items) { it in
                 Button { onOpen(it.metric) } label: {
                     VStack(alignment: .leading, spacing: 1) {
@@ -65,7 +74,7 @@ struct HealthTodayCard: View {
                                 .foregroundStyle(DataSurface.secondary(scheme))
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: axis == .horizontal ? 150 : nil, maxWidth: axis == .horizontal ? nil : .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -87,7 +96,7 @@ struct HealthHighlights: View {
         if !insights.isEmpty {
             VStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
                 SectionHeader("Highlights")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: DataMetrics.gridSpacing, alignment: .top)],
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 420), spacing: DataMetrics.gridSpacing, alignment: .top)],
                           alignment: .leading, spacing: DataMetrics.gridSpacing) {
                     ForEach(insights) { i in
                         HighlightCard(title: i.metric.title, symbol: i.metric.symbol, hue: i.metric.hue, sentence: i.displaySentence,
@@ -127,7 +136,7 @@ struct HealthMetricCard: View {
         let latest = HealthInsights.latest(model.snapshot, metric, today: model.today)
         let spark = HealthMath.series(model.snapshot.days(metric), metric: metric,
                                       range: metric.kind == .total ? .month : .month, today: model.today)
-        let values = Array(spark.map(\.value).suffix(metric.kind == .total ? 14 : 30))
+        let values = Array(spark.map(\.value).suffix(14))
         DataCard(title: metric.title, symbol: metric.symbol, hue: metric.hue,
                  timestamp: latest.map { HealthDates.label($0.date, bucket: .day) }, content: {
             // Accessibility sizes: the chart goes under the number so the number keeps its width.

@@ -41,7 +41,7 @@ public struct Sparkline: View {
                 let w = geo.size.width / CGFloat(max(values.count, 1))
                 ForEach(Array(pts.enumerated()), id: \.offset) { i, p in
                     RoundedRectangle(cornerRadius: min(1.5, w * 0.3))
-                        .fill(mark.opacity(i == pts.count - 1 ? 1 : (scheme == .dark ? 0.62 : 0.5)))
+                        .fill(mark.opacity(i == pts.count - 1 ? 1 : (scheme == .dark ? 0.78 : 0.55)))
                         .frame(width: max(1, w * 0.62), height: max(1, geo.size.height - p.y))
                         .position(x: p.x, y: (geo.size.height + p.y) / 2)
                 }
@@ -57,8 +57,18 @@ public enum SparklineMath {
     /// the middle. A flat series draws at mid-height (or the top when zero based and non-zero).
     public static func points(_ values: [Double], in size: CGSize, zeroBased: Bool) -> [CGPoint] {
         guard !values.isEmpty, size.width > 0, size.height > 0 else { return [] }
-        let lo = zeroBased ? min(0, values.min() ?? 0) : (values.min() ?? 0)
-        let hi = values.max() ?? 0
+        var lo = zeroBased ? min(0, values.min() ?? 0) : (values.min() ?? 0)
+        var hi = values.max() ?? 0
+        // A line never stretches a small wobble to full height: the span is at least 20 % of the
+        // level (78.0 to 78.6 kg reads nearly flat, as it is).
+        if !zeroBased {
+            let minSpan = abs(lo + hi) / 2 * 0.2
+            if hi - lo < minSpan {
+                let mid = (lo + hi) / 2
+                lo = mid - minSpan / 2
+                hi = mid + minSpan / 2
+            }
+        }
         let span = hi - lo
         let inset: CGFloat = 2.5
         let h = size.height - inset * 2

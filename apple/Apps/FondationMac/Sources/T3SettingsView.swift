@@ -14,6 +14,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case secrets = "Secrets"
     case notifications = "Notifications"
     case bots = "Bots"
+    case extensions = "Extensions"
     var id: String { rawValue }
 
     /// Libellé de la barre latérale (carte des réglages façon ChatGPT), le titre de page reste `rawValue`.
@@ -74,6 +75,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connectors: "link"
         case .memory: "externaldrive.badge.icloud"
         case .secrets: "key"
+        case .extensions: "puzzlepiece.extension"
         case .notifications: "bell"
         }
     }
@@ -113,6 +115,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connectors: "link"
         case .memory: "brain"
         case .secrets: "key-round"
+        case .extensions: "blocks"
         case .notifications: "bell"
         }
     }
@@ -149,6 +152,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connectors: "connectors"
         case .memory: "memory"
         case .secrets: "secrets"
+        case .extensions: "extensions"
         case .notifications: "notifications"
         }
     }
@@ -219,6 +223,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connectors: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]
         case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new threads", "Exclude from backup"]
         case .secrets: ["Secret providers", "1Password", "Add provider", "op", "Provider variables"]
+        case .extensions: ["Extensions", "Automations", "Jumpspace", "Turn off", "Permissions"]
         case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Machine health", "Other devices", "History"]
         }
     }
@@ -240,7 +245,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connect: ["Sign in", "Passkey", "GitHub", "Apple"]
         case .environments: ["Computers", "Add computer", "List", "Machines"]
         case .about: ["Version", "Mobile app", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
-        case .connectors, .archive, .notifications: Set(keywords)
+        case .connectors, .archive, .notifications, .extensions: Set(keywords)
         default: []
         }
     }
@@ -282,7 +287,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// les mêmes 6, avec leurs groupes T3 complets, puis 4 sections sous « Advanced ».
 /// Plan : docs/ui-simplification/PLAN.md, section 3.
 enum SettingsDestination: String, CaseIterable, Identifiable {
-    case account, general, notifications, agents, projects, about
+    case account, general, notifications, agents, projects, extensions, about
     case sourceControl, browserDevices, automations, data
     var id: String { rawValue }
 
@@ -293,6 +298,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .notifications: "Notifications"
         case .agents: "Agents"
         case .projects: "Projects"
+        case .extensions: "Extensions"
         case .about: "About"
         case .sourceControl: "Git & pull requests"
         case .browserDevices: "Browser & devices"
@@ -309,6 +315,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .notifications: "bell"
         case .agents: "sparkles"
         case .projects: "folder"
+        case .extensions: "puzzlepiece.extension"
         case .about: "info.circle"
         case .sourceControl: "arrow.triangle.branch"
         case .browserDevices: "globe"
@@ -330,6 +337,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
         case .agents: advanced ? [.customize, .providers, .accounts, .threads, .tools, .connectors, .memory] : [.providers, .accounts, .threads, .connectors, .memory]
         // Le compte GitHub (Source control) vit dans Projects en mode simple, dans Git en mode avancé.
         case .projects: advanced ? [.projects, .archive] : [.projects, .sourceControl, .archive]
+        case .extensions: [.extensions]
         case .about: advanced ? [.about, .labs] : [.about]
         case .sourceControl: advanced ? [.sourceControl, .diffs, .worktrees] : []
         case .browserDevices: advanced ? [.browser, .devices, .snapshots] : []
@@ -344,7 +352,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     /// Groupes de la page en mode avancé : ce qu'un lien profond ou la recherche peut viser.
     var allMembers: [SettingsPage] { members(advanced: true) }
 
-    static let simpleGroup: [SettingsDestination] = [.account, .general, .notifications, .agents, .projects, .about]
+    static let simpleGroup: [SettingsDestination] = [.account, .general, .notifications, .agents, .projects, .extensions, .about]
     static let advancedGroup: [SettingsDestination] = [.sourceControl, .browserDevices, .automations, .data]
 
     /// Barre latérale : 6 sections, puis 4 sous « Advanced » en mode avancé.
@@ -830,6 +838,7 @@ struct T3SettingsView: View {
         case .connectors: MacConnectorsPage(store: store)
         case .memory: MemorySettingsPage(store: store)
         case .secrets: SecretsSettingsPage(store: store)
+        case .extensions: ExtensionsSettingsPage(store: store)
         case .notifications: NotificationsSettingsPage(store: store)
         }
     }

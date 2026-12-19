@@ -28,3 +28,20 @@ Compared point by point with the contract.
 | Dynamic Type | Metric cards keep the sparkline beside the number at accessibility sizes. | Chart moves under the number at accessibility sizes. |
 
 Not a gap: system controls show as placeholders in stills (checked on device in the next rounds).
+
+## Round 2 (stills, 2026-12-19)
+
+Stills: `round-2/stills/` (before) and `round-2/stills/after-*` (home and sleep after the fixes).
+
+| Area | Gap | Fix |
+|---|---|---|
+| Charts | Line sparklines (heart rate, weight) looked like seismographs: 30 noisy points stretched to full height, so a 1 kg wobble looked dramatic. | 14 points, like the bars, and a line spans at least 20 % of its level, so small changes read small. |
+| Colour | Past bars in dark sparklines read brown, not orange. | Past bars at 78 % (dark) / 55 % (light); today stays full. |
+| Type | "0% vs usual" read like missing data. | A flat change says "Same as usual". |
+| Type | Sleep stage rows printed "0 h 22 min". | Under an hour prints "22 min". |
+| Density | Sleep chart card kept 30 pt of empty space above its legend (room meant for the scrub callout, which sleep places under the legend). | 4 pt for sleep. |
+| Charts | Goal label on the sleep chart sat on a half transparent capsule over the last bar, giving a muddy block. | Opaque card-coloured capsule. |
+| Surfaces | Mac: the Today card was half empty (rings plus a narrow legend on a 1000 pt card). | The three goals sit in a row when the width allows. |
+| Surfaces | Mac: highlights in three columns left the fourth card alone on its row. | Two columns (minimum 420 pt), so four highlights make a 2 x 2 block. |
+
+Known, kept: the goal label still covers the top 10 pt of the last sleep bar; moving it outside the plot is for round 3.

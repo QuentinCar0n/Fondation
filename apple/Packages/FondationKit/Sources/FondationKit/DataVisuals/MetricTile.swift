@@ -86,11 +86,15 @@ public struct DataDeltaLabel: View {
         HStack(spacing: 4) {
             HStack(spacing: 2) {
                 Image(systemName: delta.symbol).font(.system(.caption2, weight: .bold))
-                Text(delta.percentText)
+                Text(delta.direction == .flat ? "Same as" : delta.percentText)
             }
             .font(DataType.captionStrong)
             .foregroundStyle(tintHue?.ink(scheme) ?? DataSurface.secondary(scheme))
-            if let label {
+            if delta.direction == .flat {
+                // "0% vs usual" reads like missing data: say it.
+                Text(label.map { $0.replacingOccurrences(of: "vs ", with: "") } ?? "usual")
+                    .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+            } else if let label {
                 Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             }
         }

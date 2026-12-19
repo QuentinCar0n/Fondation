@@ -1,3 +1,4 @@
+pub mod accounts;
 pub(crate) mod activity;
 pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;

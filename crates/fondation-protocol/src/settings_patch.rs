@@ -48,6 +48,21 @@ mod tests {
     }
 
     #[test]
+    fn the_account_limit_action_patch_keeps_every_other_key() {
+        let stored = ServerSettings {
+            theme: "dark".into(),
+            worktree_cleanup_after_days: 5,
+            ..ServerSettings::default()
+        };
+        let merged = stored
+            .with_patch(serde_json::json!({ "account_limit_action": "wait" }))
+            .unwrap();
+        assert_eq!(merged.account_limit_action, crate::AccountLimitAction::Wait);
+        assert_eq!(merged.theme, "dark");
+        assert_eq!(merged.worktree_cleanup_after_days, 5);
+    }
+
+    #[test]
     fn a_key_from_a_newer_app_is_ignored_and_a_wrong_type_is_refused() {
         let stored = ServerSettings::default();
         let merged = stored

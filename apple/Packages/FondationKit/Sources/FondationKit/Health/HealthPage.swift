@@ -24,11 +24,14 @@ public struct HealthStill: Sendable {
     public var metric: HealthMetric?
     public var range: HealthRange
     public var selection: Date?
-    public init(tab: String = "Home", metric: HealthMetric? = nil, range: HealthRange = .month, selection: Date? = nil) {
+    /// The detail's D (one day) view instead of `range`.
+    public var day: Bool
+    public init(tab: String = "Home", metric: HealthMetric? = nil, range: HealthRange = .month, selection: Date? = nil, day: Bool = false) {
         self.tab = tab
         self.metric = metric
         self.range = range
         self.selection = selection
+        self.day = day
     }
 }
 
@@ -84,7 +87,14 @@ public struct HealthPage: View {
     public var body: some View {
         Group {
             if !model.loaded && model.loading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: DataMetrics.gridSpacing) {
+                    ForEach(0..<3, id: \.self) { _ in DataCard { DataSkeleton() } }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, platform == .mac ? 28 : 16)
+                .padding(.top, 16)
+                .frame(maxWidth: DataMetrics.maxContentWidth)
+                .frame(maxWidth: .infinity)
             } else if !model.snapshot.enabled {
                 HealthOptInView(model: model, platform: platform, still: still != nil)
             } else if let m = detail, !phoneNav {
@@ -93,7 +103,8 @@ public struct HealthPage: View {
                 main
             }
         }
-        .background(T3.canvas(scheme))
+        .background(DataSurface.page(scheme).ignoresSafeArea())
+        .environment(\.dataStill, still != nil)
         .modifier(HealthNavChrome(active: phoneNav, title: "Health",
                                   showsMenu: model.loaded && model.snapshot.enabled) { menuItems })
         .modifier(HealthDetailPush(active: phoneNav, detail: $detail) { m in
@@ -108,6 +119,7 @@ public struct HealthPage: View {
 
     private func metricDetail(_ m: HealthMetric, showsHeader: Bool) -> some View {
         HealthMetricDetail(model: model, metric: m, asking: asking != nil, still: still, showsHeader: showsHeader,
+                           platform: platform,
                            onBack: { detail = nil }, onAsk: { range in
             ask(title: m.title, prompt: "Look at my \(m.title.lowercased()) over the last \(range.days) days. What stands out, and what should I keep an eye on?", range: range, metric: m)
         })
@@ -138,14 +150,14 @@ public struct HealthPage: View {
         VStack(spacing: 0) {
             if !phoneNav { header }
             HealthScroll(still: still != nil) {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 20) {
                     HealthTabs(tab: $tab, platform: platform)
                     if phoneNav && model.demo {
-                        Text("Showing sample data").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                        Label("Showing sample data", systemImage: "info.circle")
+                            .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     if let e = model.error {
-                        Label(e, systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        DataErrorState(e) { Task { await model.load(nil) } }
                     }
                     switch tab {
                     case .home: home
@@ -156,8 +168,8 @@ public struct HealthPage: View {
                 }
                 .padding(.horizontal, platform == .mac ? 28 : 16)
                 .padding(.top, phoneNav ? 8 : 4)
-                .padding(.bottom, 32)
-                .frame(maxWidth: 980)
+                .padding(.bottom, 40)
+                .frame(maxWidth: DataMetrics.maxContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .refreshable { await model.syncNow(); await model.load(nil) }
@@ -168,14 +180,16 @@ public struct HealthPage: View {
         HStack(spacing: 10) {
             if let onClose {
                 Button(action: onClose) { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(T3.textMuted(scheme)).accessibilityLabel("Back")
+                    .buttonStyle(.plain).foregroundStyle(DataSurface.secondary(scheme)).accessibilityLabel("Back")
             }
-            Text("Health").font(.system(size: platform == .mac ? 22 : 28, weight: .bold)).foregroundStyle(T3.textStrong(scheme))
+            Text("Health").font(platform == .mac ? .system(size: 28, weight: .bold) : DataType.pageTitle)
+                .foregroundStyle(DataSurface.primary(scheme))
+                .accessibilityAddTraits(.isHeader)
             if model.demo {
-                Text("Sample data").font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Capsule().fill(T3.pill(scheme)))
-                    .foregroundStyle(T3.textMuted(scheme))
+                Text("Sample data").font(.system(.caption, weight: .semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(DataSurface.inset(scheme)))
+                    .foregroundStyle(DataSurface.secondary(scheme))
                     .accessibilityLabel("Showing sample data, not your health data")
             }
             Spacer()
@@ -184,9 +198,10 @@ public struct HealthPage: View {
                 menuItems
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(T3.pill(scheme)))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(DataSurface.card(scheme)))
+                    .overlay(Circle().strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
+                    .foregroundStyle(DataSurface.primary(scheme))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -195,33 +210,22 @@ public struct HealthPage: View {
             .accessibilityLabel("More")
         }
         .padding(.horizontal, platform == .mac ? 28 : 16)
-        .padding(.top, platform == .mac ? 18 : 8)
-        .padding(.bottom, 10)
-        .frame(maxWidth: 980)
+        .padding(.top, platform == .mac ? 20 : 8)
+        .padding(.bottom, 12)
+        .frame(maxWidth: DataMetrics.maxContentWidth)
         .frame(maxWidth: .infinity)
     }
 
     private var home: some View {
-        VStack(alignment: .leading, spacing: 32) {
-            if platform == .mac {
-                if model.snapshot.hasData {
-                    HealthTrendsGrid(model: model) { detail = $0 }
-                } else {
-                    HealthEmptyData(platform: platform, model: model)
-                }
-                HealthPromptGrid(platform: platform, asking: asking) { p in ask(title: p.title, prompt: p.detail, range: p.range) }
+        VStack(alignment: .leading, spacing: DataMetrics.sectionSpacing) {
+            if model.snapshot.hasData {
+                HealthTodayCard(model: model) { detail = $0 }
+                HealthHighlights(model: model) { detail = $0 }
+                HealthCategoryList(model: model, platform: platform) { detail = $0 }
             } else {
-                if !model.snapshot.hasData {
-                    HealthEmptyData(platform: platform, model: model)
-                }
-                HealthPromptGrid(platform: platform, asking: asking) { p in ask(title: p.title, prompt: p.detail, range: p.range) }
-                let sections = HealthSection.allCases.filter { s in s.metrics.contains { !model.snapshot.days($0).isEmpty } }
-                VStack(spacing: 16) {
-                    ForEach(sections) { s in
-                        HealthSectionCard(section: s, model: model) { detail = $0 }
-                    }
-                }
+                HealthEmptyData(platform: platform, model: model)
             }
+            HealthPromptGrid(platform: platform, asking: asking) { p in ask(title: p.title, prompt: p.detail, range: p.range) }
             HealthFootnote(snapshot: model.snapshot)
         }
     }
@@ -268,93 +272,13 @@ struct HealthDetailPush<Destination: View>: ViewModifier {
     }
 }
 
-// MARK: - Section cards
-
-struct HealthSectionCard: View {
-    let section: HealthSection
-    let model: HealthModel
-    let onOpen: (HealthMetric) -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: section.symbol).font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(T3.textMuted(scheme))
-                Text(section.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
-                Spacer()
-            }
-            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
-            let metrics = section.metrics.filter { !model.snapshot.days($0).isEmpty }
-            ForEach(Array(metrics.enumerated()), id: \.element) { i, m in
-                if i > 0 { Rectangle().fill(T3.divider(scheme)).frame(height: 0.5).padding(.leading, 16) }
-                Button { onOpen(m) } label: { HealthMetricRow(metric: m, model: model) }
-                    .buttonStyle(HealthRowStyle())
-            }
-        }
-        .padding(.bottom, 8)
-        .healthSurface(scheme)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
 struct HealthRowStyle: ButtonStyle {
     @State private var hover = false
     @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(T3.selectedRow(scheme).opacity(configuration.isPressed ? 0.9 : hover ? 0.55 : 0))
+            .background(DataSurface.primary(scheme).opacity(configuration.isPressed ? 0.06 : hover ? 0.03 : 0))
             .onHover { hover = $0 }
-    }
-}
-
-/// Title, latest value or 7-day average, change against the week before, and the last 30 days.
-struct HealthMetricRow: View {
-    let metric: HealthMetric
-    let model: HealthModel
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let all = model.snapshot.days(metric)
-        let today = model.today
-        let week = HealthMath.compare(all, metric: metric, range: .week, today: today)
-        let spark = HealthMath.series(all, metric: metric, range: .month, today: today)
-        // Measures show the latest reading; totals the daily average of the last 7 days.
-        let latest = HealthMath.stats(HealthMath.days(all, metric: metric, from: .distantPast, to: today), metric: metric).latest
-        let headline = metric.kind == .measure ? latest?.value : week.current.average
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(metric.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
-                if let v = headline {
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(metric == .sleep ? metric.format(v) : metric.format(v, unit: false))
-                            .font(.system(size: 21, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(T3.textStrong(scheme))
-                        if metric != .sleep {
-                            Text(metric.unit).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
-                        }
-                    }
-                } else {
-                    Text("No data this week").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
-                }
-                HStack(spacing: 6) {
-                    Text(metric.kind == .measure ? (latest.map { HealthDates.label($0.date, bucket: .day) } ?? "") : "7-day average")
-                    if let c = week.changePercent {
-                        HealthDelta(percent: c)
-                    }
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(T3.textMuted(scheme))
-            }
-            Spacer(minLength: 8)
-            HealthSparkChart(metric: metric, points: spark)
-                .frame(width: 128, height: 46)
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3.textDim(scheme))
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(metric.title), \(headline.map { metric.format($0) } ?? "no data")\(week.changePercent.map { ", \(HealthFormat.percent($0)) against the previous week" } ?? "")")
     }
 }
 
@@ -376,12 +300,13 @@ struct HealthFootnote: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "lock.fill").font(.system(size: 10))
+            Image(systemName: "lock.fill").font(.system(.caption2))
             Text(snapshot.lastSyncMs > 0
                  ? "From Apple Health\(snapshot.device.map { " on \($0)" } ?? ""), synced \(Date(timeIntervalSince1970: Double(snapshot.lastSyncMs) / 1000).formatted(.relative(presentation: .named))). Stored on this Mac only."
                  : "Stored on your Mac only. Nothing goes to any cloud.")
         }
-        .font(.system(size: 11.5))
-        .foregroundStyle(T3.textMuted(scheme))
+        .font(DataType.caption)
+        .foregroundStyle(DataSurface.secondary(scheme))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

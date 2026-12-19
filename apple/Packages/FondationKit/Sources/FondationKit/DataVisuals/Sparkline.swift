@@ -71,11 +71,21 @@ public enum SparklineMath {
         }
     }
 
+    /// A smooth line through the points (midpoint quadratic curves: no overshoot past the data).
     static func line(_ pts: [CGPoint]) -> Path {
         var p = Path()
         guard let first = pts.first else { return p }
         p.move(to: first)
-        for q in pts.dropFirst() { p.addLine(to: q) }
+        guard pts.count > 2 else {
+            for q in pts.dropFirst() { p.addLine(to: q) }
+            return p
+        }
+        for i in 1..<pts.count {
+            let prev = pts[i - 1], cur = pts[i]
+            let mid = CGPoint(x: (prev.x + cur.x) / 2, y: (prev.y + cur.y) / 2)
+            if i == 1 { p.addLine(to: mid) } else { p.addQuadCurve(to: mid, control: prev) }
+            if i == pts.count - 1 { p.addQuadCurve(to: cur, control: cur) }
+        }
         return p
     }
 

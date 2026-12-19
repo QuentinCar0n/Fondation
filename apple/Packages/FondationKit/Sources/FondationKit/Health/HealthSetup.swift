@@ -35,19 +35,25 @@ struct HealthOptInView: View {
 
     /// One line under the title. The iPhone shows the title in its navigation bar.
     private var hero: some View {
-        VStack(alignment: mac ? .center : .leading, spacing: 8) {
+        VStack(alignment: mac ? .center : .leading, spacing: 12) {
+            RingGauge([
+                RingValue(label: "Activity", value: 0.82, goal: 1, hue: .orange),
+                RingValue(label: "Heart", value: 0.64, goal: 1, hue: .red),
+                RingValue(label: "Sleep", value: 0.74, goal: 1, hue: .purple),
+            ], diameter: mac ? 112 : 88) {
+                Image(systemName: "heart.fill").font(.system(size: mac ? 22 : 17, weight: .semibold))
+                    .foregroundStyle(DataHue.red.ink(scheme))
+            }
+            .accessibilityHidden(true)
             if mac {
-                Image(systemName: "heart.text.square")
-                    .font(.system(size: 40))
-                    .foregroundStyle(T3.textMuted(scheme))
-                    .accessibilityHidden(true)
                 Text("Health")
                     .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(DataSurface.primary(scheme))
+                    .padding(.top, 4)
             }
             Text("See your Apple Health trends in Fondation and ask your agents about them.")
-                .font(.system(size: 15))
-                .foregroundStyle(T3.textMuted(scheme))
+                .font(.system(.body))
+                .foregroundStyle(DataSurface.secondary(scheme))
                 .multilineTextAlignment(mac ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -56,12 +62,12 @@ struct HealthOptInView: View {
 
     // MARK: Promises
 
-    private static let promiseList: [(symbol: String, title: String, text: String)] = [
-        ("iphone.and.arrow.forward", "Stays on your devices",
+    private static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
+        ("iphone.and.arrow.forward", .blue, "Stays on your devices",
          "Your iPhone sends daily totals and averages to your own Mac over Fondation Connect. Raw samples stay on the phone. Nothing goes to any cloud."),
-        ("lock.shield", "You choose what agents read",
+        ("lock.shield.fill", .accent, "You choose what agents read",
          "Agents only see the categories you allow below, through a read-only tool. Every read is listed in Accounts."),
-        ("trash", "Read only, delete anytime",
+        ("hand.raised.fill", .mint, "Read only, delete anytime",
          "Fondation never writes to Apple Health. Delete the synced data or turn Health off at any time."),
     ]
 
@@ -69,19 +75,21 @@ struct HealthOptInView: View {
     private var promises: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(Self.promiseList.enumerated()), id: \.offset) { i, p in
-                if i > 0 { Divider().padding(.leading, 52) }
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 64) }
+                HStack(alignment: .top, spacing: 12) {
                     Image(systemName: p.symbol)
-                        .font(.system(size: 15))
-                        .foregroundStyle(T3.textMuted(scheme))
-                        .frame(width: 24)
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(p.hue.ink(scheme))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(p.hue.wash(scheme)))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(T3.textStrong(scheme))
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(DataSurface.primary(scheme))
                         Text(p.text)
-                            .font(.system(size: 13))
-                            .foregroundStyle(T3.textMuted(scheme))
+                            .font(.system(.footnote))
+                            .foregroundStyle(DataSurface.secondary(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -101,11 +109,11 @@ struct HealthOptInView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Agents may read")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(T3.textStrong(scheme))
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(DataSurface.primary(scheme))
                     Text("\(allowed.count) of \(total) categories allowed")
-                        .font(.system(size: 13).monospacedDigit())
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(.footnote).monospacedDigit())
+                        .foregroundStyle(DataSurface.secondary(scheme))
                         .contentTransition(.numericText())
                 }
                 Spacer(minLength: 8)
@@ -128,16 +136,18 @@ struct HealthOptInView: View {
         let columns = [GridItem(.adaptive(minimum: mac ? 220 : 240), spacing: 8, alignment: .top)]
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(s.title.uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(T3.textMuted(scheme))
+                Image(systemName: s.symbol).font(DataType.captionStrong).foregroundStyle(s.hue.ink(scheme))
+                    .accessibilityHidden(true)
+                Text(s.title)
+                    .font(DataType.captionStrong)
+                    .foregroundStyle(s.hue.ink(scheme))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if s.metrics.count > 1 {
                     Button(on == s.metrics.count ? "None" : "All") { set(s.metrics, on != s.metrics.count) }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(.caption, weight: .medium))
+                        .foregroundStyle(DataSurface.secondary(scheme))
                         .accessibilityLabel(on == s.metrics.count ? "Allow no \(s.title) categories" : "Allow every \(s.title) category")
                 }
             }
@@ -164,8 +174,8 @@ struct HealthOptInView: View {
                 Text(platform == .phone
                      ? "Next, iOS asks which Apple Health types Fondation may read. You can change that later in Settings, Health, Data Access."
                      : "Then open Fondation on your iPhone, go to Health and connect Apple Health. The Mac has no Health data of its own.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(.footnote))
+                    .foregroundStyle(DataSurface.secondary(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -183,11 +193,11 @@ struct HealthOptInView: View {
             } label: {
                 HStack(spacing: 8) {
                     if working { ProgressView().controlSize(.small) }
-                    Text("Turn on Health").font(.system(size: 15, weight: .semibold))
+                    Text("Turn on Health").font(.system(.subheadline, weight: .semibold))
                 }
                 .frame(maxWidth: mac ? 320 : .infinity)
             }
-            .healthGlassButton(prominent: true)
+            .healthButton(prominent: true)
             .controlSize(.large)
             .disabled(working)
             .keyboardShortcut(.defaultAction)
@@ -196,12 +206,12 @@ struct HealthOptInView: View {
                 withAnimation(.snappy(duration: 0.25)) { showHow.toggle() }
             } label: {
                 Text(showHow ? "Hide how sync works" : "How sync works")
-                    .font(.system(size: 15))
+                    .font(.system(.subheadline))
             }
             .buttonStyle(.borderless)
 
             if let e = model.error {
-                Label(e, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                Label(e, systemImage: "exclamationmark.triangle").font(.system(.caption)).foregroundStyle(DataSurface.secondary(scheme))
             }
         }
         .frame(maxWidth: .infinity)
@@ -221,7 +231,7 @@ struct HealthAllNone: View {
             Button("None", action: onNone).disabled(none).accessibilityLabel("Allow no category")
         }
         .buttonStyle(.borderless)
-        .font(.system(size: 15))
+        .font(.system(.subheadline))
     }
 }
 
@@ -243,17 +253,18 @@ private struct HealthCategoryTile: View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 Image(systemName: metric.symbol)
-                    .font(.system(size: 15))
-                    .foregroundStyle(T3.textMuted(scheme))
-                    .frame(width: 24)
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundStyle(metric.hue.ink(scheme))
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(metric.hue.wash(scheme)))
                 Text(metric.title)
-                    .font(.system(size: 15))
-                    .foregroundStyle(on ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                    .font(.system(.subheadline))
+                    .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
-                    .foregroundStyle(on ? T3.accent(scheme) : T3.textDim(scheme))
+                    .foregroundStyle(on ? DataHue.accent.mark(scheme) : DataSurface.tertiary(scheme))
                     .contentTransition(.symbolEffect(.replace))
             }
             .frame(minHeight: 44)

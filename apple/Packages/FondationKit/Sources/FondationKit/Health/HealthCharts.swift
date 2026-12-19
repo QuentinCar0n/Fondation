@@ -1,26 +1,18 @@
 import Charts
 import SwiftUI
 
-/// Chart colors of the Health page: the dataviz reference palette, light and dark steps selected
-/// separately (not flipped). Text never wears a series color.
+/// Chart colours of the Health page: each metric wears its category hue (`HealthMetric.hue`),
+/// sleep stages take four distinct hues. Text never wears a mark colour.
 public enum HealthPalette {
-    static let light: [UInt32] = [0x257DE0, 0xF47230, 0x00B894, 0xF2A600, 0xEE7FAC, 0x008A17, 0x6A4CE2, 0xEC4647]
-    static let dark: [UInt32] = [0x338CED, 0xE76624, 0x00A888, 0xD28E05, 0xE24D8B, 0x0AAC23, 0x9887EF, 0xEB6263]
+    public static func color(_ m: HealthMetric, _ s: ColorScheme) -> Color { m.hue.mark(s) }
 
-    public static func slot(_ n: Int, _ s: ColorScheme) -> Color {
-        let i = max(1, min(8, n)) - 1
-        return T3.hex(s == .dark ? dark[i] : light[i])
-    }
-
-    public static func color(_ m: HealthMetric, _ s: ColorScheme) -> Color { slot(m.colorSlot, s) }
-
-    /// Sleep stages, bottom to top; this order passes the adjacent CVD checks in both modes.
-    public static let stages: [(key: String, title: String, slot: Int)] = [
-        ("deep", "Deep", 7), ("core", "Core", 3), ("rem", "REM", 1), ("awake", "Awake", 2),
+    /// Sleep stages, bottom to top, each with its own hue (labelled in every legend).
+    public static let stages: [(key: String, title: String, hue: DataHue)] = [
+        ("deep", "Deep", .purple), ("core", "Core", .blue), ("rem", "REM", .teal), ("awake", "Awake", .orange),
     ]
 
-    static func grid(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x303030) : T3.hex(0xE7E7E7) }
-    static func axis(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x9C9C9C) : T3.hex(0x666666) }
+    static func grid(_ s: ColorScheme) -> Color { DataSurface.grid(s) }
+    static func axis(_ s: ColorScheme) -> Color { DataSurface.secondary(s) }
 }
 
 // MARK: - Small chart of a metric row
@@ -94,7 +86,10 @@ public struct HealthDetailChart: View {
         _selection = selection
     }
 
-    private var unit: Calendar.Component {
+    private var unit: Calendar.Component { Self.unit(range) }
+
+    /// The calendar unit of one point of a range.
+    static func unit(_ range: HealthRange) -> Calendar.Component {
         switch range.bucket {
         case .day: .day
         case .week: .weekOfYear
@@ -160,7 +155,7 @@ public struct HealthDetailChart: View {
                         Text("Goal \(metric.format(goal))")
                             .font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Capsule().fill(T3.cardBg(scheme).opacity(0.85)))
+                            .background(Capsule().fill(DataSurface.card(scheme).opacity(0.85)))
                             .foregroundStyle(HealthPalette.axis(scheme))
                     }
             }
@@ -181,14 +176,14 @@ public struct HealthDetailChart: View {
                     PointMark(x: .value("Selected", s.date), y: .value(metric.title, s.value))
                         .symbolSize(90)
                         .foregroundStyle(color)
-                        .symbol { Circle().fill(color).frame(width: 10, height: 10).overlay(Circle().stroke(T3.cardBg(scheme), lineWidth: 2)) }
+                        .symbol { Circle().fill(color).frame(width: 10, height: 10).overlay(Circle().stroke(DataSurface.card(scheme), lineWidth: 2)) }
                 }
             }
         }
         .chartYScale(domain: metric == .sleep ?0...max(10, (points.map { $0.parts.values.reduce(0, +) }.max() ?? 0) * 1.1) : domain)
         .chartXSelection(value: $selection)
         .chartForegroundStyleScale(domain: HealthPalette.stages.map(\.title),
-                                   range: HealthPalette.stages.map { HealthPalette.slot($0.slot, scheme) })
+                                   range: HealthPalette.stages.map { $0.hue.mark(scheme) })
         .chartLegend(metric == .sleep ? .visible : .hidden)
         .chartLegend(position: .top, alignment: .leading, spacing: 10)
         .chartXAxis {
@@ -225,7 +220,10 @@ public struct HealthDetailChart: View {
         .accessibilityChartDescriptor(HealthChartDescriptor(metric: metric, points: points))
     }
 
-    private var xTicks: AxisMarkValues {
+    private var xTicks: AxisMarkValues { Self.ticks(range) }
+    private var xFormat: Date.FormatStyle { Self.format(range) }
+
+    static func ticks(_ range: HealthRange) -> AxisMarkValues {
         switch range {
         case .week: .stride(by: .day)
         case .month: .stride(by: .day, count: 7)
@@ -234,7 +232,7 @@ public struct HealthDetailChart: View {
         }
     }
 
-    private var xFormat: Date.FormatStyle {
+    static func format(_ range: HealthRange) -> Date.FormatStyle {
         switch range {
         case .week: .dateTime.weekday(.abbreviated)
         case .month: .dateTime.month(.abbreviated).day()
@@ -254,21 +252,20 @@ struct HealthSelectionCallout: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(HealthDates.label(point.date, bucket: range.bucket))
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(DataSurface.secondary(scheme))
             HStack(spacing: 5) {
                 Circle().fill(HealthPalette.color(metric, scheme)).frame(width: 7, height: 7)
                 Text(metric.format(point.value)).font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(DataSurface.primary(scheme))
             }
             if range.bucket != .day {
-                Text("Daily average, \(point.days) days").font(.system(size: 10)).foregroundStyle(T3.textMuted(scheme))
+                Text("Daily average, \(point.days) days").font(.system(size: 10)).foregroundStyle(DataSurface.secondary(scheme))
             } else if let lo = point.low, let hi = point.high, lo != hi {
-                Text("\(metric.format(lo, unit: false)) to \(metric.format(hi))").font(.system(size: 10)).foregroundStyle(T3.textMuted(scheme))
+                Text("\(metric.format(lo, unit: false)) to \(metric.format(hi))").font(.system(size: 10)).foregroundStyle(DataSurface.secondary(scheme))
             }
         }
-        .padding(.horizontal, 9).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(T3.cardBg(scheme)).shadow(color: .black.opacity(0.12), radius: 6, y: 2))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.cardBorder(scheme).opacity(0.7), lineWidth: 0.5))
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DataSurface.inset(scheme)))
     }
 }
 

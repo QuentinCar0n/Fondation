@@ -163,7 +163,7 @@ public enum HealthMetric: String, CaseIterable, Identifiable, Codable, Sendable 
         let n = HealthFormat.number(v, decimals: decimals)
         if self == .sleep {
             let minutes = Int((v * 60).rounded())
-            return "\(minutes / 60) h \(minutes % 60) min"
+            return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
         }
         return withUnit ? (unit == "%" ? "\(n)%" : "\(n) \(unit)") : n
     }

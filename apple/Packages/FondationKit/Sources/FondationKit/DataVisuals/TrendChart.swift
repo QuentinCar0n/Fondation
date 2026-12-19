@@ -152,6 +152,8 @@ public struct TrendChart: View {
                             Text("Avg \(valueText(average))")
                                 .font(.system(.caption2, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(DataSurface.secondary(scheme))
+                                .padding(.horizontal, 4)
+                                .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
                         }
                     }
             }
@@ -164,6 +166,8 @@ public struct TrendChart: View {
                             Text("Goal \(valueText(goal))")
                                 .font(.system(.caption2, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(hue.ink(scheme))
+                                .padding(.horizontal, 4)
+                                .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
                         }
                     }
             }
@@ -221,7 +225,7 @@ public struct TrendChart: View {
 
     private func barOpacity(_ p: TrendPoint) -> Double {
         guard let s = selected else { return 1 }
-        return s.date == p.date ? 1 : 0.4
+        return s.date == p.date ? 1 : (scheme == .dark ? 0.5 : 0.42)
     }
 }
 

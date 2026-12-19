@@ -224,9 +224,10 @@ public extension T3 {
         hex(accentHex(s))
     }
 
-    /// Texte posé sur l'accent.
+    /// Text on the accent, always at least 4.5:1 (WCAG AA): the theme's label colour when it
+    /// reads, else white or ink (Claude coral in dark took white at 3.1:1).
     static func onAccent(_ s: ColorScheme) -> Color {
-        if let p = FondationThemeStore.shared.palette(s) { return hex(p.onAccent) }
+        if let p = FondationThemeStore.shared.palette(s) { return hex(AccentMath.readableOn(p.accent, preferred: p.onAccent)) }
         return hex(AccentMath.bestOn(AccentStore.shared.accent(s)))
     }
 

@@ -61,16 +61,16 @@ private struct AppNoticeButtonStyle: ViewModifier {
     func body(content: Content) -> some View {
         let styled = content.buttonBorderShape(.capsule).controlSize(.regular)
         if staticRender {
-            content.buttonStyle(StaticCapsule(role: role, accent: T3.accent(scheme)))
+            content.buttonStyle(StaticCapsule(role: role, accent: T3.accent(scheme), onAccent: T3.onAccent(scheme)))
         } else if #available(macOS 26.0, iOS 26.0, *) {
             switch role {
-            case .primary: styled.buttonStyle(.glassProminent).tint(T3.accent(scheme))
+            case .primary: styled.fAccentProminentButton()
             case .secondary: styled.buttonStyle(.glass)
             case .destructive: styled.buttonStyle(.glass).foregroundStyle(.red)
             }
         } else {
             switch role {
-            case .primary: styled.buttonStyle(.borderedProminent).tint(T3.accent(scheme))
+            case .primary: styled.fAccentProminentButton(glass: false)
             case .secondary: styled.buttonStyle(.bordered)
             case .destructive: styled.buttonStyle(.bordered).tint(.red)
             }
@@ -82,11 +82,12 @@ private struct AppNoticeButtonStyle: ViewModifier {
 private struct StaticCapsule: ButtonStyle {
     let role: AppNoticeAction.Role
     let accent: Color
+    var onAccent: Color = .white
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(role == .primary ? Color.white : role == .destructive ? Color.red : Color.primary)
+            .foregroundStyle(role == .primary ? onAccent : role == .destructive ? Color.red : Color.primary)
             .padding(.horizontal, 14).frame(height: 30)
             .background(role == .primary ? accent : Color.primary.opacity(0.08), in: Capsule())
     }

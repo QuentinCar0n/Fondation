@@ -84,6 +84,12 @@ public enum AccentMath {
         contrast(bg, 0xFFFFFF) >= contrast(bg, ink) ? 0xFFFFFF : ink
     }
 
+    /// Text colour on `bg`: `preferred` when it reaches WCAG AA (4.5:1), else white or ink,
+    /// whichever reads best. A theme's own label colour wins only while it stays readable.
+    public static func readableOn(_ bg: UInt32, preferred: UInt32) -> UInt32 {
+        contrast(bg, preferred) >= 4.5 ? preferred : bestOn(bg)
+    }
+
     /// Mélange linéaire `a` vers `b` (t = 0 donne `a`).
     public static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
         let (ar, ag, ab) = channels(a), (br, bg, bb) = channels(b)

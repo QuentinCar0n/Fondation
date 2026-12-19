@@ -194,7 +194,7 @@ private struct ApprovalStyledButton: View {
         .controlSize(.large)
         switch kind {
         case .primary:
-            button.buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(T3.accent(scheme))
+            button.fAccentProminentButton().buttonBorderShape(.capsule)
         case .secondary:
             button.buttonStyle(.glass).buttonBorderShape(.capsule).foregroundStyle(T3.fg(scheme))
         case .round:

@@ -23,15 +23,17 @@ struct MobileBotJournalTab: View {
     @State private var hasMore = false
     /// Bumped by each reload from the top: a page that comes back after a newer reload is dropped.
     @State private var generation = 0
+    @Environment(\.colorScheme) private var scheme
 
     static let pageSize = 50
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: DataMetrics.gridSpacing) {
+                if !entries.isEmpty { BotJournalSummaryCard(summary: BotJournalSummary(entries), filtered: turnFilter != nil) }
                 if !queue.isEmpty { queueSection }
                 HStack(spacing: 10) {
-                    Text("Actions").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted)
+                    Text("Actions").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     turnMenu
@@ -45,7 +47,7 @@ struct MobileBotJournalTab: View {
                             MobileBotJournalRow(entry: e, thumbURL: e.hasThumb ? store.botThumbURL(e.id) : nil,
                                                 running: e.inboxId == activeInboxId)
                                 .overlay(alignment: .top) {
-                                    if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 14) }
+                                    if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 14) }
                                 }
                         }
                         if hasMore {
@@ -63,14 +65,15 @@ struct MobileBotJournalTab: View {
                             .overlay(alignment: .top) { Rectangle().fill(T3M.borderSubtle).frame(height: 1) }
                         }
                     }
-                    .background(T3M.groupedCard)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+                    .dataCardSurface(scheme)
                 }
             }
-            .padding(16)
+            .padding(DataMetrics.pageMargin)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .background(DataSurface.page(scheme))
         .refreshable {
             await loadDetail()
             await loadPage(reset: true)
@@ -95,7 +98,7 @@ struct MobileBotJournalTab: View {
     private var queueSection: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                Text("Queue").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.muted)
+                Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
                 Text("\(queue.count)").font(.scaled(13).monospacedDigit()).foregroundStyle(T3M.tertiary)
             }
             .padding(.horizontal, 4)
@@ -119,13 +122,13 @@ struct MobileBotJournalTab: View {
                     }
                     .padding(.horizontal, 14).padding(.vertical, 11)
                     .overlay(alignment: .top) {
-                        if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1).padding(.leading, 14) }
+                        if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 14) }
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            .background(T3M.groupedCard)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+            .dataCardSurface(scheme)
         }
     }
 
@@ -233,7 +236,7 @@ struct MobileBotJournalTab: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 200)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+        .dataCardSurface(scheme)
     }
 }
 

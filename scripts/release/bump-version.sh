@@ -51,9 +51,11 @@ if [ -f CHANGELOG.md ] && ! grep -q "^## \[$NEW\]" CHANGELOG.md; then
 fi
 
 "$ROOT/scripts/release/check-version.sh" >/dev/null
+"$ROOT/scripts/check-release-notes.sh" || true # warns until the What's New notes have an edition for $NEW
 echo "Version $OLD -> $NEW (Apple $MKT build $BUILD)."
 echo "Next:"
 echo "  edit CHANGELOG.md (section [$NEW])"
+echo "  add the What's New edition for $NEW (apple/Packages/FondationKit/Sources/FondationKit/WhatsNew/release-notes.json)"
 echo "  git add VERSION Cargo.toml Cargo.lock CHANGELOG.md ${APPLE_PROJECTS[*]}"
 echo "  git commit -m \"Release v$NEW\""
 echo "  git tag -a v$NEW -m \"Fondation v$NEW\" && git push origin v$NEW"

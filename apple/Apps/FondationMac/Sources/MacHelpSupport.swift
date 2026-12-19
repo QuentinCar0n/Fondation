@@ -65,6 +65,22 @@ final class MacSupportCenter {
             ToastCenter.shared.show(.error, "Couldn't create the diagnostics file", description: error.localizedDescription)
             return
         }
+        #if DEBUG
+        // E2E bench (scenario A9): the report goes to this folder, never to Mail, Finder or the
+        // browser of the Mac running the bench. Debug builds only.
+        if let dir = ProcessInfo.processInfo.environment["FONDATION_REPORT_DIR"], !dir.isEmpty {
+            let dest = URL(fileURLWithPath: dir).appendingPathComponent(file.lastPathComponent)
+            do {
+                try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: dest)
+                try FileManager.default.copyItem(at: file, to: dest)
+                ToastCenter.shared.show(.info, "Diagnostics file ready", description: dest.path)
+            } catch {
+                ToastCenter.shared.show(.error, "Couldn't create the diagnostics file", description: error.localizedDescription)
+            }
+            return
+        }
+        #endif
         let subject = FondationSupport.reportSubject(platform: "macOS", version: AppVersion.display)
         if FondationSupport.isEmailConfigured, let mail = NSSharingService(named: .composeEmail),
            mail.canPerform(withItems: [FondationSupport.reportBodyTemplate, file]) {
@@ -174,6 +190,7 @@ struct MacHelpCenterView: View {
                 Section("Topics") {
                     ForEach(HelpTopics.all) { t in
                         Label(t.title, systemImage: t.symbol).tag(t.id)
+                            .accessibilityIdentifier("fd.help.topic.\(t.id)")
                     }
                 }
             }
@@ -184,6 +201,7 @@ struct MacHelpCenterView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Label(t.title, systemImage: t.symbol).font(.title2.weight(.semibold))
+                            .accessibilityIdentifier("fd.help.topicTitle")
                         ForEach(Array(t.paragraphs.enumerated()), id: \.offset) { _, p in
                             Text(Self.markdown(p)).font(.body).fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
@@ -212,8 +230,11 @@ struct MacHelpCenterView: View {
             Button { NotificationCenter.default.post(name: .fondationCommand, object: "welcome") } label: {
                 Label("Welcome guide", systemImage: "flag")
             }
+            .accessibilityIdentifier("fd.help.welcome")
             Button { run("help.report") } label: { Label("Report a Problem…", systemImage: "exclamationmark.bubble") }
+                .accessibilityIdentifier("fd.help.report")
             Button { run("help.contact") } label: { Label("Contact Support", systemImage: "envelope") }
+                .accessibilityIdentifier("fd.help.contact")
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 12).padding(.bottom, 10)

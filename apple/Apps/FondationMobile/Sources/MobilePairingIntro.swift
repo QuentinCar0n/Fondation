@@ -35,6 +35,8 @@ struct MobilePairingIntro: View {
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
+                        // On the title, not the sheet: an id on a container replaces the buttons' own ids.
+                        .accessibilityIdentifier("fd.onboarding.pairIntro")
                     Text("Agents run on your Mac. This app lets you follow and answer them from anywhere.")
                         .font(.body).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -50,7 +52,9 @@ struct MobilePairingIntro: View {
             .safeAreaInset(edge: .bottom) { buttons }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.accessibilityIdentifier("fd.onboarding.pairIntro.close")
+                }
             }
         }
         .sheet(isPresented: $scanning) { QRScannerSheet { uri in pair(uri) } }
@@ -124,11 +128,12 @@ struct MobilePairingIntro: View {
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.borderedProminent)
+            .fAccentProminentButton(glass: false)
             .buttonBorderShape(.capsule)
             .disabled(phase == .pairing || phase == .paired)
             .accessibilityIdentifier("fd.pairIntro.scan")
             Button("Enter an address instead") { byAddress = true }
+                .accessibilityIdentifier("fd.pairIntro.address")
                 .font(.subheadline)
                 .frame(minHeight: 44)
         }

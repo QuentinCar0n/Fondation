@@ -49,8 +49,10 @@ struct WelcomeSetupChecklist: View {
                 OnbButton("Re-check", kind: .ghost, size: .sm, busy: rechecking) { Task { await recheck() } }
                     .disabled(rechecking)
                     .help("Look again for the service, agents, projects and paired devices")
+                    .accessibilityIdentifier("fd.onboarding.recheck")
                 OnbButton("Skip setup", kind: .ghost, size: .sm) { confirmSkip = true }
                     .help("Close the guide. Help > Welcome opens it again.")
+                    .accessibilityIdentifier("fd.onboarding.skip")
             }
             .padding(.bottom, 10)
             ForEach(SetupStep.allCases) { step in
@@ -64,6 +66,7 @@ struct WelcomeSetupChecklist: View {
         .padding(.bottom, 32)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Setup checklist")
+        .accessibilityIdentifier("fd.onboarding.checklist")
         .task {
             SetupGuideFlags.markShown()
             await refreshPaired()
@@ -79,6 +82,7 @@ struct WelcomeSetupChecklist: View {
         }
         .confirmationDialog("Skip setup?", isPresented: $confirmSkip) {
             Button("Skip setup") { finish(openChat: false) }
+                .accessibilityIdentifier("fd.onboarding.skipConfirm")
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You can open this guide again from Help > Welcome.")
@@ -107,6 +111,8 @@ struct WelcomeSetupChecklist: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(step.title), \(label(state))")
+        // E2E contract: one row per step; its label ends with the state (", done", ", to do now"...).
+        .accessibilityIdentifier("fd.onboarding.step.\(step.rawValue)")
     }
 
     private func mark(_ state: SetupStepState) -> some View {
@@ -169,6 +175,7 @@ struct WelcomeSetupChecklist: View {
                         if showQR { showQR = false } else { openQR() }
                     }
                     OnbButton("Skip", kind: .ghost, size: .sm) { showQR = false; setSkipped(.phone, true) }
+                        .accessibilityIdentifier("fd.onboarding.phoneSkip")
                 }
             case .firstChat:
                 OnbButton("Start a chat", kind: .primary, size: .sm) { finish(openChat: true) }

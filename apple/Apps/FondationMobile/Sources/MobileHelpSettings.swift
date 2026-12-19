@@ -13,6 +13,7 @@ struct MobileHelpSection: View {
     var body: some View {
         MSSection("Help & support") {
             MSLinkRow(icon: "questionmark.circle", label: "Help") { MobileHelpPage(store: store) }
+                .accessibilityIdentifier("fd.help.open")
         }
     }
 }
@@ -32,12 +33,13 @@ struct MobileHelpPage: View {
             MSSection("Topics") {
                 ForEach(Array(HelpTopics.all.enumerated()), id: \.element.id) { i, t in
                     MSLinkRow(icon: t.symbol, label: t.title, separated: i > 0) { MobileHelpTopicPage(topic: t) }
+                        .accessibilityIdentifier("fd.help.topic.\(t.id)")
                 }
             }
             MSSection("Support", footer: "The report is the Export diagnostics zip: app versions, the connection state, your Mac's health summary and recent errors. Tokens, keys, passwords, email addresses and names are removed. Nothing is sent until you send it.") {
                 MSActionRow(icon: "exclamationmark.bubble", label: preparing ? "Preparing report…" : "Report a problem",
                             disabled: preparing, chevron: false) { Task { await report() } }
-                    .accessibilityIdentifier("settings.help.report")
+                    .accessibilityIdentifier("fd.help.report")
                 MSActionRow(icon: "envelope", label: "Contact support", separated: true, chevron: false) { contact() }
                 if FondationSupport.isHelpURLConfigured {
                     MSActionRow(icon: "safari", label: "Online help", separated: true, chevron: false) { openURL(FondationSupport.helpURL) }
@@ -49,6 +51,7 @@ struct MobileHelpPage: View {
             }
         }
         .msPageChrome("Help")
+        .accessibilityIdentifier("fd.help.page")
         .sheet(isPresented: $pairing) { MobilePairingIntro(store: store) }
         .sheet(item: $composing) { mail in MobileMailComposer(mail: mail).ignoresSafeArea() }
         .sheet(item: Binding(get: { sharing.map(SharedFile.init) }, set: { if $0 == nil { sharing = nil } })) { f in

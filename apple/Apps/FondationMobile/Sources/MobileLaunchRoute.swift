@@ -80,7 +80,9 @@ enum MobileLaunchRoute {
     static func initialPath() -> [MobileRoute] {
         if let launched { return launched }
         guard !debugHooksOwnLaunch, hasEnvironment else { launched = []; return [] }
-        let p = launchPath(restoring: restoreTrigger != nil)
+        // The test hook names the screen: an XCUITest relaunch kills the app first, which reads as a
+        // crash and would otherwise reopen the last chat over the screen the test asked for.
+        let p = launchPath(restoring: restoreTrigger != nil && !openOnLaunchForced)
         autoPath = p.isEmpty ? nil : p
         pushedWithoutSource = Set(p)
         launched = p
@@ -95,9 +97,14 @@ enum MobileLaunchRoute {
 
     /// Les hooks de test qui choisissent déjà l'écran (FONDATION_THREAD, FONDATION_TAB, FONDATION_SCREEN,
     /// FONDATION_A11Y_DUMP) gardent la liste comme racine nue, sauf si FONDATION_OPEN_ON_LAUNCH est posé.
+    private static var openOnLaunchForced: Bool {
+        UserDefaults.standard.string(forKey: "FONDATION_OPEN_ON_LAUNCH") != nil
+            || ProcessInfo.processInfo.environment["FONDATION_OPEN_ON_LAUNCH"] != nil
+    }
+
     private static var debugHooksOwnLaunch: Bool {
         let d = UserDefaults.standard, env = ProcessInfo.processInfo.environment
-        if d.string(forKey: "FONDATION_OPEN_ON_LAUNCH") != nil || env["FONDATION_OPEN_ON_LAUNCH"] != nil { return false }
+        if openOnLaunchForced { return false }
         return ["FONDATION_THREAD", "FONDATION_TAB", "FONDATION_SCREEN", "FONDATION_A11Y_DUMP"].contains {
             d.object(forKey: $0) != nil || env[$0] != nil
         }

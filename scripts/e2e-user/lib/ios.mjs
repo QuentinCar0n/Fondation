@@ -45,12 +45,35 @@ export class IOSDriver {
     const d = simulatorState();
     if (!d) throw new Error(`no simulator named "${SIMULATOR}" (the bench never creates one)`);
     if (d.state === "Shutting Down") { for (let i = 0; i < 60 && simulatorState()?.state === "Shutting Down"; i++) await new Promise((r) => setTimeout(r, 500)); }
+    const bootedAt = new Date(Date.now() - 2000);
+    let booted = false;
     if (simulatorState()?.state !== "Booted") {
       // A previous run's shutdown may still be finishing: "Unable to boot device in current state: Booted" is fine.
-      try { simctl("boot", SIMULATOR); } catch (e) { if (!/current state: Booted/.test(String(e.stderr ?? e.message))) throw e; }
+      try { simctl("boot", SIMULATOR); booted = true; } catch (e) { if (!/current state: Booted/.test(String(e.stderr ?? e.message))) throw e; }
     }
     simctl("bootstatus", SIMULATOR, "-b");
     this.udid = d.udid;
+    if (booted) await this.waitNotificationSources(bootedAt);
+  }
+
+  /// C5: `bootstatus -b` returns before SpringBoard has loaded its notification sources (about 20 s
+  /// later). An app uninstalled and installed in that window never gets a notification data provider
+  /// in SpringBoard: its notifications are saved ("pipelineState: pending") but never shown, no banner
+  /// and nothing in Notification Center, until the next boot. Wait for that first load before
+  /// `resetApp` reinstalls the app.
+  async waitNotificationSources(since, timeoutMs = 90_000) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const start = `${since.getFullYear()}-${pad(since.getMonth() + 1)}-${pad(since.getDate())} ${pad(since.getHours())}:${pad(since.getMinutes())}:${pad(since.getSeconds())}`;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        const out = simctl("spawn", SIMULATOR, "log", "show", "--start", start, "--style", "compact", "--predicate",
+          'process == "SpringBoard" AND category == "DataProviderFactory" AND composedMessage CONTAINS "initialLoad=1"');
+        if (out.includes("initialLoad=1")) return Date.now() - since.getTime();
+      } catch { /* log not ready yet */ }
+      await sleep(2000);
+    }
+    throw new Error(`simulator "${SIMULATOR}": SpringBoard did not load its notification sources within ${timeoutMs / 1000} s of boot`);
   }
 
   /// Fresh start: uninstall the e2e app (never `simctl erase` while booted).

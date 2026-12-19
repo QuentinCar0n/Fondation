@@ -53,7 +53,6 @@ struct SettingsKeyReaderTests {
         "autoShowPreview": "the floating preview does not read it",
         "recordKeys": "recordings draw no key overlay",
         "recordMouse": "recordings draw no mouse overlay",
-        "deviceSources": "the Device panel lists local simulators only",
         "autoPull": "each project's own switch applies",
         "removeAgentCredits": "merges do not edit commit messages",
         "gitEnabled": "git features do not read it",

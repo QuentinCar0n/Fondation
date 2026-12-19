@@ -291,6 +291,10 @@ public struct BotSummaryCard: View {
     let size: Size
     let detail: String?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// At accessibility sizes a narrow card lets the status wrap rather than cut "Needs you".
+    private var lines: Int { typeSize.isAccessibilitySize ? 2 : 1 }
 
     public init(bot: Bot, statusText: String, needsYou: Bool, working: Bool, digest: BotDayDigest,
                 size: Size = .wide, detail: String? = nil) {
@@ -339,7 +343,8 @@ public struct BotSummaryCard: View {
             Text(statusText)
                 .font(.system(.footnote, weight: needsYou ? .semibold : .regular))
                 .foregroundStyle(needsYou ? BotStyle.amber : DataSurface.secondary(scheme))
-                .lineLimit(1)
+                .lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: true)
                 .botShimmer(working && !needsYou)
         }
     }

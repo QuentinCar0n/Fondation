@@ -26,8 +26,8 @@ public struct BotGlanceCard: View {
 
     public var body: some View {
         DataCard(title: "Today", symbol: "sun.max.fill", hue: .accent,
-                 // At accessibility sizes the header has no room for both: the title wins.
-                 timestamp: typeSize.isAccessibilitySize ? nil : updatedAt.map { "Updated \(BotProactiveText.clock($0))" }) {
+                 // The shared header moves the time under the title when both do not fit.
+                 timestamp: updatedAt.map { "Updated \(BotProactiveText.clock($0))" }) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(BotDayText.sentence(digest.pace))

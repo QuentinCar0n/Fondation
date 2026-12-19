@@ -39,6 +39,27 @@ public enum TrendMath {
         points.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) }
     }
 
+    /// Where the average label goes: the index at the middle of the run of `span` consecutive
+    /// points whose highest value is the lowest (the leading one on a tie), so the label sits above
+    /// the line over low bars instead of on a tall one. nil without points.
+    public static func averageLabelSlot(_ points: [TrendPoint], span: Int) -> Int? {
+        guard !points.isEmpty else { return nil }
+        let n = min(max(span, 1), points.count)
+        var best = 0, bestMax = Double.infinity
+        for start in 0...(points.count - n) {
+            let m = points[start..<(start + n)].map { $0.high ?? $0.value }.max() ?? 0
+            if m < bestMax { best = start; bestMax = m }
+        }
+        return best + (n - 1) / 2
+    }
+
+    /// How many points the average label covers, for a label `labelWidth` wide over a plot
+    /// `plotWidth` wide.
+    public static func averageLabelSpan(count: Int, plotWidth: Double, labelWidth: Double) -> Int {
+        guard count > 0, plotWidth > 0 else { return 1 }
+        return min(count, max(1, Int((labelWidth / (plotWidth / Double(count))).rounded(.up))))
+    }
+
     /// The point the chart marks: the selection, else the latest.
     public static func highlighted(_ points: [TrendPoint], selection: Date?) -> TrendPoint? {
         if let selection { return nearest(points, to: selection) }
@@ -66,6 +87,7 @@ public struct TrendChart: View {
     let goal: Double?
     let compact: Bool
     let valueText: (Double) -> String
+    let averageText: (Double) -> String
     let dateText: (Date) -> String
     let xAxis: AxisMarkValues
     let xFormat: Date.FormatStyle
@@ -76,12 +98,14 @@ public struct TrendChart: View {
     ///   - bucket: the calendar unit of one point (bars span it).
     ///   - compact: no axes, no callout (cards); the full chart opens on tap.
     ///   - valueText: a value with its unit, for the callout, the average label and VoiceOver.
+    ///   - averageLabel: the text of the average label (default "Avg" and the value).
     public init(_ points: [TrendPoint], style: Style, hue: DataHue, title: String,
                 bucket: Calendar.Component = .day, zeroBased: Bool? = nil, showsAverage: Bool = true,
                 goal: Double? = nil, compact: Bool = false,
                 xAxis: AxisMarkValues = .automatic(desiredCount: 5),
                 xFormat: Date.FormatStyle = .dateTime.month(.abbreviated).day(),
                 valueText: @escaping (Double) -> String = { $0.formatted(.number.precision(.fractionLength(0))) },
+                averageLabel: ((Double) -> String)? = nil,
                 dateText: @escaping (Date) -> String = { $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) },
                 selection: Binding<Date?> = .constant(nil)) {
         self.points = points.sorted { $0.date < $1.date }
@@ -96,6 +120,7 @@ public struct TrendChart: View {
         self.xAxis = xAxis
         self.xFormat = xFormat
         self.valueText = valueText
+        self.averageText = averageLabel ?? { "Avg \(valueText($0))" }
         self.dateText = dateText
         _selection = selection
     }
@@ -147,15 +172,6 @@ public struct TrendChart: View {
                 RuleMark(y: .value("Average", average))
                     .foregroundStyle(DataSurface.secondary(scheme).opacity(0.7))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .annotation(position: .top, alignment: .leading, spacing: 2) {
-                        if !compact {
-                            Text("Avg \(valueText(average))")
-                                .font(.system(.caption2, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(DataSurface.secondary(scheme))
-                                .padding(.horizontal, 4)
-                                .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
-                        }
-                    }
             }
             if let goal {
                 RuleMark(y: .value("Goal", goal))
@@ -210,6 +226,19 @@ public struct TrendChart: View {
         }
         .chartOverlay { proxy in
             GeometryReader { geo in
+                // The average label sits above the line over the lowest run of points (a label
+                // pinned to the leading edge sat on a bar taller than the average).
+                if !compact, let average, let plot = proxy.plotFrame, let y = proxy.position(forY: average) {
+                    let frame = geo[plot]
+                    let span = TrendMath.averageLabelSpan(count: points.count, plotWidth: frame.width, labelWidth: averageLabelWidth + 8)
+                    if let slot = TrendMath.averageLabelSlot(points, span: span), let x = centerX(points[slot], proxy) {
+                        let half = averageLabelWidth / 2
+                        averageLabelView(average)
+                            .position(x: min(max(frame.minX + x, frame.minX + half), frame.maxX - half),
+                                      y: frame.minY + y - averageLabelHeight / 2 - 2)
+                            .allowsHitTesting(false)
+                    }
+                }
                 if !compact, let s = selected, let plot = proxy.plotFrame, let x = proxy.position(forX: s.date) {
                     let frame = geo[plot]
                     TrendCallout(date: dateText(s.date), value: valueText(s.value), hue: hue)
@@ -221,6 +250,30 @@ public struct TrendChart: View {
         }
         .animation(DataMotion.change, value: points)
         .accessibilityChartDescriptor(TrendChartDescriptor(title: title, points: points, valueText: valueText, dateText: dateText))
+    }
+
+    @State private var averageLabelWidth: CGFloat = 72
+    @State private var averageLabelHeight: CGFloat = 16
+
+    private func averageLabelView(_ average: Double) -> some View {
+        Text(averageText(average))
+            .font(.system(.caption2, weight: .semibold).monospacedDigit())
+            .foregroundStyle(DataSurface.secondary(scheme))
+            .padding(.horizontal, 4)
+            .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
+            .fixedSize()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                averageLabelWidth = $0.width
+                averageLabelHeight = $0.height
+            }
+    }
+
+    /// The x of a point's middle in the plot: a bar's middle spans its bucket.
+    private func centerX(_ p: TrendPoint, _ proxy: ChartProxy) -> CGFloat? {
+        guard let start = proxy.position(forX: p.date) else { return nil }
+        guard style == .bar, let next = Calendar.current.date(byAdding: bucket, value: 1, to: p.date),
+              let end = proxy.position(forX: next) else { return start }
+        return (start + end) / 2
     }
 
     private func barOpacity(_ p: TrendPoint) -> Double {

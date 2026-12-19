@@ -2,6 +2,28 @@ import SwiftUI
 
 // MARK: - Timeline row
 
+/// Time column of a timeline row, tested. Under a 12 hour clock "12:31 AM" needs more room than
+/// "23:00": the column widens instead of wrapping the time onto two lines.
+public enum TimelineRowMetrics {
+    /// Base width (before Dynamic Type scaling) for a 24 hour clock.
+    public static let narrowTimeWidth: CGFloat = 52
+    /// Base width for a 12 hour clock ("12:31 AM").
+    public static let wideTimeWidth: CGFloat = 70
+
+    /// True when the locale's clock shows AM and PM.
+    public static func usesTwelveHourClock(_ locale: Locale = .autoupdatingCurrent) -> Bool {
+        (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale) ?? "").contains("a")
+    }
+
+    public static func timeWidth(twelveHour: Bool) -> CGFloat { twelveHour ? wideTimeWidth : narrowTimeWidth }
+
+    /// The wide column: a 12 hour locale, or a time that carries letters ("2:05 PM" from a
+    /// formatter that does not follow the locale).
+    public static func needsWideColumn(time: String, locale: Locale = .autoupdatingCurrent) -> Bool {
+        usesTwelveHourClock(locale) || time.contains(where: \.isLetter)
+    }
+}
+
 /// One event of a vertical timeline: a time on the left (tabular), a dot on a rail in the event's
 /// hue, a title and detail, an optional trailing value. Stack rows with `isFirst` / `isLast` so
 /// the rail joins between them.
@@ -15,7 +37,10 @@ public struct TimelineRow<Trailing: View>: View {
     let isLast: Bool
     let trailing: Trailing
     @Environment(\.colorScheme) private var scheme
-    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 52
+    @Environment(\.locale) private var locale
+    @ScaledMetric(relativeTo: .footnote) private var narrowWidth: CGFloat = TimelineRowMetrics.narrowTimeWidth
+    @ScaledMetric(relativeTo: .footnote) private var wideWidth: CGFloat = TimelineRowMetrics.wideTimeWidth
+    private var timeWidth: CGFloat { TimelineRowMetrics.needsWideColumn(time: time, locale: locale) ? wideWidth : narrowWidth }
 
     public init(time: String, title: String, detail: String? = nil, hue: DataHue, symbol: String? = nil,
                 isFirst: Bool = false, isLast: Bool = false, @ViewBuilder trailing: () -> Trailing) {
@@ -34,6 +59,7 @@ public struct TimelineRow<Trailing: View>: View {
             Text(time)
                 .font(DataType.caption)
                 .foregroundStyle(DataSurface.secondary(scheme))
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(width: timeWidth, alignment: .trailing)
                 .padding(.top, 2)
             rail

@@ -4,6 +4,7 @@ import SwiftUI
 // on the Mac), Wave 2 of docs/design/2026-12-19-bots-review.md: one solid control on both
 // platforms instead of the glassy system chips. A solid inset track, the chosen tab a card-coloured
 // capsule with a hairline that slides between tabs, a "Needs you" count as a small amber badge.
+// A segment can be disabled (the Workspace band's "Virtual machine" when no VM can run).
 
 /// One tab of the control.
 public struct BotSegment<ID: Hashable>: Identifiable {
@@ -11,10 +12,14 @@ public struct BotSegment<ID: Hashable>: Identifiable {
     public let title: String
     /// Items waiting for the user, shown as a badge (0 hides it).
     public let badge: Int
-    public init(id: ID, title: String, badge: Int = 0) {
+    /// False: shown dimmed, not tappable, read as dimmed by VoiceOver (a choice this device or
+    /// this bot cannot take right now).
+    public let enabled: Bool
+    public init(id: ID, title: String, badge: Int = 0, enabled: Bool = true) {
         self.id = id
         self.title = title
         self.badge = badge
+        self.enabled = enabled
     }
 }
 
@@ -63,7 +68,7 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
             HStack(spacing: 5) {
                 Text(s.title)
                     .font(font)
-                    .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))
+                    .foregroundStyle(BotSegmentLook.text(on: on, enabled: s.enabled, scheme))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if s.badge > 0 {
@@ -90,10 +95,20 @@ public struct BotSegmentedTabs<ID: Hashable>: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .disabled(!s.enabled)
         #if os(iOS)
         .accessibilityShowsLargeContentViewer { Text(s.title) }
         #endif
         .accessibilityLabel(s.badge > 0 ? "\(s.title), \(s.badge) need you" : s.title)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// Label colour of a segment: primary when chosen, secondary otherwise, tertiary when disabled
+/// (a disabled control is exempt from the text contrast minimum; it still reads as a word).
+enum BotSegmentLook {
+    static func text(on: Bool, enabled: Bool, _ scheme: ColorScheme) -> Color {
+        if !enabled { return DataSurface.tertiary(scheme) }
+        return on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme)
     }
 }

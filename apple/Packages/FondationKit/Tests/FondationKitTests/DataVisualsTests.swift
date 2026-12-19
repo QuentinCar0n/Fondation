@@ -108,6 +108,54 @@ struct DataVisualsTests {
         #expect(TrendMath.highlighted(pts, selection: d0.addingTimeInterval(86_400 * 1.2))?.value == 20)
     }
 
+    @Test func averageLabelSitsOverTheLowestRun() {
+        let d0 = Date(timeIntervalSince1970: 0)
+        let pts = [5.0, 9, 1, 2, 8, 7, 6].enumerated().map { TrendPoint(date: d0.addingTimeInterval(Double($0.offset) * 86_400), value: $0.element) }
+        // Two points wide: the run 1, 2 (indexes 2 and 3) is the lowest; the label centers on 2.
+        #expect(TrendMath.averageLabelSlot(pts, span: 2) == 2)
+        // One point: the lowest bar.
+        #expect(TrendMath.averageLabelSlot(pts, span: 1) == 2)
+        // Wider than the chart: the whole chart, centered.
+        #expect(TrendMath.averageLabelSlot(pts, span: 20) == 3)
+        // A tie keeps the leading run.
+        let flat = (0..<4).map { TrendPoint(date: d0.addingTimeInterval(Double($0) * 86_400), value: 3) }
+        #expect(TrendMath.averageLabelSlot(flat, span: 2) == 0)
+        #expect(TrendMath.averageLabelSlot([], span: 2) == nil)
+        // A 72 pt label over 7 bars in 300 pt covers 2 bars; over 14 bars, 4.
+        #expect(TrendMath.averageLabelSpan(count: 7, plotWidth: 300, labelWidth: 72) == 2)
+        #expect(TrendMath.averageLabelSpan(count: 14, plotWidth: 300, labelWidth: 72) == 4)
+        #expect(TrendMath.averageLabelSpan(count: 0, plotWidth: 300, labelWidth: 72) == 1)
+    }
+
+    @MainActor @Test func averageLabelTakesACustomText() {
+        let chart = TrendChart([], style: .bar, hue: .green, title: "Work done", averageLabel: { "Usual \(Int($0))" })
+        #expect(chart.averageText(4) == "Usual 4")
+        let plain = TrendChart([], style: .bar, hue: .green, title: "Steps", valueText: { "\(Int($0)) steps" })
+        #expect(plain.averageText(4) == "Avg 4 steps")
+    }
+
+    // MARK: Timeline row
+
+    @Test func timelineTimeColumnWidensForTwelveHourClocks() {
+        let us = Locale(identifier: "en_US"), fr = Locale(identifier: "fr_FR")
+        #expect(TimelineRowMetrics.usesTwelveHourClock(us))
+        #expect(!TimelineRowMetrics.usesTwelveHourClock(fr))
+        #expect(TimelineRowMetrics.needsWideColumn(time: "12:31\u{202F}AM", locale: us))
+        #expect(!TimelineRowMetrics.needsWideColumn(time: "23:00", locale: fr))
+        // A 12 hour time under a 24 hour locale (an app setting) still gets the wide column.
+        #expect(TimelineRowMetrics.needsWideColumn(time: "2:05 PM", locale: fr))
+        #expect(TimelineRowMetrics.timeWidth(twelveHour: true) > TimelineRowMetrics.timeWidth(twelveHour: false))
+    }
+
+    // MARK: Card header
+
+    @Test func cardHeaderStacksAtAccessibilitySizes() {
+        #expect(DataCardHeaderLayout.alwaysStacks(.accessibility1))
+        #expect(DataCardHeaderLayout.alwaysStacks(.accessibility5))
+        #expect(!DataCardHeaderLayout.alwaysStacks(.large))
+        #expect(!DataCardHeaderLayout.alwaysStacks(.xxxLarge))
+    }
+
     // MARK: Sparkline
 
     @Test func sparklinePointsSpanTheBox() {

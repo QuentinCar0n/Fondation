@@ -159,9 +159,9 @@ public struct BotDayTimelineCard: View {
 
     private func row(_ e: BotDayDigest.Event, first: Bool, last: Bool) -> some View {
         let style = Self.style(e.kind)
-        return BotTimelineRow(time: BotProactiveText.clock(e.at), title: e.title,
-                           detail: e.past ? e.detail : BotDayDigest.when(e.at, now: now).capitalizedFirst,
-                           hue: style.hue, symbol: style.symbol, isFirst: first, isLast: last) {
+        return TimelineRow(time: BotProactiveText.clock(e.at), title: e.title,
+                        detail: e.past ? e.detail : BotDayDigest.when(e.at, now: now).capitalizedFirst,
+                        hue: style.hue, symbol: style.symbol, isFirst: first, isLast: last) {
             if e.kind == .waiting {
                 Text("Needs you").font(.system(.caption2, weight: .semibold)).foregroundStyle(BotStyle.amber)
                     .padding(.horizontal, 7).frame(minHeight: 20)

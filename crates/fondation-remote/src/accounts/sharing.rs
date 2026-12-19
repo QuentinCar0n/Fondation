@@ -1,1 +1,439 @@
 //! Shared items of the main provider folder, linked into an account folder.
+//!
+//! A shared item is one or more entries (folders or files) of the main folder, linked from the
+//! account folder. Unsharing replaces the link with a copy that the account then owns.
+//! Credentials (`.credentials.json`, `auth.json`, `.claude.json`) are never in any entry list.
+//! Every check on an account entry uses `symlink_metadata`: a link is never followed into the
+//! main folder, and the main folder is only written to create a missing shared item.
+
+use std::fs;
+use std::io;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+
+use fondation_protocol::SharedItem;
+
+/// One linked entry of a shared item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Dir(&'static str),
+    /// A file, created in the main folder with `empty` when it is missing.
+    File {
+        name: &'static str,
+        empty: &'static str,
+    },
+}
+
+impl Entry {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Entry::Dir(n) => n,
+            Entry::File { name, .. } => name,
+        }
+    }
+}
+
+const CLAUDE_INSTRUCTIONS: &[Entry] = &[Entry::File {
+    name: "CLAUDE.md",
+    empty: "",
+}];
+const CLAUDE_MEMORY: &[Entry] = &[Entry::Dir("projects")];
+const CLAUDE_SKILLS: &[Entry] = &[
+    Entry::Dir("skills"),
+    Entry::Dir("agents"),
+    Entry::Dir("commands"),
+    Entry::Dir("plugins"),
+];
+const CLAUDE_SETTINGS: &[Entry] = &[
+    Entry::File {
+        name: "settings.json",
+        empty: "{}\n",
+    },
+    Entry::Dir("hooks"),
+];
+const CODEX_INSTRUCTIONS: &[Entry] = &[Entry::File {
+    name: "AGENTS.md",
+    empty: "",
+}];
+const CODEX_MEMORY: &[Entry] = &[Entry::Dir("sessions"), Entry::Dir("archived_sessions")];
+const CODEX_SKILLS: &[Entry] = &[Entry::Dir("prompts")];
+const CODEX_SETTINGS: &[Entry] = &[Entry::File {
+    name: "config.toml",
+    empty: "",
+}];
+
+/// Linked entries of an item. MCP servers are never linked: they are copied one way
+/// (`mcp_copy`), because the file that holds them also holds the account's identity (Claude)
+/// or its other settings (Codex).
+pub fn entries(provider: &str, item: SharedItem) -> &'static [Entry] {
+    let codex = provider == "codex";
+    match (item, codex) {
+        (SharedItem::Instructions, false) => CLAUDE_INSTRUCTIONS,
+        (SharedItem::Memory, false) => CLAUDE_MEMORY,
+        (SharedItem::Skills, false) => CLAUDE_SKILLS,
+        (SharedItem::Settings, false) => CLAUDE_SETTINGS,
+        (SharedItem::Instructions, true) => CODEX_INSTRUCTIONS,
+        (SharedItem::Memory, true) => CODEX_MEMORY,
+        (SharedItem::Skills, true) => CODEX_SKILLS,
+        (SharedItem::Settings, true) => CODEX_SETTINGS,
+        (SharedItem::Mcp, _) => &[],
+    }
+}
+
+/// Something the link code found and did not silently fix.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Problem {
+    pub item: SharedItem,
+    /// Entry name, relative to the account folder.
+    pub path: String,
+    /// `real_file_kept`: a real file or folder where a link should be, kept as is.
+    /// `relinked`: a broken or wrong link, replaced.
+    pub issue: &'static str,
+}
+
+#[derive(Debug)]
+pub enum ReshareError {
+    /// The account owns a copy of the item: replacing it needs the user's confirmation.
+    NeedsConfirmation,
+    Io(io::Error),
+}
+
+impl From<io::Error> for ReshareError {
+    fn from(e: io::Error) -> Self {
+        ReshareError::Io(e)
+    }
+}
+
+/// Creates a missing main entry (empty folder, or the entry's empty content).
+fn ensure_main(main: &Path, entry: &Entry) -> io::Result<()> {
+    let target = main.join(entry.name());
+    if fs::symlink_metadata(&target).is_ok() {
+        return Ok(());
+    }
+    fs::create_dir_all(main)?;
+    match entry {
+        Entry::Dir(_) => fs::create_dir_all(&target),
+        Entry::File { empty, .. } => fs::write(&target, empty),
+    }
+}
+
+/// Links every entry of `item` from `account` to `main`.
+pub fn link_item(
+    main: &Path,
+    account: &Path,
+    provider: &str,
+    item: SharedItem,
+) -> io::Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+    for entry in entries(provider, item) {
+        ensure_main(main, entry)?;
+        let target = main.join(entry.name());
+        let at = account.join(entry.name());
+        match fs::symlink_metadata(&at) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => symlink(&target, &at)?,
+            Err(e) => return Err(e),
+            Ok(meta) if meta.file_type().is_symlink() => {
+                let ok = fs::read_link(&at).is_ok_and(|l| l == target) && fs::metadata(&at).is_ok();
+                if !ok {
+                    fs::remove_file(&at)?;
+                    symlink(&target, &at)?;
+                    problems.push(Problem {
+                        item,
+                        path: entry.name().into(),
+                        issue: "relinked",
+                    });
+                }
+            }
+            Ok(_) => problems.push(Problem {
+                item,
+                path: entry.name().into(),
+                issue: "real_file_kept",
+            }),
+        }
+    }
+    Ok(problems)
+}
+
+/// Copies `from` to `to`: folders recursively, links as links (never followed).
+fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        symlink(fs::read_link(from)?, to)
+    } else if meta.is_dir() {
+        fs::create_dir(to)?;
+        for e in fs::read_dir(from)? {
+            let e = e?;
+            copy_tree(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// Replaces each link of `item` by a copy of what it points to. The copy belongs to the account.
+pub fn unshare_item(account: &Path, provider: &str, item: SharedItem) -> io::Result<()> {
+    for entry in entries(provider, item) {
+        let at = account.join(entry.name());
+        let Ok(meta) = fs::symlink_metadata(&at) else {
+            continue;
+        };
+        if !meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = fs::read_link(&at)?;
+        let tmp = account.join(format!(".{}.unsharing", entry.name()));
+        let _ = remove_entry(&tmp);
+        if fs::symlink_metadata(&target).is_ok() {
+            copy_tree(&target, &tmp)?;
+        } else {
+            match entry {
+                Entry::Dir(_) => fs::create_dir(&tmp)?,
+                Entry::File { empty, .. } => fs::write(&tmp, empty)?,
+            }
+        }
+        fs::remove_file(&at)?;
+        fs::rename(&tmp, &at)?;
+    }
+    Ok(())
+}
+
+/// Removes a link or file, or a real folder recursively. A link is removed, never followed.
+fn remove_entry(p: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(p)?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(p)
+    } else {
+        fs::remove_file(p)
+    }
+}
+
+/// Shares `item` again. Where the account holds its own copy, `confirmed` must be true: the
+/// copy is then moved aside to `<entry>.unshared-<ms>` and the link made.
+pub fn reshare_item(
+    main: &Path,
+    account: &Path,
+    provider: &str,
+    item: SharedItem,
+    confirmed: bool,
+) -> Result<(), ReshareError> {
+    let owned: Vec<&Entry> = entries(provider, item)
+        .iter()
+        .filter(|e| {
+            fs::symlink_metadata(account.join(e.name())).is_ok_and(|m| !m.file_type().is_symlink())
+        })
+        .collect();
+    if !owned.is_empty() && !confirmed {
+        return Err(ReshareError::NeedsConfirmation);
+    }
+    let ms = crate::now_ms();
+    for e in owned {
+        let at = account.join(e.name());
+        fs::rename(&at, account.join(format!("{}.unshared-{ms}", e.name())))?;
+    }
+    link_item(main, account, provider, item)?;
+    Ok(())
+}
+
+/// True when the account holds its own copy of an entry of `item` (a reshare needs confirmation).
+pub fn owns_copy(account: &Path, provider: &str, item: SharedItem) -> bool {
+    entries(provider, item).iter().any(|e| {
+        fs::symlink_metadata(account.join(e.name())).is_ok_and(|m| !m.file_type().is_symlink())
+    })
+}
+
+/// Repairs the links of every shared item; real files found where a link should be are kept
+/// and reported.
+pub fn health_check(
+    main: &Path,
+    account: &Path,
+    provider: &str,
+    shared: &[SharedItem],
+) -> io::Result<Vec<Problem>> {
+    let mut out = Vec::new();
+    for item in shared {
+        out.extend(link_item(main, account, provider, *item)?);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn tmp() -> (Tmp, PathBuf, PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("fu-sharing-{}", uuid::Uuid::now_v7().simple()));
+        let main = root.join("main");
+        let acct = root.join("acct");
+        fs::create_dir_all(&main).unwrap();
+        fs::create_dir_all(&acct).unwrap();
+        (Tmp(root), main, acct)
+    }
+
+    fn is_link(p: &Path) -> bool {
+        fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
+    }
+
+    /// Every file of a tree with its content, links as their target.
+    fn snapshot(root: &Path) -> BTreeMap<String, String> {
+        fn walk(base: &Path, p: &Path, out: &mut BTreeMap<String, String>) {
+            let rel = p.strip_prefix(base).unwrap().display().to_string();
+            let m = fs::symlink_metadata(p).unwrap();
+            if m.file_type().is_symlink() {
+                out.insert(rel, format!("-> {}", fs::read_link(p).unwrap().display()));
+            } else if m.is_dir() {
+                out.insert(rel, "dir".into());
+                for e in fs::read_dir(p).unwrap() {
+                    walk(base, &e.unwrap().path(), out);
+                }
+            } else {
+                out.insert(rel, fs::read_to_string(p).unwrap_or_default());
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(root, root, &mut out);
+        out
+    }
+
+    #[test]
+    fn link_creates_missing_main_items_with_valid_content() {
+        let (_t, main, acct) = tmp();
+        link_item(&main, &acct, "claude", SharedItem::Settings).unwrap();
+        assert_eq!(
+            fs::read_to_string(main.join("settings.json")).unwrap(),
+            "{}\n"
+        );
+        assert!(main.join("hooks").is_dir());
+        assert!(is_link(&acct.join("settings.json")));
+        assert_eq!(
+            fs::read_link(acct.join("settings.json")).unwrap(),
+            main.join("settings.json")
+        );
+        // A second link is a no-op.
+        assert!(
+            link_item(&main, &acct, "claude", SharedItem::Settings)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn unshare_makes_an_owned_copy() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        fs::create_dir_all(main.join("projects/p")).unwrap();
+        fs::write(main.join("projects/p/m.md"), "mem").unwrap();
+        link_item(&main, &acct, "claude", SharedItem::Instructions).unwrap();
+        link_item(&main, &acct, "claude", SharedItem::Memory).unwrap();
+        unshare_item(&acct, "claude", SharedItem::Instructions).unwrap();
+        unshare_item(&acct, "claude", SharedItem::Memory).unwrap();
+        fs::write(main.join("CLAUDE.md"), "b").unwrap();
+        assert!(!is_link(&acct.join("CLAUDE.md")));
+        assert_eq!(fs::read_to_string(acct.join("CLAUDE.md")).unwrap(), "a");
+        assert!(!is_link(&acct.join("projects")));
+        assert_eq!(
+            fs::read_to_string(acct.join("projects/p/m.md")).unwrap(),
+            "mem"
+        );
+        assert!(owns_copy(&acct, "claude", SharedItem::Memory));
+    }
+
+    #[test]
+    fn reshare_needs_confirmation_then_links() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("CLAUDE.md"), "a").unwrap();
+        link_item(&main, &acct, "claude", SharedItem::Instructions).unwrap();
+        unshare_item(&acct, "claude", SharedItem::Instructions).unwrap();
+        assert!(matches!(
+            reshare_item(&main, &acct, "claude", SharedItem::Instructions, false),
+            Err(ReshareError::NeedsConfirmation)
+        ));
+        assert!(!is_link(&acct.join("CLAUDE.md")));
+        reshare_item(&main, &acct, "claude", SharedItem::Instructions, true).unwrap();
+        assert!(is_link(&acct.join("CLAUDE.md")));
+        let backups: Vec<_> = fs::read_dir(&acct)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("CLAUDE.md.unshared-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+    }
+
+    #[test]
+    fn health_check_repairs_broken_links_and_keeps_real_files() {
+        let (_t, main, acct) = tmp();
+        symlink(main.join("gone"), acct.join("projects")).unwrap();
+        fs::create_dir_all(acct.join("skills")).unwrap();
+        fs::write(acct.join("skills/mine.md"), "x").unwrap();
+        let problems = health_check(
+            &main,
+            &acct,
+            "claude",
+            &[SharedItem::Memory, SharedItem::Skills],
+        )
+        .unwrap();
+        assert!(problems.contains(&Problem {
+            item: SharedItem::Memory,
+            path: "projects".into(),
+            issue: "relinked"
+        }));
+        assert!(problems.contains(&Problem {
+            item: SharedItem::Skills,
+            path: "skills".into(),
+            issue: "real_file_kept"
+        }));
+        assert_eq!(
+            fs::read_link(acct.join("projects")).unwrap(),
+            main.join("projects")
+        );
+        assert_eq!(
+            fs::read_to_string(acct.join("skills/mine.md")).unwrap(),
+            "x"
+        );
+        assert!(is_link(&acct.join("agents")));
+    }
+
+    #[test]
+    fn credentials_are_never_shared() {
+        for p in ["claude", "codex", "replay"] {
+            for i in SharedItem::ALL {
+                for e in entries(p, i) {
+                    assert!(
+                        ![".credentials.json", "auth.json", ".claude.json"].contains(&e.name())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn main_files_are_untouched_by_unshare_and_health_check() {
+        let (_t, main, acct) = tmp();
+        fs::write(main.join("AGENTS.md"), "rules").unwrap();
+        fs::create_dir_all(main.join("sessions/2026")).unwrap();
+        fs::write(main.join("sessions/2026/s.jsonl"), "{}").unwrap();
+        fs::write(main.join("auth.json"), "secret").unwrap();
+        for i in SharedItem::ALL {
+            link_item(&main, &acct, "codex", i).unwrap();
+        }
+        let before = snapshot(&main);
+        health_check(&main, &acct, "codex", &SharedItem::ALL).unwrap();
+        unshare_item(&acct, "codex", SharedItem::Memory).unwrap();
+        unshare_item(&acct, "codex", SharedItem::Instructions).unwrap();
+        assert_eq!(snapshot(&main), before);
+        assert!(fs::symlink_metadata(acct.join("auth.json")).is_err());
+    }
+}

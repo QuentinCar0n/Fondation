@@ -15,6 +15,7 @@ members = [
     "crates/fondation-bots",
     "crates/fondation-automations",
     "crates/fondation-ext-api",
+    "crates/fondation-usage",
     "crates/fondationd",
 ]
 

@@ -754,7 +754,7 @@ async fn async_main() {
             }
             tokio::spawn(refresh_model_manifest());
             // Page Usage : index des journaux d'agents gardé sur disque, préchauffé au démarrage.
-            fondation_store::usage::set_scan_cache_path(
+            fondation_usage::scan::set_scan_cache_path(
                 data_dir.join(fondation_remote::usage_summary::SCAN_FILE),
             );
             if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {

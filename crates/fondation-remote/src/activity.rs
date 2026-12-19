@@ -25,7 +25,8 @@ use fondation_protocol::{
     PullRequestSummary,
 };
 use fondation_providers::default_acp_registry;
-use fondation_store::usage::UsageReport;
+use fondation_usage::UsageReports;
+use fondation_usage::scan::UsageReport;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -786,7 +787,7 @@ async fn api_usage(
             .map_err(|e| e.to_string())?;
         // Ledger tokens priced with the custom model prices ("Model prices"), like the agents.
         let prices = crate::usage_prices::load_prices(&store);
-        fondation_store::usage::apply_ledger_tokens(
+        fondation_usage::scan::apply_ledger_tokens(
             &mut rep,
             &std::collections::HashSet::new(),
             &prices,
@@ -1623,10 +1624,7 @@ mod tests {
         let h = harness();
         let pdir = h.home.path().join(".claude/projects/-p");
         std::fs::create_dir_all(&pdir).unwrap();
-        let ts = format!(
-            "{}T12:00:00Z",
-            fondation_store::usage::day_from_ms(now_ms())
-        );
+        let ts = format!("{}T12:00:00Z", fondation_usage::scan::day_from_ms(now_ms()));
         std::fs::write(
             pdir.join("s.jsonl"),
             format!("{{\"type\":\"assistant\",\"timestamp\":\"{ts}\",\"message\":{{\"id\":\"m\",\"model\":\"claude-haiku-4-5\",\"usage\":{{\"input_tokens\":10,\"output_tokens\":5}}}}}}\n"),
@@ -1645,7 +1643,7 @@ mod tests {
     #[tokio::test]
     async fn usage_report_reads_codex_sessions() {
         let h = harness();
-        let day = fondation_store::usage::day_from_ms(now_ms());
+        let day = fondation_usage::scan::day_from_ms(now_ms());
         let sdir = h.home.path().join(".codex/sessions/2026/12/14");
         std::fs::create_dir_all(&sdir).unwrap();
         let tc = |hh: u32, input: u64, cached: u64, output: u64| {

@@ -13,6 +13,7 @@ path = "src/main.rs"
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-auth = { path = "../fondation-auth" }
 fondation-store = { path = "../fondation-store" }
+fondation-usage = { path = "../fondation-usage" }
 fondation-orchestrator = { path = "../fondation-orchestrator" }
 fondation-providers = { path = "../fondation-providers" }
 fondation-remote = { path = "../fondation-remote" }

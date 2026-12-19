@@ -160,7 +160,7 @@ mod tests {
             assert_eq!(v.default_model(), v.models()[0]);
             for m in v.models() {
                 assert!(
-                    fondation_store::usage::native_model_price(m).is_some(),
+                    fondation_usage::scan::native_model_price(m).is_some(),
                     "{m}"
                 );
             }

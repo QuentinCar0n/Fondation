@@ -33,7 +33,7 @@ use crate::paths::valid_bot_id;
 use crate::store::BotStore;
 use crate::supervisor::{BotSupervisor, PauseReason};
 use crate::templates::template_defaults;
-use fondation_store::usage::load_model_prices;
+use fondation_usage::scan::load_model_prices;
 
 const MAX_NAME_CHARS: usize = 64;
 pub(crate) const MEMORY_MAX_BYTES: usize = 1024 * 1024;

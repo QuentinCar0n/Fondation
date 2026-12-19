@@ -44,7 +44,7 @@ use crate::supervisor::{TurnContext, TurnEngine, TurnOutcome};
 use agent_loop::{LoopConfig, LoopDeps, first_user_message, run_loop};
 use anthropic::AnthropicClient;
 use cost::{CostLedger, rates_for};
-use fondation_store::usage::{load_model_prices, native_model_price_with};
+use fondation_usage::scan::{load_model_prices, native_model_price_with};
 use gate::NativeTurnRef;
 pub use gate::ToolGate;
 use native_policy::ProtectedRoots;
@@ -259,7 +259,7 @@ pub fn check_native_engine(
     vendor: NativeVendor,
     model: &str,
     secret_id: &str,
-    prices: &[fondation_store::usage::ModelPrice],
+    prices: &[fondation_usage::scan::ModelPrice],
 ) -> Result<cost::ModelRates, EngineRefusal> {
     let other_vendor = |m: &str| NativeVendor::of_model(m).is_some_and(|v| v != vendor);
     if other_vendor(model) {

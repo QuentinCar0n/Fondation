@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use fondation_store::FondationStore;
-use fondation_store::usage::{MODEL_PRICES_KEY, ModelPrice, load_model_prices};
+use fondation_usage::scan::{MODEL_PRICES_KEY, ModelPrice, load_model_prices};
 
 use crate::{FondationRuntime, now_ms};
 

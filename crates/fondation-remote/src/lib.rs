@@ -372,6 +372,10 @@ impl FondationRuntime {
         http_port: u16,
     ) -> Arc<Self> {
         let _ = store.retire_pending_outbox_on_startup();
+        // Usage ledger, written after each commit (fondation-usage). The one-time backfill
+        // runs on its own thread, off the boot path.
+        fondation_usage::UsageListener::install(&store);
+        fondation_usage::listener::spawn_backfill(Arc::clone(&store));
         // Load persisted custom providers into registry on startup
         if let Ok(cfgs) = store.list_provider_configs() {
             for c in cfgs {
@@ -1219,7 +1223,7 @@ impl FondationRuntime {
                                 usage,
                             } => {
                                 // Usage ledger: kept when the thread is deleted.
-                                let tokens = fondation_store::usage_ledger::TurnTokens {
+                                let tokens = fondation_usage::TurnTokens {
                                     input_tokens: usage.input_tokens,
                                     output_tokens: usage.output_tokens,
                                     cache_read_tokens: usage.cache_read_tokens,
@@ -1228,7 +1232,8 @@ impl FondationRuntime {
                                     cost_usd: usage.cost_usd,
                                     model: usage.model,
                                 };
-                                if let Err(e) = rt_feed.store.record_turn_usage(
+                                if let Err(e) = fondation_usage::UsageLedger::record_turn_usage(
+                                    &*rt_feed.store,
                                     &thread_id,
                                     &run_id,
                                     &tokens,

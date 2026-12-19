@@ -15,6 +15,11 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+/// Pending pairing requests live in one map per process, which each daemon prunes against its
+/// own tickets: daemons of two tests pairing at once would drop each other's requests. The
+/// tests of this file run one at a time.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct Daemon {
     base: String,
     env_id: String,
@@ -105,6 +110,7 @@ async fn peers_of(d: &Daemon) -> Vec<Value> {
 
 #[tokio::test]
 async fn links_between_machines_round_trip() {
+    let _serial = SERIAL.lock().await;
     let (a, b, c) = (daemon().await, daemon().await, daemon().await);
     let http = a.http.clone();
     link(&a, &b, "B").await;
@@ -220,4 +226,186 @@ async fn links_between_machines_round_trip() {
     assert_eq!(r.status().as_u16(), 502);
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["error"], "unreachable");
+}
+
+/// Calls an MCP tool on `d` as an agent would. `Err` carries the tool's error text.
+async fn mcp(d: &Daemon, tool: &str, args: Value) -> Result<Value, String> {
+    let r: Value = d
+        .http
+        .post(format!("{}/mcp", d.base))
+        .json(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": tool, "arguments": args },
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    if let Some(e) = r.get("error") {
+        return Err(e["message"].as_str().unwrap_or_default().to_string());
+    }
+    let text = r["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    if r["result"]["isError"] == true {
+        return Err(text.to_string());
+    }
+    Ok(serde_json::from_str(text).unwrap_or(Value::String(text.into())))
+}
+
+/// The token `d` holds for the machine `env_id` (`peer-tokens.json`).
+fn stored_token(d: &Daemon, env_id: &str) -> String {
+    let bytes = std::fs::read(d._dir.path().join("peer-tokens.json")).unwrap();
+    let map: Value = serde_json::from_slice(&bytes).unwrap();
+    map[env_id].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn an_agent_link_waits_for_approval_then_works() {
+    let _serial = SERIAL.lock().await;
+    let (a, b) = (daemon().await, daemon().await);
+    // No tokenless shortcut: without a pairing link the tool refuses and saves nothing.
+    let e = mcp(&a, "t3_environment_link", json!({ "endpoint": b.base }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("pairing_link"), "{e}");
+    assert!(peers_of(&a).await.is_empty());
+
+    let pair: Value = b
+        .http
+        .get(format!("{}/api/pair?host=127.0.0.1", b.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let uri = pair["uri"].as_str().unwrap();
+    let v = mcp(
+        &a,
+        "t3_environment_link",
+        json!({ "pairing_link": uri, "name": "B", "access": "auto" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(v["status"], "pending", "{v}");
+    let code = v["verification_code"].as_str().unwrap().to_string();
+    assert!(
+        !code.is_empty() && code.chars().all(|c| c.is_ascii_digit()),
+        "{v}"
+    );
+    let message = v["message"].as_str().unwrap();
+    assert!(
+        message.contains("approval on B") && message.contains(&code),
+        "{message}"
+    );
+    let id = v["request_id"].as_str().unwrap().to_string();
+    assert!(
+        peers_of(&a).await.is_empty(),
+        "nothing is saved before approval"
+    );
+
+    // The user approves on B while the agent waits.
+    let approve = {
+        let (http, url) = (
+            b.http.clone(),
+            format!("{}/api/pair/requests/{id}/approve", b.base),
+        );
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            assert!(http.post(url).send().await.unwrap().status().is_success());
+        })
+    };
+    let v = mcp(
+        &a,
+        "t3_environment_link",
+        json!({ "request_id": id, "wait_seconds": 30 }),
+    )
+    .await
+    .unwrap();
+    approve.await.unwrap();
+    assert_eq!(v["status"], "linked", "{v}");
+    let on_a = peers_of(&a).await;
+    assert_eq!(on_a.len(), 1);
+    assert_eq!(on_a[0]["environment_id"], b.env_id.as_str());
+    assert_eq!(on_a[0]["access"], "auto");
+
+    // The link works: A reads B's links with the token B approved.
+    let r = a
+        .http
+        .get(format!("{}/api/peers/{}/links", a.base, b.env_id))
+        .send()
+        .await
+        .unwrap();
+    assert!(r.status().is_success(), "{:?}", r.text().await);
+    // The request is used up.
+    let e = mcp(&a, "t3_environment_link", json!({ "request_id": id }))
+        .await
+        .unwrap_err();
+    assert!(e.contains("request_id"), "{e}");
+}
+
+#[tokio::test]
+async fn a_link_back_token_has_the_access_of_the_link() {
+    let _serial = SERIAL.lock().await;
+    let (a, b, c) = (daemon().await, daemon().await, daemon().await);
+    link(&a, &b, "B").await;
+    link(&a, &c, "C").await;
+    for (peer, access) in [(&b, "read-only"), (&c, "full-access")] {
+        let r = a
+            .http
+            .post(format!("{}/api/peers/{}/link-back", a.base, peer.env_id))
+            .json(&json!({ "endpoint": a.base, "access": access, "name": "A" }))
+            .send()
+            .await
+            .unwrap();
+        assert!(r.status().is_success(), "{:?}", r.text().await);
+    }
+    let as_peer = |peer: &Daemon| {
+        let token = stored_token(peer, &a.env_id);
+        assert!(token.starts_with("fct_"));
+        let mut h = reqwest::header::HeaderMap::new();
+        h.insert(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        reqwest::Client::builder()
+            .default_headers(h)
+            .build()
+            .unwrap()
+    };
+    let write = format!("{}/api/threads/archive", a.base);
+    let read = format!("{}/api/peers", a.base);
+
+    // Read-only: reads pass, a write is refused for its scope.
+    let ro = as_peer(&b);
+    let r = ro.get(&read).send().await.unwrap();
+    assert!(r.status().is_success(), "{:?}", r.text().await);
+    let r = ro.post(&write).json(&json!({})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["code"], "scope_required", "{v}");
+    let r = ro
+        .post(&read)
+        .json(&json!({
+            "environment_id": "env_x", "name": "X", "endpoint": "http://127.0.0.1:9",
+            "host_pubkey_b64": "", "status": "paired", "linked_at_ms": 1,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        r.status().as_u16(),
+        403,
+        "a read-only link cannot add links"
+    );
+
+    // Full control stays full control.
+    let full = as_peer(&c);
+    let r = full.post(&write).json(&json!({})).send().await.unwrap();
+    assert_ne!(r.status().as_u16(), 403, "{:?}", r.text().await);
+    let r = full.get(&read).send().await.unwrap();
+    assert!(r.status().is_success());
 }

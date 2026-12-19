@@ -144,7 +144,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "t3_environment_link",
-        description: "Initiate linking a new peer environment.",
+        description: "Link another machine (Mac/VPS) through its pairing link: pairing_link (fondation://pair?...#secret=...), optional name, endpoint (http(s) address of that machine) and access (read-only, approval-required, auto-accept-edits, auto, full-access). When that machine asks its user to approve, answers status pending with request_id and the verification_code it shows; call again with request_id (and wait_seconds, default 120, max 300) to wait for approval. Answers status linked once approved, an error when declined or expired.",
         eager: false,
     },
     ToolSpec {

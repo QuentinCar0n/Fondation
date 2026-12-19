@@ -12,8 +12,9 @@
 //!   (T3 map details "Forget").
 //!
 //! Calls to the linked machine send the token this daemon holds for it (`peer_tokens.rs`). A
-//! link-back carries a credential for the machine to link to: a new client token of this daemon,
-//! or the token this daemon holds for `target`.
+//! link-back carries a credential for the machine to link to: a new client token of this daemon
+//! with the scopes of the chosen access level (a read-only link hands back a read-only token), or
+//! the token this daemon holds for `target`.
 
 use std::sync::Arc;
 
@@ -27,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::FondationRuntime;
 
-const ACCESS: [&str; 5] = [
+pub(crate) const ACCESS: [&str; 5] = [
     "read-only",
     "approval-required",
     "auto-accept-edits",
@@ -178,9 +179,11 @@ async fn api_link_back(
     let url = peer_api_url(&peer.endpoint)
         .ok_or_else(|| failure(StatusCode::BAD_GATEWAY, "unreachable", &peer.name))?;
     // The credential the other machine uses for the machine it links to: a new client token of
-    // this daemon, or the token this daemon holds for `target`.
+    // this daemon, limited to the link's access level, or the token this daemon holds for
+    // `target`.
     let (token, minted) = if record.environment_id == rt.identity.environment_id {
-        let (t, id) = crate::peer_tokens::mint_for_peer(&rt, &peer.name)
+        let access = record.access.as_deref();
+        let (t, id) = crate::peer_tokens::mint_for_peer(&rt, &peer.name, access)
             .ok_or_else(|| failure(StatusCode::INTERNAL_SERVER_ERROR, "token", &peer.name))?;
         (Some(t), Some(id))
     } else {

@@ -11,6 +11,7 @@ use fondation_protocol::{
     CommandEnvelope, InteractionMode, OrchestrationCommand, RunState, RuntimeMode, TurnItemKind,
 };
 use fondation_providers::{ProviderRegistry, ReplayAdapter};
+use fondation_remote::accounts::limit_policy::LimitBook;
 use fondation_remote::{FondationRuntime, build_router};
 use fondation_store::FondationStore;
 use serde_json::{Value, json};
@@ -53,16 +54,28 @@ async fn bench(action: &str) -> Bench {
     rt.store.save_settings(&settings, 1).unwrap();
     let app = build_router(Arc::clone(&rt));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = authed_client(&rt);
     let mut b = Bench {
         base: format!("http://127.0.0.1:{port}"),
         rt,
         _dir: dir,
-        http: reqwest::Client::new(),
+        http,
         a: String::new(),
         b: String::new(),
     };
     b.a = b.create("A").await;
     b.b = b.create("B").await;
+    // The provider's main account (instance `replay`) is a candidate too, and the oldest one:
+    // mark it limited so an automatic switch from A lands on B.
+    let mut book = LimitBook::default();
+    book.record("replay", now_ms() + 3_600_000, now_ms());
+    b.rt.store
+        .put_kv(
+            "accounts.limit_book.v1",
+            &serde_json::to_value(&book).unwrap(),
+            now_ms(),
+        )
+        .unwrap();
     b
 }
 
@@ -349,4 +362,18 @@ async fn a_running_thread_on_the_limited_account_is_not_touched() {
             reason: "test".into(),
         },
     );
+}
+
+/// The daemon's API token on every request, like the apps send it.
+fn authed_client(rt: &FondationRuntime) -> reqwest::Client {
+    let token = fondation_remote::local_guard::ensure_token(rt.store.data_dir()).unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap()
 }

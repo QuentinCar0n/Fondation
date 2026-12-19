@@ -75,11 +75,12 @@ async fn server(replay_only: bool) -> Server {
     let rt = FondationRuntime::new(id, store, assets, reg, port);
     let app = build_router(Arc::clone(&rt));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = authed_client(&rt);
     Server {
         base: format!("http://127.0.0.1:{port}"),
         rt,
         dir,
-        http: reqwest::Client::new(),
+        http,
     }
 }
 
@@ -543,4 +544,18 @@ async fn a_thread_on_a_deleted_account_fails_readably() {
         "{:?}",
         page.items
     );
+}
+
+/// The daemon's API token on every request, like the apps send it.
+fn authed_client(rt: &FondationRuntime) -> reqwest::Client {
+    let token = fondation_remote::local_guard::ensure_token(rt.store.data_dir()).unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap()
 }

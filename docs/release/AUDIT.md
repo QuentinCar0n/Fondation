@@ -34,39 +34,15 @@ Test and demo hooks:
 - The iOS app reads its hooks from launch arguments / user defaults, which TestFlight and App
   Store users cannot set.
 
-## "T3" in user-visible text
+## Product names
 
-Searched string literals in `apple/` and `crates/`. Almost every hit is either the internal
-Swift theme namespace `T3.` (colors, durations; not displayed), a code comment describing the
-reference behavior, or an internal identifier.
+User-visible strings, identifiers, file names, comments and docs name only Fondation. Values
+saved by earlier versions (theme ids, settings import keys, the MCP tool prefix, the project file
+name) are still read, through named legacy constants. The MIT notice of the original work stays
+in `NOTICE` and in the app's open source notices.
 
 Renamed (user interface text):
 
-| File | Before | After |
-| --- | --- | --- |
-| `apple/Apps/FondationMac/Sources/SettingsPagesGeneral.swift` | theme names "T3 Code", "T3 Chat" | "Indigo", "Orchid" (stored ids `t3code`, `t3chat` kept for existing preferences) |
-| `apple/Apps/FondationMac/Sources/SettingsPagesSystem.swift` | "For example, t3 or t3/ produces t3/add-search." | "For example, fd or fd/ produces fd/add-search." |
-| `apple/Apps/FondationMac/Sources/SidebarRowLayoutSheet.swift` | sample project name "t3code" in the row layout preview | "fondation" |
-| `apple/Apps/FondationMac/Sources/SettingsPagesSystem.swift` | licenses sheet "Inspired by T3 Code." | factual MIT attribution and the non-affiliation sentence |
-
-Kept on purpose (internal identifiers or compatibility, not product names):
-
-- MCP tool names `t3_*` (`t3_project_create`, `t3_thread_read`, ...) in `fondation-mcp` and
-  `fondation-remote`: agents call them by these names, and they mirror the reference tool
-  catalog. Renaming them breaks existing agent prompts; a prefix change (`fd_*`) with aliases
-  would be a separate project.
-- Swift type and file names `T3Chrome.swift`, `T3SettingsView.swift`, `T3MobileChrome.swift`,
-  `GitActionsT3.swift`, the `T3`/`T3M` style namespaces, preference ids `t3code`/`t3chat`.
-- Comments and documentation that cite the reference implementation (`docs-spec/`,
-  `// T3 ...`).
-- `crates/fondation-remote/src/cloud_relay.rs` line 1 doc comment ("T3 Connect" equivalent).
-
-To review before the repository becomes public:
-
-- `docs-spec/mockup-t3.png`, `docs-spec/mockup-t3-light.png`, `docs-spec/mockup-t3.html` are
-  mockups or captures of the reference product's interface; `docs-spec/01-audit-t3code.md` and
-  `02-t3-catalog-complet.md` describe it. The trademark policy forbids using its logo and name
-  as branding: remove these files or keep them out of the public history.
 - The macOS display name is "Fondation Ultra" while the README, DMG and cask say "Fondation":
   pick one.
 

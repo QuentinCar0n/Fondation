@@ -34,7 +34,7 @@ These follow from code facts the spec did not know. Each is flagged again under 
 2. **Codex usage limits list instances, not only `~/.fondation/codex-accounts.json`.** Writing that file from a daemon with another data dir (the E2E bench) would touch the user's real home. The limits reader adds every Codex instance with a `CODEX_HOME` argument instead; the profiles file stays readable.
 3. **Sign in opens Terminal on the Mac.** `POST /api/accounts/{id}/login` returns the exact command (env quoted); the Mac runs it with `SettingsShell.runInTerminal`, the path today's provider rows use. The CLIs' login flows are interactive.
 4. **Codex `usage_limit` failures pause the thread.** Today the Codex adapter reports `TurnFailed { code: "usage_limit" }`, so a Codex thread never reaches "Limited". It now sends `ProviderEvent::UsageLimited` with a reset one hour ahead.
-5. **Existing extra accounts stay as they are.** Instances seeded from T3 (`claude-augura` on `~/.claude-augura`) or added by hand appear in the list as `external` accounts: usable, renamable, deletable (instance only), but their folder and sharing are never managed.
+5. **Existing extra accounts stay as they are.** Instances seeded by the settings import (`claude-augura` on `~/.claude-augura`) or added by hand appear in the list as `external` accounts: usable, renamable, deletable (instance only), but their folder and sharing are never managed.
 6. **The per-turn account record already exists**: `usage_ledger.provider_instance_id` per turn and `provider_instance_id` on error rows. No new column.
 7. **Account deletion runs the provider logout first** (best effort, `provider_sign_out::sign_out_command`), so the Claude Keychain entry of the deleted folder does not linger.
 
@@ -915,7 +915,7 @@ git commit -m "Accounts: continue a limited thread on another account, by hand o
 
 **Files:**
 - Create: `apple/Apps/FondationMac/Sources/SettingsAccounts.swift` (list, add sheet, row detail with sharing switches, limit setting, delete confirmation)
-- Modify: `apple/Apps/FondationMac/Sources/T3SettingsView.swift` (new section `accounts = "Accounts"` next to Providers)
+- Modify: `apple/Apps/FondationMac/Sources/SettingsRootView.swift` (new section `accounts = "Accounts"` next to Providers)
 - Modify: `apple/Apps/FondationMac/Sources/SettingsNavCards.swift` (row "Accounts", "Claude and Codex accounts, what they share, and what happens at a limit.")
 - Modify: `apple/Apps/FondationMac/Sources/SettingsProviders.swift` (`withInstanceEnv` accepts single-quoted values, so provider rows of accounts sign in too)
 - Modify: `CHANGELOG.md` (`## [Unreleased]`: "Several Claude and Codex accounts, chosen per thread, with a limit setting.")
@@ -943,7 +943,7 @@ Expected: `** BUILD SUCCEEDED **`. Then open Settings > Accounts against a dev d
 - [ ] **Step 5: Commit**
 
 ```bash
-git add apple/Apps/FondationMac/Sources/SettingsAccounts.swift apple/Apps/FondationMac/Sources/T3SettingsView.swift apple/Apps/FondationMac/Sources/SettingsNavCards.swift apple/Apps/FondationMac/Sources/SettingsProviders.swift CHANGELOG.md
+git add apple/Apps/FondationMac/Sources/SettingsAccounts.swift apple/Apps/FondationMac/Sources/SettingsRootView.swift apple/Apps/FondationMac/Sources/SettingsNavCards.swift apple/Apps/FondationMac/Sources/SettingsProviders.swift CHANGELOG.md
 git commit -m "Mac: Settings page for accounts and the limit setting"
 ```
 
@@ -1085,5 +1085,5 @@ git commit -m "E2E bench: accounts, continue with another account, limit setting
 2. **Credentials rule versus usage limits.** Spec section 7 says Fondation never reads credentials, but `usage_limits.rs` already reads each Claude account's OAuth token from the Keychain to show usage. The plan keeps that reader as is, and the accounts code itself never reads credentials. OK?
 3. **`codex-accounts.json`.** The plan reads Codex instances directly instead of writing that file (decision 2), so a bench daemon never writes the real home.
 4. **Sign in from the daemon.** The plan returns the command and the Mac opens Terminal (decision 3), as provider rows do today. A headless login run by the daemon would need a pseudo-terminal for Claude.
-5. **Existing extra accounts** (`claude-augura` seeded from T3): listed as `external`, not moved into `<data_dir>/accounts`, no sharing management (decision 5). Should they be adoptable later?
+5. **Existing extra accounts** (`claude-augura` seeded by the settings import): listed as `external`, not moved into `<data_dir>/accounts`, no sharing management (decision 5). Should they be adoptable later?
 6. **Codex history sharing.** Codex keeps more than `sessions/` in `CODEX_HOME` in recent versions (for example a local state database). If resume on a second account fails with shared `sessions/` only, the continue-with falls back to a new session with a summary; the plan's tests use the replay provider and cannot prove real Codex resume.

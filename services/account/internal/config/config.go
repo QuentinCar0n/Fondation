@@ -46,7 +46,7 @@ type Config struct {
 	MailTestKey        string   // bearer key for GET /v1/test/mailbox (Key Vault); test mode is off unless both are set
 	MetricsToken       string   // bearer key for GET /metrics; empty keeps /metrics open (scrape from inside the environment only)
 
-	// Fondation Connect (T3 "host space", held webhooks, activity push).
+	// Fondation Connect (host spaces, held webhooks, activity push).
 	MaxHostsPerAccount int           // machines linked at once per account; 0 means the default
 	WebhookTTL         time.Duration // how long a webhook request waits for an offline machine
 	WebhookMaxBody     int           // bytes per webhook request body

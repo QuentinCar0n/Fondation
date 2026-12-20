@@ -20,7 +20,7 @@ With theme "system" (baseline) the lights are placed correctly from the first fr
 - Side by side, zoomed: `mac-zoom-before-after.png`
 - Baseline, theme "system": `mac-baseline-dark-launch-frames.png`
 
-Fix (`apple/Apps/FondationMac/Sources/T3Chrome.swift`, `TrafficLights.install`): also re-apply the layout
+Fix (`apple/Apps/FondationMac/Sources/MacChrome.swift`, `TrafficLights.install`): also re-apply the layout
 after AppKit's own pass when the title bar container frame changes (`NSView.frameDidChangeNotification`) and
 when the window's `effectiveAppearance` changes (KVO). Checked: no layout loop (`sample` shows no
 `TrafficLights` frames when idle), lights stay centred through launch, full screen enter/exit, minimise and

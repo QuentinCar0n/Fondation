@@ -1,4 +1,4 @@
-// Guest page (T3 GuestPage.tsx). Every value from the server goes through textContent:
+// Guest page. Every value from the server goes through textContent:
 // nothing the thread or the owner writes can run as markup here.
 (function () {
   "use strict";
@@ -55,7 +55,7 @@
     });
   }
 
-  // T3 formatGuestExpiry.
+  // Time left before the link expires.
   function expiry(ms) {
     var left = ms - Date.now();
     if (left <= 0) return "Expired";

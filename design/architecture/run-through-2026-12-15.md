@@ -15,7 +15,7 @@ Eight read-only reviews ran in parallel, one per area:
 5. Code size and Mac/iOS duplication.
 6. Silent failures and swallowed errors.
 7. Security: secrets, tokens, local server.
-8. Daily-driver readiness compared with T3 Code.
+8. Daily-driver readiness.
 
 Every finding below cites code that a reviewer read. Line numbers are from the tree as it stood before the phase 2 edits. A few lines moved after those edits, and other agents were editing many files at the same time, so search for the named symbol when a line is off.
 
@@ -281,7 +281,7 @@ Phase 2 then applied the high-severity, low-risk reliability fixes, each with te
 **F-25 (daily-driver blocker 2). Git actions of a worktree thread run on the main checkout.**
 - **Evidence:**
   - `api_git_commit` (`lib.rs:2421`), `api_git_push` (`:2441`), `api_create_pr` (`:2555`) and `git_actions.rs:230-252` resolve `project_id` through `resolve_project_root` (`lib.rs:1331`), never through `resolve_thread_cwd` (`:1317`).
-  - Mac (`GitActionsT3.swift:208`, `:353-362`) and iOS (`MobileThreadGit.swift:269-279`) send only `projectId`.
+  - Mac (`GitActions.swift:208`, `:353-362`) and iOS (`MobileThreadGit.swift:269-279`) send only `projectId`.
 - **Scenario:** "Commit, push and create PR" from a worktree thread acts on the wrong tree.
 - **Fix:** accept an optional `thread_id` on these routes, resolve the cwd from it, and send it from both apps.
 - **Risk:** medium.
@@ -290,7 +290,7 @@ Phase 2 then applied the high-severity, low-risk reliability fixes, each with te
 **F-26 (size H1-H4). Mac and iOS copies have already drifted, and the apps bypass FondationKit.**
 - **Evidence:**
   - The composer trigger logic is hand-copied: `apple/Apps/FondationMobile/Sources/MobileComposerLogic.swift:6-7` says to keep it in sync with the Mac copy.
-  - `TimelineBlock` differs by 53 lines between `apple/Apps/FondationMac/Sources/T3Chrome.swift:223` and `apple/Apps/FondationMobile/Sources/T3MobileChrome.swift:6`.
+  - `TimelineBlock` differs by 53 lines between `apple/Apps/FondationMac/Sources/MacChrome.swift:223` and `apple/Apps/FondationMobile/Sources/MobileChrome.swift:6`.
   - The compaction estimate, workflow attribution, snooze presets and unread logic all differ between the two apps.
   - There are 5 SVG path parsers and 9 relative-time helpers.
   - The daemon serves PR detail at three endpoints (`lib.rs:1496`, `activity.rs:56`, `mobile_pr.rs:1094`).
@@ -319,7 +319,7 @@ Phase 2 then applied the high-severity, low-risk reliability fixes, each with te
 | F-41 (SEC-8) | QUIC has no client authentication and an ephemeral certificate. | `quic.rs:36-39`. | Authenticate in the first frame and persist the certificate. | PLAN, stage 1 |
 | F-42 (SWIFT-4, SWIFT-5) | Shell decoded three times and written to disk on the main actor for every event. Assignments that change nothing still invalidate every reader. | `FondationAPI.swift:195-198`, `:509-517`, `:609-618`. | Write the cache on a background queue with a debounce, decode off the main actor, and assign only `if shell != snap`. | DEFERRED (same file region as the connection work) |
 | F-43 (SWIFT-6, SWIFT-7) | `commandOutputs` grows without bound. Three polling loops run forever (one even while disconnected). | `FondationAPI.swift:589`, `MobileTurnActivity.swift:27`, `MobileSettingsNotifications.swift:44`, `PreviewStream.swift:845`. | Cap at 512 KB. Use observation instead of polling, and gate on `isConnected`. | PLAN, stage 3 |
-| F-44 (SWIFT-8, SILENT-9, SILENT-15) | Settings writes ignore the HTTP status. Guest share, review guide and MCP turn-off writes use `try?`. | `FondationAPI.swift:1337-1346`. Callers at `MobileSettingsPages.swift:738,750,1290` and `T3SettingsView.swift:511`. `SettingsPagesSystem.swift:976`, `PullRequestGuideTab.swift:23`, `FondationAPI+McpSignIn.swift:68`, `MobileMiscIssues.swift:959`. | Switch to the existing `saveSettingsChecked` and revert the toggle on failure. | PLAN, stage 3 (the settings pages are being restyled now) |
+| F-44 (SWIFT-8, SILENT-9, SILENT-15) | Settings writes ignore the HTTP status. Guest share, review guide and MCP turn-off writes use `try?`. | `FondationAPI.swift:1337-1346`. Callers at `MobileSettingsPages.swift:738,750,1290` and `SettingsRootView.swift:511`. `SettingsPagesSystem.swift:976`, `PullRequestGuideTab.swift:23`, `FondationAPI+McpSignIn.swift:68`, `MobileMiscIssues.swift:959`. | Switch to the existing `saveSettingsChecked` and revert the toggle on failure. | PLAN, stage 3 (the settings pages are being restyled now) |
 | F-45 (SILENT-10 to SILENT-14) | Corrupt rows skipped without a log. KV writes dropped: rename mark, handoff, replay mark, schedule `last_run`. A failed scheduler trigger retries every 15 s. Worktree checkout failures lose their cause. | Store `1038`, `1283`. `thread_titles.rs:86`, `thread_handoff.rs:103,106,564,739`, `timeline.rs:84`, `lib.rs:416-431`, `:558`, `:1235`. | A `warn_kv` helper, `last_run` set on failure, and the error text in the stage detail. | PLAN, stage 2 |
 
 ### Low
@@ -469,13 +469,13 @@ struct DispatchResult: Sendable { let status: Int; let body: Data; var failure: 
 6. Each store is injected with `.environment(store)` and read with `@Environment(ThreadStore.self)`, so a terminal chunk invalidates only terminal readers.
 7. Both apps call the daemon only through FondationKit: one typed DTO and one method per endpoint, and no `URLRequest` in the apps.
 
-## 4. Daily-driver readiness (compared with T3 Code)
+## 4. Daily-driver readiness
 
-### Parity trackers
+### Parity trackers (removed since)
 
 | Tracker | Proven | Open | Intended difference | Notes |
 |---|---|---|---|---|
-| `docs-spec/parity/mac.tsv`, as committed | 69.6% (2197) | 683 | 272 | |
+| `mac.tsv`, as committed | 69.6% (2197) | 683 | 272 | |
 | `mac.tsv` with the w4a-d overrides applied | 85% of the real scope (2386) | 417 (52 marked low impact) | | The overrides have not been merged into the tracker yet. |
 | `ios.tsv` | 95% (3906) | 4 | 196 | |
 | `mac-behaviors.tsv` | 50 of 57 | 0 | 7 | |
@@ -525,7 +525,7 @@ struct DispatchResult: Sendable { let status: Int; let body: Data; var failure: 
 - Offline shell from cache.
 - Claude resume with fallback.
 
-**Beyond T3:**
+**Beyond the basics:**
 - iOS parity at 95%.
 - Memory backup and memory MCP server.
 - QUIC, Live Activities, multiple environments without an account.
@@ -710,7 +710,7 @@ All of these are local, keep existing behavior on the success path, and avoid th
 
 ### 6.8 MCP bridge no longer resets settings (F-17)
 
-- **Change:** `t3_environment_preferences_update` and `t3_theme_set` return `settings_read_failed: ...` when the stored settings cannot be read, instead of saving defaults over them.
+- **Change:** `fondation_environment_preferences_update` and `fondation_theme_set` return `settings_read_failed: ...` when the stored settings cannot be read, instead of saving defaults over them.
 - **Test:** `theme_set_never_saves_defaults_over_unreadable_settings`. The stored JSON is left byte-for-byte untouched.
 
 ### 6.9 Every refused send reaches the composer (F-22 partial)

@@ -83,7 +83,7 @@ Legend: Dedupe, Dismissal, Persistence, Settings describe the state after this c
 
 | Surface | Platform | Trigger | Dedupe | Dismissal | Persistence | Settings |
 | --- | --- | --- | --- | --- | --- | --- |
-| Turn finished | Mac, iOS | Thread leaves a working state for idle, completed or settled (not interrupted) | NoticeCenter (key per thread, run as occurrence, 60 s window) | Read the thread anywhere, notification actions | History | Turn finished toggle (iOS: "Finished runs", T3 "Only when a thread needs you") |
+| Turn finished | Mac, iOS | Thread leaves a working state for idle, completed or settled (not interrupted) | NoticeCenter (key per thread, run as occurrence, 60 s window) | Read the thread anywhere, notification actions | History | Turn finished toggle (iOS: "Finished runs", "Only when a thread needs you") |
 | Approval needed, question | Mac, iOS | Thread enters awaiting input or approval; subagents and side chats too | Open notice coalesces until answered | Resolved when answered (withdrawn everywhere), Approve, Deny, Reply actions on iOS | History | Needs approval toggle (iOS: approvals and questions apart) |
 | Turn failed, usage limit | Mac, iOS | Thread failed or paused on a usage limit | 10 min window, count shown "(3)" | Resolved when the thread runs again | History | Errors toggle |
 | PR and CI updates | Mac, iOS | Daemon cached PR list every 5 min: checks failing or passing, approved, changes requested, review requested | Key per PR, occurrence per change, 5 min window | Read, mute | History | Pull request and CI updates toggle |

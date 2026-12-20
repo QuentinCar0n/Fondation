@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Vague 3 de parité iOS (docs-spec/parity/ios.tsv) : écrans et aides ajoutés sans toucher aux gros fichiers.
+// Vague 3 iOS : écrans et aides ajoutés sans toucher aux gros fichiers.
 // - « Set up Fondation Connect » : ouvert une fois après la connexion du
 //   compte, liste les machines, « Refresh environments », « Don't show this again » mémorisé par compte.
 

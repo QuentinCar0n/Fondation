@@ -644,11 +644,11 @@ Indicateurs `circle` / `checkmark.circle.fill` (ou `square` / `checkmark.square.
 
 ## 8. Réglages
 
-La structure 6 + 4 sections du PLAN est en place (`T3SettingsView.swift:280`) et c'est la bonne. Les constats portent sur ce qui reste.
+La structure 6 + 4 sections du PLAN est en place (`SettingsRootView.swift:280`) et c'est la bonne. Les constats portent sur ce qui reste.
 
 ### [SET-1] Les réglages globaux des bots sont cachés alors que les bots sont visibles (P2, S)
 
-**Constat.** Raccourci d'arrêt, apps jamais capturées, rétention du journal et permissions du helper sont dans « Automations & bots », section avancée seulement (`T3SettingsView.swift:331`). Or les bots restent visibles en mode simple (arbitrage de Quentin). La page répète « Bots » trois fois (titre, sous-titre, ligne) (capture `mac-settings-advanced-automations-dark.png`).
+**Constat.** Raccourci d'arrêt, apps jamais capturées, rétention du journal et permissions du helper sont dans « Automations & bots », section avancée seulement (`SettingsRootView.swift:331`). Or les bots restent visibles en mode simple (arbitrage de Quentin). La page répète « Bots » trois fois (titre, sous-titre, ligne) (capture `mac-settings-advanced-automations-dark.png`).
 
 **Proposition.** En mode simple, un bloc « Bots » dans Agents avec trois lignes : Computer helper (état et Permissions…), Stop shortcut, Never captured. Le reste reste avancé. Sur la page avancée, titre « Bots » une fois, puis sections « Helper », « Safety », « Privacy ».
 
@@ -787,7 +787,7 @@ Un seul jeu de tons, `FTone` dans `FondationUI.swift`, et rien d'autre dans les 
 | neutral | le reste | `.primary`, `.secondary`, `.tertiary` |
 | proactive | badge « ✦ Proactive » seulement | rose `#DB2777`, jamais sur un bouton |
 
-Interdits dans les vues : `T3.hex(...)` hors des thèmes, `.white` sur l'accent, couleurs de statut choisies localement (Live Activities comprises).
+Interdits dans les vues : `FStyle.hex(...)` hors des thèmes, `.white` sur l'accent, couleurs de statut choisies localement (Live Activities comprises).
 
 ### Espacement
 

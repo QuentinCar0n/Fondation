@@ -405,7 +405,7 @@ Reload on connect, on `environment` change and on the live `extension.*` notice;
 **Interfaces (produces):**
 ```swift
 public enum UIPlatform: String, Sendable { case macos, ios, ipados }
-public struct SurfaceDescriptor: Hashable, Identifiable, Sendable { public let id: String /* persisted key */; public let title: String; public let shortcutLetter: String?; public let t3Icon: String; public let sfSymbol: String; public let extensionId: String? /* nil = core */; public let platforms: Set<UIPlatform>; public let order: Int }
+public struct SurfaceDescriptor: Hashable, Identifiable, Sendable { public let id: String /* persisted key */; public let title: String; public let shortcutLetter: String?; public let fIcon: String; public let sfSymbol: String; public let extensionId: String? /* nil = core */; public let platforms: Set<UIPlatform>; public let order: Int }
 public struct SettingsPageDescriptor { id, title, navTitle, symbol, destination: String, advancedOnly: Bool, extensionId: String?, keywords: [String], order: Int }
 public struct MainPageDescriptor { id, title, symbol, extensionId: String?, platforms, order }
 public enum LauncherPlacement: String, Sendable { case chatsHeader, chatsList, computersRow, macMenuBar }
@@ -443,7 +443,7 @@ Duplicate id: `assertionFailure` in debug, first registration kept.
 
 ### Task 3.5: Mac settings pages and destinations from the registry
 
-**Files:** `apple/Apps/FondationMac/Sources/T3SettingsView.swift` (`enum SettingsPage`, `enum SettingsDestination`), `SettingsPages*.swift` call sites of `SettingsPage.<case>`, core descriptors in Kit `Extensions/CoreSettingsPages.swift`. New destination `extensions` ("Extensions", symbol `puzzlepiece.extension`), empty until 4.1 fills it. Test `apple/Packages/FondationKit/Tests/FondationKitTests/SettingsPageIdsTests.swift`.
+**Files:** `apple/Apps/FondationMac/Sources/SettingsRootView.swift` (`enum SettingsPage`, `enum SettingsDestination`), `SettingsPages*.swift` call sites of `SettingsPage.<case>`, core descriptors in Kit `Extensions/CoreSettingsPages.swift`. New destination `extensions` ("Extensions", symbol `puzzlepiece.extension`), empty until 4.1 fills it. Test `apple/Packages/FondationKit/Tests/FondationKitTests/SettingsPageIdsTests.swift`.
 
 - [ ] **Step 1: Test** `settingsPageIdsAndNavTitlesAreStable` (every current `rawValue`, `navTitle` in simple and advanced mode, `symbol`, and `members(advanced:)` per destination are equal to a table copied from today's code).
 - [ ] **Step 2-4:** fail, implement, Gate A. Gate E: A2 (Settings > About > Mobile app), G4. **Step 5:** Commit `Mac: settings pages come from the registry (phase 3)`.

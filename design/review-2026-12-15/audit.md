@@ -1,6 +1,6 @@
 # Revue design Fondation, 15 décembre 2026
 
-Objectif : polir au pixel près sur Mac et sur iOS sans changer le style (look sombre T3 Code,
+Objectif : polir au pixel près sur Mac et sur iOS sans changer le style (look sombre,
 Liquid Glass sur iOS 26). Comportement inchangé.
 
 ## Méthode
@@ -31,7 +31,7 @@ Liquid Glass sur iOS 26). Comportement inchangé.
 
 ## Relevé par écran (non corrigé)
 
-Laissé tel quel : hors périmètre (zones d'autres agents), changement de comportement, ou parité T3
+Laissé tel quel : hors périmètre (zones d'autres agents), changement de comportement, ou choix de design gardé
 voulue. À reprendre dans une passe dédiée.
 
 ### Timeline et composer
@@ -45,7 +45,7 @@ voulue. À reprendre dans une passe dédiée.
 - Mac : carte d'approbation expirée : « Waiting for approval » reste affiché alors que la réponse dit
   « Délai d'approbation expiré » (comportement, pas du style).
 - Mac : le composer d'un fil n'affiche ni modèle ni contrôles hors focus, alors que celui d'un
-  nouveau fil les montre sous la boîte : écart à vérifier contre T3.
+  nouveau fil les montre sous la boîte : écart à vérifier.
 - iOS : la pastille « 2 devices open » flotte au-dessus du composer et masque le contenu au défilement
   (fonction devices, autre agent).
 - Carte d'erreur de tour (Mac « couldn't respond », iOS « Provider error ») : boutons Retry / Copy
@@ -58,7 +58,7 @@ voulue. À reprendre dans une passe dédiée.
 - Mac : barre de compte en bas de la barre latérale (squelette gris) : agent « account bar ».
 - iOS : bannière « Mac is overloaded » posée sur la rangée de filtres (agent « connection
   reliability »).
-- iOS : la deuxième ligne d'une carte ne porte que le logo du fournisseur (parité T3 v2, gardé).
+- iOS : la deuxième ligne d'une carte ne porte que le logo du fournisseur (gardé).
 
 ### En-tête de fil
 

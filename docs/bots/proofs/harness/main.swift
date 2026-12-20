@@ -61,33 +61,33 @@ struct ProofScreen: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Bots").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                Text("Bots").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.leading, 18).frame(height: 26)
                 BotSidebarRow(item: .make(bot: assistant, homeThread: nil), active: true, proactive: true, needsYou: 3) {}
                 BotSidebarRow(item: .make(bot: bot("bot_b", "Ops la nuit", "🛠️", status: "working"), homeThread: nil), active: false, proactive: true, needsYou: 0) {}
                 BotSidebarRow(item: .make(bot: bot("bot_c", "Opérateur CAD", "🎛️", status: "paused"), homeThread: nil), active: false) {}
-                Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.leading, 18).frame(height: 26).padding(.top, 12)
                 ForEach(["fondation-ultra", "augura-app", "ska-robotics"], id: \.self) { p in
-                    Text(p).font(.system(size: 13.5)).foregroundStyle(T3.text(scheme)).padding(.leading, 18).frame(height: 30)
+                    Text(p).font(.system(size: 13.5)).foregroundStyle(FStyle.text(scheme)).padding(.leading, 18).frame(height: 30)
                 }
                 Spacer()
             }
             .padding(.top, 44)
             .frame(width: 236)
-            .background(T3.sidebarOpaque(scheme))
-            Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+            .background(FStyle.sidebarOpaque(scheme))
+            Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 12) {
                         BotAvatar(avatar: assistant.avatar, name: assistant.name, size: 36)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(assistant.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                            Text(assistant.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                             HStack(spacing: 6) {
                                 BotStatusDot(status: assistant.status)
                                 Text(assistant.status.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(assistant.status.color)
-                                Text("·").foregroundStyle(T3.textDim(scheme))
-                                Text(assistant.mode.title).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                                Text("·").foregroundStyle(FStyle.textDim(scheme))
+                                Text(assistant.mode.title).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                             }
                         }
                         Spacer()
@@ -97,10 +97,10 @@ struct ProofScreen: View {
                     BotTabBar(tab: .constant(.today), needsYou: 3)
                 }
                 .padding(.horizontal, 20).padding(.top, 14)
-                .overlay(alignment: .bottom) { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(FStyle.divider(scheme)).frame(height: 1) }
                 BotTodayTab(store: store, bot: assistant, openConversation: {}, openSettings: {})
             }
-            .background(T3.canvas(scheme))
+            .background(FStyle.canvas(scheme))
         }
     }
 }

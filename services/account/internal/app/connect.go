@@ -1,6 +1,6 @@
 package app
 
-// Fondation Connect, second lot (T3 parity: `t3 connect link|status|unlink`, host spaces,
+// Fondation Connect, second lot (`connect link|status|unlink`, host spaces,
 // webhook requests kept while a machine is offline, activity push).
 //
 // - CLI link codes: a machine without an account asks for a code (`POST /v1/hosts/link`),

@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Vague 4E de parité iOS (docs-spec/parity/ios.tsv) : réglages et comportements qui manquaient.
+// Vague 4E iOS : réglages et comportements qui manquaient.
 // - Labs : avertissement « Labs features are not stable » avant la première ouverture (SettingsLabsRouteScreen,
 //   préférence labsWarningAccepted).
 // - Thread rows : « Swipe actions » (Full swipe, Second button, Reset swipe actions), lus par la liste des fils

@@ -1,4 +1,4 @@
-/* Guest page: T3 palette of FondationTheme.swift (t3Light / t3Dark), glass header and composer. */
+/* Guest page: default palette of FondationTheme.swift (fondationLight / fondationDark), glass header and composer. */
 :root {
   --canvas: #ffffff; --card: #ffffff; --bubble: #f0f0f0; --code: #f2f2f2;
   --text: #1a1a1a; --strong: #000000; --muted: #6e6e6e; --dim: #9a9a9a;

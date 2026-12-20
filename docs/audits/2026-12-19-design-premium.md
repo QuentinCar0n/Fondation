@@ -30,7 +30,7 @@ Measured dispersion (literal values in source):
 | | iOS app | Mac app | FondationKit |
 |---|---|---|---|
 | Distinct `.system(size:)` values | 17 | 28 (8.5, 9.5, 11.5, 12.5, 13.5...) | 27 |
-| Literal `.system(size:)` calls | 212 (+1,571 `.scaled`) | 1,349 vs ~107 `T3.*` font tokens | n/a |
+| Literal `.system(size:)` calls | 212 (+1,571 `.scaled`) | 1,349 vs ~107 `FStyle.*` font tokens | n/a |
 | Distinct corner radii | 20 (`MSRadius` used 23 times, literals 249) | 15 | 18 |
 | Ad hoc animation curves (all targets) | 206 literal curves vs 128 `FMotion`/`MobileMotion` uses | | |
 | Button styles | 931 `.buttonStyle(.plain)` with local styling, 47 `.borderedProminent`, 14 custom press styles | | |
@@ -42,9 +42,9 @@ Each finding names the screen, the evidence and the code. Tags give the axis.
 **C1. Five accents where there should be one.** *(color restraint)*
 The default theme's accent is Indigo (`AccentPalette.swift:37`, dark `#8EA5FD`). But:
 - The plan card's approve button is hard-coded terracotta, and its labels are hard-coded French in an English UI: `SharedViews.swift:1299-1306`. Render: [`mac-ref-plan.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-plan.png) (orange "Approuver et exécuter" next to an indigo "Réviser").
-- Mac onboarding primaries use the old T3 blue `0x356AF4`: `WelcomeView.swift:980-981`. Render: [`mac-A1-empty.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-A1-empty.png) ("Choose folder…", "Start").
+- Mac onboarding primaries use the old default blue `0x356AF4`: `WelcomeView.swift:980-981`. Render: [`mac-A1-empty.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-A1-empty.png) ("Choose folder…", "Start").
 - iOS "Pair now" is system blue: `QRScannerView.swift:69-81`. Render: [`ios-A3-truncated.png`](../../design/e2e/2026-12-18-final-proof/shots/ios-A3-truncated.png).
-- iOS has a second indigo, `T3M.indigo #A3B3FF` (`MobileColors.swift:69`), next to `T3M.primary` (`:38`). It also has `sky` for Working (`:67`). Swipe actions add system indigo, blue and teal (`MobileChatsList.swift:1911-1919`).
+- iOS has a second indigo, `MStyle.indigo #A3B3FF` (`MobileColors.swift:69`), next to `MStyle.primary` (`:38`). It also has `sky` for Working (`:67`). Swipe actions add system indigo, blue and teal (`MobileChatsList.swift:1911-1919`).
 
 The result: on [`ios-G3-chats-dark.png`](../../design/e2e/2026-12-19-contrast/shots/ios-G3-chats-dark.png), "New bot", "Working 1m" and the selected tab are three different blues.
 
@@ -63,7 +63,7 @@ Compare [`ios-G2-dark.png`](../../design/e2e/2026-12-19-contrast/shots/ios-G2-da
 - The Mac inline error row offers Retry, and the "Failed · The agent couldn't respond · Retry" pill under it offers Retry again: [`mac-ref-error.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-error.png). Code: `TimelineFailureRow.swift:318-322`, `ThreadStatusStrip.swift:66`.
 
 **C4. The status strip ignores the theme.** *(color, parity)*
-It uses `Color(white: 0.15 / 0.96)` and `Color.primary.opacity`, at `ThreadStatusStrip.swift:77-78`, and system `.red` at `:92`. With the Claude or Codex theme, it is the one surface that keeps the T3 greys.
+It uses `Color(white: 0.15 / 0.96)` and `Color.primary.opacity`, at `ThreadStatusStrip.swift:77-78`, and system `.red` at `:92`. With the Claude or Codex theme, it is the one surface that keeps the default greys.
 
 **C5. Same model, two names.** *(Mac and iOS coherence)*
 iOS shows "Replay V1 (Local)" and Mac shows "Replay v1 (Local)": [`f66` video frame](#0-evidence-and-its-gaps), [`ios-G2-dark.png`](../../design/e2e/2026-12-19-contrast/shots/ios-G2-dark.png), [`mac-ref-plan.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-plan.png). iOS capitalizes each word itself at `MobileComposerViews.swift:207-218` (and again at `MobileShell.swift:876-881`). Mac uses `ComposerSendTarget.displayModel`.
@@ -75,7 +75,7 @@ iOS shows "Replay V1 (Local)" and Mac shows "Replay v1 (Local)": [`f66` video fr
 Renders: [`ios-A5-first-thread.png`](../../design/e2e/2026-12-18-final-proof/shots/ios-A5-first-thread.png) and [`mac-ref-plan.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-plan.png).
 
 **C7. Two neutral families and two materials side by side on Mac.** *(materials, color)*
-- `FondationPalette` is a warm "Anthropic-inspired" paper ramp (`Theme.swift:3-55`, `#0D0D0C`, `#FAF9F5`). The T3 tokens are cool and use pure `#000000` (`FondationTheme.swift:97-103`).
+- `FondationPalette` is a warm "Anthropic-inspired" paper ramp (`Theme.swift:3-55`, `#0D0D0C`, `#FAF9F5`). The default tokens are cool and use pure `#000000` (`FondationTheme.swift:97-103`).
 - The Mac sidebar is behind-window vibrancy (`FondationMacApp.swift:6-15`), right next to a flat pure-black canvas. The sidebar therefore changes color with the wallpaper: mid grey in [`mac-ref-plan.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-plan.png), near black in the proof video.
 
 The brand canvas is not stable.
@@ -84,7 +84,7 @@ The brand canvas is not stable.
 The open chat gets an accent fill, a 45 % accent stroke and a 3 pt accent bar, at `FondationMacApp.swift:1642-1652`. Render: [`mac-ref-error.png`](../../design/e2e/2026-12-18-final-proof/shots/mac-ref-error.png). Apple apps use one fill.
 
 **C9. Tab bar glyphs from two families.** *(iconography)*
-Chats and Usage are SF Symbols that switch to `.fill` when selected. Pull requests is a rasterized custom `T3Icon` with its own stroke weight that never fills: `MobileNativeRoot.swift:191-203, 701-706`. Render: [`ios-G3-chats-light.png`](../../design/e2e/2026-12-19-contrast/shots/ios-G3-chats-light.png) (the PR glyph is visibly thinner and off-baseline).
+Chats and Usage are SF Symbols that switch to `.fill` when selected. Pull requests is a rasterized custom `FIcon` with its own stroke weight that never fills: `MobileNativeRoot.swift:191-203, 701-706`. Render: [`ios-G3-chats-light.png`](../../design/e2e/2026-12-19-contrast/shots/ios-G3-chats-light.png) (the PR glyph is visibly thinner and off-baseline).
 
 **C10. No type scale, no radius scale in practice.** *(typography, micro-details)*
 See the table in section 1. Mac sizes go down to 8.5 pt and use half-points (11.5, 12.5, 13.5) that no reader can tell apart. iOS defines `MSRadius.card = 19` and `inner = 8` (`MobileType.swift:26-29`), then uses 20 other literal radii.
@@ -151,9 +151,9 @@ They are semantic (send, stop, approve, decline, turnDone, failure) and centrali
 - Mac Settings has small grey buttons ("View policy", "Revoke") that are hard to tell from labels.
 
 **L10. The identity is borrowed.** *(brand)*
-- The theme picker offers "T3", "Claude" and "Codex" (`FondationTheme.swift:11-26`).
+- The theme picker offers the default theme, "Claude" and "Codex" under borrowed names (`FondationTheme.swift:11-26`).
 - The base palette is documented as "Anthropic-inspired" (`Theme.swift:3`), and the greeting as "Claude style" (`MobileScreensBrandMark.swift:89`).
-- Settings copy says "as in T3 Code" ([`mac-A2-paired.png`](../../design/e2e/2026-12-19-c5/final-3/shots/mac-A2-paired.png)).
+- Settings copy compares the app with another product ([`mac-A2-paired.png`](../../design/e2e/2026-12-19-c5/final-3/shots/mac-A2-paired.png)).
 
 Luxury brands own their voice. Inspiration can stay in code comments. Product names of other apps should leave the UI, and the default theme should carry Fondation's name.
 
@@ -218,7 +218,7 @@ Three text greys, five surfaces, one accent, four status colors. Everything else
 | done | `#007A55` | `#5EE9B5` | Transient check only, never a resting row color |
 | diff add / remove | green / red at 12 % fill | 16 % fill | Diff only |
 
-Remove from the default theme: terracotta, T3 blue `0x356AF4`, `T3M.indigo`, `sky`, system blue, indigo and teal for actions. Claude and Codex themes may keep their accents through the same `accent` role.
+Remove from the default theme: terracotta, the old blue `0x356AF4`, `MStyle.indigo`, `sky`, system blue, indigo and teal for actions. Claude and Codex themes may keep their accents through the same `accent` role.
 
 ### Elevation
 | Level | What | iOS | Mac |
@@ -271,10 +271,10 @@ Each change lists its files, the expected visual result and how to verify it. "P
 ### P1: the luxury step
 | # | Change | Files | Visual result | Verify |
 |---|---|---|---|---|
-| P1-1 | Mac canvas off pure black, raised surfaces by lightness | `FondationTheme.swift:97-103` (`t3Dark`), `Theme.swift:12-55` (merge the warm `FondationPalette` into one neutral ramp), `RightSurface.swift` | Sidebar, canvas and panel read as three layers with depth, stable across wallpapers | Pair: `mac-ref-plan` dark, on a light and a dark wallpaper |
-| P1-2 | Type scale tokens and migration: `FType.display...caption` per platform. No half-points, nothing under 10 pt Mac or 11 pt iOS | `MobileType.swift`, `T3Style.swift`, `AppFonts.swift`, then the screens in order: thread, sidebar, composer, settings, welcome | Clear rhythm, fewer sizes. Mac welcome legible | Lint: count of distinct `.system(size:)` values goes to 8 or fewer per app. Pairs: `mac-A1-empty`, `ios-G3-chats-light` |
+| P1-1 | Mac canvas off pure black, raised surfaces by lightness | `FondationTheme.swift:97-103` (`fondationDark`), `Theme.swift:12-55` (merge the warm `FondationPalette` into one neutral ramp), `RightSurface.swift` | Sidebar, canvas and panel read as three layers with depth, stable across wallpapers | Pair: `mac-ref-plan` dark, on a light and a dark wallpaper |
+| P1-2 | Type scale tokens and migration: `FType.display...caption` per platform. No half-points, nothing under 10 pt Mac or 11 pt iOS | `MobileType.swift`, `FStyle.swift`, `AppFonts.swift`, then the screens in order: thread, sidebar, composer, settings, welcome | Clear rhythm, fewer sizes. Mac welcome legible | Lint: count of distinct `.system(size:)` values goes to 8 or fewer per app. Pairs: `mac-A1-empty`, `ios-G3-chats-light` |
 | P1-3 | One selection signal on Mac | `FondationMacApp.swift:1642-1652, 1729` | Selected row is a soft accent fill only | Pair: `mac-ref-error` sidebar crop |
-| P1-4 | Empty, loading and error template (symbol, title, one line, one action, optical center) | `MobileChatsList.swift:472-500`, `SurfaceViews.swift:230`, Mac running state in `T3Chrome.swift` timeline, `ThreadLoadFailedView.swift` | Centered, composed states. Header kept on iOS | Pairs: env unavailable (iOS), right panel "No changes", running turn (Mac) |
+| P1-4 | Empty, loading and error template (symbol, title, one line, one action, optical center) | `MobileChatsList.swift:472-500`, `SurfaceViews.swift:230`, Mac running state in `MacChrome.swift` timeline, `ThreadLoadFailedView.swift` | Centered, composed states. Header kept on iOS | Pairs: env unavailable (iOS), right panel "No changes", running turn (Mac) |
 | P1-5 | Quiet chat list: provider mark only when providers differ; no leading check on idle rows; one section header syntax ("Title  count", trailing action) | `MobileThreadRowLanes.swift:78-82`, `MobileChatsOrganized.swift`, `MobileBotsStrip.swift` | Rows carry title, time and only exceptional status | Pairs: `ios-G3-chats-light` and `-dark` |
 | P1-6 | Govern motion: retune `FMotion` per section 4, migrate the 206 literal curves, stop the idle glow pulse | `Motion.swift`, `MobileScreensBrandMark.swift:146-165`, the Mac call sites | Calmer, consistent feel. Same spring for the same kind of move | `grep` shows zero literal curves outside `Motion.swift`. Screen recording of send, approve, open panel, swipe at 0.25x |
 | P1-7 | Same model label and same message action order on both platforms | `MobileComposerViews.swift:207-218`, `MobileShell.swift:876-881` (use `ComposerSendTarget.displayModel`); message action rows on iOS and Mac | "Replay v1 (Local)" everywhere. Actions: copy, branch, read aloud, share or reply, time | Proof video frame pair Mac and iPhone (the `f66` scenario) |
@@ -283,12 +283,12 @@ Each change lists its files, the expected visual result and how to verify it. "P
 ### P2: finish
 | # | Change | Files | Visual result | Verify |
 |---|---|---|---|---|
-| P2-1 | One radius scale; retire literal radii | `MobileType.swift:24-29` (extend `MSRadius`), Mac equivalent in `T3Style.swift` | Concentric corners everywhere | Lint: no literal `cornerRadius:` outside the token files |
+| P2-1 | One radius scale; retire literal radii | `MobileType.swift:24-29` (extend `MSRadius`), Mac equivalent in `FStyle.swift` | Concentric corners everywhere | Lint: no literal `cornerRadius:` outside the token files |
 | P2-2 | Tab bar: SF Symbol for Pull requests (`arrow.triangle.pull`) with a fill state | `MobileNativeRoot.swift:191-203, 701-706` | Three glyphs of one family, same weight and baseline | Pair: `ios-G3-chats-light` tab bar crop |
 | P2-3 | Onboarding: one centered hierarchy on iOS (wordmark, title, text, steps, one button, text button). Mac welcome without the duplicate sections, and "Start" inside the window | `MobileMiscWelcome.swift`, `MobileScreensBrandMark.swift:24-38`, `WelcomeView.swift`, `WelcomeSetupChecklist.swift:162` | Calm first impression, same structure on both platforms | Pairs: iOS sign-in (light and dark), `mac-A1-empty` |
 | P2-4 | Elevation rules: no fill plus stroke plus shadow on one surface; one home bottom stack radius family | Cards in `ApprovalCard.swift`, `MobileHomeContinueCard.swift`, `SharedViews.swift` | Fewer outlines, more depth | Pair: `ios-G3-home-light` and `-dark` |
 | P2-5 | Micro-details: sidebar title wins over the status word (status as a dot when space is short); AX5 composer fits; toast clears the nav bar; pairing field on the app field style; diff gutters aligned | Mac sidebar row (`FondationMacApp.swift` around 1560-1640), composer controls on iOS, `MobileBanners.swift`, `QRScannerView.swift:55-81`, `MobileScreensReview.swift` | No clipped or truncated chrome | Pairs: `ios-G1-AX5`, `ios-A2-approval-code`, `mac-ref-plan` sidebar |
-| P2-6 | Own the identity: rename the "T3" theme to Fondation, keep Claude and Codex as optional looks without product names in the UI, drop "as in T3 Code" | `FondationTheme.swift:11-26`, Settings copy in `SettingsPagesGeneral.swift` | The product speaks as itself | Text search of the UI strings. Settings > Appearance pair |
+| P2-6 | Own the identity: rename the default theme to Fondation, keep Claude and Codex as optional looks without product names in the UI, drop the comparison wording | `FondationTheme.swift:11-26`, Settings copy in `SettingsPagesGeneral.swift` | The product speaks as itself | Text search of the UI strings. Settings > Appearance pair |
 
 ## 6. How to verify the whole pass
 1. With P0-6 fixed, run `scripts/e2e-user/run.mjs` in light and dark, Large and AX5, Mac and iPhone. Archive the shots as the baseline under `design/e2e/<date>-premium-before/`.

@@ -4,7 +4,7 @@ import AppKit
 func hex(_ v: UInt32, _ a: Double = 1) -> Color {
     Color(.sRGB, red: Double((v >> 16) & 0xFF)/255, green: Double((v >> 8) & 0xFF)/255, blue: Double(v & 0xFF)/255, opacity: a)
 }
-enum T3 {
+enum FStyle {
     static func fg(_ s: ColorScheme) -> Color { s == .dark ? hex(0xF5F5F5) : hex(0x0A0A0A) }
     static func fgMuted(_ s: ColorScheme) -> Color { s == .dark ? hex(0xA1A1A1) : hex(0x737373) }
     static func border(_ s: ColorScheme) -> Color { s == .dark ? hex(0x303030) : hex(0xE3E3E3) }
@@ -15,9 +15,9 @@ struct Chrome: ViewModifier {
     let scheme: ColorScheme
     func body(content: Content) -> some View {
         content
-            .background(scheme == .dark ? T3.surfaceDark : hex(0xFFFFFF))
+            .background(scheme == .dark ? FStyle.surfaceDark : hex(0xFFFFFF))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.hairline(scheme), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FStyle.hairline(scheme), lineWidth: 1))
             .shadow(color: .black.opacity(0.45), radius: 14, y: 14)
     }
 }
@@ -27,30 +27,30 @@ struct OldRow: View {
     let scheme: ColorScheme; let icon: String; let title: String; let detail: String; var hover = false
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+            Image(systemName: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 .frame(width: 28, height: 28)
-                .background(T3.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(T3.border(scheme), lineWidth: 0.5))
+                .background(FStyle.fg(scheme).opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 0.5))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
-                Text(detail).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text(detail).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(hover ? T3.fg(scheme).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(hover ? FStyle.fg(scheme).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 struct OldPanel: View {
     let scheme: ColorScheme
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Add to message").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+            Text("Add to message").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 4)
             OldRow(scheme: scheme, icon: "doc", title: "Files…", detail: "Documents, code, PDFs")
             OldRow(scheme: scheme, icon: "photo.on.rectangle", title: "Photos…", detail: "Images and videos", hover: true)
             OldRow(scheme: scheme, icon: "folder", title: "Folder…", detail: "Reference a folder on this Mac")
-            Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+            Rectangle().fill(FStyle.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
             OldRow(scheme: scheme, icon: "square.grid.2x2", title: "Connectors", detail: "Apps and MCP servers")
             OldRow(scheme: scheme, icon: "book.pages", title: "Skills", detail: "Reusable instructions")
         }
@@ -76,16 +76,16 @@ struct NewRow: View {
             Image(systemName: item.icon)
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: sym, weight: .medium))
-                .foregroundStyle(tinted ? item.tint : T3.fg(scheme).opacity(scheme == .dark ? 0.9 : 0.8))
+                .foregroundStyle(tinted ? item.tint : FStyle.fg(scheme).opacity(scheme == .dark ? 0.9 : 0.8))
                 .frame(width: tile, height: tile)
-                .background(tinted ? item.tint.opacity(scheme == .dark ? 0.18 : 0.12) : T3.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.05), in: shape)
-                .overlay(shape.strokeBorder(tinted ? item.tint.opacity(scheme == .dark ? 0.22 : 0.14) : T3.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06), lineWidth: 1))
-            Text(item.title).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                .background(tinted ? item.tint.opacity(scheme == .dark ? 0.18 : 0.12) : FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.05), in: shape)
+                .overlay(shape.strokeBorder(tinted ? item.tint.opacity(scheme == .dark ? 0.22 : 0.14) : FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06), lineWidth: 1))
+            Text(item.title).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 5)
         .frame(height: rowH)
-        .background(hover ? T3.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(hover ? FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
     }
     func refined(_ shape: RoundedRectangle) -> some View {
@@ -94,16 +94,16 @@ struct NewRow: View {
             Image(systemName: item.icon)
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: sym, weight: .medium))
-                .foregroundStyle(style == 3 ? item.tint : T3.fg(scheme).opacity(dark ? 0.92 : 0.78))
+                .foregroundStyle(style == 3 ? item.tint : FStyle.fg(scheme).opacity(dark ? 0.92 : 0.78))
                 .frame(width: tile, height: tile)
-                .background(T3.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: shape)
+                .background(FStyle.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: shape)
                 .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1))
-            Text(item.title).font(.system(size: 13)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+            Text(item.title).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 5)
         .frame(height: rowH)
-        .background(hover ? T3.fg(scheme).opacity(dark ? 0.07 : 0.05) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .background(hover ? FStyle.fg(scheme).opacity(dark ? 0.07 : 0.05) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 struct NewPanel: View {
@@ -111,10 +111,10 @@ struct NewPanel: View {
     var tile: CGFloat = 22; var sym: CGFloat = 12; var rowH: CGFloat = 30; var width: CGFloat = 196
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("Add to message").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+            Text("Add to message").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 3)
             ForEach(0..<3) { i in NewRow(scheme: scheme, item: items[i], tinted: tinted, style: style, hover: i == 1, tile: tile, sym: sym, rowH: rowH) }
-            Rectangle().fill(T3.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+            Rectangle().fill(FStyle.border(scheme)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
             ForEach(3..<5) { i in NewRow(scheme: scheme, item: items[i], tinted: tinted, style: style, tile: tile, sym: sym, rowH: rowH) }
         }
         .padding(4).frame(width: width).modifier(Chrome(scheme: scheme))
@@ -125,11 +125,11 @@ struct Board: View {
     let scheme: ColorScheme; let title: String; let panels: [(String, AnyView)]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
             HStack(alignment: .top, spacing: 36) {
                 ForEach(Array(panels.enumerated()), id: \.offset) { _, p in
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(p.0).font(.system(size: 11, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                        Text(p.0).font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                         p.1
                     }
                 }

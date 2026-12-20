@@ -4,8 +4,9 @@ persona: P1
 lane: [visual]
 devices: [ios]
 # The Bots page redesign (2026-12-19): with no bot, the drawn mark, one headline, three short lines
-# and one "Create a bot" button; with bots, one rich card per bot (face, status with its dot,
-# channels, last activity, next run) and the quiet activity list under the cards. The empty shots
+# and one "Create a bot" button (pinned at the bottom at accessibility sizes); with bots, a summary
+# with a quiet menu holding "Stop all bots", one rich card per bot (face, status with its dot,
+# channels, last activity, next run only when one is scheduled) and the quiet activity list. The empty shots
 # come first, on the fresh bench daemon; then three bots are made as in J1. Audited in light and dark.
 steps:
   # Empty, light then dark, then a large text size.
@@ -52,6 +53,11 @@ steps:
   - ios: { swipe: "up", optional: true }
   - sleep: 800
   - ios: { screenshot: "BOT1-list-light-2" }
+  # "Stop all bots" lives in the summary's quiet menu (2026-12-20), no longer a red button.
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.bots.more", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-list-menu" }
   - simulator: { appearance: "dark" }
   - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.bots.card.${scout.json.id}", timeout_ms: 15000 }

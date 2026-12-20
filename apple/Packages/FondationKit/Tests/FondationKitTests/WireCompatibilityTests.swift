@@ -62,7 +62,7 @@ struct WireCompatibilityTests {
         let shell = try decode(ShellSnapshot.self, fixture)
         #expect(shell.activeThreads.map(\.id) == ["thr_1", "thr_2"])
         #expect(shell.environment.minProtocolVersion == 1)
-        #expect(shell.environment.extensions == [ExtensionDescriptor(id: "simulators", version: "1.2.0")])
+        #expect(shell.environment.extensions == [ExtensionDescriptor(id: "simulators", version: "1.2.0", enabled: true, builtin: false)])
         #expect(shell.activeThreads[1].runState.isAwaitingInput)
         #expect(ProtocolCompatibility(environment: shell.environment) == .compatible)
         #expect(try decode(ShellSnapshot.self, withFutureFields(fixture)) == shell)

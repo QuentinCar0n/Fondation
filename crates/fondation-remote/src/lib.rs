@@ -225,8 +225,6 @@ pub struct FondationRuntime {
     pub lifecycle: restart_resume::Lifecycle,
     /// Launcher and relaunch state of the host routes (host_app.rs).
     pub host_control: host_app::HostControl,
-    /// Worktree creations a thread's first turn waits for (turn_effects.rs, B6).
-    pub(crate) worktree_gates: turn_effects::WorktreeGates,
 }
 
 impl FondationRuntime {
@@ -269,7 +267,6 @@ impl FondationRuntime {
             secret_vault: Mutex::new(HashMap::new()),
             lifecycle: restart_resume::Lifecycle::default(),
             host_control: host_app::HostControl::from_env(),
-            worktree_gates: turn_effects::WorktreeGates::default(),
         });
         // The Fondation MCP servers of each turn (session_hooks.rs), then the bot rules on
         // client commands and the bot project namespace (fondation_bots::guard), then the
@@ -1236,7 +1233,8 @@ impl FondationRuntime {
             } => {
                 // worktree_repositories/ensure.rs: location, branch prefix and start point follow
                 // the environment's worktree settings.
-                self.ensure_worktree(thread_id, project_root, base_branch)
+                self.core()
+                    .ensure_worktree(thread_id, project_root, base_branch)
                     .await;
             }
         }
@@ -1534,7 +1532,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
                 .with_state(Arc::clone(rt.core())),
         )
         .merge(connection_scopes::connection_scopes_router().with_state(Arc::clone(rt.core())))
-        .merge(thread_task_folder::thread_task_folder_router())
+        .merge(thread_task_folder::thread_task_folder_router().with_state(Arc::clone(rt.core())))
         .merge(repository_status::repository_status_router())
         .merge(models_refresh::models_refresh_router())
         .merge(provider_sign_out::provider_sign_out_router())
@@ -1543,8 +1541,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(clone_to_machine::clone_to_machine_router())
         .merge(thread_handoff::thread_handoff_router())
         .merge(thread_remote_agents::thread_remote_agents_router())
-        .merge(project_repositories::project_repositories_router())
-        .merge(worktree_repositories::worktree_repositories_router())
+        .merge(
+            project_repositories::project_repositories_router().with_state(Arc::clone(rt.core())),
+        )
+        .merge(
+            worktree_repositories::worktree_repositories_router().with_state(Arc::clone(rt.core())),
+        )
         .merge(worktree_setup::worktree_setup_router().with_state(Arc::clone(rt.core())))
         .merge(worktree_layout::worktree_layout_router().with_state(Arc::clone(rt.core())))
         .merge(secret_providers::secret_providers_router())

@@ -1,6 +1,6 @@
 //! `EnsureWorktree`: the worktree of a new worktree thread (moved out of `lib.rs`).
 //!
-//! The folder comes from "Worktree location" (`FondationRuntime::worktrees_root`), the branch from
+//! The folder comes from "Worktree location" (`CoreRuntime::worktrees_root`), the branch from
 //! "Branch prefix", and the start point follows "Start from remote" (`settings.rs`). Submodules,
 //! `t3.json` layout commands and the setup script are unchanged.
 
@@ -11,10 +11,10 @@ use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
 use tracing::warn;
 
 use super::settings;
-use crate::FondationRuntime;
+use crate::CoreRuntime;
 
-impl FondationRuntime {
-    pub(crate) async fn ensure_worktree(
+impl CoreRuntime {
+    pub async fn ensure_worktree(
         self: &Arc<Self>,
         thread_id: String,
         project_root: String,
@@ -22,12 +22,12 @@ impl FondationRuntime {
     ) {
         // B6: the thread's turn waits on this gate; dropped without an outcome (panic,
         // early return) it fails the turn instead of leaving it waiting.
-        let gate = crate::turn_effects::GateGuard::new(&self.worktree_gates, &thread_id);
+        let gate = crate::thread::worktree_gates::GateGuard::new(&self.worktree_gates, &thread_id);
         // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
         let chosen = self.worktree_repositories_for_thread(&thread_id);
         // Hors du dépôt (T3 `~/.t3/worktrees`) : la copie principale reste propre.
         let worktrees_root = self.worktrees_root();
-        let wt_path = crate::worktree_repositories::thread_workspace(
+        let wt_path = crate::thread::worktree_repositories::thread_workspace(
             &worktrees_root,
             std::path::Path::new(&project_root),
             &thread_id,
@@ -51,7 +51,7 @@ impl FondationRuntime {
             true,
         );
         let br_clone = branch.clone();
-        let submodules = crate::worktree_layout::resolve_submodules(
+        let submodules = crate::thread::worktree_layout::resolve_submodules(
             |k| self.store.get_kv(k).ok().flatten(),
             thread_project.as_deref(),
             &root,
@@ -60,18 +60,18 @@ impl FondationRuntime {
         let layout_create = thread_project.as_deref().and_then(|p| {
             let approved = self
                 .store
-                .get_kv(&crate::worktree_layout::approvals_key(p))
+                .get_kv(&crate::thread::worktree_layout::approvals_key(p))
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            crate::worktree_layout::runnable(&root, &approved, "create")
+            crate::thread::worktree_layout::runnable(&root, &approved, "create")
         });
         // Suivi réel des étapes (worktree_setup.rs, carte T3 "Worktree setup").
         let setup_script = self.store.load_orchestrator_state().ok().and_then(|st| {
             let pid = st.threads.get(&thread_id)?.project_id.clone();
             st.projects.get(&pid)?.setup_script.clone()
         });
-        let tracker = crate::worktree_setup::SetupTracker::begin(
+        let tracker = crate::thread::worktree_setup::SetupTracker::begin(
             &thread_id,
             &branch,
             base_branch.as_deref(),
@@ -81,7 +81,7 @@ impl FondationRuntime {
         let tr = tracker.clone();
         let res = tokio::task::spawn_blocking(move || {
             tr.stage("fetch", "running", None);
-            match crate::worktree_setup::fetch_base(&root, base_branch.as_deref()) {
+            match crate::thread::worktree_setup::fetch_base(&root, base_branch.as_deref()) {
                 None => tr.stage("fetch", "skipped", None),
                 Some(Ok(())) => tr.stage("fetch", "done", None),
                 Some(Err(e)) => tr.stage("fetch", "warning", Some(e)),
@@ -94,21 +94,21 @@ impl FondationRuntime {
             let r = if let Some(cmd) = layout_create.as_deref() {
                 // Le projet monte lui-même le dossier du fil (t3.json worktreeLayout.create).
                 let repos = chosen.clone().unwrap_or_default();
-                let env = crate::worktree_layout::LayoutEnv {
+                let env = crate::thread::worktree_layout::LayoutEnv {
                     project_root: &root,
                     worktree_root: &wt_clone,
                     branch: &br_clone,
                     base: base_branch.as_deref(),
                     repositories: &repos,
                 };
-                crate::worktree_layout::run(
+                crate::thread::worktree_layout::run(
                     cmd,
                     &env,
-                    crate::worktree_layout::CREATE_TIMEOUT,
+                    crate::thread::worktree_layout::CREATE_TIMEOUT,
                     |l| tr.push_tail("checkout", l),
                 )
             } else {
-                crate::worktree_repositories::create_thread_worktrees_from(
+                crate::thread::worktree_repositories::create_thread_worktrees_from(
                     &git,
                     &worktrees_root,
                     &root,
@@ -125,12 +125,13 @@ impl FondationRuntime {
             match &r {
                 Ok(()) => {
                     tr.stage("checkout", "done", None);
-                    let sub =
-                        if submodules == "none" || !crate::worktree_setup::has_submodules(&root) {
-                            "skipped"
-                        } else {
-                            "done"
-                        };
+                    let sub = if submodules == "none"
+                        || !crate::thread::worktree_setup::has_submodules(&root)
+                    {
+                        "skipped"
+                    } else {
+                        "done"
+                    };
                     tr.stage("submodules", sub, None);
                 }
                 Err(_) => tr.stage("checkout", "failed", None),
@@ -161,8 +162,8 @@ impl FondationRuntime {
                 // Détaché : un script de setup long ne bloque pas les autres effets.
                 drop(tokio::task::spawn_blocking(move || {
                     // Managed policy (T3 worktreeLayoutCommands: false): none runs.
-                    let denied = crate::managed_policy::capability_denial(
-                        crate::managed_policy::Capability::WorktreeLayoutCommands,
+                    let denied = crate::server::managed_policy::capability_denial(
+                        crate::server::managed_policy::Capability::WorktreeLayoutCommands,
                     );
                     match tr.setup_command() {
                         Some(_) if denied.is_some() => {
@@ -172,7 +173,8 @@ impl FondationRuntime {
                         }
                         Some(cmd) => {
                             tr.stage("setup-script", "running", None);
-                            let ok = crate::worktree_setup::run_setup_script(&tr, &cwd, &cmd);
+                            let ok =
+                                crate::thread::worktree_setup::run_setup_script(&tr, &cwd, &cmd);
                             tr.stage("setup-script", if ok { "done" } else { "failed" }, None);
                         }
                         None => tr.stage("setup-script", "skipped", None),
@@ -203,7 +205,7 @@ mod tests {
     use fondation_store::FondationStore;
     use serde_json::json;
 
-    use crate::FondationRuntime;
+    use crate::CoreRuntime;
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let o = Command::new("git")
@@ -232,7 +234,13 @@ mod tests {
         let id = HostIdentity::load_or_create(&data.join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(&data.join("db")).unwrap());
         let assets = Arc::new(AssetStore::new(data.join("assets")).unwrap());
-        let rt = FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0);
+        let rt = Arc::new(CoreRuntime::new(
+            id,
+            store,
+            assets,
+            Arc::new(ProviderRegistry::default()),
+            0,
+        ));
 
         let location = tmp.path().join("elsewhere");
         let kv = |k: &str, v: serde_json::Value| rt.store.put_kv(k, &v, 1).unwrap();
@@ -277,9 +285,19 @@ mod tests {
             .into_iter()
             .find(|e| matches!(e, OutboxEffect::EnsureWorktree { .. }))
             .unwrap();
-        Arc::clone(&rt).execute_effect(effect).await;
+        let OutboxEffect::EnsureWorktree {
+            thread_id,
+            project_root,
+            base_branch,
+        } = effect
+        else {
+            unreachable!()
+        };
+        rt.ensure_worktree(thread_id, project_root, base_branch)
+            .await;
 
-        let ws = crate::worktree_repositories::thread_workspace(&location, &root, "thr_set00");
+        let ws =
+            crate::thread::worktree_repositories::thread_workspace(&location, &root, "thr_set00");
         assert!(ws.starts_with(&location), "{}", ws.display());
         assert_eq!(
             git(&ws, &["rev-parse", "--abbrev-ref", "HEAD"]),

@@ -26,6 +26,7 @@ use tokio::sync::broadcast;
 use crate::command_ring;
 use crate::dispatch::DispatchExecutor;
 use crate::sys::{current_rss_kb, detect_tailscale_ip_passive, now_ms};
+use crate::thread::worktree_gates::WorktreeGates;
 use crate::{ExtensionApprovals, ExtensionRegistry, StoreHost};
 
 /// Version this daemon reports (descriptor, update checks).
@@ -196,6 +197,8 @@ pub struct CoreRuntime {
     pub dispatch_lock: Mutex<()>,
     /// The assembly's part of a dispatch: effects, titles, settle (dispatch.rs).
     pub(crate) dispatch_executor: OnceLock<Arc<dyn DispatchExecutor>>,
+    /// Worktree creations a thread's first turn waits for (B6, thread/worktree_gates.rs).
+    pub worktree_gates: WorktreeGates,
 }
 
 impl CoreRuntime {
@@ -249,6 +252,7 @@ impl CoreRuntime {
             extensions,
             dispatch_lock: Mutex::new(()),
             dispatch_executor: OnceLock::new(),
+            worktree_gates: WorktreeGates::default(),
         }
     }
 

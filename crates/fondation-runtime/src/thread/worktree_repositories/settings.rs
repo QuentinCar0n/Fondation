@@ -33,7 +33,7 @@ pub fn read(
     keys.push(format!("settings.{name}"));
     keys.into_iter().find_map(|key| {
         let stored = kv(&key).filter(|v| !v.is_null());
-        crate::managed_policy::setting_override(&key, stored.as_ref()).or(stored)
+        crate::server::managed_policy::setting_override(&key, stored.as_ref()).or(stored)
     })
 }
 
@@ -121,7 +121,7 @@ pub fn initial_branch(store: &FondationStore, project_id: Option<&str>, thread_i
     format!(
         "{}{}",
         branch_prefix(store, project_id),
-        crate::turn_effects::branch_suffix(thread_id)
+        crate::thread::worktree_gates::branch_suffix(thread_id)
     )
 }
 

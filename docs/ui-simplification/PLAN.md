@@ -1,6 +1,6 @@
 # Simplification et unification de l'interface (Mac + iOS)
 
-Décision de Quentin, 2026-12-17. Mode simple par défaut. Un interrupteur **Advanced settings** dans About rend toute l'interface FStyle. Goût : minimal, Apple natif, Liquid Glass. Mac et iOS : mêmes noms, mêmes groupes, mêmes composants, même texte.
+Décision du mainteneur, 2026-12-17. Mode simple par défaut. Un interrupteur **Advanced settings** dans About rend toute l'interface FStyle. Goût : minimal, Apple natif, Liquid Glass. Mac et iOS : mêmes noms, mêmes groupes, mêmes composants, même texte.
 
 Dépendances posées par d'autres agents (ne pas réécrire ici) :
 - `UIMode` (simple / advanced) et le modificateur `.advancedOnly()` : un seul drapeau partagé, lu sur les deux plateformes.
@@ -358,7 +358,7 @@ Travail : section 2.3 et 2.4. Filtre des surfaces avancées par `extension Right
 
 ---
 
-## 8. Décisions à confirmer par Quentin
+## 8. Décisions à confirmer par le mainteneur
 
 - **D1** : « chat » remplace « thread » dans toute l'UI visible (recommandé, iOS dit déjà « Chats » et « New chat »). Le code et les identifiants gardent `thread`.
 - **D2** : « Computers » remplace « Remote control », « Environments » et « Machines ».
@@ -368,6 +368,6 @@ Travail : section 2.3 et 2.4. Filtre des surfaces avancées par `extension Right
 ### Arbitrages retenus (2026-12-17)
 
 - D1, D2, D3, D4 : recommandations retenues.
-- Navigation simple, correction de 2.1 : sur iPhone, la barre d'onglets garde Chats, Pull requests et Usage en mode simple (demande explicite de Quentin, barre Liquid Glass standard). Sur Mac, Pull requests reste visible dans la barre latérale. Health et Bots restent visibles en simple (pages récentes demandées par Quentin). Issues, Workflows et Automations passent en avancé.
-- Pas de commit dans les lots : Quentin commite lui-même. « Premier commit » du lot 1 signifie : lot 1 terminé avant le départ des lots 2 à 6.
+- Navigation simple, correction de 2.1 : sur iPhone, la barre d'onglets garde Chats, Pull requests et Usage en mode simple (demande explicite du mainteneur, barre Liquid Glass standard). Sur Mac, Pull requests reste visible dans la barre latérale. Health et Bots restent visibles en simple (pages récentes demandées par le mainteneur). Issues, Workflows et Automations passent en avancé.
+- Pas de commit dans les lots : le mainteneur commite lui-même. « Premier commit » du lot 1 signifie : lot 1 terminé avant le départ des lots 2 à 6.
 - Fichiers non commités de `MobileShell.swift` et `MobileNativeRoot.swift` : modifications stables (dictée, barre d'onglets, correctif de crash). Les lots 5 et 6 peuvent les modifier mais doivent garder les `AnyView` (débordement de pile au lancement sur appareil sinon) et `MobileStandardTabBar`.

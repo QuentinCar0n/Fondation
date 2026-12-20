@@ -324,7 +324,7 @@ struct MessagesRequestsTests {
         #expect(shell.error?.message == "daemon_only")
     }
 
-    /// Review of d102bf9, I1 (Ruling Quentin, launchd pid): the lock holder must also be the
+    /// Review of d102bf9, I1 (maintainer ruling, launchd pid): the lock holder must also be the
     /// process of the launchd job `com.ultra.fondation.daemon`, running an app's fondationd on
     /// the app's data directory. The rename attack (a second daemon's locked file moved over
     /// the real `daemon.lock`, so the second daemon is the holder) is refused: the job's pid is
@@ -368,7 +368,7 @@ struct MessagesRequestsTests {
         #expect(rec.calls.count == 1)
     }
 
-    /// Final review 2, I1 (Ruling Quentin): with "Keep reachable" off there is no launchd job,
+    /// Final review 2, I1 (maintainer ruling): with "Keep reachable" off there is no launchd job,
     /// and the app's own child daemon is served (poll and send) when its parent is the signed
     /// app and it runs on the app's data directory. A parent of another team or identifier, a
     /// child without `--data-dir` (Debug), or unreadable arguments: `daemon_job`, nothing read

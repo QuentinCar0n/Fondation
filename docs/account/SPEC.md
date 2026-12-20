@@ -2,7 +2,7 @@
 
 Statut : spécification de travail, 13 décembre 2026. Ce document décrit l'équivalent Fondation Connect : compte et profil, relais cloud pour joindre ses machines hors du réseau local, approbation des nouveaux appareils et demandes d'hôte (machines qui demandent à rejoindre le compte).
 
-Décisions de Quentin, non rediscutées ici :
+Décisions du mainteneur, non rediscutées ici :
 - périmètre : équivalent complet Connect ;
 - hébergement : Azure, service Go en container, Postgres ;
 - connexion : Sign in with Apple, passkeys, GitHub, e-mail par lien magique.
@@ -302,7 +302,7 @@ En ligne : `https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapp
 
 Prouvé contre l'URL publique (`AccountRelayE2ETests`) : inscription par code e-mail (mode test), Mac racine, enrôlement d'un fondationd privé, relais en ligne, iPhone en attente puis approuvé par le Mac, tunnel Noise scellé jusqu'au démon, projets visibles, routes de compte du démon refusées par le relais (403), révocation.
 
-Reste : enregistrement des capacités Sign in with Apple et Associated Domains sur les App IDs (premier build signé depuis la session Xcode de Quentin), OAuth App GitHub, adresse de test réelle. Détails dans `infra/README.md`.
+Reste : enregistrement des capacités Sign in with Apple et Associated Domains sur les App IDs (premier build signé depuis la session Xcode du mainteneur), OAuth App GitHub, adresse de test réelle. Détails dans `infra/README.md`.
 
 ### 8.2 Coût réel estimé (prix publics, 13 décembre 2026)
 

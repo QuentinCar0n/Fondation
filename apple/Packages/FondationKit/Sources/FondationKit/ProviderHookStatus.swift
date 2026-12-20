@@ -28,7 +28,7 @@ extension FondationStoreViewModel {
 }
 
 /// The working row of a thread. The running hook is not spelled out under it: the "Working" row
-/// already says the turn is busy (Quentin, 2026-12-16).
+/// already says the turn is busy (maintainer, 2026-12-16).
 public struct ThreadWorkingIndicator: View {
     @UIModeSetting private var mode
     let store: FondationStoreViewModel

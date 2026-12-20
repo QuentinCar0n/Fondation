@@ -179,7 +179,7 @@ public enum AppNoticeSources {
                          title: "iPad wants to join your Fondation account",
                          body: "Approve only if it shows code 482-913.", source: "iPad")) { _ in true }
         c.post(AppNotice(id: AppNoticeID.remoteDesktop("sample"), kind: .remoteDesktopConsent,
-                         title: "Quentin's iPhone wants to control this Mac",
+                         title: "Alex's iPhone wants to control this Mac",
                          body: "Through Fondation Connect. Screen, pointer and keyboard.")) { _ in true }
     }
 

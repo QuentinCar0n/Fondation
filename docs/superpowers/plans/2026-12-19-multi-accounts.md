@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (axum, rusqlite, tokio), SwiftUI (FondationKit, Mac and iOS apps), Node E2E bench (`scripts/e2e-user`).
 
-**Spec:** `docs/superpowers/specs/2026-12-18-multi-accounts-design.md` (approved by Quentin). Read it before any task.
+**Spec:** `docs/superpowers/specs/2026-12-18-multi-accounts-design.md` (approved by the maintainer). Read it before any task.
 
 ## Global Constraints
 

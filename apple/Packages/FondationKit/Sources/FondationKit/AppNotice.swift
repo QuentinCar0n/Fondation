@@ -125,7 +125,7 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
     public var kind: AppNoticeKind
     public var title: String
     public var body: String
-    /// The device or machine it is about ("Quentin's iPhone"), shown under the title.
+    /// The device or machine it is about ("Alex's iPhone"), shown under the title.
     public var source: String?
     public var actions: [AppNoticeAction]
     public var createdAt: Date

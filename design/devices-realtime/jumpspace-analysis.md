@@ -2,7 +2,7 @@
 
 Date: 2026-12-15. Request: "use the concept of Jumpspace to see the devices in realtime".
 
-Jumpspace is Quentin's own project (`~/Desktop/jumpspace`, read only for this work, commit
+Jumpspace is a separate project by the same maintainer (a local checkout, read only for this work, commit
 `ba31db6`). It turns an iPad into a low latency display for a Mac: the Mac captures and encodes
 its screen, the iPad decodes it and sends input back. Sources read: `README.md`, the portable
 encoder spec (`docs/superpowers/specs/2026-12-13-jumpspace-portable-encoder.md`) and the crates

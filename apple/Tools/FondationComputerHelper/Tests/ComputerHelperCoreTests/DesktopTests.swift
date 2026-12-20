@@ -447,7 +447,7 @@ struct DesktopSessionModelTests {
         ])
         #expect(many.title == "Remote control: 3 devices")
         #expect(many.devices == ["iPhone (2)", "Unknown device"])
-        #expect(DesktopIndicatorModel.consentMessage(device: "Quentin's iPad") == "Quentin's iPad wants to control this Mac")
+        #expect(DesktopIndicatorModel.consentMessage(device: "Alex's iPad") == "Alex's iPad wants to control this Mac")
         #expect(DesktopIndicatorModel.consentMessage(device: "") == "A device wants to control this Mac")
     }
 

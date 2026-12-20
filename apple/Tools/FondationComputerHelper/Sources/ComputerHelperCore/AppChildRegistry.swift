@@ -21,7 +21,7 @@ public struct ProcessIdentity: Hashable, Sendable {
     }
 }
 
-/// Final-fix-2 I1 (Ruling Quentin): the daemons the signed Fondation app started itself and
+/// Final-fix-2 I1 (maintainer ruling): the daemons the signed Fondation app started itself and
 /// registered with `app_register_child` (`AppChildRegistrar`). `DaemonAppChildCheck` serves
 /// `imessage_*` to the app's child only when it finds the peer here, registered by its parent.
 ///
@@ -171,7 +171,7 @@ enum ProcessExitWatch {
 }
 
 /// `app_register_child`: the signed Fondation app registers the daemon it just started
-/// (`DaemonSupervisor.spawnDaemon` in the Mac app), final-fix-2 I1, Ruling Quentin.
+/// (`DaemonSupervisor.spawnDaemon` in the Mac app), final-fix-2 I1, maintainer ruling.
 ///
 /// Authenticated by the socket peer's code signature, not by `computer.token`: that token is
 /// the daemon's (rewritten at each daemon start, so the app would race the child it just

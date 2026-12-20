@@ -80,7 +80,7 @@ Couper le mode test : redéployer avec `mailTestDomain=''`.
 
 Une réplique est facturée au tarif inactif quand elle consomme moins de 0,01 vCPU et moins de 1 000 octets/s : c'est le cas d'un relais au repos. Pour rester sûrement sous 30 USD si le trafic monte, la première économie est de passer l'app à `minReplicas: 0` une fois le relais tolérant au réveil (aujourd'hui il garde les sockets en mémoire : exactement une réplique).
 
-## Étapes manuelles de Quentin
+## Étapes manuelles du mainteneur
 
 Ces étapes demandent une connexion à ses comptes. Les valeurs secrètes vont directement dans Key Vault, jamais dans un fichier.
 
@@ -88,7 +88,7 @@ Ces étapes demandent une connexion à ses comptes. Les valeurs secrètes vont d
 
 Déjà fait dans le repo : Team ID `M968YV4J8W` (équipe personnelle) dans les deux `project.yml`, entitlements Sign in with Apple et Associated Domains (`webcredentials:` et `applinks:` sur l'hôte public) dans `apple/Apps/FondationMobile/Fondation.entitlements` et `apple/Apps/FondationMac/FondationAccount.entitlements`, et le service sert `/.well-known/apple-app-site-association` pour ces deux App IDs. Ne jamais utiliser l'autre équipe du trousseau.
 
-Reste une étape : l'enregistrement des capacités sur les App IDs se fait au premier build signé avec la session Xcode de Quentin. Depuis un agent, `xcodebuild` répond « No Accounts » (la session Xcode n'est lisible que dans sa session graphique), et les profils en cache sont des wildcards sans ces capacités. Dans un Terminal de Quentin, Xcode connecté :
+Reste une étape : l'enregistrement des capacités sur les App IDs se fait au premier build signé avec la session Xcode du mainteneur. Depuis un agent, `xcodebuild` répond « No Accounts » (la session Xcode n'est lisible que dans sa session graphique), et les profils en cache sont des wildcards sans ces capacités. Dans un Terminal du mainteneur, Xcode connecté :
 
 ```sh
 cd apple/Apps/FondationMac && xcodegen generate && xcodebuild -project FondationMac.xcodeproj -scheme FondationMac \
@@ -101,7 +101,7 @@ cd ../FondationMobile && xcodegen generate && xcodebuild -project FondationMobil
 
 Pour la release Mac signée Developer ID, ces capacités exigent un profil de provisionnement Developer ID pour `com.ultra.fondation.mac` (developer.apple.com > Profiles > Developer ID). `scripts/release/sign-mac-app.sh` l'embarque si `MAC_PROVISIONING_PROFILE=<chemin>` est fourni ; sans lui, l'app est signée avec `Fondation.entitlements` et Sign in with Apple et les passkeys liés au domaine restent indisponibles sur Mac (e-mail et relais fonctionnent).
 
-### GitHub : 4 étapes (navigateur de Quentin)
+### GitHub : 4 étapes (navigateur du mainteneur)
 
 Tant que ces étapes ne sont pas faites, GitHub est désactivé proprement : `GET /v1/auth/providers` renvoie `"github": false`, les apps masquent les boutons GitHub, et `/v1/auth/github/start` répond 503 `not_configured`.
 

@@ -531,7 +531,7 @@ async fn disabled_stream_closes_with_disabled() {
 async fn hello_carries_the_token_and_status_shows_the_helper() {
     let h = harness(Opts::default()).await;
     let mut helper = h.helper(Consent::Grant);
-    let mut ws = h.viewer("device=Quentin%27s%20iPad").await;
+    let mut ws = h.viewer("device=Alex%27s%20iPad").await;
     let hello = helper.expect("hello").await;
     assert_eq!(
         hello,
@@ -547,7 +547,7 @@ async fn hello_carries_the_token_and_status_shows_the_helper() {
     assert_eq!(status["permissions"]["screenRecording"], true);
     let sessions = status["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
-    assert_eq!(sessions[0]["device"], "Quentin's iPad");
+    assert_eq!(sessions[0]["device"], "Alex's iPad");
     assert_eq!(sessions[0]["via"], "token");
     assert!(sessions[0]["since_ms"].as_u64().unwrap() > 0);
     assert_eq!(h.launches.load(Ordering::SeqCst), 0);

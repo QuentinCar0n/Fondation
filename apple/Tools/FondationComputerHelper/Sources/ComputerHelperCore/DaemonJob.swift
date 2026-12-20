@@ -253,7 +253,7 @@ public enum ProcessPath {
     }
 }
 
-/// Final review I2 follow-up (Ruling Quentin, launchd pid): the peer must be the process of the
+/// Final review I2 follow-up (maintainer ruling, launchd pid): the peer must be the process of the
 /// launchd job `com.ultra.fondation.daemon` in `gui/<uid>`, running the `fondationd` of an app
 /// bundle on the app's data directory.
 ///

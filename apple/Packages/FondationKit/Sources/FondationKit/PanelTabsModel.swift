@@ -3,7 +3,7 @@ import Foundation
 /// Onglets du panneau droit, sans SwiftUI pour rester testable.
 ///
 /// Fermer le dernier onglet (sans onglet vierge restant) ferme aussi le panneau : un panneau vide
-/// n'a rien à montrer. Choix de Quentin, différent qui le laissait sur « Open a surface ».
+/// n'a rien à montrer. Choix du mainteneur, différent qui le laissait sur « Open a surface ».
 ///
 /// ⌘W (rightPanel.close) ferme l'onglet actif, ou l'onglet vierge « New tab ». Sur un panneau déjà
 /// vide, un second ⌘W ferme le panneau, comme un navigateur ferme la fenêtre qui n'a plus d'onglet :

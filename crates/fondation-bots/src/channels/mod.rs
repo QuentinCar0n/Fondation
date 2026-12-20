@@ -505,11 +505,9 @@ mod tests {
 
     #[test]
     fn channel_body_names_the_channel_and_caps_length() {
-        let b = channel_body(ChannelKind::Telegram, "Quentin", "Ouvre TextEdit");
-        assert!(b.starts_with("Message via Telegram from Quentin:\n\nOuvre TextEdit"));
-        assert!(
-            b.ends_with("(Your final report is sent back to Quentin on Telegram as plain text.)")
-        );
+        let b = channel_body(ChannelKind::Telegram, "Alex", "Ouvre TextEdit");
+        assert!(b.starts_with("Message via Telegram from Alex:\n\nOuvre TextEdit"));
+        assert!(b.ends_with("(Your final report is sent back to Alex on Telegram as plain text.)"));
         assert!(
             channel_body(ChannelKind::Imessage, "+33600000000", &"y".repeat(20_000))
                 .chars()

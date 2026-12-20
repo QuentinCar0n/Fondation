@@ -1,6 +1,6 @@
 # Multi-account Claude and Codex (design)
 
-Date: 2026-12-18. Status: design approved by Quentin; this spec needs his review before the plan.
+Date: 2026-12-18. Status: design approved by the maintainer; this spec needs his review before the plan.
 
 ## 1. Goal
 
@@ -11,7 +11,7 @@ Run Fondation with several Claude accounts and several Codex (ChatGPT) accounts 
 
 Adding an account must take one short flow. An account must never break another one. Credentials are never shared between accounts.
 
-## 2. Decisions (from Quentin)
+## 2. Decisions (from the maintainer)
 
 | Topic | Decision |
 |---|---|
@@ -21,7 +21,7 @@ Adding an account must take one short flow. An account must never break another 
 | Account of a thread | Chosen for each new thread in the composer (no per-project default) |
 | Providers | Claude first, Codex in the same model |
 
-Known risk, told to Quentin: using several subscriptions to get past usage limits can go against the provider's terms. Fondation cannot guarantee that an account is never suspended. It avoids patterns that look like abuse (section 7).
+Known risk, told to the maintainer: using several subscriptions to get past usage limits can go against the provider's terms. Fondation cannot guarantee that an account is never suspended. It avoids patterns that look like abuse (section 7).
 
 ## 3. Approach
 
@@ -144,4 +144,4 @@ All writes need the API token (SEC1).
 
 - Other providers (OpenCode, Gemini, ACP agents).
 - Sharing between two different Macs.
-- Choosing an account automatically by project (Quentin chose per thread).
+- Choosing an account automatically by project (the maintainer chose per thread).

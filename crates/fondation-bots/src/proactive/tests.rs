@@ -844,7 +844,7 @@ async fn user_md_round_trips_with_etag_and_reaches_turn_notes() {
         &t,
         Request::put(format!("/api/bots/{BOT}/memory/user"))
             .header(header::IF_MATCH, etag.clone())
-            .body(Body::from("Quentin drinks tea."))
+            .body(Body::from("Alex drinks tea."))
             .unwrap(),
     )
     .await;
@@ -860,7 +860,7 @@ async fn user_md_round_trips_with_etag_and_reaches_turn_notes() {
     assert_eq!(st, StatusCode::CONFLICT);
     let note = user_note(&t.rt.paths, BOT);
     assert!(note.contains("USER.md"));
-    assert!(note.ends_with("Quentin drinks tea."));
+    assert!(note.ends_with("Alex drinks tea."));
 }
 
 // ── MCP tools ────────────────────────────────────────────────────────────────

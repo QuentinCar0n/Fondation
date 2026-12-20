@@ -95,7 +95,7 @@ Après décision produit (étape 1) : `engine_native` (≈ 15,5k), VM (≈ 7,2k)
 6. Cycle : profil dev, `pub(crate)`, CI avec filtres et caches, `design/` et refs importées hors de git.
 7. Automatisation : lint bloquant, hooks, contrôles CI, tests.
 
-## Décisions qui reviennent à Quentin
+## Décisions qui reviennent au mainteneur
 
 - Geler la parité ?
 - Bots : garder seulement fil maison + moteur fournisseur + MCP ordinateur + journal + boîte de réception ? Supprimer moteur natif, VM, équipes, iMessage ?

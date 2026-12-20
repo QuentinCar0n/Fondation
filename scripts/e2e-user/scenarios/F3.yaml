@@ -5,6 +5,8 @@ lane: [nightly]
 devices: [ios]
 steps:
   - ios: { launch: [] }
+  # A launch after a kill reopens the last chat over the list (navigation flow 2026-12-19): Back first.
+  - ios: { tap: "#BackButton", optional: true, timeout_ms: 3000 }
   - ios: { tap: "Chats", optional: true }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
   - ios: { swipe: "left", on: "fd.sidebar.thread.${seed.pinned}" }

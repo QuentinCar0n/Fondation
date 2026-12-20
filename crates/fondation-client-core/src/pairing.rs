@@ -19,8 +19,13 @@ pub(crate) fn token_key(env: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum PairOutcome {
-    Paired { client_id: String },
-    PendingApproval { request_id: String, verification_code: String },
+    Paired {
+        client_id: String,
+    },
+    PendingApproval {
+        request_id: String,
+        verification_code: String,
+    },
 }
 
 /// A pairing waiting for the Mac's approval. The one-time secret stays in memory only.
@@ -31,7 +36,9 @@ pub(crate) struct PendingPairing {
 }
 
 fn net(detail: &str) -> ClientError {
-    ClientError::Network { detail: detail.into() }
+    ClientError::Network {
+        detail: detail.into(),
+    }
 }
 
 #[uniffi::export]
@@ -39,8 +46,10 @@ impl FondationClient {
     // The link's endpoint is trusted as given (plain http over tailscale, by design).
     /// Redeems a `fondation://pair?...#secret=...` link.
     pub async fn pair(&self, link: String) -> Result<PairOutcome, ClientError> {
-        let payload = PairingPayload::parse_uri(link.trim())
-            .map_err(|_| ClientError::Server { code: 400, message: "invalid pairing link".into() })?;
+        let payload = PairingPayload::parse_uri(link.trim()).map_err(|_| ClientError::Server {
+            code: 400,
+            message: "invalid pairing link".into(),
+        })?;
         self.exchange(payload, None).await
     }
 
@@ -96,7 +105,7 @@ impl FondationClient {
             )?;
             *lock(&self.transport) = Some(Arc::new(t));
             *lock(&self.pending_pairing) = None;
-            *lock(&self.state) = ConnectionState::Offline;
+            self.transition(ConnectionState::Offline, None, true);
             tracing::info!("paired");
             return Ok(PairOutcome::Paired { client_id });
         }
@@ -107,7 +116,10 @@ impl FondationClient {
                     payload,
                     request_id: request_id.clone(),
                 });
-                Ok(PairOutcome::PendingApproval { request_id, verification_code })
+                Ok(PairOutcome::PendingApproval {
+                    request_id,
+                    verification_code,
+                })
             }
             _ => Err(net("unexpected pairing response")),
         }

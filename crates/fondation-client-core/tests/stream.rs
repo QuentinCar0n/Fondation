@@ -44,10 +44,7 @@ fn state(s: ConnectionState) -> ClientEvent {
     ClientEvent::ConnectionStateChanged { state: s }
 }
 
-fn client_with(
-    dir: &std::path::Path,
-    obs: Arc<dyn ClientObserver>,
-) -> Arc<FondationClient> {
+fn client_with(dir: &std::path::Path, obs: Arc<dyn ClientObserver>) -> Arc<FondationClient> {
     FondationClient::new(
         dir.to_string_lossy().into_owned(),
         Arc::new(NoStore),
@@ -107,7 +104,10 @@ async fn event_reaches_observer() {
     })
     .await;
     let shell = c.shell().unwrap();
-    assert!(shell.projects.iter().any(|p| p.name == "demo-1"), "{shell:?}");
+    assert!(
+        shell.projects.iter().any(|p| p.name == "demo-1"),
+        "{shell:?}"
+    );
     c.stop();
 }
 
@@ -118,12 +118,19 @@ async fn reconnects_after_restart() {
     let data = tempfile::tempdir().unwrap();
     let events = Arc::new(Events::default());
     let c = client_with(data.path(), events.clone());
-    c.attach(base.clone(), Some(d.api_token.clone())).await.unwrap();
+    c.attach(base.clone(), Some(d.api_token.clone()))
+        .await
+        .unwrap();
     c.start();
     wait_for("online", Duration::from_secs(5), || {
         c.connection_state() == ConnectionState::Online
     })
     .await;
+    wait_for("first shell", Duration::from_secs(5), || {
+        events.count(&ClientEvent::ShellChanged) >= 1
+    })
+    .await;
+    // Everything of the first connection has been delivered: only what follows is the reconnect.
     let mark = events.all().len();
 
     d.restart().await;
@@ -131,9 +138,10 @@ async fn reconnects_after_restart() {
         let ev = events.all();
         let tail = &ev[mark..];
         let pos = |e: &ClientEvent| tail.iter().position(|x| x == e);
-        let (Some(c), Some(o)) =
-            (pos(&state(ConnectionState::Connecting)), pos(&state(ConnectionState::Online)))
-        else {
+        let (Some(c), Some(o)) = (
+            pos(&state(ConnectionState::Connecting)),
+            pos(&state(ConnectionState::Online)),
+        ) else {
             return false;
         };
         c < o && tail[o..].contains(&ClientEvent::ShellChanged)
@@ -151,12 +159,17 @@ async fn bad_protocol_stops() {
     let counter = accepted.clone();
     tokio::spawn(async move {
         loop {
-            let Ok((sock, _)) = listener.accept().await else { return };
+            let Ok((sock, _)) = listener.accept().await else {
+                return;
+            };
             let counter = counter.clone();
             tokio::spawn(async move {
-                let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else { return };
+                let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else {
+                    return;
+                };
                 counter.fetch_add(1, Ordering::SeqCst);
-                let frame = r#"{"protocol_version":3,"request_id":null,"payload":{"frame":"shell"}}"#;
+                let frame =
+                    r#"{"protocol_version":3,"request_id":null,"payload":{"frame":"shell"}}"#;
                 let _ = ws.send(Message::text(frame)).await;
                 while ws.next().await.is_some() {}
             });
@@ -174,7 +187,11 @@ async fn bad_protocol_stops() {
     })
     .await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(accepted.load(Ordering::SeqCst), 1, "no reconnect after a bad frame");
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        1,
+        "no reconnect after a bad frame"
+    );
     assert_eq!(c.connection_state(), ConnectionState::Incompatible);
     wait_for("event", Duration::from_secs(2), || {
         events.count(&state(ConnectionState::Incompatible)) == 1
@@ -201,7 +218,10 @@ async fn slow_observer_does_not_block() {
     let (addr, _rt, dir, token) = support::spawn().await;
     let base = format!("http://{addr}");
     let data = tempfile::tempdir().unwrap();
-    let obs = Arc::new(SlowObserver { first: AtomicUsize::new(0), seen: AtomicUsize::new(0) });
+    let obs = Arc::new(SlowObserver {
+        first: AtomicUsize::new(0),
+        seen: AtomicUsize::new(0),
+    });
     let c = client_with(data.path(), obs.clone());
     c.attach(base.clone(), Some(token.clone())).await.unwrap();
     c.start();
@@ -248,7 +268,9 @@ async fn revoked_over_websocket_emits_once_and_stops() {
     let base = format!("http://{addr}");
     let http = reqwest::Client::new();
     let link: serde_json::Value = http
-        .get(format!("{base}/api/pair/scoped?scopes=all&label=phone&host=127.0.0.1"))
+        .get(format!(
+            "{base}/api/pair/scoped?scopes=all&label=phone&host=127.0.0.1"
+        ))
         .bearer_auth(&token)
         .send()
         .await
@@ -265,8 +287,10 @@ async fn revoked_over_websocket_emits_once_and_stops() {
         Arc::new(NoLog),
     )
     .unwrap();
-    let fondation_client_core::PairOutcome::Paired { client_id } =
-        c.pair(link["uri"].as_str().unwrap().to_string()).await.unwrap()
+    let fondation_client_core::PairOutcome::Paired { client_id } = c
+        .pair(link["uri"].as_str().unwrap().to_string())
+        .await
+        .unwrap()
     else {
         panic!("not paired")
     };
@@ -298,4 +322,106 @@ async fn revoked_over_websocket_emits_once_and_stops() {
         .skip_while(|e| **e != state(ConnectionState::Revoked))
         .count();
     assert_eq!(after_revoke, 1, "nothing follows Revoked");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_leaves_offline_and_silent() {
+    let (addr, _rt, _dir, token) = support::spawn().await;
+    let data = tempfile::tempdir().unwrap();
+    let events = Arc::new(Events::default());
+    let c = client_with(data.path(), events.clone());
+    c.attach(format!("http://{addr}"), Some(token))
+        .await
+        .unwrap();
+    c.start();
+    wait_for("online", Duration::from_secs(5), || {
+        c.connection_state() == ConnectionState::Online
+    })
+    .await;
+    c.stop();
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+    let ev = events.all();
+    let last_offline = ev
+        .iter()
+        .rposition(|e| *e == state(ConnectionState::Offline))
+        .expect("Offline announced");
+    assert!(
+        ev[last_offline..]
+            .iter()
+            .all(|e| !matches!(e, ClientEvent::ConnectionStateChanged { .. })
+                || *e == state(ConnectionState::Offline)),
+        "state event after stop: {:?}",
+        &ev[last_offline..]
+    );
+    assert_eq!(
+        ev.iter()
+            .filter(|e| matches!(e, ClientEvent::ConnectionStateChanged { .. }))
+            .next_back(),
+        Some(&state(ConnectionState::Offline))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_stops_the_running_stream() {
+    let (addr, _rt, _dir, token) = support::spawn().await;
+    let base = format!("http://{addr}");
+    let data = tempfile::tempdir().unwrap();
+    let events = Arc::new(Events::default());
+    let c = client_with(data.path(), events.clone());
+    c.attach(base.clone(), Some(token.clone())).await.unwrap();
+    c.start();
+    wait_for("online", Duration::from_secs(5), || {
+        c.connection_state() == ConnectionState::Online
+    })
+    .await;
+    c.attach(base, Some(token)).await.unwrap();
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    // The old loop is gone: it did not bring the state back up.
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+    c.start();
+    wait_for("online again", Duration::from_secs(5), || {
+        c.connection_state() == ConnectionState::Online
+    })
+    .await;
+    c.stop();
+}
+
+/// A daemon that drops the socket right after the shell frame must not be hammered at 0.3 s.
+#[tokio::test(flavor = "multi_thread")]
+async fn quick_close_after_shell_keeps_backing_off() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counter = accepted.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((sock, _)) = listener.accept().await else {
+                return;
+            };
+            let counter = counter.clone();
+            tokio::spawn(async move {
+                let Ok(mut ws) = tokio_tungstenite::accept_async(sock).await else {
+                    return;
+                };
+                counter.fetch_add(1, Ordering::SeqCst);
+                let frame =
+                    r#"{"protocol_version":2,"request_id":null,"payload":{"frame":"shell"}}"#;
+                let _ = ws.send(Message::text(frame)).await;
+                let _ = ws.close(None).await;
+            });
+        }
+    });
+    let data = tempfile::tempdir().unwrap();
+    let c = client_with(data.path(), Arc::new(Events::default()));
+    let _ = c.attach(format!("http://{addr}"), Some("t".into())).await;
+    c.start();
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    c.stop();
+    let n = accepted.load(Ordering::SeqCst);
+    // Waits of 0.3, 1, 2 s: connections at about 0, 0.3, 1.3, 3.3. A reset after each shell
+    // frame would give about 11.
+    assert!((3..=5).contains(&n), "{n} connections in 3.5 s");
 }

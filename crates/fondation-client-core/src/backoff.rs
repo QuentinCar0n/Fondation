@@ -31,7 +31,9 @@ impl Backoff {
 /// Jitter source: no need for a crypto-grade or seeded generator.
 pub(crate) fn random_unit() -> f64 {
     use std::hash::{BuildHasher, Hasher};
-    let bits = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let bits = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
     (bits >> 11) as f64 / (1u64 << 53) as f64
 }
 

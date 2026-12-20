@@ -11,6 +11,10 @@ pub trait SecureStore: Send + Sync {
 }
 
 /// Receives client events on a core-owned thread.
+///
+/// The delivery thread holds the observer strongly. An observer that keeps the
+/// `FondationClient` must therefore hold it weakly (or clear it on shutdown), or the client and
+/// its thread are never freed. Calls are serialized; a slow call only delays later events.
 #[uniffi::export(with_foreign)]
 pub trait ClientObserver: Send + Sync {
     fn on_event(&self, event: ClientEvent);

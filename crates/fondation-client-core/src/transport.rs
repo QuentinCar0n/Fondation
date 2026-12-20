@@ -66,17 +66,27 @@ impl HttpTransport {
         };
         let mut req = format!("{url}/ws-json?stream_deltas=1")
             .into_client_request()
-            .map_err(|e| ClientError::Network { detail: format!("websocket request: {e}") })?;
+            .map_err(|e| ClientError::Network {
+                detail: format!("websocket request: {e}"),
+            })?;
         if let Some(c) = &self.credential {
-            let value = format!("Bearer {}", c.token())
-                .parse()
-                .map_err(|_| ClientError::Network { detail: "invalid credential".into() })?;
+            let value =
+                format!("Bearer {}", c.token())
+                    .parse()
+                    .map_err(|_| ClientError::Network {
+                        detail: "invalid credential".into(),
+                    })?;
             req.headers_mut().insert("Authorization", value);
         }
-        match tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async(req))
-            .await
+        match tokio::time::timeout(
+            Duration::from_secs(8),
+            tokio_tungstenite::connect_async(req),
+        )
+        .await
         {
-            Err(_) => Err(ClientError::Network { detail: "websocket connect timed out".into() }),
+            Err(_) => Err(ClientError::Network {
+                detail: "websocket connect timed out".into(),
+            }),
             Ok(Ok((ws, _))) => Ok(ws),
             Ok(Err(WsError::Http(resp))) => {
                 let body = resp
@@ -86,7 +96,9 @@ impl HttpTransport {
                     .unwrap_or(Value::Null);
                 Err(error_from_response(resp.status().as_u16(), &body))
             }
-            Ok(Err(e)) => Err(ClientError::Network { detail: format!("websocket: {e}") }),
+            Ok(Err(e)) => Err(ClientError::Network {
+                detail: format!("websocket: {e}"),
+            }),
         }
     }
 

@@ -64,10 +64,16 @@ async fn shell_reads_projects() {
 async fn unreachable_is_network() {
     let data = tempfile::tempdir().unwrap();
     let c = client(data.path());
-    let err = c.attach("http://127.0.0.1:1".into(), None).await.unwrap_err();
+    let err = c
+        .attach("http://127.0.0.1:1".into(), None)
+        .await
+        .unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
     // A failed attach never leaves the client stuck at `Connecting`.
-    assert_eq!(c.connection_state(), fondation_client_core::ConnectionState::Offline);
+    assert_eq!(
+        c.connection_state(),
+        fondation_client_core::ConnectionState::Offline
+    );
     let err = c.refresh_shell().await.unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
 }

@@ -83,9 +83,13 @@ impl TestDaemon {
     pub async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let server_rt = new_server_runtime();
-        let (addr, runtime, api_token) =
-            launch(&server_rt, dir.path().to_path_buf(), "127.0.0.1:0".parse().unwrap(), None)
-                .await;
+        let (addr, runtime, api_token) = launch(
+            &server_rt,
+            dir.path().to_path_buf(),
+            "127.0.0.1:0".parse().unwrap(),
+            None,
+        )
+        .await;
         Self {
             addr,
             api_token,
@@ -113,10 +117,7 @@ impl TestDaemon {
     /// one process. A real daemon restart is a new process; here the new runtime reuses the
     /// same store, which keeps all persisted data.
     pub async fn stop(&mut self) {
-        let weak = self
-            .runtime
-            .take()
-            .map(|rt| Arc::downgrade(&rt));
+        let weak = self.runtime.take().map(|rt| Arc::downgrade(&rt));
         if let Some(rt) = self.server_rt.take() {
             rt.shutdown_background(); // drops every task; does not block inside async code
         }

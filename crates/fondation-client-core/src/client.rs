@@ -2,10 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use crate::error::ClientError;
 use crate::ffi_types::ShellView;
-use crate::transport::{Credential, HttpTransport};
-use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
 use crate::observer_queue::ObserverQueue;
+use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
 use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
+use crate::transport::{Credential, HttpTransport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionState {
@@ -18,11 +18,20 @@ pub enum ConnectionState {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ClientEvent {
-    ConnectionStateChanged { state: ConnectionState },
+    ConnectionStateChanged {
+        state: ConnectionState,
+    },
     ShellChanged,
-    TimelineDelta { thread_id: String },
-    ApprovalRequested { thread_id: String, request_id: String },
-    NoticePosted { message: String },
+    TimelineDelta {
+        thread_id: String,
+    },
+    ApprovalRequested {
+        thread_id: String,
+        request_id: String,
+    },
+    NoticePosted {
+        message: String,
+    },
 }
 
 #[derive(uniffi::Object)]
@@ -33,11 +42,32 @@ pub struct FondationClient {
     pub(crate) platform: Platform,
     pub(crate) state: Mutex<ConnectionState>,
     pub(crate) me: std::sync::Weak<FondationClient>,
+    /// Bumped by every `stop()`: a stream task of an older generation may not touch the state.
+    pub(crate) stream_epoch: std::sync::atomic::AtomicU64,
     pub(crate) events: Arc<ObserverQueue>,
     pub(crate) stream_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
     shell: Mutex<Option<ShellView>>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
+}
+
+/// Awaits a spawned task and aborts it when dropped before completion.
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> std::future::Future for AbortOnDrop<T> {
+    type Output = Result<T, tokio::task::JoinError>;
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        std::pin::Pin::new(&mut self.0).poll(cx)
+    }
+}
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -68,6 +98,7 @@ impl FondationClient {
             data_dir,
             events: ObserverQueue::spawn(Arc::clone(&observer)),
             stream_task: Mutex::new(None),
+            stream_epoch: std::sync::atomic::AtomicU64::new(0),
             platform: Platform {
                 secure_store,
                 observer,
@@ -97,18 +128,12 @@ impl FondationClient {
         };
         let transport = HttpTransport::new(&base_url, credential)?;
         *lock(&self.transport) = Some(Arc::new(transport));
-        // A new attachment starts over: `Revoked` must not stick, or a later revoke goes unannounced.
-        *lock(&self.state) = ConnectionState::Connecting;
+        // A new attachment starts over: the old stream goes, and `Revoked` must not stick, or a
+        // later revoke goes unannounced. `start()` takes the state from here.
+        self.halt_stream();
+        self.transition(ConnectionState::Offline, None, true);
         tracing::info!("attached to daemon");
-        let result = self.refresh_shell().await;
-        if let Err(e) = &result {
-            // Never stay at `Connecting` without a loop to move on: `start()` takes it from here.
-            // A revoked token keeps its `Revoked` state.
-            if !matches!(e, ClientError::Revoked) {
-                *lock(&self.state) = ConnectionState::Offline;
-            }
-        }
-        result
+        self.refresh_shell().await
     }
 
     /// GET `/api/shell` and keeps the result for `shell()`.
@@ -138,9 +163,14 @@ impl FondationClient {
         F: std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         match self.runtime.as_ref() {
-            Some(rt) => rt.handle().spawn(fut).await.map_err(|e| ClientError::Network {
-                detail: format!("task: {e}"),
-            })?,
+            // Aborted with the caller: a cancelled stream task must not leave this call running.
+            Some(rt) => {
+                AbortOnDrop(rt.handle().spawn(fut))
+                    .await
+                    .map_err(|e| ClientError::Network {
+                        detail: format!("task: {e}"),
+                    })?
+            }
             None => fut.await,
         }
     }
@@ -172,21 +202,15 @@ impl FondationClient {
         if !matches!(err, ClientError::Revoked) {
             return;
         }
-        {
-            let mut state = lock(&self.state);
-            if *state == ConnectionState::Revoked {
-                return;
-            }
-            *state = ConnectionState::Revoked;
+        // Announced once: the state is checked and the event queued under the same lock.
+        if !self.transition(ConnectionState::Revoked, None, true) {
+            return;
         }
         let store = &self.platform.secure_store;
         if let Some(env) = store.get(CURRENT_ENV_KEY.into()) {
             store.remove(token_key(&env));
         }
         tracing::warn!("device revoked");
-        self.emit(ClientEvent::ConnectionStateChanged {
-            state: ConnectionState::Revoked,
-        });
     }
 
     /// Hands an event to the observer queue (delivered on a thread of its own).
@@ -194,20 +218,50 @@ impl FondationClient {
         self.events.push(event);
     }
 
-    /// Moves to `next` and announces it, unless the state is final (`Revoked`, `Incompatible`)
-    /// or already `next`. Returns whether it changed.
-    pub(crate) fn set_state_live(&self, next: ConnectionState) -> bool {
-        {
-            let mut state = lock(&self.state);
-            if *state == next
-                || matches!(*state, ConnectionState::Revoked | ConnectionState::Incompatible)
-            {
-                return false;
-            }
-            *state = next;
+    /// Moves to `next` and queues the event while the state lock is held, so the observer sees
+    /// states in the order they were set. `epoch` (stream tasks): ignored once `stop()` or a new
+    /// `attach` bumped the generation. `from_final`: may leave `Revoked` / `Incompatible`.
+    /// Returns whether the state changed.
+    pub(crate) fn transition(
+        &self,
+        next: ConnectionState,
+        epoch: Option<u64>,
+        from_final: bool,
+    ) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut state = lock(&self.state);
+        if epoch.is_some_and(|g| g != self.stream_epoch.load(SeqCst)) {
+            return false;
         }
+        let is_final = matches!(
+            *state,
+            ConnectionState::Revoked | ConnectionState::Incompatible
+        );
+        if *state == next || (is_final && !from_final) {
+            return false;
+        }
+        *state = next;
         self.emit(ClientEvent::ConnectionStateChanged { state: next });
         true
+    }
+
+    /// Cuts the stream task and invalidates its generation; the state goes `Offline`.
+    pub(crate) fn halt_stream(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if let Some(h) = lock(&self.stream_task).take() {
+            h.abort();
+        }
+        let mut state = lock(&self.state);
+        self.stream_epoch.fetch_add(1, SeqCst);
+        if !matches!(
+            *state,
+            ConnectionState::Offline | ConnectionState::Revoked | ConnectionState::Incompatible
+        ) {
+            *state = ConnectionState::Offline;
+            self.emit(ClientEvent::ConnectionStateChanged {
+                state: ConnectionState::Offline,
+            });
+        }
     }
 }
 
@@ -285,7 +339,9 @@ mod tests {
     fn dropping_inside_other_runtime_does_not_panic() {
         let rec = Arc::new(Rec::default());
         let client = make(rec);
-        let other = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let other = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         other.block_on(async move { drop(client) });
     }
 }

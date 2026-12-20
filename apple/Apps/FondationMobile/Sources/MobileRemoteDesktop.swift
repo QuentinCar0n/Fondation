@@ -24,6 +24,13 @@ final class MobileRemoteDesktop {
     }
 
     func reload(_ store: FondationStoreViewModel) async {
+        #if DEBUG
+        // E2E: the permissions card of a Mac without them (DesktopPermissionsCard), opened at once.
+        if UserDefaults.standard.string(forKey: "FONDATION_TEST_DESKTOP_PERMISSIONS") != nil, !autoOpened {
+            autoOpened = true
+            open = true
+        }
+        #endif
         // Turned off: no read (the 30 s loop and the foreground reload skip it).
         guard Jumpspace.isEnabled() else { status = nil; statusURL = nil; return }
         let url = store.baseURL
@@ -48,7 +55,9 @@ final class MobileRemoteDesktop {
 
     static func detail(_ s: DesktopStatus) -> String {
         if s.helper != "connected" && s.helper != "not_running" { return "Helper unavailable on the Mac" }
-        if let p = s.permissions, !p.allGranted { return "Permissions needed on the Mac" }
+        if let p = s.permissions, !p.allGranted {
+            return "Turn on " + p.missing.map(\.title).joined(separator: " and ") + " on the Mac"
+        }
         let display = s.displays.first { $0.main } ?? s.displays.first
         var parts = ["Remote desktop"]
         if let display { parts.append(display.name) }

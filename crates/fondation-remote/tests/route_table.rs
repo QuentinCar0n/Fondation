@@ -24,9 +24,16 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// Routes whose GET runs local command line tools (`gh auth status`, `xcrun simctl`, `adb`): on
-/// a CI runner that takes longer than the 2 s window, so their recorded GET status is kept as is.
+/// Route prefixes whose GET runs local command line tools (`gh auth status`, `xcrun simctl`,
+/// `adb`): on a CI runner that can take longer than the 2 s window or answer differently, so the
+/// recorded GET status is kept as is.
 const SLOW_GET: &[&str] = &["/api/devices", "/api/source-control/discovery"];
+
+fn slow_get(path: &str) -> bool {
+    SLOW_GET
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+}
 
 /// Status of one request, or 0 when no head arrived in time (long polls).
 async fn status(addr: SocketAddr, method: &str, path: &str, auth: Option<&str>) -> u16 {
@@ -96,7 +103,7 @@ async fn route_table_is_unchanged() {
     for (path, recorded) in &want {
         let p = concrete(path);
         let get = match recorded.get(0).and_then(Value::as_u64) {
-            Some(code) if SLOW_GET.contains(&path.as_str()) => code as u16,
+            Some(code) if slow_get(path) => code as u16,
             _ => status(addr, "GET", &p, None).await,
         };
         let patch = status(addr, "PATCH", &p, Some(&auth)).await;

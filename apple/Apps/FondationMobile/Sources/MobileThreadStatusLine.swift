@@ -7,6 +7,7 @@ struct MobileThreadStatusStack: View {
     let store: FondationStoreViewModel
     let thread: ThreadSummary
     let colWidth: CGFloat
+    let awayFromEnd: Bool
     @State private var stop = MobileStopState.shared
 
     private var lastSeenWorking: Bool {
@@ -21,7 +22,8 @@ struct MobileThreadStatusStack: View {
         // (MobileConnectionStatus.swift): one status at a time, nothing more above the composer.
         if stop.requestedAt[thread.id] == nil && !lastSeenWorking {
             ThreadStatusStrip(store: store, threadId: thread.id,
-                              readOnly: !MobileThreadB2Scopes.shared.canOperateThread, bottomInset: 8)
+                              readOnly: !MobileThreadB2Scopes.shared.canOperateThread, bottomInset: 8,
+                              awayFromEnd: awayFromEnd)
                 .frame(width: colWidth)
         }
     }

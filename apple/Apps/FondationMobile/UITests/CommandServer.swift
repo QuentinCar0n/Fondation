@@ -477,8 +477,20 @@ final class CommandServer: XCTestCase {
             // projects" under the field). The field itself is still audited.
             let search = app.textFields["fd.settings.search"]
             let searchTop: CGFloat? = search.exists ? search.frame.minY : nil
+            // Every iPhone page has the one fading header (MobileFadingHeader.swift): no bar
+            // background, the page scrolls under the title and fades out under a gradient of the
+            // page colour down to 36 pt below the bar. Text there is hidden by design and the audit
+            // measures it through the fade. The bar's own title and buttons are still audited.
+            let navBar = app.navigationBars.firstMatch
+            let navBottom: CGFloat? = navBar.exists ? navBar.frame.maxY : nil
+            let navLabels: Set<String> = navBar.exists
+                ? Set((navBar.staticTexts.allElementsBoundByIndex + navBar.buttons.allElementsBoundByIndex).map(\.label)) : []
             let handler: (XCUIAccessibilityAuditIssue) throws -> Bool = { issue in
                 let el = issue.element
+                if issue.auditType == .contrast, let bottom = navBottom, let e = el, !navLabels.contains(e.label),
+                   e.frame.minY < bottom + 36 {
+                    return true
+                }
                 if issue.auditType == .contrast, let f = el?.frame, f.width > 0, f.height > 0,
                    bars.contains(where: { let i = $0.intersection(f); return !i.isNull && i.width * i.height >= 0.5 * f.width * f.height }) {
                     return true

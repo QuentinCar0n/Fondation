@@ -52,6 +52,21 @@ struct MobileWelcomeScreen: View {
                 .accessibilityHint("Pair with a QR code or address")
                 .accessibilityIdentifier("fd.onboarding.pair")
                 .padding(.top, 8)
+                // Health reads this iPhone's own data: it works before any Mac is paired.
+                Button {
+                    onDone()
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        MobileScreens.push(.health)
+                    }
+                } label: {
+                    Label("Open Health", systemImage: "heart.text.square")
+                        .font(.scaled(15)).foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Your health data on this iPhone. No Mac needed.")
+                .accessibilityIdentifier("fd.onboarding.health")
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: 420)
@@ -114,5 +129,10 @@ enum MobileWelcomeGate {
         // `-FONDATION_SCREEN pair` is the pairing step itself (MobilePairingHost): no welcome over it.
         if UserDefaults.standard.string(forKey: "FONDATION_SCREEN") == "pair" { return false }
         return forced || (MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected && !AccountStore.shared.isSignedIn)
+    }
+
+    /// Nothing to connect to: no paired Mac and no account. Welcome then shows without waiting.
+    static var unpairedAtLaunch: Bool {
+        MobileEnvironmentStore.shared.saved.isEmpty && !AccountStore.shared.isSignedIn
     }
 }

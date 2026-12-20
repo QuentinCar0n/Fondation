@@ -26,7 +26,8 @@ struct MobileChatsPageHost: ViewModifier {
     @Bindable var store: FondationStoreViewModel
 
     func body(content: Content) -> some View {
-        if enabled { content.modifier(MobileRemoteDesktopHost(store: store)) } else { content }
+        // iPhone page: the connection chip under the header (MobileConnectionStatus.swift).
+        if enabled { content.modifier(MobileRemoteDesktopHost(store: store)).mobileConnectionStatus(store) } else { content }
     }
 }
 

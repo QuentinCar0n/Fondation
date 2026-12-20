@@ -658,10 +658,21 @@ struct MobileSettingsSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         if phone {
-            content.safeAreaInset(edge: .bottom, spacing: 0) { field }
+            content.safeAreaInset(edge: .bottom, spacing: 0) { field.background(alignment: .bottom) { fade } }
         } else {
             content.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search settings")
         }
+    }
+
+    /// The page fades out under the field: a row left behind the glass read through it, its title
+    /// over "Search settings" (G3 contrast audit, short screens).
+    private var fade: some View {
+        LinearGradient(stops: [.init(color: MStyle.screen.opacity(0), location: 0), .init(color: MStyle.screen, location: 0.45)],
+                       startPoint: .top, endPoint: .bottom)
+            .padding(.top, -24)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var field: some View {

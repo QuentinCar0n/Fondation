@@ -151,7 +151,8 @@ struct MobileTimelineDayDivider: View {
     var body: some View {
         Text(MobileTimelineDay.label(createdAtMs))
             .font(.caption.weight(.medium))
-            .foregroundStyle(.tertiary)
+            // Muted, not tertiary: tertiary failed the contrast audit on the light background (G2).
+            .foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 2)
             .accessibilityAddTraits(.isHeader)

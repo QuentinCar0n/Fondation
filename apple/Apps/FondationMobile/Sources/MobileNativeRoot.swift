@@ -45,7 +45,7 @@ struct MobileNativeRoot: View {
         }
         .tint(T3M.primary)
         .mobileActionFailures(store)
-        .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // Usage tab badge (NAV-7)
+        .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // keeps the Usage screen figures fresh
         .mobileTurnHaptics(store)
         // [motion] Zoom natif partout ; iPad en vue partagée : la source est dans une autre pile, pas de zoom.
         .environment(\.mobileZoomNamespace, MobileScreensIPad.split(sizeClass) ? nil : zoomNamespace)
@@ -172,8 +172,6 @@ struct MobileNativeRoot: View {
                 if phone { Label("Usage", systemImage: "chart.bar") }
                 else { (tab == .usage ? Image(systemName: "chart.bar.fill") : MobileTabGlyph.symbol("chart.bar")).accessibilityLabel("Usage") }
             }
-            // NAV-7: the usage ring left the Chats header; past the alert threshold the tab carries the figure.
-            .badge(phone ? MobileUsageStore.shared.tabBadge(now: .now) : nil)
             Tab(value: MobileTab.settings) {
                 MobileSettingsTab(store: store, onClose: { tab = .chats }).toolbar(.hidden, for: .tabBar).modifier(MobileDockInset(visible: dockVisible))
             } label: {

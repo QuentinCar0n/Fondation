@@ -146,17 +146,10 @@ struct MobileChatsArchivedRow: View {
     }
 }
 
-// MARK: - Usage tab badge
+// MARK: - Usage refresh
 
-extension MobileUsageStore {
-    /// Badge of the Usage tab: the most constrained limit once it passes the alert threshold, else nil.
-    func tabBadge(now: Date) -> Text? {
-        guard let ring = ring(now: now), ring.level != .normal else { return nil }
-        return Text("\(Int(ring.usedPercent.rounded()))%")
-    }
-}
-
-/// Reads the limits every two minutes while connected, for the Usage tab badge (the header ring did it).
+/// Reads the limits every two minutes while connected, so the Usage screen opens on fresh figures.
+/// The Usage tab carries no badge: a system badge is always red, too loud for a plain percentage.
 struct MobileUsageBadgeRefresh: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     /// iPhone only: the iPad sidebar keeps its ring, which reads the limits itself.

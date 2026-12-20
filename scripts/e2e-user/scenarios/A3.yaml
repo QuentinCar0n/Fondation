@@ -14,4 +14,5 @@ steps:
   - ios: { type: "fd.pair.manualField", text: "${link.uri}", clear: true }
   - ios: { tap: "fd.pair.manualSubmit" }
   - ios: { gone: "fd.pair.error", timeout_ms: 5000 }
-  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  # Paired: the app opens on the Chats root and its docked ask bar.
+  - ios: { visible: "fd.chats.ask.field", timeout_ms: 15000 }

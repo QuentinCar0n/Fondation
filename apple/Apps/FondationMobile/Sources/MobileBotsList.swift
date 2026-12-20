@@ -19,8 +19,6 @@ struct MobileBotsList: View {
     /// The Mac did not answer the last load: the list is unknown, not empty.
     @State private var loadFailed = false
     @State private var notices = MobileBotNotices.shared
-    /// Channels each bot listens on (Telegram, iMessage), read once per bot for its card.
-    @State private var channels: [String: [BotChannelKind]] = [:]
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -36,21 +34,23 @@ struct MobileBotsList: View {
                 if store.bots.isEmpty {
                     emptyState
                 } else {
-                    // One rich card per bot (data visual language): face, status, channels, last
-                    // activity, next run. Then the quiet activity of every bot.
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: DataMetrics.gridSpacing)],
-                              spacing: DataMetrics.gridSpacing) {
-                        ForEach(store.bots) { bot in
-                            Button { MobileScreens.push(.bot(id: bot.id)) } label: {
-                                MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store),
-                                             channels: channels[bot.id] ?? [.app])
-                                    .mobileZoomSource(.bot(bot.id), cornerRadius: DataMetrics.cardRadius, background: DataSurface.card(scheme)) // [motion]
+                    // Minimal list (owner review 2026-12-20): one inset row per bot, its face, name, one
+                    // status line and a chevron. Channels, activity and runs live on the bot's page.
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.bots.enumerated()), id: \.element.id) { index, bot in
+                            if index > 0 {
+                                Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 66)
                             }
-                            .buttonStyle(DataCardPressStyle())
+                            Button { MobileScreens.push(.bot(id: bot.id)) } label: {
+                                MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
+                            }
+                            .buttonStyle(MobileRowPressStyle())
+                            .mobileZoomSource(.bot(bot.id), cornerRadius: 0) // [motion]
                             .accessibilityIdentifier("fd.bots.card.\(bot.id)")
                         }
                     }
-                    BotsActivityList(items: activity).padding(.top, 10)
+                    .background(DataSurface.card(scheme), in: RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
                 }
             }
             .padding(.horizontal, DataMetrics.pageMargin)
@@ -62,6 +62,7 @@ struct MobileBotsList: View {
         .background(DataSurface.page(scheme).ignoresSafeArea())
         .navigationTitle("Bots")
         .navigationBarTitleDisplayMode(.inline)
+        .mobileFadingHeader()
         .toolbar {
             // The empty state has its own button: no second "+" until there is a list.
             if !store.bots.isEmpty {
@@ -81,7 +82,6 @@ struct MobileBotsList: View {
             }
         }
         .refreshable { loadFailed = !(await store.refreshBotsReporting()) }
-        .task(id: store.bots.map(\.id)) { await loadChannels() }
         .sheet(isPresented: $showNewBot) {
             MobileNewBotSheet(store: store) { bot in
                 showNewBot = false
@@ -110,27 +110,6 @@ struct MobileBotsList: View {
     /// screen, always visible, while the words above scroll.
     private var pinsCreate: Bool {
         typeSize.isAccessibilitySize && loaded && !loadFailed && store.bots.isEmpty
-    }
-
-    /// The newest things the bots did, from their Today feeds.
-    private var activity: [BotActivityItem] {
-        let proactive = BotProactiveStore.shared
-        return BotActivityItem.recent(store.bots.map { bot in
-            (bot, BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status))
-        })
-    }
-
-    /// The channels of every bot, for the glyphs of its card. A bot whose channels cannot be read
-    /// shows the app alone, never a channel it may not have.
-    private func loadChannels() async {
-        for bot in store.bots where channels[bot.id] == nil {
-            var kinds: [BotChannelKind] = [.app]
-            if case .success(let view) = await store.botChannels(botId: bot.id) {
-                if view.telegram?.enabled == true { kinds.append(.telegram) }
-                if view.imessage?.enabled == true { kinds.append(.imessage) }
-            }
-            channels[bot.id] = kinds
-        }
     }
 
     /// The summary on top of the list, with "Stop all bots" in its menu; during a global stop it
@@ -236,16 +215,10 @@ struct MobileBotsList: View {
         if !loaded {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 48)
         } else if loadFailed {
-            VStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(MStyle.muted)
-                    .accessibilityHidden(true)
-                Text("Can't reach your Mac").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("Your bots live on your Mac. Check that it's awake and Fondation is open.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                Button("Try again") { Task { loadFailed = !(await store.refreshBotsReporting()) } }
-                    .buttonStyle(.bordered).padding(.top, 4)
+            // The app's one failure state (MobileConnectionStatus.swift).
+            MobileFailureState(store: store, context: "Your bots live on your Mac.") {
+                Task { loadFailed = !(await store.refreshBotsReporting()) }
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
         } else {
             // The drawn mark, one headline, three short lines and one button (BotsOverviewViews.swift).
             // At accessibility sizes the list pins "Create a bot" at the bottom (`pinsCreate`).
@@ -256,22 +229,61 @@ struct MobileBotsList: View {
     }
 }
 
-/// One bot in the list as a rich card: the mascot, name, status with its dot (with the reason of a
-/// block), the channels it listens on, its last activity and its next scheduled run, chevron.
+/// One bot in the Bots list: its face, name, one status line (the status word, then why it is
+/// blocked or what it did last) and a chevron. One accessibility element.
 struct MobileBotRow: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     let waiting: Int
-    var channels: [BotChannelKind] = [.app]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
+        let line = statusLine(word)
+        HStack(spacing: 12) {
+            BotAvatar(bot: bot, size: 38, needsYou: word.isNeedsYou, ringGap: DataSurface.card(scheme))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bot.name).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                HStack(spacing: 6) {
+                    Circle().fill(dot(word)).frame(width: 7, height: 7)
+                    Text(line).font(.scaled(13.5)).foregroundStyle(MStyle.muted)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.forward").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        // One element and no drawn text behind it: with `children: .ignore` alone the emoji face and
+        // the truncated status line still reached the audit as separate elements (BOT1).
+        .accessibilityRepresentation {
+            Color.clear.accessibilityElement().accessibilityLabel("\(bot.name), \(line)").accessibilityAddTraits(.isButton)
+        }
+    }
+
+    private func dot(_ word: BotStatusWord) -> Color {
+        switch word {
+        case .needsYou: BotStyle.amber
+        case .working: DataHue.orange.mark(scheme)
+        case .sleeping: DataHue.green.mark(scheme)
+        case .paused: DataHue.graphite.mark(scheme)
+        }
+    }
+
+    /// "Needs you", "Working", "Live · Shipped the notes, 2h", "Paused · Screen Recording is off".
+    private func statusLine(_ word: BotStatusWord) -> String {
+        let status = BotOverviewCard.statusText(word)
+        if let blockDetail { return "\(status) · \(blockDetail)" }
         let proactive = BotProactiveStore.shared
         let digest = BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status,
                                   waitingElsewhere: waiting)
-        BotOverviewCard(bot: bot, word: word, digest: digest,
-                        channels: channels + (digest.nextRunAt != nil ? [.schedule] : []), detail: blockDetail)
-            .accessibilityAddTraits(.isButton)
+        guard let last = digest.events.filter(\.past).max(by: { $0.at < $1.at }) else { return status }
+        return "\(status) · \(last.title), \(BotJournalText.time(last.at))"
     }
 
     /// A missing permission reads "Screen Recording is off", not the daemon's words.

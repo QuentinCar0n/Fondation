@@ -104,6 +104,8 @@ jobs:
     # After the Rust job, not beside it: three macOS jobs at once often wait past the hosted
     # runner retry window ("The job was not acquired by Runner of type hosted").
     needs: rust
+    # Runs whenever the Rust job passed, even when the Apple job before it failed.
+    if: ${{ !cancelled() && needs.rust.result == 'success' }}
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     steps:

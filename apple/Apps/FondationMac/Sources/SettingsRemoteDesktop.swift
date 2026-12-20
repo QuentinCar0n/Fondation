@@ -65,7 +65,7 @@ struct RemoteDesktopSettingsSection: View {
                     RemoteDesktopDeviceRow(symbol: r.symbol, title: r.title, detail: RemoteDesktopRequests.detail(r),
                                            highlight: true) {
                         HStack(spacing: 6) {
-                            SSmallButton("Deny", destructive: true) { guarded { await answer(r, .deny) } }
+                            SSmallButton(ApprovalVerb.notNow.title(), destructive: true) { guarded { await answer(r, .deny) } }
                             SSmallButton("Allow once") { guarded { await answer(r, .allowOnce) } }
                             if r.canAlways {
                                 SSmallButton("Always allow", prominent: true) { guarded { await answer(r, .always) } }

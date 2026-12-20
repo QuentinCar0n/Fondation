@@ -939,7 +939,7 @@ public struct DeviceConnectorsHost: ViewModifier {
                 if r.choices.contains("always_thread") {
                     Button("Always for this thread") { service.resolveApproval(r.id, .alwaysThread) }
                 }
-                Button("Deny", role: .cancel) { service.resolveApproval(r.id, .deny) }
+                Button(ApprovalVerb.notNow.title(), role: .cancel) { service.resolveApproval(r.id, .deny) }
             } message: { r in
                 Text(Self.message(r))
             }

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import FondationKit
 
@@ -70,4 +71,41 @@ import Testing
         #expect(ApprovalAnswer(verb: .allow, subject: .bot).scope == .once)
     }
 
+    /// The Notifications sheet, the bell and system notifications draw their buttons and outcome
+    /// lines from AppNoticeAction: the same two words as approval cards.
+    @Test func noticeActionsUseApprovalWords() {
+        #expect(AppNoticeAction.approve.title == "Allow")
+        #expect(AppNoticeAction.deny.title == "Not now")
+        for kind in AppNoticeKind.allCases {
+            for action in kind.standardActions {
+                #expect(!["Go", "Approve", "Deny"].contains(action.title), "\(kind): \(action.title)")
+            }
+        }
+        func resolved(_ outcome: String) -> AppNotice {
+            var n = AppNotice(id: "x", kind: .pairingRequest, title: "t", body: "", actions: [.approve, .deny])
+            n.state = .resolved
+            n.outcome = outcome
+            return n
+        }
+        #expect(resolved(AppNoticeAction.approve.id).outcomeLabel == "Allowed")
+        #expect(resolved(AppNoticeAction.deny.id).outcomeLabel == "Declined")
+    }
+
+    /// No approval button anywhere in the apps says "Deny" (source scan, so a new screen cannot
+    /// bring it back unnoticed).
+    @Test func noDenyButtonInAppSources() throws {
+        let apple = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let roots = ["Apps", "Packages/FondationKit/Sources", "Tools"].map { apple.appendingPathComponent($0) }
+        var offenders: [String] = []
+        for root in roots {
+            guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { continue }
+            for case let url as URL in walker where url.pathExtension == "swift" {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                if text.contains("\"Deny\"") || text.contains("\"Deny…\"") { offenders.append(url.lastPathComponent) }
+            }
+        }
+        #expect(offenders.isEmpty, "\(offenders)")
+    }
 }

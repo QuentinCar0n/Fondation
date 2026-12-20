@@ -258,16 +258,13 @@ struct NoticeRequestRow: View {
             }
             .accessibilityElement(children: .combine)
             if !notice.actions.isEmpty {
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                layout {
-                    if busy { ProgressView().controlSize(.small) }
-                    ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
-                        Button { Task { await center.perform(a.id, on: notice.id) } } label: {
-                            Text(a.title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(minHeight: 30)
-                        }
-                        .modifier(RequestButtonStyle(role: a.role))
-                        .disabled(busy)
+                // One line of buttons when every label fits on one line; else one button per line
+                // (three answers, "Always allow" and "Allow once", wrapped and clipped in a row).
+                ViewThatFits(in: .horizontal) {
+                    if !typeSize.isAccessibilitySize {
+                        HStack(spacing: 8) { actionButtons(busy: busy, oneLine: true) }
                     }
+                    VStack(spacing: 8) { actionButtons(busy: busy, oneLine: false) }
                 }
                 .padding(.leading, typeSize.isAccessibilitySize ? 0 : 42)
             }
@@ -275,6 +272,20 @@ struct NoticeRequestRow: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.kind.label). \(notice.title)")
+    }
+
+    @ViewBuilder private func actionButtons(busy: Bool, oneLine: Bool) -> some View {
+        if busy { ProgressView().controlSize(.small) }
+        ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
+            Button { Task { await center.perform(a.id, on: notice.id) } } label: {
+                Text(a.title).font(.subheadline.weight(.semibold))
+                    .lineLimit(oneLine ? 1 : nil)
+                    .fixedSize(horizontal: oneLine, vertical: false)
+                    .frame(maxWidth: .infinity).frame(minHeight: 30)
+            }
+            .modifier(RequestButtonStyle(role: a.role))
+            .disabled(busy)
+        }
     }
 
     private var requestTime: some View {

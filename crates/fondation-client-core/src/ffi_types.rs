@@ -91,6 +91,10 @@ pub struct TimelineItemView {
     pub text: String,
     /// The text is still being written (an assistant reply in progress).
     pub streaming: bool,
+    /// Shown from the offline cache, not yet confirmed by the daemon: a pending approval or
+    /// question on such an item may be out of date, so the UI should not act on it.
+    #[serde(default, skip_serializing)]
+    pub cached: bool,
 }
 
 /// What a timeline row shows for an item.
@@ -271,6 +275,7 @@ impl From<&TurnItem> for TimelineItemView {
             kind: d.kind,
             text: d.text,
             streaming: d.streaming,
+            cached: false,
         }
     }
 }

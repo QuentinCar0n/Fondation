@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 
 use crate::cache::Cache;
@@ -48,13 +49,29 @@ pub struct FondationClient {
     pub(crate) events: Arc<ObserverQueue>,
     pub(crate) stream_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
-    shell: Mutex<Option<ShellView>>,
+    shell: Mutex<ShellState>,
     pub(crate) cache: Option<Arc<Cache>>,
     /// Cache key of the daemon the client is attached to (or last cached): the paired
     /// environment, else the base URL. Set together with the transport.
     pub(crate) cache_key: Mutex<Option<String>>,
+    /// Bumped (under the `cache_key` lock) whenever `attach` moves to another daemon or key:
+    /// work started under an older value may not touch the cache or the timelines.
+    pub(crate) attach_gen: std::sync::atomic::AtomicU64,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
+}
+
+/// The shell shown, and when it was last confirmed by a daemon (Unix ms).
+#[derive(Default)]
+struct ShellState {
+    view: Option<ShellView>,
+    saved_at_ms: Option<i64>,
+}
+
+/// The cache identity of a call that starts now: see `FondationClient::cache_ctx`.
+pub(crate) struct CacheCtx {
+    pub generation: u64,
+    pub key: Option<String>,
 }
 
 /// Awaits a spawned task and aborts it when dropped before completion.
@@ -86,6 +103,7 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[uniffi::export]
 impl FondationClient {
+    /// One client per `data_dir`: two live clients on the same folder would share the cache file.
     #[uniffi::constructor]
     pub fn new(
         data_dir: String,
@@ -104,15 +122,33 @@ impl FondationClient {
         tracing::info!("client created");
         let cache = Cache::open(std::path::Path::new(&data_dir)).map(Arc::new);
         // The shell of the paired environment, shown before any connection.
-        let wanted = secure_store.get(CURRENT_ENV_KEY.into()).or_else(|| {
+        // The environment first; before the first successful refresh after pairing only the
+        // entry saved under the URL exists.
+        let candidates: Vec<String> = [
+            secure_store.get(CURRENT_ENV_KEY.into()),
             secure_store
                 .get(CURRENT_ENDPOINT_KEY.into())
-                .map(|e| normalize(&e))
+                .map(|e| normalize(&e)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let loaded = cache.as_ref().and_then(|c| {
+            if candidates.is_empty() {
+                c.load_shell(None)
+            } else {
+                candidates.iter().find_map(|k| c.load_shell(Some(k)))
+            }
         });
-        let (cache_key, shell) = match cache.as_ref().and_then(|c| c.load_shell(wanted.as_deref()))
-        {
-            Some((key, shell)) => (Some(key), Some(shell)),
-            None => (wanted, None),
+        let (cache_key, shell) = match loaded {
+            Some((key, view, at)) => (
+                Some(key),
+                ShellState {
+                    view: Some(view),
+                    saved_at_ms: Some(at),
+                },
+            ),
+            None => (candidates.into_iter().next(), ShellState::default()),
         };
         Ok(Arc::new_cyclic(|me| Self {
             me: me.clone(),
@@ -131,6 +167,7 @@ impl FondationClient {
             shell: Mutex::new(shell),
             cache,
             cache_key: Mutex::new(cache_key),
+            attach_gen: std::sync::atomic::AtomicU64::new(0),
             timelines: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
         }))
@@ -156,13 +193,25 @@ impl FondationClient {
         };
         let transport = HttpTransport::new(&base_url, credential)?;
         let key = self.cache_key_for(&base_url);
+        // Before the first refresh after pairing, only the entry under the URL exists.
+        let wanted: Vec<String> =
+            [key.clone(), normalize(&base_url)]
+                .into_iter()
+                .fold(Vec::new(), |mut v, k| {
+                    if !v.contains(&k) {
+                        v.push(k);
+                    }
+                    v
+                });
         let cached = self
-            .read_cache({
-                let key = key.clone();
-                move |c| c.load_shell(Some(&key)).map(|(_, s)| s)
-            })
+            .read_cache(move |c| wanted.iter().find_map(|k| c.load_shell(Some(k))))
             .await
-            .flatten();
+            .flatten()
+            .map(|(_, view, at)| ShellState {
+                view: Some(view),
+                saved_at_ms: Some(at),
+            })
+            .unwrap_or_default();
         // The old stream goes before the transport is swapped, so it cannot run on the new one.
         // `Revoked` must not stick, or a later revoke goes unannounced; `start()` takes the
         // state from here.
@@ -170,15 +219,26 @@ impl FondationClient {
         {
             let mut current = lock(&self.transport);
             let mut slot = lock(&self.cache_key);
+            let key_changed = slot.as_deref() != Some(key.as_str());
             match current.as_ref() {
-                Some(t) if t.same_base(&transport) => {}
+                Some(t) if t.same_base(&transport) => {
+                    if key_changed {
+                        self.attach_gen.fetch_add(1, SeqCst);
+                    }
+                }
                 Some(_) => {
-                    // Another daemon: its shell is not ours to show, its cached one is.
+                    // Another daemon: its shell is not ours to show, its cached one is. The
+                    // generation moves first, so nothing started before can seed or save.
+                    self.attach_gen.fetch_add(1, SeqCst);
                     *lock(&self.shell) = cached;
                     lock(&self.timelines).clear();
                 }
                 // First attach: the shell loaded at start belongs to another key.
-                None if slot.as_deref() != Some(key.as_str()) => *lock(&self.shell) = cached,
+                None if key_changed => {
+                    self.attach_gen.fetch_add(1, SeqCst);
+                    *lock(&self.shell) = cached;
+                    lock(&self.timelines).clear();
+                }
                 None => {}
             }
             *slot = Some(key);
@@ -198,19 +258,38 @@ impl FondationClient {
             })?;
             (transport, lock(&self.cache_key).clone())
         };
+        let used = Arc::clone(&transport);
         let snapshot: fondation_protocol::ShellSnapshot = self
             .authed(async move { transport.get_json("/api/shell").await })
             .await?;
         let view = ShellView::from(&snapshot);
-        *lock(&self.shell) = Some(view.clone());
+        let at = crate::cache::now_ms();
+        // Held while the shell is stored: `attach` swaps the transport under the same lock.
+        let current = lock(&self.transport);
+        if !current.as_ref().is_some_and(|t| Arc::ptr_eq(t, &used)) {
+            return Err(ClientError::Network {
+                detail: "attached again while the shell loaded".into(),
+            });
+        }
+        *lock(&self.shell) = ShellState {
+            view: Some(view.clone()),
+            saved_at_ms: Some(at),
+        };
         if let (Some(cache), Some(key)) = (&self.cache, key) {
-            cache.put_shell(&key, view);
+            cache.put_shell(&key, view, at);
         }
         Ok(())
     }
 
     pub fn shell(&self) -> Option<ShellView> {
-        lock(&self.shell).clone()
+        lock(&self.shell).view.clone()
+    }
+
+    /// When the shown shell was last confirmed by a daemon (Unix ms): the time of the last
+    /// `refresh_shell`, or of the cached copy shown before any connection. `None` without a shell.
+    pub fn shell_saved_at_ms(&self) -> Option<i64> {
+        let state = lock(&self.shell);
+        state.view.as_ref().and(state.saved_at_ms)
     }
 }
 
@@ -257,6 +336,33 @@ impl FondationClient {
             .then(|| store.get(CURRENT_ENV_KEY.into()))
             .flatten()
             .unwrap_or(base)
+    }
+
+    /// The cache identity as of now: generation and key are read under the lock `attach` changes
+    /// them under, so they always belong together. Work that started under a context checks it
+    /// again (`cache_put_page`, the seeding) before it uses the cache.
+    pub(crate) fn cache_ctx(&self) -> CacheCtx {
+        let slot = lock(&self.cache_key);
+        CacheCtx {
+            generation: self.attach_gen.load(SeqCst),
+            key: slot.clone(),
+        }
+    }
+
+    /// Queues a page for the cache unless `attach` moved on since `ctx`.
+    pub(crate) fn cache_put_page(
+        &self,
+        ctx: &CacheCtx,
+        thread_id: &str,
+        items: Vec<crate::ffi_types::TimelineItemView>,
+    ) {
+        let (Some(cache), Some(key)) = (&self.cache, &ctx.key) else {
+            return;
+        };
+        let _slot = lock(&self.cache_key); // `attach` bumps the generation under this lock
+        if self.attach_gen.load(SeqCst) == ctx.generation {
+            cache.put_page(key, thread_id, items);
+        }
     }
 
     /// Runs a cache read on a blocking thread of the client's runtime. `None` without a cache.
@@ -312,7 +418,6 @@ impl FondationClient {
         epoch: Option<u64>,
         from_final: bool,
     ) -> bool {
-        use std::sync::atomic::Ordering::SeqCst;
         let mut state = lock(&self.state);
         if epoch.is_some_and(|g| g != self.stream_epoch.load(SeqCst)) {
             return false;
@@ -332,7 +437,6 @@ impl FondationClient {
     /// Cuts the stream task and invalidates its epoch; the state goes `Offline`. The slot lock is
     /// held throughout (order: slot, then state), so a concurrent `start()` sees the new epoch.
     pub(crate) fn halt_stream(&self) {
-        use std::sync::atomic::Ordering::SeqCst;
         let mut slot = lock(&self.stream_task);
         if let Some(h) = slot.take() {
             h.abort();

@@ -390,6 +390,11 @@ struct MobileChatsListScreen: View {
             MobileScreensSidebarListEmpty(state: store.hasAttemptedConnection && !store.isConnected ? .noEnvironment : .loading,
                                           onAddEnvironment: { addEnvironment = true })
         } else if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
+            // Health and Search work without the Mac: the destinations stay on top (iPhone).
+            if !sidebar {
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
+                                        onSearch: { searchTaps += 1; searching = true })
+            }
             unavailableState
         } else if store.shell == nil {
             loadingState
@@ -398,10 +403,6 @@ struct MobileChatsListScreen: View {
             if !sidebar && query.isEmpty && !selecting {
                 MobileChatsDestinations(store: store, onArchived: { showArchived = true },
                                         onSearch: { searchTaps += 1; searching = true })
-                // The bots strip under the Bots row, once a bot exists.
-                if projectScope == "all" && (!store.bots.isEmpty || store.botsStopped) {
-                    MobileBotsEntry(store: store, sidebar: false)
-                }
             }
             filterChips
             if environmentShown { threadEntries(model) } else { environmentEmptyState }
@@ -485,27 +486,13 @@ struct MobileChatsListScreen: View {
         .accessibilityLabel("\(t.title), Archived")
     }
 
-    /// [ios-screens] Environnement injoignable sans instantané,
-    /// bouton "Add environment" (showsAddEnvironment) sous le message.
+    /// The Mac cannot be reached and nothing is cached: the app's one failure state
+    /// (MobileConnectionStatus.swift), "Pair a Mac" when none is paired.
     private var unavailableState: some View {
-        let message: String = store.lastError ?? "The saved environment is offline. Check the URL or start the environment, then retry."
-        return VStack(spacing: 8) {
-            Text("Environment unavailable").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text(message)
-                .font(.scaled(14)).foregroundStyle(MStyle.muted)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 12) {
-                Button("Retry now") { store.retryConnectionNow() }
-                    .fAccentProminentButton(glass: false)
-                Button("Add computer") { addEnvironment = true }
-                    .buttonStyle(.bordered)
-            }
-            .padding(.top, 12)
-            .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service
-        }
-        .padding(.horizontal, 50)
-        .frame(maxWidth: .infinity).padding(.top, 230)
-        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        MobileFailureState(store: store) { store.retryConnectionNow() }
+            .padding(.top, sidebar ? 120 : 24)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 
     private var loadingState: some View {

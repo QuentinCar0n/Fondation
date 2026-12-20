@@ -41,6 +41,8 @@ struct MobileHomeScreen: View {
     var body: some View {
         MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true,
                         landing: onOpenList != nil, onOpenRecent: onOpenThread)
+            .mobileFadingHeader() // the app's one header (MobileFadingHeader.swift)
+            .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)
             .toolbar {
                 if let onOpenList {
                     MobileLandingToolbar(onOpenList: onOpenList)

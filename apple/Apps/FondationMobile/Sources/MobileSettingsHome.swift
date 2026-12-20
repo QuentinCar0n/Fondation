@@ -186,7 +186,8 @@ struct MobileSettingsHome: View {
     private var displayName: String {
         guard account.isSignedIn else { return "Sign in" }
         guard let p = account.profile else { return "Signed in" }
-        return p.displayName.isEmpty ? (p.email.isEmpty ? "Signed in" : p.email) : p.displayName
+        // Never the e-mail here (privacy): it shows only on the account detail page.
+        return p.displayName.isEmpty ? "Your account" : p.displayName
     }
 
     private var initials: String {

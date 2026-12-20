@@ -8,14 +8,14 @@ import SwiftUI
 
 // MARK: - Account
 
-/// Name shown for the account: the profile's display name, else its email, else the product name.
+/// Name shown for the account in page headers: the profile's display name, else the product name.
+/// Never the e-mail (owner review 2026-12-20, privacy): it shows only on the account detail page.
 @MainActor
 enum MobileAccountName {
     static var current: String {
         let account = AccountStore.shared
-        guard account.isSignedIn, let p = account.profile else { return MobileBrandTitle.product }
-        if !p.displayName.isEmpty { return p.displayName }
-        return p.email.isEmpty ? MobileBrandTitle.product : p.email
+        guard account.isSignedIn, let p = account.profile, !p.displayName.isEmpty else { return MobileBrandTitle.product }
+        return p.displayName
     }
 }
 
@@ -255,6 +255,8 @@ struct MobileChatsDestinationRow: View {
     let icon: String
     let title: String
     var value: String? = nil
+    /// A small status dot after the value (Bots: someone needs you, or working), with its words.
+    var status: (color: Color, label: String)? = nil
     let identifier: String
     let action: () -> Void
 
@@ -269,6 +271,9 @@ struct MobileChatsDestinationRow: View {
                 if let value {
                     Text(value).font(.scaled(15).monospacedDigit()).foregroundStyle(MStyle.fg.opacity(0.7))
                 }
+                if let status {
+                    Circle().fill(status.color).frame(width: 7, height: 7)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
@@ -279,7 +284,7 @@ struct MobileChatsDestinationRow: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(MStyle.screen)
         .listRowSeparator(.hidden)
-        .accessibilityLabel(value.map { "\(title), \($0)" } ?? title)
+        .accessibilityLabel([title, value, status?.label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier(identifier)
     }
 }
@@ -292,11 +297,26 @@ struct MobileChatsDestinations: View {
     let onSearch: () -> Void
     @State private var desktop = MobileRemoteDesktop.shared
 
+    /// Amber when a bot needs you, green while one works, red when all are stopped; else no dot.
+    private var botsStatus: (color: Color, label: String)? {
+        if store.botsStopped { return (FondationPalette.diffRed, "All stopped") }
+        let words = store.bots.map {
+            BotStatusWord.of($0, waiting: MobileBotsData.waiting($0, store: store) > 0, allStopped: false)
+        }
+        if words.contains(.needsYou) { return (FStatus.needsYouColor, "Needs you") }
+        if words.contains(.working) { return (BotStatus.working.color, "Working") }
+        return nil
+    }
+
     var body: some View {
+        // Bots (owner review 2026-12-20): one quiet row, the count and a status dot. No strip of
+        // cards here; New bot and the bots themselves live on the Bots page.
         MobileChatsDestinationRow(icon: "sparkles", title: "Bots", value: store.bots.isEmpty ? nil : "\(store.bots.count)",
-                                  identifier: "fd.chats.more.bots") {
+                                  status: botsStatus, identifier: "fd.chats.more.bots") {
             MobileScreens.push(.bots()) // New bot is the + of the Bots page
         }
+        .task(id: store.baseURL) { await store.refreshBots() }
+        .task { BotProactiveStore.shared.startPolling(store: store) }
         MobileChatsDestinationRow(icon: "heart.text.square", title: "Health", identifier: "fd.chats.more.health") {
             MobileScreens.push(.health)
         }

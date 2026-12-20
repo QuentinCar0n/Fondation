@@ -93,16 +93,6 @@ extension View {
         if #available(iOS 26.0, *) { self.scrollEdgeEffectHidden(true, for: .top) } else { self }
     }
 
-    /// En-tête transparent des racines d'onglet (Threads, PRs, Usage, Settings) : pas de bande pleine,
-    /// le contenu passe sous le titre et les boutons avec l'effet de bord de défilement doux d'iOS 26
-    /// (flou et fondu). Avant iOS 26, barre pleine couleur écran.
-    @ViewBuilder
-    func mobileTransparentHeader() -> some View {
-        if #available(iOS 26.0, *) {
-            self.toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            self.toolbarBackground(MStyle.screen, for: .navigationBar)
-        }
-    }
+    /// Tab roots (Chats list, PRs, Usage, Settings): the app's one fading header (MobileFadingHeader.swift).
+    func mobileTransparentHeader() -> some View { mobileFadingHeader() }
 }

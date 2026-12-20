@@ -9,9 +9,17 @@ struct MobileThreadStatusStack: View {
     let colWidth: CGFloat
     @State private var stop = MobileStopState.shared
 
+    private var lastSeenWorking: Bool {
+        guard !store.isConnected else { return false }
+        let items = store.currentPage?.thread.id == thread.id ? store.currentPage?.items ?? [] : []
+        return ThreadStatusLine.of(thread: thread, items: items)?.kind == .working
+    }
+
     var body: some View {
         MobileStopPill(store: store, thread: thread).padding(.bottom, 8)
-        if stop.requestedAt[thread.id] == nil {
+        // Offline, a running turn reads "last seen working" in the connection chip under the header
+        // (MobileConnectionStatus.swift): one status at a time, nothing more above the composer.
+        if stop.requestedAt[thread.id] == nil && !lastSeenWorking {
             ThreadStatusStrip(store: store, threadId: thread.id,
                               readOnly: !MobileThreadB2Scopes.shared.canOperateThread, bottomInset: 8)
                 .frame(width: colWidth)

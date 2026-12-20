@@ -129,6 +129,13 @@ struct MobileConnectionPresenceView: View {
     }
 
     var body: some View {
+        // Landing, lists and thread show the connection in one quiet chip under their header
+        // (MobileConnectionStatus.swift, owner review 2026-12-20): no capsule floats over them.
+        // Only full screens (terminal, review, files) keep this view in their middle.
+        if context == .screen { screenBody } else { Color.clear.frame(height: 0).task { presence.attach(store) } }
+    }
+
+    private var screenBody: some View {
         ZStack {
             switch presence.level {
             case .calm:

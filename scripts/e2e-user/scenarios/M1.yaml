@@ -13,7 +13,7 @@ steps:
   - ios: { visible: "fd.whatsnew.title" }
   - ios: { visible: "fd.whatsnew.highlight" }
   - ios: { visible: "fd.whatsnew.section.new" }
-  - ios: { count: "fd.whatsnew.item", equals: 4 } # iPhone: 3 New + 1 Fixed (release-notes.json)
+  - ios: { count: "fd.whatsnew.item", equals: 5 } # iPhone, 0.2.0: 5 New (the Improved row is Mac only, release-notes.json)
   - simulator: { appearance: light, content_size: large }
   - sleep: 1200
   - ios: { screenshot: "M1-ios-sheet-light" }
@@ -31,7 +31,7 @@ steps:
   - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "About"] }
   - ios: { tap: "fd.whatsnew.reopen", timeout_ms: 10000 }
   - ios: { visible: "fd.whatsnew.sheet", timeout_ms: 5000 }
-  - ios: { visible: "fd.whatsnew.section.fixed" }
+  - ios: { visible: "fd.whatsnew.section.new" }
   - ios: { tap: "fd.whatsnew.close" }
   - ios: { gone: "fd.whatsnew.sheet", timeout_ms: 5000 }
   # Mac: forced at launch, Continue (Return) closes it.
@@ -39,7 +39,6 @@ steps:
   - mac: { visible: "fd.whatsnew.sheet", timeout_ms: 8000 }
   - mac: { visible: "fd.whatsnew.section.new" }
   - mac: { visible: "fd.whatsnew.section.improved" }
-  - mac: { visible: "fd.whatsnew.section.fixed" }
   - sleep: 800
   - mac: { screenshot: "M1-mac-sheet" }
   - mac: { press: "fd.whatsnew.continue" }

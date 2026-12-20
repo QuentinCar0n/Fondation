@@ -2186,28 +2186,8 @@ struct FondationMacRootView: View {
                         .padding(.top, 12)
                         .padding(.trailing, 12)
                 } else if envCardPeek && showRightPanel && columnPage == nil && page != .bot && !showNoProjectsHero {
-                    // Panneau droit ouvert : la carte s'ouvre sous son bouton, par-dessus le fil, comme un popover.
-                    // Rendue dans l'arbre de la fenêtre (pas un NSPopover) pour que ses propres popovers
-                    // (sélecteur de branche) passent toujours par fPopoverHost.
-                    Color.black.opacity(0.001)
-                        .contentShape(Rectangle())
-                        .onTapGesture { envCardPeek = false }
-                        .accessibilityHidden(true)
-                    Button("") { envCardPeek = false }
-                        .keyboardShortcut(.cancelAction)
-                        .opacity(0)
-                        .frame(width: 0, height: 0)
-                    // Coin haut droit de la carte à 7 pt sous le bouton, bord droit aligné sur le sien
-                    // (la carte remonte au-dessus du haut de la zone de contenu, jamais rognée par la barre).
-                    let anchored = envCardButtonFrame != .zero && envCardHostFrame != .zero
-                    let top = anchored ? envCardButtonFrame.maxY + 7 - envCardHostFrame.minY : 6
-                    let trailing = anchored ? max(8, envCardHostFrame.maxX - envCardButtonFrame.maxX) : 12
-                    environmentCard
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.16), radius: 18, y: 10)
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 2, y: 1)
-                        .padding(.trailing, trailing)
-                        .offset(y: top)
-                        .transition(.opacity.combined(with: .offset(y: -4)))
+                    // Panneau droit ouvert : la carte s'ouvre sous son bouton (EnvCardPeek.swift), épinglable.
+                    EnvCardPeek(open: $envCardPeek, buttonFrame: envCardButtonFrame, hostFrame: envCardHostFrame) { environmentCard }
                 }
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { envCardHostFrame = $0 }
@@ -3505,7 +3485,7 @@ struct FondationMacRootView: View {
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.trailing, 3)
-                    } action: { open(.diff) }
+                    } action: { envCardPeek = envCardShown; open(.diff) } // the card stays, over the panel
                     .accessibilityLabel("Changes: open Diff")
                     .accessibilityIdentifier("fd.diff.open")
                 }
@@ -3517,7 +3497,7 @@ struct FondationMacRootView: View {
         case .servers:
             EnvServersBlock(servers: envModel.servers) { s in
                 setenv("FONDATION_BROWSER_URL", s.url, 1)
-                open(.browser)
+                envCardPeek = envCardShown; open(.browser)
             }
         case .automations:
             EnvAutomationsBlock(tasks: envAutomations,

@@ -486,6 +486,16 @@ struct SettingsRootView: View {
                             // Simple mode: the scope is always this computer, all projects.
                             .environment(\.sScopeBarHidden, uiMode == .simple ? true : false)
                             .environment(\.sSearchQuery, query)
+                            // The frames below align the column. Without explicit guides, every
+                            // scrolled frame asked the whole page for its alignment, which placed
+                            // every row again (profiled: design/perf/settings-scroll-2026-12-20.md).
+                            // Same values as the defaults, so the layout does not move.
+                            .alignmentGuide(.leading) { _ in 0 }
+                            .alignmentGuide(HorizontalAlignment.center) { $0.width / 2 }
+                            .alignmentGuide(.trailing) { $0.width }
+                            .alignmentGuide(VerticalAlignment.center) { $0.height / 2 }
+                            .alignmentGuide(.top) { _ in 0 }
+                            .alignmentGuide(.bottom) { $0.height }
                             .frame(maxWidth: Self.columnWidth, alignment: .leading)
                             .padding(.top, 18)
                             .padding(.bottom, 32)
@@ -513,6 +523,10 @@ struct SettingsRootView: View {
                     }
                     .onAppear {
                         if let initialSection { scrollTarget = ScrollTarget(section: initialSection); self.initialSection = nil }
+                    }
+                    // Settings scroll bench (SettingsPerfProbe): it picks the page to measure.
+                    .onReceive(NotificationCenter.default.publisher(for: SettingsPerfProbe.showPage)) { n in
+                        if let slug = n.object as? String, let d = SettingsDestination.from(slug: slug)?.0 { dest = d }
                     }
                 }
                 .background(SettingsColors.window(scheme))

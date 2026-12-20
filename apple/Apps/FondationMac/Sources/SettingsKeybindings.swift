@@ -62,7 +62,19 @@ struct KeybindingsSettingsPage: View {
             let groupRows = rows.filter { group(of: $0) == g.id }
             if !groupRows.isEmpty {
                 SSection(g.title) {
-                    ForEach(groupRows) { kb in row(kb) }
+                    // Rows built only when scrolled near: about a hundred rows, each with its menu,
+                    // popover anchor and keycaps, were laid out again on every scrolled frame of
+                    // the General page (design/perf/settings-scroll-2026-12-20.md). The divider is
+                    // the one SSection draws between rows.
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(groupRows.enumerated()), id: \.element.id) { i, kb in
+                            row(kb)
+                            if i < groupRows.count - 1 {
+                                Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: 0.5)
+                                    .padding(.horizontal, FMetrics.hPadding)
+                            }
+                        }
+                    }
                 }
             }
         }

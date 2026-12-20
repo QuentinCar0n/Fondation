@@ -2,3 +2,4 @@
 # appcast of the macOS app). Public: safe to commit. Generate the pair with
 # scripts/release/gen-update-key.sh, then put the public key on the first non-comment line
 # below. Until then, builds have no update key and refuse to install updates.
+rLUA1i3z2z57+CaiWMU3duYbUTfxWZVh9q9kwOwNwkA=

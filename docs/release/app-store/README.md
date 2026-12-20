@@ -66,7 +66,7 @@ Version 0.2.0, build 20099 (from `project.yml`, set by `scripts/release/bump-ver
   capability can come later.
 - The account service host is the Azure default domain. A custom domain later means a new
   associated domain in the entitlements and an `apple-app-site-association` on the new host.
-- The Mac release is signed without a provisioning profile (`MAC_PROVISIONING_PROFILE` is not set
-  in `release.yml`), so Sign in with Apple and passkeys are unavailable in the Mac app of 0.2.0;
-  e-mail and GitHub sign-in work. Adding a Developer ID provisioning profile for
-  `com.ultra.fondation.mac` turns them on in a later release.
+- Without the optional `MAC_PROVISIONING_PROFILE_BASE64` secret (LAUNCH-CHECKLIST step 2b) the
+  Mac release is signed without a provisioning profile, so Sign in with Apple and passkeys are
+  unavailable in the Mac app; e-mail and GitHub sign-in work. A Developer ID provisioning profile
+  for `com.ultra.fondation.mac` turns them on.

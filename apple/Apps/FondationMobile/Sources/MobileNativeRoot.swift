@@ -67,9 +67,12 @@ struct MobileNativeRoot: View {
             MobileFrameProbe.shared.startIfRequested()
         }
         .task { // [ios-misc] Welcome on first launch
-            if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
+            // Not paired and not signed in: the onboarding shows at once, never a landing that only
+            // says the Mac is offline. A paired Mac that is offline keeps the landing and its status chip.
+            if !MobileWelcomeGate.forced && !MobileWelcomeGate.unpairedAtLaunch { try? await Task.sleep(for: .seconds(2)) }
             showWelcome = MobileWelcomeGate.shouldShow(store: store)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mobileShowWelcome)) { _ in showWelcome = true } // "Connect", "Pair a Mac"
         .sheet(isPresented: $phoneSettingsOpen) { MobileSettingsTab(store: store, onClose: { phoneSettingsOpen = false }) } // the one Settings (avatar)
         .fullScreenCover(isPresented: $showWelcome) { MobileWelcomeScreen(store: store) { showWelcome = false } }
         .sheet(item: Binding(get: { screenSheet.map(MobileScreensSheetItem.init) }, set: { screenSheet = $0?.route })) { item in
@@ -213,8 +216,42 @@ struct MobileNativeRoot: View {
                         MobileChatsListScreen(store: store, onOpen: { path = [.thread($0)] }, onCompose: compose, sidebar: true)
                     }
                 }) {
-                NavigationStack(path: $path) {
-                    Group {
+                MobileChatsPager(enabled: phone && !MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty,
+                                 path: $path, onListOpened: { tab = .chats }) { stack in
+                    NavigationStack(path: stack) {
+                        chatsRoot
+                            .navigationDestination(for: MobileRoute.self) { route in destination(route) }
+                    }
+                } list: { stack in
+                    // iPhone: the full list slides in from the left over the new chat (MobileChatsPager);
+                    // a chat opened from it pushes from the right in its own stack.
+                    NavigationStack(path: stack) {
+                        chatsListPage
+                            .navigationDestination(for: MobileRoute.self) { route in destination(route) }
+                    }
+                }
+                } // [ios-screens] MobileScreensIPadChatsSplit
+                // [threads-B1] partage entrant (fichier ouvert dans Fondation, fondation://share?text=) : « Start a task ».
+                .onOpenURL { url in
+                    if MobileAppShortcuts.open(url) { return } // [ios-parity2] widgets et raccourcis de l'icône
+                    // [w4] Prompt links: a draft prefilled from a link (never sent on its own).
+                    if let r = W4PromptLinks.parse(url) {
+                        Task {
+                            await W4PromptLinks.open(r, store: store, openDraft: { pid in tab = .chats; path = [.draft(pid)] },
+                                                     clone: { tab = .chats; path = [.screen(.addProject)] })
+                        }
+                        return
+                    }
+                    if MobileThreadB1ShareInbox.shared.handle(url: url) { compose() }
+                }
+                .task {
+                    MobileThreadB1ShareInbox.shared.seedFromTestHook()
+                    if MobileThreadB1ShareInbox.shared.current != nil { compose() }
+                }
+    }
+
+    /// Root of the Chats stack: the new chat on iPhone, the iPad detail states.
+    @ViewBuilder private var chatsRoot: some View {
                         if MobileScreensNavigationSections.enabled(hiddenTabsRaw).isEmpty {
                             // [ios-screens] WorkspaceNoTabs.tsx : toutes les sections masquées.
                             MobileScreensWorkspaceNoTabs { paletteSheet = .settings("Navigation tabs") }
@@ -239,8 +276,17 @@ struct MobileNativeRoot: View {
                                              onOpenThread: { tab = .chats; path = [.thread($0)] })
                                 .id(homeGeneration)
                         }
-                    }
-                        .navigationDestination(for: MobileRoute.self) { route in
+                        }
+
+    /// The full list page (iPhone), the root of its own stack in MobileChatsPager.
+    private var chatsListPage: some View {
+        // The pencil returns to the existing home draft.
+        MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose,
+                              onClose: { focusHomeComposer = true; path = [] }, onSettings: showSettings)
+    }
+
+    /// A screen pushed in the Chats stacks.
+    @ViewBuilder private func destination(_ route: MobileRoute) -> some View {
                             Group { // [ios-screens] iPad : bouton de la barre latérale dans l'en-tête (MobileScreensSidebarToggleItem)
                             switch route {
                             case .thread(let id):
@@ -254,6 +300,7 @@ struct MobileNativeRoot: View {
                                 MobileScreensRenderGuard(title: "This screen couldn't be displayed") { // [ios-screens] RenderErrorBoundary
                                     MobileShellView(store: store, voice: voice, embeddedThreadId: id, embedded: true).id(id)
                                 }
+                                .mobileConnectionStatus(store, threadId: id) // chip under the header (MobileConnectionStatus.swift)
                                 }
                             case .chooseProject:
                                 MobileChooseProjectScreen(store: store) { path.append(.draft($0)) }
@@ -273,27 +320,7 @@ struct MobileNativeRoot: View {
                             .modifier(MobileScreensSidebarToggleItem())
                             // [motion] Standard push for a route the app opened by itself (MobileLaunchRoute.zoomID).
                             .mobileZoomDestination(MobileLaunchRoute.zoomID(for: route))
-                        }
-                }
-                } // [ios-screens] MobileScreensIPadChatsSplit
-                // [threads-B1] partage entrant (fichier ouvert dans Fondation, fondation://share?text=) : « Start a task ».
-                .onOpenURL { url in
-                    if MobileAppShortcuts.open(url) { return } // [ios-parity2] widgets et raccourcis de l'icône
-                    // [w4] Prompt links: a draft prefilled from a link (never sent on its own).
-                    if let r = W4PromptLinks.parse(url) {
-                        Task {
-                            await W4PromptLinks.open(r, store: store, openDraft: { pid in tab = .chats; path = [.draft(pid)] },
-                                                     clone: { tab = .chats; path = [.screen(.addProject)] })
-                        }
-                        return
-                    }
-                    if MobileThreadB1ShareInbox.shared.handle(url: url) { compose() }
-                }
-                .task {
-                    MobileThreadB1ShareInbox.shared.seedFromTestHook()
-                    if MobileThreadB1ShareInbox.shared.current != nil { compose() }
-                }
-    }
+                            }
 
     /// The tab bar hides on screens pushed in Chats (thread, Choose project, draft) and on any pushed page.
     private var dockVisible: Bool {
@@ -866,20 +893,13 @@ struct MobileHidesDock: ViewModifier {
 /// Barre de navigation des fils : verre système sur iOS 26 (le fil défile dessous, flou en bord d'écran),
 /// fond plein avant.
 struct MobileGlassNavBar: ViewModifier {
-    /// Thread screen: a clear bar, the messages scroll under the title.
+    /// Thread screen (kept for its callers): every page now shares the one fading header.
     var translucent = false
 
     func body(content: Content) -> some View {
-        if translucent {
-            // Clear header: no band; the title and the glass buttons float over the chat, which fades
-            // under a dark veil with a progressive blur (MobileHeaderScrim) instead of the lighter
-            // system scroll edge.
-            content.modifier(MobileHeaderScrimBar())
-        } else if #available(iOS 26.0, *) {
-            content.toolbarBackgroundVisibility(.automatic, for: .navigationBar)
-        } else {
-            content.toolbarBackground(MStyle.screen, for: .navigationBar)
-        }
+        // No band anywhere (owner review 2026-12-20): the page fades under the title and buttons
+        // (MobileFadingHeader.swift).
+        content.mobileFadingHeader()
     }
 }
 

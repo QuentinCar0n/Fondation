@@ -58,6 +58,23 @@ Keep the `.p8` in your password manager, then delete the local copy.
 Expected: `gh secret list` shows 7 names. Rollback: revoke the key on the same page,
 `gh secret delete NAME`.
 
+## 2b. Mac provisioning profile (10 min, strongly advised)
+
+Without it the Mac release is signed with no profile: Sign in with Apple and passkeys are off,
+and the app keeps Fondation Connect secrets in the login keychain. A Mac that ran an Xcode
+(profile-signed) build, such as the maintainer's own Mac, then shows "Start over" after updating
+to the release and must sign in again.
+
+developer.apple.com > Certificates, IDs & Profiles > Profiles > +. Choose **Developer ID**, App
+ID `com.ultra.fondation.mac`, the Developer ID Application certificate from step 1. Download it.
+
+```sh
+base64 -i Fondation_Mac_Developer_ID.provisionprofile | gh secret set MAC_PROVISIONING_PROFILE_BASE64
+```
+
+Expected: the release log of the "Sign app" step prints "embedding provisioning profile: account
+capabilities on". Rollback: `gh secret delete MAC_PROVISIONING_PROFILE_BASE64`.
+
 ## 3. App Store Connect app record (15 min, needed for TestFlight only)
 
 Follow [app-store/README.md](app-store/README.md), steps 1 and 2: the App Group, the three App

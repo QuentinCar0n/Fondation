@@ -1,6 +1,7 @@
 #cloud-config
 # fondev-linux: Tailscale from the official repository, joined with a one-shot auth key.
 # __TS_AUTHKEY__ is replaced by main.bicep at deploy time; the key is never stored in the repo.
+# With an empty key, Tailscale is installed and enabled but not joined (run tailscale up later).
 package_update: true
 packages:
   - curl
@@ -11,4 +12,4 @@ runcmd:
   - apt-get update
   - apt-get install -y tailscale
   - systemctl enable --now tailscaled
-  - tailscale up --authkey=__TS_AUTHKEY__ --hostname=fondev-linux --ssh
+  - [ sh, -c, 'if [ -n "__TS_AUTHKEY__" ]; then tailscale up --authkey=__TS_AUTHKEY__ --hostname=fondev-linux --ssh; fi' ]

@@ -23,6 +23,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 reqwest.workspace = true
 serde.workspace = true
+futures-util.workspace = true
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 fondation-remote = { path = "../fondation-remote" }
@@ -30,5 +32,3 @@ fondation-store = { path = "../fondation-store" }
 fondation-providers = { path = "../fondation-providers" }
 axum.workspace = true
 tempfile.workspace = true
-tokio-tungstenite.workspace = true
-futures-util.workspace = true

@@ -21,6 +21,9 @@ impl Credential {
     }
 }
 
+pub(crate) type WsStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 pub(crate) struct HttpTransport {
     base: String,
     credential: Option<Credential>,
@@ -51,6 +54,40 @@ impl HttpTransport {
         body: &Value,
     ) -> Result<T, ClientError> {
         self.send(self.http.post(self.url(path)).json(body)).await
+    }
+
+    /// Opens `/ws-json?stream_deltas=1` with the same credential as the HTTP calls.
+    pub async fn connect_ws(&self) -> Result<WsStream, ClientError> {
+        use tokio_tungstenite::tungstenite::{Error as WsError, client::IntoClientRequest};
+        let url = match self.base.split_once("://") {
+            Some(("https", rest)) => format!("wss://{rest}"),
+            Some((_, rest)) => format!("ws://{rest}"),
+            None => format!("ws://{}", self.base),
+        };
+        let mut req = format!("{url}/ws-json?stream_deltas=1")
+            .into_client_request()
+            .map_err(|e| ClientError::Network { detail: format!("websocket request: {e}") })?;
+        if let Some(c) = &self.credential {
+            let value = format!("Bearer {}", c.token())
+                .parse()
+                .map_err(|_| ClientError::Network { detail: "invalid credential".into() })?;
+            req.headers_mut().insert("Authorization", value);
+        }
+        match tokio::time::timeout(Duration::from_secs(8), tokio_tungstenite::connect_async(req))
+            .await
+        {
+            Err(_) => Err(ClientError::Network { detail: "websocket connect timed out".into() }),
+            Ok(Ok((ws, _))) => Ok(ws),
+            Ok(Err(WsError::Http(resp))) => {
+                let body = resp
+                    .body()
+                    .as_deref()
+                    .and_then(|b| serde_json::from_slice(b).ok())
+                    .unwrap_or(Value::Null);
+                Err(error_from_response(resp.status().as_u16(), &body))
+            }
+            Ok(Err(e)) => Err(ClientError::Network { detail: format!("websocket: {e}") }),
+        }
     }
 
     fn url(&self, path: &str) -> String {

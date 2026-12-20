@@ -1,11 +1,14 @@
 //! Fondation client core: shared Rust client exposed to Kotlin and C# through uniffi.
 
+mod backoff;
 mod client;
 mod error;
 mod ffi_types;
 mod logging;
+mod observer_queue;
 mod pairing;
 mod platform;
+mod stream;
 mod transport;
 
 pub use client::{ClientEvent, ConnectionState, FondationClient};

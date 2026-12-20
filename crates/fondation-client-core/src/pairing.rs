@@ -36,7 +36,7 @@ fn net(detail: &str) -> ClientError {
 
 #[uniffi::export]
 impl FondationClient {
-    /// The link's endpoint is trusted as given (plain http over tailscale, by design).
+    // The link's endpoint is trusted as given (plain http over tailscale, by design).
     /// Redeems a `fondation://pair?...#secret=...` link.
     pub async fn pair(&self, link: String) -> Result<PairOutcome, ClientError> {
         let payload = PairingPayload::parse_uri(link.trim())
@@ -71,8 +71,11 @@ impl FondationClient {
         let resp = match resp {
             Ok(v) => v,
             Err(e) => {
-                // Anything but a network blip ends this pairing (denied, expired, bad link).
-                if !matches!(e, ClientError::Network { .. }) {
+                // A refusal (4xx, revoked) ends this pairing (denied, expired, bad link); a
+                // network blip or a 5xx keeps it, so `resume_pairing` can retry.
+                let transient = matches!(e, ClientError::Network { .. })
+                    || matches!(e, ClientError::Server { code, .. } if code >= 500);
+                if !transient {
                     *lock(&self.pending_pairing) = None;
                 }
                 return Err(e);

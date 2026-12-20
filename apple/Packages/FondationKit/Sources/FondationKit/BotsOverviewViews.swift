@@ -99,52 +99,87 @@ public struct BotsHeroMark: View {
 // MARK: - Empty state
 
 /// No bot yet: the drawn mark, one headline, three short benefits and one prominent button.
+/// At accessibility text sizes the page turns compact: no drawn mark, the headline and the three
+/// lines in one plain column (no card, no icons), so "Create a bot" is not pushed off the screen.
+/// A host that pins the button itself (the iPhone list, at accessibility sizes) passes
+/// `showsButton: false` and draws `BotsCreateButton` in its bottom safe area.
 public struct BotsEmptyHero: View {
     let onCreate: () -> Void
+    let showsButton: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init(onCreate: @escaping () -> Void) { self.onCreate = onCreate }
+    public init(showsButton: Bool = true, onCreate: @escaping () -> Void) {
+        self.showsButton = showsButton
+        self.onCreate = onCreate
+    }
 
     public var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize { compact } else { regular }
+        }
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var regular: some View {
         VStack(spacing: 24) {
-            BotsHeroMark(size: typeSize.isAccessibilitySize ? 120 : 148)
+            BotsHeroMark(size: 148)
                 .padding(.top, 8)
             VStack(spacing: 8) {
-                Text("Put a bot to work")
-                    .font(.system(.title2, weight: .bold))
-                    .foregroundStyle(DataSurface.primary(scheme))
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text("A bot works on your Mac on its own. You stay in control from anywhere.")
-                    .font(.system(.body))
-                    .foregroundStyle(DataSurface.secondary(scheme))
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                headline.font(.system(.title2, weight: .bold)).multilineTextAlignment(.center)
+                pitch.font(.system(.body)).multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: 14) {
-                benefit("tray.full.fill", "Takes tasks from you, a schedule or your messages")
-                benefit("macwindow", "Uses your Mac's apps the way you would")
-                benefit("hand.raised.fill", "Asks before any sensitive step")
+                benefit("tray.full.fill", Self.benefits[0])
+                benefit("macwindow", Self.benefits[1])
+                benefit("hand.raised.fill", Self.benefits[2])
             }
             .padding(DataMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .dataCardSurface(scheme)
-            Button(action: onCreate) {
-                // The theme accent with its readable label (white or ink, at least 4.5:1): white on
-                // the light dark-mode indigo failed the contrast audit.
-                Label("Create a bot", systemImage: "plus")
-                    .font(.system(.body, weight: .semibold))
-                    .foregroundStyle(FStyle.onAccent(scheme))
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Capsule().fill(FStyle.accent(scheme)))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("fd.bots.create")
+            if showsButton { BotsCreateButton(action: onCreate) }
         }
-        .frame(maxWidth: 440)
-        .frame(maxWidth: .infinity)
+    }
+
+    /// Accessibility sizes: the mark is decorative and costs a screen, so it goes; the words stay,
+    /// leading-aligned in one column, capped at the third accessibility size so the four short
+    /// blocks and the button fit together.
+    private var compact: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            headline.font(.system(.title3, weight: .bold))
+            pitch.font(.system(.subheadline))
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Self.benefits, id: \.self) { line in
+                    Text(line)
+                        .font(.system(.footnote))
+                        .foregroundStyle(DataSurface.primary(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if showsButton { BotsCreateButton(action: onCreate).padding(.top, 4) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    }
+
+    private static let benefits = [
+        "Takes tasks from you, a schedule or your messages",
+        "Uses your Mac's apps the way you would",
+        "Asks before any sensitive step",
+    ]
+
+    private var headline: some View {
+        Text("Put a bot to work")
+            .foregroundStyle(DataSurface.primary(scheme))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var pitch: some View {
+        Text("A bot works on your Mac on its own. You stay in control from anywhere.")
+            .foregroundStyle(DataSurface.secondary(scheme))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func benefit(_ symbol: String, _ text: String) -> some View {
@@ -160,6 +195,30 @@ public struct BotsEmptyHero: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// The prominent "Create a bot" button of the empty state, also pinned by the iPhone list at the
+/// bottom of the screen at accessibility text sizes.
+public struct BotsCreateButton: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    public init(action: @escaping () -> Void) { self.action = action }
+
+    public var body: some View {
+        Button(action: action) {
+            // The theme accent with its readable label (white or ink, at least 4.5:1): white on
+            // the light dark-mode indigo failed the contrast audit.
+            Label("Create a bot", systemImage: "plus")
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(FStyle.onAccent(scheme))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Capsule().fill(FStyle.accent(scheme)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("fd.bots.create")
     }
 }
 
@@ -215,6 +274,9 @@ public struct BotOverviewCard: View {
         return "\(e.title), \(BotJournalText.time(e.at, now: now))"
     }
 
+    /// A run is scheduled: only then does the card show its "Next run" cell.
+    var hasNextRun: Bool { digest.nextRunAt != nil }
+
     var nextText: String {
         guard let at = digest.nextRunAt else { return "Nothing scheduled" }
         let title = digest.nextRunTitle.map { $0.isEmpty ? "Scheduled task" : $0 } ?? "Scheduled task"
@@ -225,7 +287,11 @@ public struct BotOverviewCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
-            if typeSize.isAccessibilitySize {
+            if !hasNextRun {
+                // Nothing scheduled: no "Next run" cell repeating "Nothing scheduled" on every
+                // card; the last activity takes the whole width.
+                meta("Last activity", lastText, symbol: "clock.arrow.circlepath")
+            } else if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 10) {
                     meta("Last activity", lastText, symbol: "clock.arrow.circlepath")
                     meta("Next run", nextText, symbol: "calendar")
@@ -242,8 +308,12 @@ public struct BotOverviewCard: View {
         .dataCardSurface(scheme)
         .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         // One element in place of the drawn card: with `children: .ignore` alone, the emoji badge
-        // and the status texts still reached the accessibility audit as separate elements.
-        .accessibilityRepresentation { Text(spoken) }
+        // and the status texts still reached the accessibility audit as separate elements. No
+        // drawn text behind it either: a represented Text was measured clipped once the card
+        // lost its "Next run" cell and got shorter (BOT1), as in the activity rows below.
+        .accessibilityRepresentation {
+            Color.clear.accessibilityElement().accessibilityLabel(spoken)
+        }
     }
 
     private var header: some View {
@@ -329,7 +399,8 @@ public struct BotOverviewCard: View {
         if digest.doneCount > 0 { s += ", \(digest.doneCount) done today" }
         if let detail { s += ", \(detail)" }
         if !channels.isEmpty { s += ". Listens on " + channels.map(\.title).joined(separator: ", ") }
-        s += ". Last activity: \(lastText). Next run: \(nextText)"
+        s += ". Last activity: \(lastText)"
+        if hasNextRun { s += ". Next run: \(nextText)" }
         return s
     }
 }

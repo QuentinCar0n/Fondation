@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [bots] iPhone and iPad (docs/bots/SPEC.md 8.2): the list of bots with "Stop all" always on top
+// [bots] iPhone and iPad (docs/bots/SPEC.md 8.2): the list of bots with "Stop all" in the summary's menu
 // (or "Resume all" during a global stop), the entry in the Chats list, the iPad sidebar section
 // above the projects, and the small parts shared by the bot screens (avatar, status mark, tag,
 // labels, notices). Same behavior as the Mac (BotsSidebarSection.swift, BotPage.swift).
@@ -13,6 +13,8 @@ struct MobileBotsList: View {
     var opensNewBot = false
     @State private var showNewBot = false
     @State private var busy = false
+    @State private var confirmStopAll = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var loaded = false
     /// The Mac did not answer the last load: the list is unknown, not empty.
     @State private var loadFailed = false
@@ -89,7 +91,25 @@ struct MobileBotsList: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if pinsCreate {
+                BotsCreateButton { showNewBot = true }
+                    .tint(MStyle.primary)
+                    .padding(.horizontal, DataMetrics.pageMargin)
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: DataMetrics.maxContentWidth)
+                    .frame(maxWidth: .infinity)
+                    .background(DataSurface.page(scheme).ignoresSafeArea())
+            }
+        }
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
+    }
+
+    /// The empty state at accessibility text sizes: "Create a bot" is pinned at the bottom of the
+    /// screen, always visible, while the words above scroll.
+    private var pinsCreate: Bool {
+        typeSize.isAccessibilitySize && loaded && !loadFailed && store.bots.isEmpty
     }
 
     /// The newest things the bots did, from their Today feeds.
@@ -113,7 +133,8 @@ struct MobileBotsList: View {
         }
     }
 
-    /// "Stop all" is always on top of the list; during a global stop it becomes "Resume all".
+    /// The summary on top of the list, with "Stop all bots" in its menu; during a global stop it
+    /// becomes "Resume all".
     private var globalControl: some View {
         VStack(alignment: .leading, spacing: 10) {
             if store.botsStopped {
@@ -136,33 +157,37 @@ struct MobileBotsList: View {
                     }
                 }
             } else {
-                // The emergency control, compact: one tap, no dialog ("Resume all" undoes it).
+                // The summary, then a quiet "..." menu: stopping every bot is rare, so it is a
+                // destructive item behind a confirmation, not a red button on top of the page.
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                        Text("Stop all halts every bot mid-turn.")
-                            .font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { stopAll() } label: {
-                        HStack(spacing: 6) {
-                            if busy { ProgressView().tint(.white) } else {
-                                Image(systemName: "stop.fill").font(.scaled(11, weight: .bold))
-                            }
-                            Text("Stop all").font(.scaled(14, weight: .semibold))
+                    Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Menu {
+                        Button(role: .destructive) { confirmStopAll = true } label: {
+                            Label("Stop all bots", systemImage: "stop.circle")
                         }
-                        // White on a deep red (#B00010, 7.4:1): red text on a pale red wash failed the
-                        // contrast audit (E2E BOT1).
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(FStyle.hex(0xB00010), in: Capsule())
-                        .contentShape(Capsule())
+                        .accessibilityIdentifier("fd.bots.stopAll")
+                    } label: {
+                        Group {
+                            if busy { ProgressView() } else {
+                                Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(MStyle.muted)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(DataSurface.inset(scheme)))
+                        .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
                     .disabled(busy)
-                    .accessibilityLabel("Stop all bots")
-                    .accessibilityHint("Stops every bot at once, wherever it is in its turn.")
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("fd.bots.more")
+                }
+                .confirmationDialog("Stop all bots?", isPresented: $confirmStopAll, titleVisibility: .visible) {
+                    Button("Stop all bots", role: .destructive) { stopAll() }
+                        .accessibilityIdentifier("fd.bots.stopAll.confirm")
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Every bot halts mid-turn. Resume all undoes it.")
                 }
             }
         }
@@ -223,7 +248,8 @@ struct MobileBotsList: View {
             .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
         } else {
             // The drawn mark, one headline, three short lines and one button (BotsOverviewViews.swift).
-            BotsEmptyHero { showNewBot = true }
+            // At accessibility sizes the list pins "Create a bot" at the bottom (`pinsCreate`).
+            BotsEmptyHero(showsButton: !pinsCreate) { showNewBot = true }
                 .tint(MStyle.primary)
                 .padding(.top, 12)
         }

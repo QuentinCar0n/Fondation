@@ -588,8 +588,10 @@ struct MobileChatsListScreen: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
+            // Scrolling the list puts the search keyboard away, as on the other screens (issue #24).
+            .scrollDismissesKeyboard(.interactively)
             .toolbar { listToolbar }
-            // iPhone page: the arrow on the right returns to the new chat, no system back button.
+            // The pencil returns to the draft; keep the native edge swipe for Back.
             .navigationBarBackButtonHidden(!sidebar)
             .toolbar(sidebar ? .automatic : .visible, for: .tabBar) // iPhone: the list is the Chats tab content
             .modifier(MobileChatsPageHost(enabled: !sidebar, store: store))

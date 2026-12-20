@@ -27,6 +27,7 @@ struct MobileNativeRoot: View {
     /// Project of the new chat screen at the root, and its generation (fresh after a chat).
     @State private var homeProjectId: String? = MobileLaunchRoute.homeProjectId
     @State private var homeGeneration = 0
+    @State private var focusHomeComposer = false
     @State private var keyboard = MobileKeyboard.shared
     @State private var showWelcome = false // [ios-misc] MobileMiscWelcome.swift
     @State private var showPalette = false // [ios-misc] MobileMiscCommandPalette.swift
@@ -40,11 +41,17 @@ struct MobileNativeRoot: View {
     var body: some View {
         tabs
         .onChange(of: path) { old, new in
+            if !new.isEmpty { focusHomeComposer = false }
+            // The home composer's keyboard never follows to the full list or a chat, and a chat's
+            // keyboard never comes back to the home (issue #24). The pencil asks for the home
+            // composer on purpose: MobileComposerArrival gives it the keyboard once the pop ends.
+            if !focusHomeComposer { MobileKeyboard.dismiss() }
             // Back on the root new chat screen from a chat: a fresh draft (last project). On iPhone, back
             // from the full list or a page keeps what was typed.
-            guard new.isEmpty, !old.isEmpty, !phone || old.contains(where: \.leavesHome) else { return }
+            guard !focusHomeComposer, new.isEmpty, !old.isEmpty, !phone || old.contains(where: \.leavesHome) else { return }
             homeProjectId = MobileLaunchRoute.homeProjectId; homeGeneration += 1
         }
+        .onChange(of: tab) { _, new in if new != .chats { focusHomeComposer = false } }
         .tint(MStyle.primary)
         .mobileActionFailures(store)
         .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // keeps the Usage screen figures fresh
@@ -59,7 +66,7 @@ struct MobileNativeRoot: View {
         }
         .modifier(MobileLaunchRouteTracker(store: store, path: $path, tab: $tab, homeProjectId: homeProjectId)) // écran d'ouverture
         // Promos (widgets) only on the Chats list, never over a thread opened or restored at launch.
-        .onChange(of: tab == .chats && path.isEmpty && MobileDockState.shared.pushed == 0, initial: true) { _, home in
+        .onChange(of: tab == .chats && path.isEmpty && !focusHomeComposer && !keyboard.visible && MobileDockState.shared.pushed == 0, initial: true) { _, home in
             MobileDockState.shared.atChatsHome = home
         }
         .onAppear {
@@ -273,7 +280,8 @@ struct MobileNativeRoot: View {
                             // iPhone: the new chat is the root of the Chats tab (Perplexity style), without the tab bar.
                             MobileHomeScreen(store: store, voice: voice, projectId: homeProjectId,
                                              onOpenList: { tab = .chats; path = [.chatsList] },
-                                             onOpenThread: { tab = .chats; path = [.thread($0)] })
+                                             onOpenThread: { tab = .chats; path = [.thread($0)] },
+                                             focusComposer: $focusHomeComposer)
                                 .id(homeGeneration)
                         }
                         }
@@ -282,7 +290,7 @@ struct MobileNativeRoot: View {
     private var chatsListPage: some View {
         // The pencil returns to the existing home draft.
         MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose,
-                              onClose: { path = [] }, onSettings: showSettings)
+                              onClose: { focusHomeComposer = true; path = [] }, onSettings: showSettings)
     }
 
     /// A screen pushed in the Chats stacks.
@@ -310,9 +318,10 @@ struct MobileNativeRoot: View {
                                 // A new chat pushed over the stack (unsent draft at launch): Back returns to the root.
                                 MobileHomeScreen(store: store, voice: voice, projectId: pid, showsAccount: false)
                             case .chatsList:
-                                // The full list: a chat opens over it, the arrow returns to the new chat.
+                                // The pencil returns to the existing home draft.
                                 MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose,
-                                                      onClose: { path = [] }, onSettings: showSettings)
+                                                      onClose: { focusHomeComposer = true; path = [] }, onSettings: showSettings)
+                                    .mobileKeepsSwipeBack()
                             case .screen(let r): // [ios-screens] MobileScreensRouter.swift
                                 MobileScreensDestination(store: store, route: r) { path = [] }
                             }
@@ -407,7 +416,7 @@ struct MobileNativeRoot: View {
         tab = .chats
         if MobileThreadB1ShareInbox.shared.current != nil { path = [.chooseProject]; return }
         guard phone else { if !path.isEmpty { path = [] }; return }
-        MobileNewChat.focusComposer = true
+        focusHomeComposer = true
         homeProjectId = MobileNewChat.projectId
         homeGeneration += 1
         path = []
@@ -707,21 +716,13 @@ enum MobileTabGlyph {
 
 // MARK: - New chat
 
-/// Choix du projet et du focus pour le bouton "New chat" (+).
+/// Project for the New chat button.
 @MainActor
 enum MobileNewChat {
     /// Projet du filtre de la liste des chats (nil : « All projects »), tenu à jour par MobileChatsListScreen.
     static var filterProjectId: String?
-    /// Posé par le bouton : le brouillon qui s'ouvre donne le clavier à son composer, une seule fois.
-    static var focusComposer = false
-
     /// Projet filtré, sinon dernier projet utilisé (comme l'accueil), sinon « Just chat » (nil).
     static var projectId: String? { filterProjectId ?? MobileLaunchRoute.newChatProjectId }
-
-    static func takeFocusRequest() -> Bool {
-        defer { focusComposer = false }
-        return focusComposer
-    }
 }
 
 

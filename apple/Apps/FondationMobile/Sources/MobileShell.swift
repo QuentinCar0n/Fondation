@@ -27,6 +27,7 @@ struct MobileShellView: View {
     /// (the full list shows it). `onOpenRecent` opens one of them.
     var landing = false
     var onOpenRecent: ((String) -> Void)? = nil
+    var focusOnArrival: Binding<Bool> = .constant(false)
 
     @State private var showSidebar = false
     @State private var showRightPanel = false
@@ -125,6 +126,8 @@ struct MobileShellView: View {
     private var bodyCore: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            let keyboardOverlap = landing && !isPad
+                ? MobileKeyboard.overlap(geo.frame(in: .global), keyboard: MobileKeyboard.shared.frame) : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     if isPad && showSidebarPinned && !embedded {
@@ -136,6 +139,7 @@ struct MobileShellView: View {
                     }
                     let docked = dockedInspector && showRightPanel
                     mainColumn(width: (isPad && showSidebarPinned && !embedded ? w - 256 : w) - (docked ? inspectorWidth : 0))
+                        .padding(.bottom, keyboardOverlap)
                     if docked { // [ios-screens] workspace-inspector-pane.tsx
                         // "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
                         // "Resize inspector" pour les autres volets (createWorkspaceStackNavigator.ios.tsx).
@@ -233,7 +237,10 @@ struct MobileShellView: View {
             if id != nil && dockedInspector { withAnimation(.easeOut(duration: 0.2)) { showRightPanel = true } }
         }
         .onChange(of: showRightPanel) { _, on in if !on && dockedInspector { inspectorThread.threadId = nil } }
-        .onDisappear { if dockedInspector { inspectorThread.available = false } }
+        .onDisappear {
+            if dockedInspector { inspectorThread.available = false }
+            if landing { composerFocused = false }
+        }
         .modifier(MobileScreensInspectorThreadFullscreenHost(store: store))
         // Téléphone : le panneau de travail (Files, Diff, …) s'ouvre en plein écran, pas en tiroir à 47 pt du bord.
         .fullScreenCover(isPresented: Binding(get: { showRightPanel && !dockedInspector && !isPad },
@@ -296,10 +303,6 @@ struct MobileShellView: View {
                 if embeddedThreadId == nil {
                     // [threads-A] DraftThreadHeader reads the project folder's git status.
                     if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
-                    // Bouton "New chat" (+) : clavier ouvert sur le composer, après l'animation de la poussée.
-                    if MobileNewChat.takeFocusRequest() {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { composerFocused = true }
-                    }
                 }
             }
             applyDebugEnvironment()
@@ -796,11 +799,15 @@ struct MobileShellView: View {
             errorBanner.frame(width: colWidth).padding(.bottom, 8)
             if landing {
                 // Chats root: the recent chats above the composer, out of the way while typing.
-                if !composerFocused {
-                    MobileHomeRecents(store: store) { onOpenRecent?($0) }
-                        .frame(width: width)
-                        .padding(.bottom, 10)
+                VStack(spacing: 0) {
+                    if !composerFocused && !focusOnArrival.wrappedValue {
+                        MobileHomeRecents(store: store) { onOpenRecent?($0) }
+                            .frame(width: width)
+                            .padding(.bottom, 10)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(MobileMotion.fade, value: composerFocused)
             } else {
                 // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
                 MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)
@@ -816,10 +823,20 @@ struct MobileShellView: View {
             }
             .frame(width: colWidth)
             .padding(.bottom, 8)
+            .background {
+                if focusOnArrival.wrappedValue {
+                    MobileComposerArrival {
+                        guard focusOnArrival.wrappedValue else { return }
+                        composerFocused = true
+                        focusOnArrival.wrappedValue = false
+                    }
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                }
+            }
         }
         .frame(maxWidth: .infinity)
         .animation(MobileMotion.snappy, value: showsGitRow)
-        .animation(MobileMotion.snappy, value: composerFocused)
         // The project of a new chat: its icon in the header, which opens the picker (owner review
         // 2026-12-20). The + menu no longer holds it on iPhone.
         .toolbar {

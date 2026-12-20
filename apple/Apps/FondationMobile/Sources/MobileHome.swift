@@ -9,18 +9,41 @@ import UIKit
 
 // MARK: - Keyboard
 
-/// Keyboard shown or hidden, for the home tab bar (hidden while typing, like the Claude app).
+/// Keyboard state of the full-screen phone home.
 @Observable @MainActor final class MobileKeyboard {
     static let shared = MobileKeyboard()
     private(set) var visible = false
+    private(set) var frame: CGRect = .zero
+
+    /// A pop from the tabbed chat list can leave the old safe area in place.
+    /// Measure the remaining overlap, never add the keyboard's full height twice.
+    static func overlap(_ home: CGRect, keyboard: CGRect) -> CGFloat {
+        guard keyboard.maxY >= home.maxY, keyboard.intersects(home) else { return 0 }
+        return home.intersection(keyboard).height
+    }
+
+    /// Gives the keyboard back: the focused field anywhere in the window resigns (issue #24).
+    static func dismiss() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
 
     private init() {
         let c = NotificationCenter.default
+        c.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+            MainActor.assumeIsolated {
+                withAnimation(duration > 0 ? .easeOut(duration: duration) : nil) { MobileKeyboard.shared.frame = frame }
+            }
+        }
         c.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MobileKeyboard.shared.visible = true }
         }
         c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { MobileKeyboard.shared.visible = false }
+            MainActor.assumeIsolated {
+                MobileKeyboard.shared.visible = false
+                MobileKeyboard.shared.frame = .zero
+            }
         }
     }
 }
@@ -37,10 +60,11 @@ struct MobileHomeScreen: View {
     /// iPhone Chats root: the account button opens the full list, a recent row opens its chat.
     var onOpenList: (() -> Void)? = nil
     var onOpenThread: ((String) -> Void)? = nil
+    var focusComposer: Binding<Bool> = .constant(false)
 
     var body: some View {
         MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true,
-                        landing: onOpenList != nil, onOpenRecent: onOpenThread)
+                         landing: onOpenList != nil, onOpenRecent: onOpenThread, focusOnArrival: focusComposer)
             .mobileFadingHeader() // the app's one header (MobileFadingHeader.swift)
             .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)
             .toolbar {
@@ -52,6 +76,29 @@ struct MobileHomeScreen: View {
                     }
                 }
             }
+    }
+}
+
+/// Wait for UIKit's actual navigation completion, including interactive transitions.
+/// A departing screen cannot fire a delayed focus request over its successor.
+struct MobileComposerArrival: UIViewControllerRepresentable {
+    let focus: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.focus = focus
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.focus = focus }
+
+    final class Controller: UIViewController {
+        var focus: (() -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            focus?()
+        }
     }
 }
 

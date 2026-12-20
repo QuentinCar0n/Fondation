@@ -88,7 +88,7 @@ struct PadChatsTab: View {
             thread(id)
         case .draft(let pid)?:
             PadThreadDetail(store: store, voice: voice, route: .draft(pid))
-        case nil, .chooseProject?, .screen?, .home?:
+        case nil, .chooseProject?, .screen?, .home?, .chatsList?:
             home
         }
     }
@@ -177,7 +177,7 @@ struct PadThreadDetail: View {
             // Identité par projet : passer d'un brouillon à un autre recrée le composer.
             MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
                 .id(PadNavigationModel.draftKey(pid))
-        case .chooseProject, .screen, .home:
+        case .chooseProject, .screen, .home, .chatsList:
             EmptyView()
         }
     }

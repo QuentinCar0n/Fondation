@@ -2,11 +2,10 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// New chat screen (greeting and composer). Navigation flow 2026-12-19: on iPhone the chats list is the
-// root of the Chats tab and this screen is pushed over it, from ✎ or from the list's ask bar; Back returns
-// to the list. On iPad it fills the detail column next to the conversations sidebar. Settings has one
-// door per device (the list's avatar on iPhone, the Settings tab on iPad): this screen's avatar, when
-// shown, opens that same Settings.
+// New chat screen (greeting and composer). Home redesign 2026-12-19: on iPhone it is the root of the
+// Chats tab, with the account button top left (opens the full list, whose gear is the one door to
+// Settings) and the recent chats above the composer. On iPad it fills the detail column next to the
+// conversations sidebar, and its avatar opens the Settings tab.
 
 // MARK: - Keyboard
 
@@ -33,13 +32,19 @@ struct MobileHomeScreen: View {
     @Bindable var store: FondationStoreViewModel
     let voice: VoiceController
     let projectId: String?
-    /// The account bubble top right (iPad detail). The iPhone list carries it, so the pushed screen does not.
+    /// The account bubble top right (iPad detail).
     var showsAccount = true
+    /// iPhone Chats root: the account button opens the full list, a recent row opens its chat.
+    var onOpenList: (() -> Void)? = nil
+    var onOpenThread: ((String) -> Void)? = nil
 
     var body: some View {
-        MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true)
+        MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true,
+                        landing: onOpenList != nil, onOpenRecent: onOpenThread)
             .toolbar {
-                if showsAccount {
+                if let onOpenList {
+                    MobileLandingToolbar(onOpenList: onOpenList)
+                } else if showsAccount {
                     ToolbarItem(placement: .topBarTrailing) {
                         MobileSettingsAvatarButton()
                     }
@@ -48,7 +53,7 @@ struct MobileHomeScreen: View {
     }
 }
 
-/// The account bubble that opens Settings: the one Settings of the device (sheet on iPhone, tab on iPad).
+/// The account bubble that opens Settings (iPad: the Settings tab).
 struct MobileSettingsAvatarButton: View {
     @State private var taps = 0
     var body: some View {

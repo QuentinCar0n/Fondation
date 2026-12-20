@@ -23,6 +23,10 @@ struct MobileShellView: View {
     /// Accueil (racine de la pile Chats, MobileHome.swift) : reste l'écran « New chat » même quand un fil
     /// poussé par-dessus devient le fil sélectionné du store (retour par balayage sans flash du fil).
     var homeDraft = false
+    /// iPhone Chats root (home redesign, 2026-12-19): the recent chats sit above the composer and the
+    /// tab bar stays visible. `onOpenRecent` opens one of them.
+    var landing = false
+    var onOpenRecent: ((String) -> Void)? = nil
 
     @State private var showSidebar = false
     @State private var showRightPanel = false
@@ -89,6 +93,8 @@ struct MobileShellView: View {
 
     private var voiceLabel: String { store.selectedThread?.title ?? "New thread" }
     @State private var showModelPicker = false
+    /// iPhone new chat: the branch sheet, opened from the + menu (the context row left the bar).
+    @State private var showDraftBranches = false
     @State private var instructionsPath: String?
     @AppStorage("fondation.mobile.model") private var selectedModelRaw = ""
     /// Thread (ou "draft") pour lequel l'utilisateur a choisi le modèle : seul ce choix change le provider (règle Mac/T3).
@@ -328,6 +334,7 @@ struct MobileShellView: View {
                                        machine: store.shell?.environment.name ?? (embeddedThreadId != nil ? store.environmentLabel : nil),
                                        working: store.selectedThread?.runState.isWorking == true, connected: store.isConnected,
                                        minimal: !isPad && embeddedThreadId == nil && (homeDraft || store.selectedThreadId == nil),
+                                       keepsTabBar: landing,
                                        titleLoading: embeddedThreadId != nil,
                                        runStateKind: store.selectedThread?.runState.kind ?? "",
                                        account: embeddedThreadId == nil ? nil : threadAccountLabel,
@@ -754,14 +761,12 @@ struct MobileShellView: View {
         if isPad { padNewThreadContent(width: width) } else { phoneNewThreadContent(width: width) }
     }
 
-    /// Écran « New chat » du téléphone (style app Claude) : wordmark « Fondation Ultra » sur une lueur d'accent floue, salutation
-    /// discrète, puis en bas la pastille du projet (et de la machine s'il y en a plusieurs), la ligne
-    /// checkout / branche / accès pour un projet git seulement, et le composer collé au clavier.
+    /// iPhone new chat screen: the greeting, then at the bottom the recent chats (Chats root only) and the
+    /// composer with its four controls (+, model, mic, send). Project, computer and branch live in +.
     private func phoneNewThreadContent(width: CGFloat) -> some View {
         // max(0, …): the first layout pass can measure 0 pt, and a negative frame warns at runtime.
         let colWidth = max(0, width - 24)
         let pid = draftProjectId ?? embeddedProjectId
-        let multipleEnvironments = MobileEnvironmentStore.shared.saved.count > 1 || !store.peers.isEmpty
         let showsGitRow = currentProject != nil && store.gitStatus?.isRepo != false
         return VStack(spacing: 0) {
             Spacer(minLength: 16)
@@ -790,29 +795,22 @@ struct MobileShellView: View {
             }
             Spacer(minLength: 16)
             errorBanner.frame(width: colWidth).padding(.bottom, 8)
-            // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
-            MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)
-            // One quiet context line (minimal home, 2026-12-19): project, machine when there are
-            // several, and the branch for a git project. The workspace choice (current checkout or
-            // new worktree) lives in the branch sheet; the branch chip shows which one is set.
-            // No opacity or scale on the row: its chips are muted by their own colour. A 0.94 scale
-            // read as clipped text and 0.8 opacity failed contrast (XCUITest audit, E2E G3).
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    MobileNewChatProjectChip(project: currentProject, projects: store.userProjects,
-                                             onPick: { b1PickProject($0) })
-                    if multipleEnvironments { MobileScreensEnvironmentChip(store: store) }
-                    if showsGitRow {
-                        MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) },
-                                              showProjectAndEnvironment: false, compact: true)
-                            .transition(.opacity)
-                    }
+            if landing {
+                // Chats root: the recent chats above the composer, out of the way while typing.
+                if !composerFocused {
+                    MobileHomeRecents(store: store) { onOpenRecent?($0) }
+                        .frame(width: width)
+                        .padding(.bottom, 10)
                 }
-                .padding(.horizontal, 12)
+            } else {
+                // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
+                MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)
             }
-            .frame(width: width)
-            .padding(.bottom, 4)
-            .animation(MobileMotion.snappy, value: currentProject?.id)
+            // Home redesign 2026-12-19: no context row above the composer. Project, computer and branch
+            // are chosen in the + menu (composerPlusExtras); the branch data still loads here.
+            Color.clear.frame(height: 0)
+                .modifier(MobileDraftContextLoader(store: store, project: showsGitRow ? currentProject : nil,
+                                                   showBranches: $showDraftBranches))
             Group {
                 // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires dessous.
                 fullComposer(newThread: true)
@@ -822,6 +820,7 @@ struct MobileShellView: View {
         }
         .frame(maxWidth: .infinity)
         .animation(MobileMotion.snappy, value: showsGitRow)
+        .animation(MobileMotion.snappy, value: composerFocused)
     }
 
     private func padNewThreadContent(width: CGFloat) -> some View {
@@ -1194,7 +1193,7 @@ struct MobileShellView: View {
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
             // A risky mode (Full access) stays visible as one quiet line, the chip itself left the row.
-            if !dictation.recording { MobilePermissionNote(permission: $permission) }
+            if !dictation.recording && isPad { MobilePermissionNote(permission: $permission) }
             composerAccessoryRow
         }
         .animation(MobileMotion.snappy, value: dictation.recording)
@@ -1220,6 +1219,8 @@ struct MobileShellView: View {
                     .e2eMarker("fd.composer.mode", value: MobileE2E.modeValue(permission)) // E2E contract
                 // iPhone : modèle à portée du pouce, juste après le +.
                 if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
+                // iPhone: a risky mode (Full access) stays visible as one small glyph, not a row.
+                if !isPad { MobilePermissionNote(permission: $permission, compact: true) }
                 Spacer(minLength: 4)
                 if isPad { modelChip }
                 MobileComposerVoiceControl(
@@ -1261,6 +1262,8 @@ struct MobileShellView: View {
             } label: { Label("Project", systemImage: "folder") }
             .pickerStyle(.menu)
         }
+        // iPhone new chat: computer and branch, which left the row above the composer.
+        if !isPad && store.selectedThreadId == nil && embeddedThreadId == nil { MobileDraftPlusMenuItems(store: store, project: currentProject, showBranches: $showDraftBranches) }
         Section { MobilePermissionMenuItems(permission: $permission) }
         if let tid = store.selectedThreadId {
             MobileThreadSurfacesMenuItems(store: store)

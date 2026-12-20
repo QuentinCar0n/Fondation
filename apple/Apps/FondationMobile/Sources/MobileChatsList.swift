@@ -292,8 +292,10 @@ struct MobileChatsListScreen: View {
     /// [iPad] Projet choisi dans la barre latérale (filtre de la liste) et retour du filtre de la liste.
     var projectFilter: String? = nil
     var onProjectScope: ((String?) -> Void)? = nil
-    /// iPhone: the "Ask anything" bar docked at the bottom of the list (MobileChatsAskBar.swift); nil hides it.
-    var onAsk: ((String, String?, MobileComposerInbox.Action) -> Void)? = nil
+    /// iPhone: the list is a page pushed over the new chat (home redesign, 2026-12-19). Its header has
+    /// Settings (the one door) and Notifications on the left, and an arrow back to the new chat.
+    var onClose: () -> Void = {}
+    var onSettings: () -> Void = {}
     @State private var query = ""
     @State private var searching = false
     @State private var projectScope = "all"
@@ -362,20 +364,8 @@ struct MobileChatsListScreen: View {
                                          workingSection: workingSection || boringSidebar,
                                          scopeProjects: projectScope == "all" ? nil : projectGrouping.groups(store.shell).scope(projectScope))
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
-        // The ask bar sits under the list, not over it: no row ever scrolls behind its glass.
-        return VStack(spacing: 0) {
-            threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
-            askBar
-        }
-        .background(T3M.screen.ignoresSafeArea())
-    }
-
-    /// The docked ask bar: on the iPhone list, out of the way while selecting chats or searching.
-    @ViewBuilder private var askBar: some View {
-        if let onAsk, !sidebar, !selecting, !searching {
-            MobileChatsAskBar(store: store, onAsk: onAsk)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
+        return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
+            .background(T3M.screen.ignoresSafeArea())
     }
 
     private func list(_ model: MobileChatsListModel) -> some View {
@@ -404,6 +394,15 @@ struct MobileChatsListScreen: View {
         } else if store.shell == nil {
             loadingState
         } else {
+            // iPhone: the destinations of the old More menu head the page.
+            if !sidebar && query.isEmpty && !selecting {
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
+                                        onSearch: { searchTaps += 1; searching = true })
+                // The bots strip under the Bots row, once a bot exists.
+                if projectScope == "all" && (!store.bots.isEmpty || store.botsStopped) {
+                    MobileBotsEntry(store: store, sidebar: false)
+                }
+            }
             filterChips
             if environmentShown { threadEntries(model) } else { environmentEmptyState }
         }
@@ -414,9 +413,8 @@ struct MobileChatsListScreen: View {
         pendingRows
         // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
         if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
-        // iPhone without bots: no empty "Bots / New bot" row; both live in the More menu (UI reference
-        // audit 2026-12-19, item 7). The strip comes back with the first bot.
-        if query.isEmpty && projectScope == "all" && (sidebar || !store.bots.isEmpty || store.botsStopped) {
+        // iPhone: the Bots row and its strip head the page (MobileChatsDestinations); the iPad sidebar keeps its section.
+        if sidebar && query.isEmpty && projectScope == "all" {
             MobileBotsEntry(store: store, sidebar: sidebar)
         }
         if boringSidebar {
@@ -454,10 +452,7 @@ struct MobileChatsListScreen: View {
         if model.active.isEmpty && model.working.isEmpty && model.snoozed.isEmpty && model.settledCount == 0 && archivedHits.isEmpty {
             emptyState
         }
-        // iPhone: Archived chats closes the list (the iPad sidebar keeps its chip).
-        if !sidebar && query.isEmpty && !store.archivedThreadIds.isEmpty {
-            MobileChatsArchivedRow(count: store.archivedThreadIds.count) { showArchived = true }
-        }
+        // iPhone: Archived chats is a destination row at the top of the page (the iPad sidebar keeps its chip).
     }
 
     private var archivedMatches: [ThreadSummary] {
@@ -604,6 +599,9 @@ struct MobileChatsListScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
             .toolbar { listToolbar }
+            // iPhone page: the arrow on the right returns to the new chat, no system back button.
+            .navigationBarBackButtonHidden(!sidebar)
+            .modifier(MobileChatsPageHost(enabled: !sidebar, store: store))
             // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).
             .onChange(of: projectScope, initial: true) { _, scope in
                 MobileNewChat.filterProjectId = scope == "all" || scope == Project.noProjectId ? nil : scope
@@ -679,6 +677,15 @@ struct MobileChatsListScreen: View {
                 MobileChatsSectionHeader(title: "Pinned").modifier(MobileChatsListChrome())
                 rows(sections.pinned, style: .flat)
             }
+            // iPhone page: Projects first, then Recent (home redesign, 2026-12-19); the iPad sidebar keeps Chats first.
+            if sidebar { chatsSection(sections) }
+            projectsSection(sections)
+            if !sidebar { chatsSection(sections) }
+        }
+    }
+
+    @ViewBuilder
+    private func chatsSection(_ sections: MobileChatsSections) -> some View {
             if !sections.chats.isEmpty {
                 let key = MobileChatsSections.chatsKey
                 let collapsed = folderState.collapsed.contains(key)
@@ -686,7 +693,11 @@ struct MobileChatsListScreen: View {
                 let preview = MobileChatsSections.chatsPreview
                 MobileChatsSectionHeader(title: sidebar ? "Chats" : "Recent", collapsed: collapsed, // iPhone: the page is already "Chats"
                                          onToggle: { withAnimation(MobileMotion.snappy) { folderState.toggle(key) } },
-                                         onNew: { newChat(in: Project.noProjectId) })
+                                         onNew: { newChat(in: Project.noProjectId) },
+                                         trailing: sidebar ? nil : AnyView(MobileChatsRecentMenu(
+                                             selecting: selecting, history: searchHistory, advanced: uiMode == .advanced,
+                                             onToggleSelect: { withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] } },
+                                             onRecall: { q in searching = true; query = q }, onClear: { query = "" })))
                     .modifier(MobileChatsListChrome())
                 if !collapsed {
                     rows(showAll ? sections.chats : Array(sections.chats.prefix(preview)), style: .chats)
@@ -698,9 +709,17 @@ struct MobileChatsListScreen: View {
                     }
                 }
             }
+    }
+
+    @ViewBuilder
+    private func projectsSection(_ sections: MobileChatsSections) -> some View {
             if !sections.projects.isEmpty {
-                MobileChatsSectionHeader(title: "Projects", count: sections.projects.count).modifier(MobileChatsListChrome())
-                ForEach(sections.projects) { section in
+                let projectsCollapsed = !sidebar && folderState.collapsed.contains(Self.projectsKey)
+                MobileChatsSectionHeader(title: "Projects", count: sections.projects.count,
+                                         collapsed: sidebar ? nil : projectsCollapsed,
+                                         onToggle: sidebar ? nil : { withAnimation(MobileMotion.snappy) { folderState.toggle(Self.projectsKey) } })
+                    .modifier(MobileChatsListChrome())
+                if !projectsCollapsed { ForEach(sections.projects) { section in
                     let collapsed = folderState.collapsed.contains(section.id)
                     let preview = MobileChatsSections.projectPreview
                     MobileProjectGroupRow(section: section, collapsed: collapsed,
@@ -715,10 +734,12 @@ struct MobileChatsListScreen: View {
                                 .modifier(MobileChatsListChrome())
                         }
                     }
-                }
+                } }
             }
-        }
     }
+
+    /// Fold key of the iPhone "Projects" section.
+    private static let projectsKey = "section.projects"
 
     /// Snoozed and Settled shelves: compact rows when grouped by project.
     @ViewBuilder
@@ -771,75 +792,52 @@ struct MobileChatsListScreen: View {
     }
 
     @ToolbarContentBuilder private var listToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) {
-                // Page plein écran du téléphone : même titre serif que les autres onglets ; l'iPad garde la marque.
-                if sidebar { MobileBrandTitle() } else {
-                    MobilePageTitle(text: "Chats").accessibilityLabel("\(MobileBrandTitle.product), Chats").accessibilityAddTraits(.isHeader)
-                }
-            }
-                .modifier(MobileScreensSidebarHeaderLabel(on: sidebar))
-        }.withoutGlass()
         if sidebar {
-            if uiMode == .advanced {
-                // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
-                ToolbarItem(placement: .topBarTrailing) {
-                    MobileRecentSearchesMenu(history: searchHistory,
-                                             onRecall: { q in searching = true; query = q },
-                                             onClear: { query = "" })
-                }
-            }
+            sidebarToolbar
+        } else {
+            // iPhone page (home redesign, 2026-12-19): Settings, Notifications, the account, back to the new chat.
+            MobileChatsPageToolbar(onSettings: onSettings, onClose: onClose)
+        }
+    }
+
+    /// iPad sidebar header: brand, recent searches, Health, search, bell, Mac screen, usage, New chat.
+    @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
+                .modifier(MobileScreensSidebarHeaderLabel(on: true))
+        }.withoutGlass()
+        if uiMode == .advanced {
+            // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
             ToolbarItem(placement: .topBarTrailing) {
-                MobileHealthButton { MobileScreens.push(.health) }
+                MobileRecentSearchesMenu(history: searchHistory,
+                                         onRecall: { q in searching = true; query = q },
+                                         onClear: { query = "" })
             }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            MobileHealthButton { MobileScreens.push(.health) }
         }
         ToolbarItem(placement: .topBarTrailing) {
             // Usage ring (MobileUsageRing.swift) in the same item as Search: a fourth trailing item would
-            // push the header buttons into the overflow menu on iPhone.
-            // iPhone (minimal list, 2026-12-19): two buttons at rest, More and New chat. Search is the
-            // field under the title (pull down, as in Mail) and a More item; the bell shows only
-            // while something waits for an answer, and Notifications stays in More.
+            // push the header buttons into the overflow menu.
             HStack(spacing: 14) {
-                if sidebar {
-                    Button { searchTaps += 1; searching = true } label: {
-                        Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
-                    }
-                        .accessibilityLabel("Search threads")
-                        .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
+                Button { searchTaps += 1; searching = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(T3M.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
                 }
+                    .accessibilityLabel("Search threads")
+                    .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
-                if sidebar || NoticeCenter.shared.needsYouCount > 0 {
-                    NoticeInboxButton(size: 16).transition(.opacity.combined(with: .scale(scale: 0.8)))
-                }
-                if sidebar {
-                    // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
-                    MobileRemoteDesktopButton(store: store)
-                    MobileUsageRingButton(store: store)
-                } else {
-                    // iPhone: Search, Notifications, Health, Mac screen, Bots, Archived chats, Select in one menu (MobileChatsHeader.swift).
-                    MobileChatsMoreMenu(store: store, selecting: selecting,
-                                        onSearch: { searchTaps += 1; searching = true },
-                                        onToggleSelect: { withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] } },
-                                        onArchived: { showArchived = true }, history: searchHistory,
-                                        showRecentSearches: uiMode == .advanced,
-                                        onRecall: { q in searching = true; query = q }, onClearHistory: { query = "" })
-                }
+                NoticeInboxButton(size: 16)
+                // Bureau à distance du Mac (MobileRemoteDesktop.swift) : seulement quand il est activé.
+                MobileRemoteDesktopButton(store: store)
+                MobileUsageRingButton(store: store)
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            if sidebar {
-                // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
-                Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
-                    .accessibilityLabel("New chat")
-                    .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
-            } else {
-                MobileChatsComposeButton(action: onCompose) // iPhone: the new chat screen opens over the list
-            }
-        }
-        if !sidebar {
-            // iPhone: the account bubble is the one door to Settings, on its own glass.
-            MobileToolbarGap()
-            ToolbarItem(placement: .topBarTrailing) { MobileSettingsAvatarButton() }
+            // iPad : le brouillon New chat s'ouvre dans la colonne de détail (même écran que l'accueil).
+            Button(action: onCompose) { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                .accessibilityLabel("New chat")
+                .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
         }
     }
 

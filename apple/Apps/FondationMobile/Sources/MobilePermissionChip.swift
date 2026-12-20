@@ -63,11 +63,28 @@ struct MobilePermissionMenuItems: View {
 /// A tap opens the same choices as the + menu.
 struct MobilePermissionNote: View {
     @Binding var permission: String
+    /// iPhone (home redesign, 2026-12-19): the glyph alone, inside the control row, instead of a line.
+    var compact = false
 
     private var display: PermissionModeDisplay { PermissionModeDisplay(permission) }
 
     var body: some View {
-        if display.isWarning {
+        if display.isWarning && compact {
+            Menu {
+                MobilePermissionMenuItems(permission: $permission, flat: true)
+            } label: {
+                Image(systemName: display.systemImage)
+                    .font(.scaled(13, weight: .semibold))
+                    .foregroundStyle(T3M.warning)
+                    .frame(width: 28, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(display.accessibilityLabel)
+            .accessibilityHint("Shows the permission choices")
+            .accessibilityIdentifier("fd.composer.risk")
+            .transition(.opacity)
+        } else if display.isWarning {
             Menu {
                 MobilePermissionMenuItems(permission: $permission, flat: true)
             } label: {

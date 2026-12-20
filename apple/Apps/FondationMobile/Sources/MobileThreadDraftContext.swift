@@ -19,6 +19,21 @@ final class MobileDraftContext {
     var branch: String?
     var startFromRemote = false
 
+    /// A new project for the draft: the branch choice resets (unless « New thread on branch » set it)
+    /// and the project's refs load. `loading` follows the load.
+    static func load(store: FondationStoreViewModel, project: Project?, loading: (Bool) -> Void) async {
+        let ctx = shared
+        // [threads-B1] « New thread on branch » a déjà choisi (et checkouté) la branche.
+        if MobileThreadB1BranchCheckout.shared.pending == nil, ctx.branch == nil || MobileThreadB1BranchCheckout.shared.keepBranchFor != project?.id { ctx.branch = nil }
+        MobileThreadB1BranchCheckout.shared.keepBranchFor = nil
+        if let pid = project?.id {
+            loading(true)
+            if let s = MobileThreadB1Test.value("FONDATION_TEST_BRANCHES_SLOW").flatMap(Double.init) { try? await Task.sleep(for: .seconds(s)) }
+            await store.refreshGit(projectId: pid)
+            loading(false)
+        }
+    }
+
     /// Branche de départ du worktree (`origin/<b>` si "Start from remote").
     var baseBranch: String? {
         guard worktree, let b = branch else { return nil }
@@ -84,15 +99,7 @@ struct MobileDraftContextRow: View {
             }
         }
         .task(id: project?.id) {
-            // [threads-B1] « New thread on branch » a déjà choisi (et checkouté) la branche.
-            if MobileThreadB1BranchCheckout.shared.pending == nil, ctx.branch == nil || MobileThreadB1BranchCheckout.shared.keepBranchFor != project?.id { ctx.branch = nil }
-            MobileThreadB1BranchCheckout.shared.keepBranchFor = nil
-            if let pid = project?.id {
-                loadingBranches = true
-                if let s = MobileThreadB1Test.value("FONDATION_TEST_BRANCHES_SLOW").flatMap(Double.init) { try? await Task.sleep(for: .seconds(s)) }
-                await store.refreshGit(projectId: pid)
-                loadingBranches = false
-            }
+            await MobileDraftContext.load(store: store, project: project) { loadingBranches = $0 }
         }
         .sheet(isPresented: $showBranches) {
             if let project { MobileDraftBranchSheet(store: store, project: project) }
@@ -110,6 +117,61 @@ struct MobileDraftContextRow: View {
         .foregroundStyle(T3M.fg.opacity(0.7))
         .padding(.horizontal, 8).frame(minHeight: 30)
         .contentShape(Rectangle())
+    }
+}
+
+/// iPhone new chat (home redesign, 2026-12-19): the context row left the bar. This keeps its loading
+/// (branch reset and refs of the chosen project) and hosts the branch sheet the + menu opens.
+struct MobileDraftContextLoader: ViewModifier {
+    @Bindable var store: FondationStoreViewModel
+    /// nil: no git project, nothing to load.
+    let project: Project?
+    @Binding var showBranches: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: project?.id) {
+                guard project != nil else { return }
+                await MobileDraftContext.load(store: store, project: project) { _ in }
+            }
+            .sheet(isPresented: $showBranches) {
+                if let project { MobileDraftBranchSheet(store: store, project: project) }
+            }
+    }
+}
+
+/// Items of the iPhone composer's + menu for a new chat: the computer (when there are several) and,
+/// for a git project, the branch and workspace (current checkout or new worktree).
+struct MobileDraftPlusMenuItems: View {
+    @Bindable var store: FondationStoreViewModel
+    let project: Project?
+    @Binding var showBranches: Bool
+    @State private var ctx = MobileDraftContext.shared
+    private let envs = MobileEnvironmentStore.shared
+
+    private var computer: String {
+        (store.isConnected ? store.shell?.environment.name : nil)
+            ?? envs.saved.first { $0.url == store.baseURL.absoluteString }?.label ?? "Computer"
+    }
+
+    private var branch: String {
+        ctx.branch ?? store.gitRefs.first { $0.isCurrent && !$0.isRemote }?.name ?? store.gitStatus?.branch ?? "main"
+    }
+
+    var body: some View {
+        if envs.saved.count > 1 || !store.peers.isEmpty {
+            Button { MobileScreens.push(.environmentPicker) } label: {
+                Label { Text("Computer"); Text(store.isConnected ? computer : "\(computer), offline") } icon: { Image(systemName: "desktopcomputer") }
+            }
+        }
+        if project != nil && store.gitStatus?.isRepo != false {
+            Button { showBranches = true } label: {
+                Label {
+                    Text(ctx.worktree ? "Base branch" : "Branch")
+                    Text(ctx.worktree ? "\(branch), new worktree" : branch)
+                } icon: { Image(systemName: ctx.worktree ? "plus.square.on.square" : "arrow.triangle.branch") }
+            }
+        }
     }
 }
 

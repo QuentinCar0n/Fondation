@@ -10,7 +10,7 @@ import Testing
         #expect(ToolActivity.label(name: "preview_recording_stop", status: "running") == "Stopping recording the preview browser")
         #expect(ToolActivity.label(name: "device_list", status: "error") == "Failed to list simulators and emulators")
         #expect(ToolActivity.label(name: "list_scheduled_tasks", status: "denied") == "Declined to list scheduled tasks")
-        #expect(ToolActivity.label(name: "t3_thread_transfer", status: "interrupted") == "Stopped using thread transfers")
+        #expect(ToolActivity.label(name: "fondation_thread_transfer", status: "interrupted") == "Stopped using thread transfers")
     }
 
     @Test func previewActReadsItsAction() {
@@ -21,7 +21,7 @@ import Testing
 
     @Test func unknownToolsKeepTheirName() {
         #expect(ToolActivity.label(name: "mcp__github__create_issue_comment", status: "running") == nil)
-        #expect(ToolActivity.bareName("mcp__fondation__t3_thread_send") == "t3_thread_send")
+        #expect(ToolActivity.bareName("mcp__fondation__t3_thread_send") == "fondation_thread_send")
         #expect(ToolActivity.bareName("Bash") == "Bash")
     }
 }

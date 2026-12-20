@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Thème de l'app (T3, Claude, Codex) : trois cartes avec aperçu vivant (variante claire et sombre),
+// Thème de l'app : trois cartes avec aperçu vivant (variante claire et sombre),
 // options propres au thème, synchronisation avec l'iPhone par le KV du démon (settings.appTheme).
 
 struct MacThemePicker: View {
@@ -59,7 +59,7 @@ struct MacThemePicker: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 if sel {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(T3.accent(scheme), lineWidth: 2).padding(1)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(FStyle.accent(scheme), lineWidth: 2).padding(1)
                 } else {
                     RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 1)
                 }
@@ -79,39 +79,39 @@ struct MacThemeMiniWindow: View {
     let theme: FondationThemeID
     var body: some View {
         let p = palette
-        // T3 et Codex monochrome : bouton d'envoi clair (fg), comme dans l'app.
-        let monoSend = theme == .t3 || p.accent == p.fg
+        // Et Codex monochrome : bouton d'envoi clair (fg), comme dans l'app.
+        let monoSend = theme == .fondation || p.accent == p.fg
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(0..<4) { i in
-                    Capsule().fill(T3.hex(p.fgMuted, i == 0 ? 0.6 : 0.3)).frame(width: i == 0 ? 22 : 18, height: 3)
+                    Capsule().fill(FStyle.hex(p.fgMuted, i == 0 ? 0.6 : 0.3)).frame(width: i == 0 ? 22 : 18, height: 3)
                 }
                 Spacer()
             }
             .padding(6)
             .frame(width: 34)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(T3.hex(p.sidebar))
+            .background(FStyle.hex(p.sidebar))
             VStack(alignment: .leading, spacing: 5) {
                 Text("Aa").font(.system(size: 10, weight: .semibold, design: theme == .claude ? .serif : theme == .codex ? .monospaced : .default))
-                    .foregroundStyle(T3.hex(p.fg))
-                Capsule().fill(T3.hex(p.fgMuted, 0.45)).frame(width: 40, height: 3)
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(T3.hex(p.bubble))
+                    .foregroundStyle(FStyle.hex(p.fg))
+                Capsule().fill(FStyle.hex(p.fgMuted, 0.45)).frame(width: 40, height: 3)
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(FStyle.hex(p.bubble))
                     .frame(width: 30, height: 9).frame(maxWidth: .infinity, alignment: .trailing)
                 Spacer(minLength: 0)
                 HStack(spacing: 3) {
-                    Capsule().fill(T3.hex(p.fgMuted, 0.3)).frame(height: 3)
-                    Circle().fill(T3.hex(monoSend ? p.fg : p.accent)).frame(width: 10, height: 10)
+                    Capsule().fill(FStyle.hex(p.fgMuted, 0.3)).frame(height: 3)
+                    Circle().fill(FStyle.hex(monoSend ? p.fg : p.accent)).frame(width: 10, height: 10)
                 }
                 .padding(.horizontal, 5).frame(height: 15)
-                .background(T3.hex(p.composerBg), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(T3.hex(p.composerBorder), lineWidth: 0.5))
+                .background(FStyle.hex(p.composerBg), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(FStyle.hex(p.composerBorder), lineWidth: 0.5))
             }
             .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(T3.hex(p.canvas))
+            .background(FStyle.hex(p.canvas))
         }
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(T3.hex(p.border), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(FStyle.hex(p.border), lineWidth: 0.5))
     }
 }

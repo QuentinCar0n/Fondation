@@ -3,7 +3,7 @@ import Testing
 @testable import FondationKit
 
 @Suite struct ChangedFileKindTests {
-    @Test func classifiesLikeT3() {
+    @Test func classifiesChangedFiles() {
         #expect(ChangedFileKind.classify("Cargo.lock") == .generated)
         #expect(ChangedFileKind.classify("web/dist/app.min.js") == .generated)
         #expect(ChangedFileKind.classify("src/__mocks__/api.ts") == .mocks)

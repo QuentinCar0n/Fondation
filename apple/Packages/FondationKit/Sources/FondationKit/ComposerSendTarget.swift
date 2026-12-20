@@ -1,6 +1,6 @@
 import Foundation
 
-/// Provider et modèle d'un envoi depuis le composer, comme T3 : dans un thread existant, le composer
+/// Provider et modèle d'un envoi depuis le composer : dans un thread existant, le composer
 /// part du modèle du thread (`currentModelSelection: thread.modelSelection`). Changer de provider
 /// (handoff) n'arrive que si l'utilisateur a lui-même choisi un modèle d'un autre provider disponible.
 /// Sans ce choix, l'envoi garde le provider du thread et ne force aucun modèle.
@@ -38,7 +38,7 @@ public enum ComposerSendTarget {
         return Target(provider: p, model: model)
     }
 
-    /// Plusieurs comptes d'un même fournisseur (T3 « Claude accounts ») servent les mêmes modèles. Le
+    /// Plusieurs comptes d'un même fournisseur servent les mêmes modèles. Le
     /// sélecteur garde l'id nu pour le premier compte qui sert un modèle et qualifie les autres :
     /// `"<instance_id>|<model>"`. L'envoi part alors avec `provider_instance_id` = ce compte.
     public static let instanceSeparator: Character = "|"
@@ -57,7 +57,7 @@ public enum ComposerSendTarget {
         return provider(of: bare, in: providers) == instance ? bare : "\(instance)\(instanceSeparator)\(bare)"
     }
 
-    /// Modèle affiché par le sélecteur du composer dans un thread existant, comme T3
+    /// Modèle affiché par le sélecteur du composer dans un thread existant
     /// (`thread.modelSelection`) : le choix de l'utilisateur pour ce thread, sinon le modèle du thread,
     /// sinon le modèle par défaut de son provider. nil hors thread (le brouillon garde sa préférence).
     public static func displayModel(

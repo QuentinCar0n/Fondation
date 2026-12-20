@@ -290,10 +290,10 @@ struct BotEngineSection: View {
             Text("Uses the key stored as \(d.secretId)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
         } else if let v = vendorInfo {
             HStack(spacing: 6) {
-                Circle().fill(v.hasKey ? T3.hex(0x10B981) : T3.removed).frame(width: 7, height: 7)
+                Circle().fill(v.hasKey ? FStyle.hex(0x10B981) : FStyle.removed).frame(width: 7, height: 7)
                 Text(v.hasKey ? "Key saved in the vault" : "No key")
                     .font(SFont.ui(12.5, .medium))
-                    .foregroundStyle(v.hasKey ? SettingsColors.muted(scheme) : T3.removed)
+                    .foregroundStyle(v.hasKey ? SettingsColors.muted(scheme) : FStyle.removed)
             }
             .accessibilityElement(children: .combine)
         }
@@ -348,9 +348,9 @@ struct BotEngineSection: View {
     private var costRow: some View {
         row("Today") {
             if let cost {
-                Text(cost.line).font(SFont.ui(13)).foregroundStyle(cost.usd == nil ? T3.removed : SettingsColors.strong(scheme))
+                Text(cost.line).font(SFont.ui(13)).foregroundStyle(cost.usd == nil ? FStyle.removed : SettingsColors.strong(scheme))
             } else if costFailed {
-                Text("Today's spend could not be read").font(SFont.ui(13)).foregroundStyle(T3.removed)
+                Text("Today's spend could not be read").font(SFont.ui(13)).foregroundStyle(FStyle.removed)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -403,7 +403,7 @@ struct BotEngineSection: View {
     }
 
     private func message(_ text: String, red: Bool) -> some View {
-        Text(text).font(SFont.ui(12)).foregroundStyle(red ? T3.removed : SettingsColors.muted(scheme))
+        Text(text).font(SFont.ui(12)).foregroundStyle(red ? FStyle.removed : SettingsColors.muted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(text)
     }

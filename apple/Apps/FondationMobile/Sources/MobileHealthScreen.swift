@@ -43,7 +43,7 @@ struct MobileHealthButton: View {
     #endif
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Image(systemName: "heart.text.square").foregroundStyle(T3M.fg) }
+        Button(action: action) { Image(systemName: "heart.text.square").foregroundStyle(MStyle.fg) }
             .accessibilityLabel("Health")
             .accessibilityHint("Opens your Apple Health summaries.")
     }

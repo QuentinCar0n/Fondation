@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Contrôles Git du fil, T3 iOS :
+// Contrôles Git du fil, iOS :
 // - ThreadGitControls.tsx : menu "Git controls" de l'en-tête (branche + état, action rapide, Review changes, More).
 // - git/GitOverviewSheet.tsx : feuille ouverte par More (Commit / Push / Create PR, Pull latest, Review changes,
 //   Branches & worktrees, Worktree), titre = branche, sous-titre = état, bouton "Refresh repository status".
@@ -30,7 +30,7 @@ struct MobileGitState: Equatable {
         guard let s else { branch = threadBranch; return }
         known = true
         isRepo = s.isRepo
-        // [ios-threads] Fil local : la branche vient du dépôt (null = HEAD détachée, T3 "Detached HEAD") ; la branche
+        // [ios-threads] Fil local : la branche vient du dépôt (null = HEAD détachée, "Detached HEAD") ; la branche
         // enregistrée à la création du fil n'est qu'un repli pour un statut sans dépôt.
         branch = worktree ? (threadBranch ?? s.branch) : (s.isRepo ? s.branch : threadBranch)
         changed = s.dirtyFiles
@@ -41,7 +41,7 @@ struct MobileGitState: Equatable {
         openPR = prs.first { $0.state.lowercased() == "open" && $0.headRef == branch }
     }
 
-    /// T3 `isDefaultRef` : la branche par défaut du dépôt.
+    /// `isDefaultRef` : la branche par défaut du dépôt.
     var isDefault: Bool { ["main", "master", "trunk", "develop"].contains(branch ?? "") }
 }
 
@@ -216,11 +216,11 @@ final class MobileGitRouter {
     static let shared = MobileGitRouter()
     var sheet: MobileGitSheet?
     var confirm: MobileGitAction?
-    /// Libellé de l'action en cours (T3 `gitOperationLabel`).
+    /// Libellé de l'action en cours.
     var busy: String? { didSet { if busy != nil && oldValue == nil { busySince = Date() } } }
-    /// [ios-parity2] Début de l'action (T3 use-vcs-action-state « Running for Ns »).
+    /// [ios-parity2] Début de l'action.
     var busySince = Date()
-    /// [ios-parity2] Confirmation brève après une action réussie (T3 reportGitActionResult success).
+    /// [ios-parity2] Confirmation brève après une action réussie.
     var success: String?
     /// [w4] PR créée par l'action : bouton « View » de la confirmation.
     var successURL: URL?
@@ -296,7 +296,7 @@ enum MobileGitRunner {
         try ok(await send(store, "POST", "api/threads/\(threadId)/worktree", ["base_branch": base, "branch": branch]))
     }
 
-    /// Lance une action (T3 `onRunSelectedThreadGitAction`), pastille "Source control" pendant l'exécution.
+    /// Lance une action, pastille "Source control" pendant l'exécution.
     static func run(_ store: FondationStoreViewModel, label: String, _ work: @escaping @MainActor () async throws -> Void) {
         let router = MobileGitRouter.shared
         guard router.busy == nil, let pid = store.selectedThread?.projectId else { return }
@@ -338,7 +338,7 @@ enum MobileGitRunner {
             try await push(store, projectId: pid)
             if action == .commitPushPR || action == .createPR {
                 try await createPR(store, projectId: pid, title: store.gitCommits.first?.message ?? store.selectedThread?.title ?? "Update")
-                // [w4] T3 GitActionProgressOverlay : la PR créée se voit d'un appui (« View »).
+                // [w4] La PR créée se voit d'un appui (« View »).
                 await store.refreshPullRequestsAndIssues(projectId: pid)
                 let branch = store.gitStatus?.branch ?? store.selectedThread?.branch
                 if let pr = store.pullRequests.first(where: { $0.state.lowercased() == "open" && $0.headRef == branch }),
@@ -350,7 +350,7 @@ enum MobileGitRunner {
         }
     }
 
-    /// Action rapide ou ligne de feuille : confirmation T3 sur la branche par défaut, sinon exécution.
+    /// Action rapide ou ligne de feuille : confirmation sur la branche par défaut, sinon exécution.
     static func request(_ store: FondationStoreViewModel, _ action: MobileGitAction, state: MobileGitState) {
         let router = MobileGitRouter.shared
         if action.confirmable && state.isDefault && state.branch != nil {
@@ -406,11 +406,11 @@ struct MobileThreadGitMenuItems: View {
 
     @ViewBuilder private var gitItems: some View {
         let s = store.mobileGitState
-        // [threads-B2] T3 ThreadGitControls.tsx 123-130 : sans source-control:write, pull et actions grisés.
+        // [threads-B2] ThreadGitControls.tsx 123-130 : sans source-control:write, pull et actions grisés.
         let q = MobileThreadB2Git.scoped(MobileGitLogic.quick(s, busy: MobileGitRouter.shared.busy != nil))
         let shape = store.mobileRepositoryShape // [ios-thread] multi-dépôts (MobileThreadMergeBack.swift)
         if shape.repositoriesOnly {
-            // T3 : un fil worktree d'un tel dossier garde sa branche, ses dépôts sont dessus.
+            // Un fil worktree d'un tel dossier garde sa branche, ses dépôts sont dessus.
             if let b = store.selectedThread?.branch {
                 Button {} label: {
                     Label(MobileGitLogic.compactBranch(b), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -419,7 +419,7 @@ struct MobileThreadGitMenuItems: View {
             }
         } else {
         // [ios-threads] Ligne d'état (branche ou "Detached HEAD") : UIMenu cache les éléments désactivés à
-        // l'accessibilité, alors que T3 les lit ; ligne active sans action pour qu'elle soit lue.
+        // l'accessibilité, alors que the app les lit ; ligne active sans action pour qu'elle soit lue.
         Button {} label: {
             Label(MobileGitLogic.compactBranch(s.branch ?? "Detached HEAD"), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
             Text(MobileGitLogic.compactStatus(s))
@@ -428,14 +428,14 @@ struct MobileThreadGitMenuItems: View {
             switch q.kind {
             case .pull:
                 if isDraft, let pid = draftProjectId {
-                    // [threads-A] T3 DraftThreadHeader: a failed pull says "Could not pull" with the reason.
+                    // [threads-A] A failed pull says "Could not pull" with the reason.
                     MobileGitRunner.runDraftPull(store, projectId: pid)
                 } else if let pid = store.selectedThread?.projectId {
                     MobileGitRunner.run(store, label: "Pulling…") { try await MobileGitRunner.pull(store, projectId: pid) }
                 }
             case .openPR: MobileThreadB2Git.openExistingPR(store) // [threads-B2] état relu à l'appui, terme MR/CR
             case .run(let a):
-                // [threads-B2] T3 runActionWithPrompt : brouillon sur la branche par défaut -> « Choose a feature branch ».
+                // [threads-B2] Brouillon sur la branche par défaut -> « Choose a feature branch ».
                 if isDraft && a.confirmable && s.isDefault && s.branch != nil {
                     MobileThreadPRLinks.alert("Choose a feature branch", "Switch branches before publishing changes from this draft.")
                 } else {
@@ -510,11 +510,11 @@ struct MobileThreadGitSheets: ViewModifier {
                     // GitActionProgressOverlay.tsx : pastille "Source control" + libellé de l'action.
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text(label).font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
                         TimelineView(.periodic(from: router.busySince, by: 1)) { ctx in
                             let elapsed = Int(ctx.date.timeIntervalSince(router.busySince))
                             if elapsed >= 2 {
-                                Text("Running for \(elapsed)s").font(.system(size: 12)).monospacedDigit().foregroundStyle(T3M.muted)
+                                Text("Running for \(elapsed)s").font(.system(size: 12)).monospacedDigit().foregroundStyle(MStyle.muted)
                             }
                         }
                     }
@@ -527,10 +527,10 @@ struct MobileThreadGitSheets: ViewModifier {
                 } else if let done = router.success {
                     HStack(spacing: 10) {
                         Label(done, systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
                         if let url = router.successURL {
                             Button("View") { UIApplication.shared.open(url); router.success = nil; router.successURL = nil }
-                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(T3M.primary)
+                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(MStyle.primary)
                                 .accessibilityLabel("View")
                         }
                     }
@@ -563,10 +563,10 @@ private struct MobileGitRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(disabled ? T3M.muted : T3M.fg).frame(width: 24)
+                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(label).font(.system(size: 16)).foregroundStyle(disabled ? T3M.muted : T3M.fg)
-                    if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(T3M.muted) }
+                    Text(label).font(.system(size: 16)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
+                    if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(MStyle.muted) }
                 }
                 Spacer(minLength: 0)
             }
@@ -613,7 +613,7 @@ struct MobileGitOverviewSheet: View {
                     }
                 }
                 Section {
-                    // [ios-parity2] T3 : un projet qui suit des dépôts n'a que les diffs de tours.
+                    // [ios-parity2] Un projet qui suit des dépôts n'a que les diffs de tours.
                     let trackedCount = thread.flatMap { MobileThreadARepositoryPins.shared.tracked[$0.projectId] }?.filter { $0.relativePath != "." }.count ?? 0
                     MobileGitRow(icon: "text.bubble", label: "Review changes",
                                  detail: trackedCount > 0 ? "Inspect turn diffs" : "Inspect changes, uncommitted edits, and turn diffs",
@@ -621,25 +621,25 @@ struct MobileGitOverviewSheet: View {
                         MobileGitRouter.shared.sheet = nil
                         onReview()
                     }
-                    // [ios-parity2] T3 canChangeThreadBranch : un fil au travail ne change pas de branche.
+                    // [ios-parity2] Un fil au travail ne change pas de branche.
                     MobileGitRow(icon: "point.topleft.down.to.point.bottomright.curvepath", label: "Branches & worktrees",
                                  detail: thread?.runState.isWorking == true ? "View branches and worktrees" : "Switch branch, create branch, or move to a worktree",
                                  disabled: busy || !s.isRepo) {
                         MobileGitRouter.shared.sheet = .branches
                     }
                 }
-                // [ios-threads] T3 GitOverviewSheet : "Linked pull requests" + "Link pull request".
+                // [ios-threads] "Linked pull requests" + "Link pull request".
                 if let tid = thread?.id, s.isRepo {
                     MobileThreadALinkedPRSection(store: store, threadId: tid, onClose: { MobileGitRouter.shared.sheet = nil })
                 }
-                // [threads-A] T3 ThreadRepositoryRows + "Remove from this thread" (MobileThreadARepositoryPins.swift).
+                // [threads-A] ThreadRepositoryRows + "Remove from this thread" (MobileThreadARepositoryPins.swift).
                 if let tid = thread?.id, let pid = thread?.projectId {
-                    // [threads-B2] section T3 complète (dossier de tâche, Show N more, No other repositories…).
+                    // [threads-B2] section complète (dossier de tâche, Show N more, No other repositories…).
                     MobileThreadB2RepositoryRows(store: store, threadId: tid, projectId: pid, threadFolderIsRepo: s.isRepo)
                 }
                 if let wt = thread?.worktreePath {
                     Section("Worktree") {
-                        Text(wt).font(.system(size: 13)).foregroundStyle(T3M.muted).textSelection(.enabled)
+                        Text(wt).font(.system(size: 13)).foregroundStyle(MStyle.muted).textSelection(.enabled)
                     }
                 }
             }
@@ -654,7 +654,7 @@ struct MobileGitOverviewSheet: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(s.branch ?? "Detached HEAD").font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                        Text(MobileGitLogic.summary(s)).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(MobileGitLogic.summary(s)).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
@@ -696,7 +696,7 @@ struct MobileGitBranchesSheet: View {
     @State private var base: String?
     @State private var worktreeBranch = ""
     @State private var loaded = false
-    /// [ios-threads] Pages de branches (T3 GitBranchesSheet `branchPages`, "Load more").
+    /// [ios-threads] Pages de branches.
     @State private var shownBranches = 50
 
     var body: some View {
@@ -758,13 +758,13 @@ struct MobileGitBranchesSheet: View {
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(ref.name).foregroundStyle(T3M.fg)
+                                    Text(ref.name).foregroundStyle(MStyle.fg)
                                     Text(wt != nil ? (here ? "Checked out in this thread" : "Checked out in another worktree")
                                          : ["main", "master"].contains(ref.name) ? "Default branch" : "Local branch")
-                                        .font(.system(size: 13)).foregroundStyle(T3M.muted)
+                                        .font(.system(size: 13)).foregroundStyle(MStyle.muted)
                                 }
                                 Spacer()
-                                if ref.isCurrent { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                if ref.isCurrent { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                             }
                         }
                         .disabled(busy || elsewhere)
@@ -817,23 +817,23 @@ struct MobileGitCommitSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if s.isDefault {
                         Text("You’re on the default branch. You can create a new branch when committing.")
-                            .font(.system(size: 14)).foregroundStyle(T3M.warning)
+                            .font(.system(size: 14)).foregroundStyle(MStyle.warning)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Commit message").font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg)
+                        Text("Commit message").font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg)
                         TextField("Describe your changes…", text: $message, axis: .vertical)
                             .lineLimit(4...8)
                             .padding(.horizontal, 16).padding(.vertical, 12)
-                            .background(T3M.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(MStyle.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityLabel("Commit message")
-                        Text("Leave empty to generate a message automatically.").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text("Leave empty to generate a message automatically.").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(T3M.fg)
+                                Text("Changed files").font(.system(size: 16, weight: .bold)).foregroundStyle(MStyle.fg)
                                 if !all.isEmpty {
-                                    Text("\(selected.count) of \(all.count) selected · +\(ins) −\(del)").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                                    Text("\(selected.count) of \(all.count) selected · +\(ins) −\(del)").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                                 }
                             }
                             Spacer()
@@ -849,12 +849,12 @@ struct MobileGitCommitSheet: View {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                         } else if let loadError {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text(loadError).font(.system(size: 14)).foregroundStyle(T3M.danger)
+                                Text(loadError).font(.system(size: 14)).foregroundStyle(MStyle.danger)
                                 Button("Try again") { Task { await load() } }.buttonStyle(.bordered)
                             }
                             .padding(.vertical, 12)
                         } else if all.isEmpty {
-                            Text("No changed files to commit.").font(.system(size: 14)).foregroundStyle(T3M.muted).padding(.vertical, 16)
+                            Text("No changed files to commit.").font(.system(size: 14)).foregroundStyle(MStyle.muted).padding(.vertical, 16)
                         } else {
                             ForEach(all) { f in fileRow(f) }
                         }
@@ -879,7 +879,7 @@ struct MobileGitCommitSheet: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text("Commit changes").font(.system(size: 16, weight: .semibold))
-                        Text(s.known ? (s.branch ?? "(detached HEAD)") : "").font(.system(size: 12)).foregroundStyle(T3M.muted)
+                        Text(s.known ? (s.branch ?? "(detached HEAD)") : "").font(.system(size: 12)).foregroundStyle(MStyle.muted)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -902,23 +902,23 @@ struct MobileGitCommitSheet: View {
             HStack(spacing: 12) {
                 ZStack {
                     if included {
-                        Circle().fill(T3M.primary)
-                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(T3M.onPrimary)
+                        Circle().fill(MStyle.primary)
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(MStyle.onPrimary)
                     } else {
-                        Circle().stroke(T3M.muted, lineWidth: 1)
+                        Circle().stroke(MStyle.muted, lineWidth: 1)
                     }
                 }
                 .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1).truncationMode(.middle)
-                    if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle) }
+                    Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    if !dir.isEmpty { Text(dir).font(.system(size: 12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 0)
                 Text("+\(st.0)").font(.system(size: 12)).foregroundStyle(FondationPalette.doneGreen)
                 Text("−\(st.1)").font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
             }
             .frame(minHeight: 64)
-            .overlay(alignment: .top) { Rectangle().fill(T3M.border).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -968,9 +968,9 @@ struct MobileGitConfirmSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Confirm").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted).textCase(.uppercase)
-                    Text(copy.title).font(.system(size: 20, weight: .bold)).foregroundStyle(T3M.fg)
-                    Text(copy.description).font(.system(size: 15)).foregroundStyle(T3M.muted)
+                    Text("Confirm").font(.system(size: 12, weight: .semibold)).foregroundStyle(MStyle.muted).textCase(.uppercase)
+                    Text(copy.title).font(.system(size: 20, weight: .bold)).foregroundStyle(MStyle.fg)
+                    Text(copy.description).font(.system(size: 15)).foregroundStyle(MStyle.muted)
                 }
                 VStack(spacing: 12) {
                     Button {

@@ -135,14 +135,14 @@ public struct DeviceWallView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(T3.done).frame(width: 7, height: 7)
-                Text("Live devices").font(.system(size: 14)).foregroundStyle(T3.text(scheme))
-                Text("\(devices.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                Circle().fill(FStyle.done).frame(width: 7, height: 7)
+                Text("Live devices").font(.system(size: 14)).foregroundStyle(FStyle.text(scheme))
+                Text("\(devices.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
                 Spacer()
                 #if os(macOS)
-                Text("Click a screen to open it").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                Text("Click a screen to open it").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 #else
-                Text("Tap a screen to open it").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                Text("Tap a screen to open it").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 #endif
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: DeviceWall.minimumTileWidth(count: devices.count), maximum: 280),
@@ -177,7 +177,7 @@ struct DeviceWallTile: View {
                     .frame(maxWidth: .infinity)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(hover ? T3.accent(scheme) : T3.cardBorder(scheme), lineWidth: hover ? 2 : 1)
+                            .stroke(hover ? FStyle.accent(scheme) : FStyle.cardBorder(scheme), lineWidth: hover ? 2 : 1)
                     )
                     .shadow(color: .black.opacity(hover ? 0.3 : 0.15), radius: hover ? 10 : 5, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
@@ -186,12 +186,12 @@ struct DeviceWallTile: View {
                             .font(.system(size: 10))
                         Text(device.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
                     }
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(FStyle.textStrong(scheme))
                     Text(DeviceWall.status(runtime: device.runtime, foregroundApp: detail?.foregroundApp, fps: fps))
-                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                     if let e = lastEvent {
                         Text(e.summary).font(.system(size: 11))
-                            .foregroundStyle(e.ok ? T3.textDim(scheme) : T3.removed).lineLimit(1)
+                            .foregroundStyle(e.ok ? FStyle.textDim(scheme) : FStyle.removed).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 2)
@@ -235,9 +235,9 @@ public struct DeviceJumpBar: View {
     public var body: some View {
         HStack(spacing: 8) {
             Button(action: onWall) {
-                Image(systemName: "square.grid.2x2").font(.system(size: 12)).foregroundStyle(T3.text(scheme))
+                Image(systemName: "square.grid.2x2").font(.system(size: 12)).foregroundStyle(FStyle.text(scheme))
                     .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(T3.pill(scheme).opacity(0.6)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(FStyle.pill(scheme).opacity(0.6)))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -258,7 +258,7 @@ public struct DeviceJumpBar: View {
             #endif
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3.border(scheme)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme)).frame(height: 1) }
     }
 
     private func jump(_ step: Int) {
@@ -282,8 +282,8 @@ private struct JumpChip: View {
                 // L'appareil ouvert a déjà son flux plein écran : pas d'aperçu en double.
                 Group {
                     if selected {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(T3.accent(scheme).opacity(0.25))
-                            .overlay(Image(systemName: "eye").font(.system(size: 8)).foregroundStyle(T3.accent(scheme)))
+                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(FStyle.accent(scheme).opacity(0.25))
+                            .overlay(Image(systemName: "eye").font(.system(size: 8)).foregroundStyle(FStyle.accent(scheme)))
                             .aspectRatio(0.46, contentMode: .fit)
                     } else {
                         DeviceLiveThumb(store: store, device: device, profile: .peek, cornerRadius: 4, fps: $fps)
@@ -291,11 +291,11 @@ private struct JumpChip: View {
                 }
                 .frame(height: 30)
                 Text(device.name).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
-                    .foregroundStyle(selected ? T3.textStrong(scheme) : T3.text(scheme))
+                    .foregroundStyle(selected ? FStyle.textStrong(scheme) : FStyle.text(scheme))
             }
             .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? T3.pill(scheme) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? T3.accent(scheme).opacity(0.6) : T3.cardBorder(scheme), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 7).fill(selected ? FStyle.pill(scheme) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? FStyle.accent(scheme).opacity(0.6) : FStyle.cardBorder(scheme), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

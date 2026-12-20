@@ -51,7 +51,7 @@ public final class AccountStore {
     public private(set) var devices: [AccountDeviceRecord] = []
     public private(set) var hosts: [AccountHostRecord] = []
     public private(set) var hostRequests: [AccountHostRecord] = []
-    // [connect] Host spaces of the account (T3 "host space"), and why the list is missing.
+    // [connect] Host spaces of the account, and why the list is missing.
     public private(set) var hostLimit: Int?
     public private(set) var hostsUsed: Int?
     public private(set) var hostsLoadError: String?
@@ -74,9 +74,9 @@ public final class AccountStore {
     public var busy = false
     public var errorMessage: String?
     public var emailPendingAddress: String?
-    /// Échec d'une action sur une machine, en alerte titrée (T3 HostRequestsSection, T3ConnectProfilePage).
+    /// Échec d'une action sur une machine, en alerte titrée.
     public var failureAlert: AccountFailureAlert?
-    /// Machines ajoutées qui ne se sont pas encore connectées au relais (T3 « Waiting for the machine to connect »).
+    /// Machines ajoutées qui ne se sont pas encore connectées au relais.
     public private(set) var awaitingHosts: [AccountHostRecord] = []
 
     /// This device's identity. While `unavailable` is set these are throwaway keys that are
@@ -864,7 +864,7 @@ public final class AccountStore {
 
     // MARK: [connect] Link code (fondationd connect link)
 
-    /// T3 messages for Connect errors: a 403 names the permission, the rest keep the service text.
+    /// Messages for Connect errors: a 403 names the permission, the rest keep the service text.
     public static func connectMessage(_ error: Error, fallback: String) -> String {
         if let e = error as? AccountAPIError {
             if e.status == 403 && e.code == "not_authorized" {

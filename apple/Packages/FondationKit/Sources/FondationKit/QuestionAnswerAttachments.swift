@@ -2,17 +2,17 @@ import Foundation
 import Observation
 import SwiftUI
 
-// [wave19] T3 QuestionAttachments.tsx : fichiers joints à la réponse libre d'une question (bouton
+// [wave19] QuestionAttachments.tsx : fichiers joints à la réponse libre d'une question (bouton
 // « Add attachment », bande des pièces jointes, collage d'images). Les brouillons sont gardés par demande
-// (T3 questionAttachmentDraftKey) et partent avec la réponse (`respond_user_input.attachments`, T3
-// attachmentsByQuestionId). L'app iOS fournit le champ (collage natif, sélecteurs) par l'environnement ;
+// et partent avec la réponse (`respond_user_input.attachments`,
+// une liste par question). L'app iOS fournit le champ (collage natif, sélecteurs) par l'environnement ;
 // sans lui la carte garde son champ texte simple.
 
 @MainActor @Observable
 public final class QuestionAnswerAttachments {
     public static let shared = QuestionAnswerAttachments()
 
-    /// T3 PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
+    /// PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
     nonisolated public static let maxAttachments = 100
 
     /// Brouillons par demande.
@@ -22,7 +22,7 @@ public final class QuestionAnswerAttachments {
 
     public func attachments(_ requestId: String) -> [AssetRef] { drafts[requestId] ?? [] }
 
-    /// Ajoute ce qui tient sous la limite ; renvoie le nombre refusé (T3 appendComposerDraftAttachments).
+    /// Ajoute ce qui tient sous la limite ; renvoie le nombre refusé.
     @discardableResult
     public func append(_ requestId: String, _ refs: [AssetRef], limit: Int = QuestionAnswerAttachments.maxAttachments) -> Int {
         var list = drafts[requestId] ?? []
@@ -51,7 +51,7 @@ private struct QuestionAnswerFieldKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// [wave19] Champ « Or type a custom answer » avec pièces jointes (T3 QuestionAttachments), fourni par l'app.
+    /// [wave19] Champ « Or type a custom answer » avec pièces jointes, fourni par l'app.
     var questionAnswerField: QuestionAnswerFieldBuilder? {
         get { self[QuestionAnswerFieldKey.self] }
         set { self[QuestionAnswerFieldKey.self] = newValue }

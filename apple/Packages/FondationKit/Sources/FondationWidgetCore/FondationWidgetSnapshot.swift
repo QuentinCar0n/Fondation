@@ -1,7 +1,6 @@
 import Foundation
 
-// [ios-parity2] Données des widgets (T3 apps/mobile/src/widgets : subscriptionUsageSnapshot.ts,
-// agentActivityWidgetTimeline.ts). Cible FondationWidgetCore : liée par l'app (qui publie) et l'extension (qui affiche).
+// [ios-parity2] Données des widgets (usage des abonnements, activité des agents). Cible FondationWidgetCore : liée par l'app (qui publie) et l'extension (qui affiche).
 // Transport : UserDefaults du groupe d'apps `group.com.ultra.fondation`. Sans ce groupe (build signé sans
 // profil qui l'accorde), l'app ne peut rien publier et le widget montre ses états vides
 // (« Tap to connect in Fondation », « Open Fondation to load agent activity »).
@@ -15,7 +14,7 @@ public struct FondationWidgetSnapshot: Codable, Equatable, Sendable {
         self.agents = agents
     }
 
-    /// Limites d'abonnement par fournisseur (T3 SubscriptionUsageSnapshot).
+    /// Limites d'abonnement par fournisseur.
     public struct Usage: Codable, Equatable, Sendable {
         /// Plus ancienne observation des comptes ; 0 si rien n'a été lu.
         public var checkedAt: Date?
@@ -57,7 +56,7 @@ public struct FondationWidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     public struct Account: Codable, Equatable, Sendable {
-        /// Nom affiché ; jamais d'adresse e-mail (initiales à la place, comme T3 accountName).
+        /// Nom affiché ; jamais d'adresse e-mail (initiales à la place).
         public var name: String
         public var remaining: Int?
         public init(name: String, remaining: Int?) {
@@ -66,7 +65,7 @@ public struct FondationWidgetSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    /// Activité des agents (T3 AgentActivityWidgetSource).
+    /// Activité des agents.
     public struct Agents: Codable, Equatable, Sendable {
         /// `signedOut` (aucun environnement), `unavailable` (environnement injoignable), `snapshot`.
         public var state: String

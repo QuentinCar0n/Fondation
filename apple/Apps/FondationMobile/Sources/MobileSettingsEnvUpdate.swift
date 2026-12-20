@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Mise à jour d'un environnement (T3 iOS OutdatedServerUpdateSection.tsx, SettingsEnvironmentDetailRouteScreen.tsx :
+// Mise à jour d'un environnement (iOS OutdatedServerUpdateSection.tsx, SettingsEnvironmentDetailRouteScreen.tsx :
 // « Check for updates », « Update to <v> », « Update <env>? », Downloading / Installing update…,
 // Restarting and reconnecting…, Updated to <v>.) et mise à jour d'un fournisseur (Update queued / running /
 // succeeded / failed / unchanged).
@@ -54,7 +54,7 @@ final class MSEnvUpdate {
     var providerStates: [String: MSProviderUpdateState] = [:]
 
     /// Version sous le minimum du manifeste, vue par une vérification silencieuse à l'ouverture
-    /// (T3 : un serveur trop ancien est détecté à la connexion, avant tout « Check for updates »).
+    ///.
     var belowMinimum = false
     var outdated: Bool { belowMinimum || release?.required == true }
     var targetVersion: String? { release?.targetVersion }
@@ -93,7 +93,7 @@ final class MSEnvUpdate {
             if (r as? HTTPURLResponse)?.statusCode == 200, let c = try? JSONDecoder().decode(MSReleaseCheck.self, from: d) {
                 release = c
             } else if (r as? HTTPURLResponse)?.statusCode == 403 {
-                // T3 updatesDenial : jeton de connexion sans la portée environment:maintain.
+                // Jeton de connexion sans la portée environment:maintain.
                 error = "This connection does not have permission to manage the environment."
             } else {
                 error = Self.apiError(d) ?? "Could not check for updates."
@@ -172,7 +172,7 @@ final class MSEnvUpdate {
         state.message ?? (["queued": "Update queued", "running": "Update running", "succeeded": "Update succeeded", "failed": "Update failed", "unchanged": "Update unchanged"][state.status] ?? state.status)
     }
 
-    /// T3 serverUpdateFailureText : message d'échec du serveur, tel quel.
+    /// Message d'échec du serveur, tel quel.
     static func failureText(_ s: MSServerUpdateState, _ message: String) -> String {
         message.isEmpty ? "The action could not be completed. Try again." : message
     }
@@ -202,10 +202,10 @@ struct MSEnvUpdateSection: View {
         let release = updater.release
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").font(.scaled(16)).foregroundStyle(T3M.fg)
-                Text(statusText).font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").font(.scaled(16)).foregroundStyle(MStyle.fg)
+                Text(statusText).font(MSType.footnote).foregroundStyle(MStyle.muted)
                 if let e = updater.error {
-                    Text(e).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
+                    Text(e).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
                 }
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
@@ -232,7 +232,7 @@ struct MSEnvUpdateSection: View {
     }
 }
 
-/// Section « Fondation » d'un environnement à jour ou non (SettingsEnvironmentDetailRouteScreen, section T3 Code).
+/// Section « Fondation » d'un environnement à jour ou non (SettingsEnvironmentDetailRouteScreen, section).
 struct MSEnvVersionSection: View {
     @Bindable var store: FondationStoreViewModel
     @State private var updater = MSEnvUpdate.shared
@@ -244,17 +244,17 @@ struct MSEnvVersionSection: View {
         let checked = updater.release?.fromVersion == version ? updater.release : nil
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Version \(version)").font(.scaled(16)).foregroundStyle(T3M.fg)
+                Text("Version \(version)").font(.scaled(16)).foregroundStyle(MStyle.fg)
                 MSManagedByLine(store: store)
                 if updater.running {
-                    Text(updater.stage == "resuming" ? "Restarting and reconnecting…" : "Downloading update…").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(updater.stage == "resuming" ? "Restarting and reconnecting…" : "Downloading update…").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 } else if let e = updater.error {
-                    Text(e).font(MSType.footnote).foregroundStyle(T3M.danger).textSelection(.enabled)
+                    Text(e).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled)
                 }
                 if let c = checked {
-                    Text(c.targetVersion.map { "Version \($0) is available." } ?? "You are up to date.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(c.targetVersion.map { "Version \($0) is available." } ?? "You are up to date.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                     if c.targetVersion != nil, !updater.canSelfUpdate {
-                        Text("Update and restart Fondation on this machine.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("Update and restart Fondation on this machine.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                 }
             }
@@ -272,7 +272,7 @@ struct MSEnvVersionSection: View {
             Button("Cancel", role: .cancel) {}
             Button("Update") { if let t = checked?.targetVersion { Task { await updater.update(store, target: t) } } }
         } message: {
-            // T3 desktop-managed : fondationd lancé par l'app Mac (serverSelfUpdate "app").
+            // Desktop-managed : fondationd lancé par l'app Mac (serverSelfUpdate "app").
             Text(updater.status?.serverSelfUpdate == "app"
                  ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running threads may be interrupted."
                  : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running threads may be interrupted.")

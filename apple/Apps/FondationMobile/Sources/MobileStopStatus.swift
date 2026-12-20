@@ -13,7 +13,7 @@ final class MobileStopState {
     func request(_ threadId: String) { requestedAt[threadId] = Date(); aliveAfterStop.insert(threadId) }
 
     /// Polls the daemon while a Stop is pending: the run shows cancelled at once, but an agent that
-    /// ignores SIGTERM keeps its process, which is what T3 calls "Not responding to Stop".
+    /// ignores SIGTERM keeps its process, which is what the app calls "Not responding to Stop".
     func watch(_ threadId: String, baseURL: URL) async {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/shell/agent-alive"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "thread_id", value: threadId)]
@@ -28,7 +28,7 @@ final class MobileStopState {
     }
 }
 
-/// Pilule flottante de l'app iOS T3 (floating-working-control.tsx, statut "stop") :
+/// Pilule flottante de l'app iOS (floating-working-control.tsx, statut "stop") :
 /// "Stopping…" avec indicateur d'activité, puis sans réponse 8 s après Stop
 /// "Not responding to Stop" (triangle d'alerte) et l'action "Force stop" / "Force stopping...",
 /// confirmée par "Force stop the agent?".
@@ -55,13 +55,13 @@ struct MobileStopPill: View {
                         ProgressView().controlSize(.small)
                     }
                     Text(unresponsive ? "Not responding to Stop" : "Stopping…")
-                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if unresponsive {
                         Button { confirm = true } label: {
                             Text(busy ? "Force stopping..." : "Force stop")
-                                .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                                .font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                                 .padding(.horizontal, 10).frame(height: 28)
-                                .background(T3.pill(scheme), in: Capsule())
+                                .background(FStyle.pill(scheme), in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(busy)
@@ -95,7 +95,7 @@ struct MobileStopPill: View {
         stop.forceStopping.insert(tid)
         Task {
             let result = await store.forceStopOutcome(threadId: tid)
-            // [ios-threads] T3 ThreadDetailScreen: alert after force stop, by outcome.
+            // [ios-threads] Alert after force stop, by outcome.
             if result == nil { outcomeAlert = ("Could not force stop the agent", nil) }
             else if let a = result?.alert { outcomeAlert = a }
             stop.forceStopping.remove(tid)

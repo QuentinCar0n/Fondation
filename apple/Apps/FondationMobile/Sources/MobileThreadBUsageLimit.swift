@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [threads-B] T3 UsageLimitRecoveryCard.tsx, ChatGPT plan sharing variants: a failed run with code
+// [threads-B] UsageLimitRecoveryCard.tsx, ChatGPT plan sharing variants: a failed run with code
 // `subscription_sharing_usage_limit_exceeded` ("ChatGPT usage limit reached", "Manage usage") or
 // `subscription_sharing_workplace_individual_usage_limit_exceeded` (workspace admin request,
 // "Copy request for admin"). The paused-run variant stays MobileUsageLimitCard (MobileBanners.swift).
@@ -28,16 +28,16 @@ struct MobileThreadBChatGptLimitCard: View {
         HStack(alignment: .top, spacing: 8) {
             MobileProviderLogo(provider: "codex", size: 16).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                Text("ChatGPT usage limit reached").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                Text("ChatGPT usage limit reached").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                 // When the provider said when the limit comes back, say it with the exact time.
                 if let reset = thread.runState.resetAtMs, reset > Int64(Date().timeIntervalSince1970 * 1000) {
-                    Text("Back \(MobileDateText.exact(ms: reset)).").font(.scaled(14)).foregroundStyle(T3M.fg)
+                    Text("Back \(MobileDateText.exact(ms: reset)).").font(.scaled(14)).foregroundStyle(MStyle.fg)
                 }
                 Text(workspace
                      ? (copied ? "Request copied. Send it to your workspace admin."
                         : "You've reached your workspace's limit for using your ChatGPT plan in other apps. Copy a request to ask your workspace admin for increased usage limits.")
                      : "Review your usage settings in ChatGPT.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button {
                     error = nil
@@ -57,21 +57,21 @@ struct MobileThreadBChatGptLimitCard: View {
                 } label: {
                     Text(workspace ? "Copy request for admin" : "Manage usage")
                         .font(.scaled(14, weight: .medium))
-                        .foregroundStyle(pending ? T3M.muted : T3M.primary)
+                        .foregroundStyle(pending ? MStyle.muted : MStyle.primary)
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(pending)
                 .accessibilityAddTraits(workspace ? .isButton : .isLink)
                 if let error {
-                    Text(error).font(.scaled(14)).foregroundStyle(T3M.danger)
+                    Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger)
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3M.warning.opacity(0.25), lineWidth: 1))
+        .background(MStyle.screen, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(MStyle.warning.opacity(0.25), lineWidth: 1))
         .accessibilityElement(children: .contain)
     }
 }

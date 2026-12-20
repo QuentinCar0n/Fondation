@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Timeline pieces of the Mac thread view (T3 ReadOnlyThreadTimeline):
+// Timeline pieces of the Mac thread view:
 // - divider at the top of a subagent's thread: "Subagent of" + parent title, or "<title> on <environment>"
 //   when the parent runs on a linked environment;
 // - divider where a thread moved from another machine arrives: "Thread moved from" + machine, or
@@ -9,7 +9,7 @@ import SwiftUI
 //   crates/fondation-remote/src/thread_handoff.rs);
 // - subagent status labels ("Idle · resumable") and elapsed times ("12m", "1h 05m").
 
-/// T3 elapsed time (`h_`): "42s", "12m", "1h 05m", "11h".
+/// Elapsed time (`h_`): "42s", "12m", "1h 05m", "11h".
 enum ElapsedFormat {
     static func short(seconds raw: Int) -> String {
         let s = max(0, raw)
@@ -27,7 +27,7 @@ enum ElapsedFormat {
     }
 }
 
-/// T3 subagent status (`ReadOnlyThreadTimeline` subagent rows): Working, Waiting, Idle · resumable, Completed, Failed.
+/// Subagent status (`ReadOnlyThreadTimeline` subagent rows): Working, Waiting, Idle · resumable, Completed, Failed.
 enum SubagentStatus {
     static func label(_ t: ThreadSummary, now: Date) -> String {
         let run = t.runState
@@ -41,12 +41,12 @@ enum SubagentStatus {
         }
     }
 
-    /// T3 sr-only status of a subagent: "<model>, <effort> subagent: <status>".
+    /// Sr-only status of a subagent: "<model>, <effort> subagent: <status>".
     static func accessibility(_ t: ThreadSummary, now: Date) -> String {
         "\(t.modelId ?? t.title) subagent: \(label(t, now: now))"
     }
 
-    /// T3 header count: "1 subagent running", "0 subagents running".
+    /// Header count: "1 subagent running", "0 subagents running".
     static func runningCount(_ children: [ThreadSummary]) -> String {
         let n = children.filter { $0.runState.isWorking }.count
         return n == 1 ? "\(n) subagent running" : "\(n) subagents running"
@@ -82,7 +82,7 @@ final class ThreadArrivals {
     }
 }
 
-/// Divider row of the timeline (T3 thread dividers): label, then a detail that may open something.
+/// Divider row of the timeline: label, then a detail that may open something.
 struct TimelineDividerRow: View {
     @Environment(\.colorScheme) private var scheme
     let label: String
@@ -92,20 +92,20 @@ struct TimelineDividerRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Rectangle().fill(T3.fg(scheme).opacity(0.08)).frame(height: 1)
+            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 1)
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 10))
                 Text(label).font(.system(size: 12))
                 if let onOpen {
                     Button(detail, action: onOpen).buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                        .foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 } else {
-                    Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(detail).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 }
             }
-            .foregroundStyle(T3.fgMuted(scheme))
+            .foregroundStyle(FStyle.fgMuted(scheme))
             .fixedSize()
-            Rectangle().fill(T3.fg(scheme).opacity(0.08)).frame(height: 1)
+            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 1)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 2)
@@ -147,7 +147,7 @@ struct ThreadMovedDivider: View {
 }
 
 /// Plan actions ▸ "Save to workspace": writes the plan, then says why when the daemon refuses
-/// (T3 "Could not save plan" / "An error occurred while saving.").
+/// .
 @MainActor
 enum PlanWorkspaceSave {
     static func save(store: FondationStoreViewModel, projectId: String, path: String, content: String) async {

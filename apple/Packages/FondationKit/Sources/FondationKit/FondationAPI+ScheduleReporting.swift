@@ -1,6 +1,6 @@
 import Foundation
 
-// [ios-parity2] T3 SettingsScheduledTasksRouteScreen : « Could not run task », « Could not update task »,
+// [ios-parity2] « Could not run task », « Could not update task »,
 // « Could not delete task » et « Last run failed: … ». nil = succès, sinon un message lisible.
 extension FondationStoreViewModel {
     private func scheduleCall(_ path: String, method: String, body: Data? = nil) async -> String? {

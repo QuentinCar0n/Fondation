@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Cartes de la timeline qui parlent d'autres machines ou du worktree, libellés repris de T3
+// Cartes de la timeline qui parlent d'autres machines ou du worktree, libellés repris
 // (ReadOnlyThreadTimeline, LinkMachineSelect, runtimeModeConfig) :
 // - HandoffRequestCard : "Machine to continue on" (Choose a machine), Not now / Move / Link and move / Add project and move ;
 // - LinkRequestCard + LinkReviewSheet : Decline / "Review link…" puis Machine, Address, Pairing code, Access,
@@ -47,13 +47,13 @@ public struct HandoffCandidate: Codable, Sendable, Equatable, Hashable, Identifi
         reason = try c.decodeIfPresent(String.self, forKey: .reason)
     }
 
-    /// T3 `Ey` : une machine avec une raison est désactivée, sauf si seul le projet manque et qu'on peut le cloner.
+    /// `Ey` : une machine avec une raison est désactivée, sauf si seul le projet manque et qu'on peut le cloner.
     public var selectable: Bool { reason == nil || (canClone && !hasProject) }
-    /// T3 `Ey` : "<label>: <reason>" quand l'option est désactivée.
+    /// `Ey` : "<label>: <reason>" quand l'option est désactivée.
     public var menuTitle: String { selectable || reason == nil ? label : "\(label): \(reason!)" }
 }
 
-/// Bouton principal de la carte de handoff (règle T3) :
+/// Bouton principal de la carte de handoff (règle) :
 /// clone possible et projet absent -> "Add project and move", machine non liée -> "Link and move", sinon "Move".
 public enum HandoffMoveAction: String, Sendable, Equatable {
     case move = "move"
@@ -96,7 +96,7 @@ public extension EnvironmentValues {
     }
 }
 
-/// Niveaux d'accès T3 (`runtimeModeConfig` + "Read only" de ConnectAgentSurface).
+/// Niveaux d'accès (`runtimeModeConfig` + "Read only" de ConnectAgentSurface).
 public enum LinkAccessLevel: String, CaseIterable, Sendable, Identifiable {
     case readOnly = "read-only"
     case supervised = "approval-required"
@@ -122,7 +122,7 @@ public enum LinkAccessLevel: String, CaseIterable, Sendable, Identifiable {
         case .fullAccess: "Allow commands and edits without prompts."
         }
     }
-    /// T3 `Yc forWriting` : "Read only" absent quand l'accès doit permettre d'écrire.
+    /// `Yc forWriting` : "Read only" absent quand l'accès doit permettre d'écrire.
     public static func options(forWriting: Bool) -> [LinkAccessLevel] {
         forWriting ? allCases.filter { $0 != .readOnly } : Array(allCases)
     }
@@ -237,7 +237,7 @@ struct LinkRequestCard: View {
 
     var body: some View {
         #if os(iOS)
-        // [ios-threads] T3 iOS : carte et feuille propres au mobile (MobileThreadLinkRequest.swift).
+        // [ios-threads] Carte et feuille propres au mobile (MobileThreadLinkRequest.swift).
         MobileLinkRequestCard(item: item, callbacks: callbacks)
         #else
         macBody
@@ -269,7 +269,7 @@ struct LinkRequestCard: View {
     }
 }
 
-/// Dialogue T3 "Link a machine" : étape Machine puis étape Access.
+/// Dialogue "Link a machine" : étape Machine puis étape Access.
 struct LinkReviewSheet: View {
     let item: TurnItem
     let callbacks: TurnItemCallbacks
@@ -382,7 +382,7 @@ struct LinkReviewSheet: View {
 
 // MARK: - Worktree setup
 
-/// Instantané T3 `WorktreeSetupSnapshot` (phase, étapes, script de setup).
+/// Instantané `WorktreeSetupSnapshot` (phase, étapes, script de setup).
 public struct WorktreeSetupSnapshot: Sendable, Equatable {
     public struct Stage: Sendable, Equatable, Identifiable {
         public let id: String
@@ -395,7 +395,7 @@ public struct WorktreeSetupSnapshot: Sendable, Equatable {
             self.detail = detail
             self.tail = tail
         }
-        /// T3 `Att`.
+        /// `Att`.
         public var label: String {
             switch id {
             case "fetch": "Fetch base branch"
@@ -414,7 +414,7 @@ public struct WorktreeSetupSnapshot: Sendable, Equatable {
     public var setupScriptCommand: String?
     public var stages: [Stage]
     public var error: String?
-    /// Horodatages du démon (ms) : durée T3 à droite de l'en-tête.
+    /// Horodatages du démon (ms) : durée à droite de l'en-tête.
     public var startedAtMs: Int64?
     public var endedAtMs: Int64?
 
@@ -430,7 +430,7 @@ public struct WorktreeSetupSnapshot: Sendable, Equatable {
         self.error = error
     }
 
-    /// T3 `bh`.
+    /// `bh`.
     public var headline: String {
         switch phase {
         case "running": "Setting up worktree…"
@@ -440,7 +440,7 @@ public struct WorktreeSetupSnapshot: Sendable, Equatable {
         }
     }
 
-    /// T3 `WorktreeSetupSummaryRow` : libellé de la ligne repliée quand le setup a échoué.
+    /// `WorktreeSetupSummaryRow` : libellé de la ligne repliée quand le setup a échoué.
     public var summaryLabel: String? {
         switch phase {
         case "failed": "Worktree setup failed"
@@ -508,7 +508,7 @@ public struct WorktreeSetupSnapshot: Sendable, Equatable {
     }
 }
 
-/// Carte T3 `jh` (section "Worktree setup").
+/// Carte `jh` (section "Worktree setup").
 public struct WorktreeSetupCard: View {
     @Environment(\.colorScheme) private var scheme
     let snapshot: WorktreeSetupSnapshot
@@ -639,7 +639,7 @@ public struct WorktreeSetupCard: View {
     }
 }
 
-/// Puce T3 "Background setup" : le script de setup tourne encore après le démarrage de l'agent.
+/// Puce "Background setup" : le script de setup tourne encore après le démarrage de l'agent.
 public struct BackgroundSetupChip: View {
     let snapshot: WorktreeSetupSnapshot
     var onOpenTerminal: (() -> Void)?
@@ -674,7 +674,7 @@ public struct BackgroundSetupChip: View {
 
 // MARK: - Trou de timeline
 
-/// T3 `Z2` : ligne pointillée "Load skipped turns" entre deux segments chargés.
+/// `Z2` : ligne pointillée "Load skipped turns" entre deux segments chargés.
 public struct TimelineSkippedTurnsRow: View {
     let loading: Bool
     let onLoad: () -> Void
@@ -721,7 +721,7 @@ public enum TimelineGaps {
     }
 }
 
-// MARK: - Libellés des groupes de travail (règles T3 ReadOnlyThreadTimeline)
+// MARK: - Libellés des groupes de travail (règles ReadOnlyThreadTimeline)
 
 private struct TimelineWorkingRunIdKey: EnvironmentKey { static let defaultValue: String? = nil }
 public extension EnvironmentValues {
@@ -733,27 +733,27 @@ public extension EnvironmentValues {
 }
 
 public enum TimelineWorkLabels {
-    /// T3 : "Thinking" pendant le raisonnement, "Thought" ensuite.
+    /// "Thinking" pendant le raisonnement, "Thought" ensuite.
     public static func reasoning(inProgress: Bool) -> String {
         // Thème Codex : libellés minuscules du Codex CLI.
-        if T3.theme == .codex { return inProgress ? "thinking" : "thought" }
+        if FStyle.theme == .codex { return inProgress ? "thinking" : "thought" }
         return inProgress ? "Thinking" : "Thought"
     }
-    /// En-tête d'un groupe de travail : T3 « Working for 2s » ; Codex CLI « Working (2s) » puis « Worked for 2s ».
+    /// En-tête d'un groupe de travail : « Working for 2s » ; Codex CLI « Working (2s) » puis « Worked for 2s ».
     public static func worked(running: Bool, duration: String) -> String {
-        if T3.theme == .codex { return running ? "Working (\(duration))" : "Worked for \(duration)" }
+        if FStyle.theme == .codex { return running ? "Working (\(duration))" : "Worked for \(duration)" }
         return running ? "Working for \(duration)" : "Worked for \(duration)"
     }
     /// Police des libellés de statut : monospaced pour Codex.
     public static func statusFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: T3.theme == .codex ? .monospaced : .default)
+        .system(size: size, weight: weight, design: FStyle.theme == .codex ? .monospaced : .default)
     }
-    /// T3 `jp` : résumé replié = détail sur une ligne, ou "Thought".
+    /// `jp` : résumé replié = détail sur une ligne, ou "Thought".
     public static func reasoningSummary(_ text: String?) -> String? {
         let t = (text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return t.isEmpty ? nil : t
     }
-    /// T3 : "Compacting context" (actif) / "Context compaction" + "<before> → <after> tokens".
+    /// "Compacting context" (actif) / "Context compaction" + "<before> → <after> tokens".
     public static func compaction(active: Bool, before: UInt64?, after: UInt64?) -> String {
         let title = active ? "Compacting context" : "Context compaction"
         guard let b = before, b > 0 else { return title }
@@ -764,13 +764,13 @@ public enum TimelineWorkLabels {
         let fa = f.string(from: NSNumber(value: after ?? 0)) ?? "\(after ?? 0)"
         return "\(title) \(fb) → \(fa) tokens"
     }
-    /// Indicateur du run en cours (T3 `E1`) : "Compacting…" pendant un compactage, sinon "Thinking".
+    /// Indicateur du run en cours : "Compacting…" pendant un compactage, sinon "Thinking".
     public static func liveIndicator(compacting: Bool, label: String? = nil) -> String {
         compacting ? "Compacting…" : (label ?? "Thinking")
     }
 }
 
-/// Ligne de raisonnement T3 : repliée = "Thought" / "Thinking" suivi du résumé en ligne ; dépliée = texte complet.
+/// Ligne de raisonnement : repliée = "Thought" / "Thinking" suivi du résumé en ligne ; dépliée = texte complet.
 struct TimelineReasoningRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: TurnItem
@@ -785,7 +785,7 @@ struct TimelineReasoningRow: View {
                 HStack(spacing: 6) {
                     Text(label)
                         .font(TimelineWorkLabels.statusFont(12.5, .medium))
-                        .italic(T3.theme == .codex)
+                        .italic(FStyle.theme == .codex)
                         .foregroundStyle(.secondary)
                     if !expanded, let summary {
                         Text(summary).font(.system(size: 12.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail)
@@ -812,7 +812,7 @@ struct TimelineReasoningRow: View {
     }
 }
 
-/// Pied de timeline T3 pendant un compactage : ligne "Compacting context" et indicateur "Compacting…".
+/// Pied de timeline pendant un compactage : ligne "Compacting context" et indicateur "Compacting…".
 public struct TimelineCompactingFooter: View {
     let thread: ThreadSummary
     public init(thread: ThreadSummary) { self.thread = thread }
@@ -844,7 +844,7 @@ public enum TimelineDebug {
 
 private struct TimelineRetryWorkspaceKey: EnvironmentKey { static let defaultValue: (@MainActor () -> Void)? = nil }
 public extension EnvironmentValues {
-    /// "Retry" de la ligne "Run interrupted" (T3 `onRetryWorkspacePreparation`) : fourni quand la préparation
+    /// "Retry" de la ligne "Run interrupted" : fourni quand la préparation
     /// du worktree a échoué.
     var timelineRetryWorkspace: (@MainActor () -> Void)? {
         get { self[TimelineRetryWorkspaceKey.self] }
@@ -852,7 +852,7 @@ public extension EnvironmentValues {
     }
 }
 
-/// T3 `run_interrupt_result` : "Run interrupted" + détail, bouton "Retry" si la préparation peut être relancée.
+/// `run_interrupt_result` : "Run interrupted" + détail, bouton "Retry" si la préparation peut être relancée.
 struct TimelineRunInterruptedRow: View {
     let message: String?
     @Environment(\.timelineRetryWorkspace) private var retry
@@ -869,7 +869,7 @@ struct TimelineRunInterruptedRow: View {
     }
 }
 
-// MARK: - HTML render (T3 html-render)
+// MARK: - HTML render
 
 /// Cadre HTML de la timeline : bouton "Open full screen" (survol sur Mac, toujours visible sur iOS),
 /// plein écran avec "Exit full screen".

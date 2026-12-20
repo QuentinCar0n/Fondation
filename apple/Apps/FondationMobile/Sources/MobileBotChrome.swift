@@ -33,10 +33,10 @@ struct MobileBotEmptyThread: View {
             BotAvatar(botId: bot.id, avatar: bot.avatar, size: 64)
             Text(bot.name)
                 .font(.scaled(30, weight: .semibold, design: .serif))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
             Text(working ? "Getting ready…" : "Tell \(bot.name) what to do. It works on your Mac and asks before anything sensitive.")
                 .font(.scaled(15))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 290)
         }

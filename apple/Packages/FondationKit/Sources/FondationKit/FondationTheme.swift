@@ -2,18 +2,31 @@ import Foundation
 import Observation
 import SwiftUI
 
-// Thèmes de l'app (Mac et iOS) : T3 (défaut, inchangé), Claude, Codex.
-// Les jetons `T3.*` (Mac) et `T3M.*` (iOS) lisent `FondationThemeStore.shared` : chaque vue qui
+// Thèmes de l'app (Mac et iOS) : Fondation (défaut, inchangé), Claude, Codex.
+// Les jetons `FStyle.*` (Mac) et `MStyle.*` (iOS) lisent `FondationThemeStore.shared` : chaque vue qui
 // lit une couleur s'abonne au thème par Observation et se redessine seule au changement.
-// Le thème T3 garde un chemin rapide qui renvoie les valeurs historiques au pixel près.
+// Le thème garde un chemin rapide qui renvoie les valeurs historiques au pixel près.
 
 public enum FondationThemeID: String, CaseIterable, Sendable, Identifiable, Codable {
-    case t3, claude, codex
+    case fondation, claude, codex
     public var id: String { rawValue }
+
+    /// Identifiant enregistré par les anciennes versions pour le thème par défaut.
+    static let legacyDefaultRawValue = "t3"
+
+    /// Lit aussi l'ancien identifiant du thème par défaut, pour garder le thème choisi.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "fondation", Self.legacyDefaultRawValue: self = .fondation
+        case "claude": self = .claude
+        case "codex": self = .codex
+        default: return nil
+        }
+    }
 
     public var title: String {
         switch self {
-        case .t3: "T3"
+        case .fondation: "Fondation"
         case .claude: "Claude"
         case .codex: "Codex"
         }
@@ -21,7 +34,7 @@ public enum FondationThemeID: String, CaseIterable, Sendable, Identifiable, Coda
 
     public var subtitle: String {
         switch self {
-        case .t3: "Default. Neutral black, blue accent."
+        case .fondation: "Default. Neutral black, blue accent."
         case .claude: "Warm charcoal and ivory, coral accent."
         case .codex: "Near black, monochrome, monospaced status."
         }
@@ -93,8 +106,8 @@ public extension ThemePalette {
         textDim: 0x9B9B9B, fg: 0x0D0D0D, fgMuted: 0x6B6B6B, hairline: 0x000000, hairlineAlpha: 0.1,
         panelDivider: 0xEEEEEE, accent: 0x0D0D0D, onAccent: 0xFFFFFF)
 
-    // ── T3 : valeurs historiques, pour les aperçus seulement (les jetons T3 gardent leur chemin rapide) ──
-    static let t3Dark = ThemePalette(
+    // ── Fondation : valeurs historiques, pour les aperçus seulement (les jetons gardent leur chemin rapide) ──
+    static let fondationDark = ThemePalette(
         canvas: 0x000000, sidebar: 0x050503, border: 0x303030, divider: 0x1D1D1D,
         selectedRow: 0x383839, pill: 0x282828, composerBg: 0x0B0B0B, composerBorder: 0x333333,
         cardBg: 0x0C0C0C, cardBorder: 0x3E3E3E, groupedCard: 0x1A1B1B, bubble: 0x1E1E1E,
@@ -102,7 +115,7 @@ public extension ThemePalette {
         textDim: 0x6A6A6A, fg: 0xF5F5F5, fgMuted: 0xA1A1A1, hairline: 0x2A2A2A, hairlineAlpha: 1,
         panelDivider: 0x121212, accent: 0x346BF1, onAccent: 0xFFFFFF)
 
-    static let t3Light = ThemePalette(
+    static let fondationLight = ThemePalette(
         canvas: 0xFFFFFF, sidebar: 0xF7F7F7, border: 0xE3E3E3, divider: 0xEDEDED,
         selectedRow: 0xE6E6E7, pill: 0xEBEBEB, composerBg: 0xFFFFFF, composerBorder: 0xDADADA,
         cardBg: 0xFFFFFF, cardBorder: 0xDADADA, groupedCard: 0xF4F4F4, bubble: 0xF0F0F0,
@@ -110,9 +123,9 @@ public extension ThemePalette {
         textDim: 0x9A9A9A, fg: 0x0A0A0A, fgMuted: 0x636363, hairline: 0x000000, hairlineAlpha: 0.1,
         panelDivider: 0xEDEDED, accent: 0x346BF1, onAccent: 0xFFFFFF)
 
-    /// T3 mobile (T3M) : écran #0A0A0A, cartes #1A1B1B.
-    static let t3Mobile: ThemePalette = {
-        var p = t3Dark
+    /// Mobile (MStyle) : écran #0A0A0A, cartes #1A1B1B.
+    static let fondationMobile: ThemePalette = {
+        var p = fondationDark
         p.canvas = 0x0A0A0A; p.cardBg = 0x111111; p.composerBg = 0x1A1B1B; p.fgMuted = 0x9E9E9E
         return p
     }()
@@ -120,7 +133,7 @@ public extension ThemePalette {
     /// Palette d'aperçu d'un thème (variante demandée), sans toucher au thème courant.
     static func preview(_ t: FondationThemeID, dark: Bool, mobile: Bool = false, codexGreen: Bool = false) -> ThemePalette {
         switch t {
-        case .t3: return dark ? (mobile ? t3Mobile : t3Dark) : t3Light
+        case .fondation: return dark ? (mobile ? fondationMobile : fondationDark) : fondationLight
         case .claude: return dark ? claudeDark : claudeLight
         case .codex:
             var p = dark ? codexDark : codexLight
@@ -168,16 +181,16 @@ public final class FondationThemeStore: @unchecked Sendable {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let env = ProcessInfo.processInfo.environment["FONDATION_THEME"].flatMap(FondationThemeID.init(rawValue:))
-        theme = env ?? defaults.string(forKey: Self.key).flatMap(FondationThemeID.init(rawValue:)) ?? .t3
+        theme = env ?? defaults.string(forKey: Self.key).flatMap(FondationThemeID.init(rawValue:)) ?? .fondation
         claudeSerif = defaults.object(forKey: Self.serifKey) as? Bool ?? true
         codexGreen = defaults.bool(forKey: Self.codexAccentKey)
         workingIndicator = defaults.string(forKey: Self.workingIndicatorKey).flatMap(WorkingIndicatorStyle.init(rawValue:)) ?? .auto
     }
 
-    /// Palette de la variante demandée, `nil` pour T3 (valeurs historiques).
+    /// Palette de la variante demandée, `nil` pour la palette par défaut (valeurs historiques).
     public func palette(_ scheme: ColorScheme) -> ThemePalette? {
         switch theme {
-        case .t3: return nil
+        case .fondation: return nil
         case .claude: return scheme == .dark ? .claudeDark : .claudeLight
         case .codex:
             var p = scheme == .dark ? ThemePalette.codexDark : .codexLight
@@ -216,10 +229,10 @@ public extension FondationStoreViewModel {
     }
 }
 
-public extension T3 {
+public extension FStyle {
     static var theme: FondationThemeID { FondationThemeStore.shared.theme }
 
-    /// Accent du thème (boutons, liens, surlignages). T3 : bleu indigo historique.
+    /// Accent du thème (boutons, liens, surlignages). Fondation : bleu indigo historique.
     static func accent(_ s: ColorScheme) -> Color {
         hex(accentHex(s))
     }
@@ -231,10 +244,10 @@ public extension T3 {
         return hex(AccentMath.bestOn(AccentStore.shared.accent(s)))
     }
 
-    /// Fond du bouton d'envoi : accent de la palette (T3), corail (Claude), monochrome (Codex).
+    /// Fond du bouton d'envoi : accent de la palette, corail (Claude), monochrome (Codex).
     static func sendFill(_ s: ColorScheme) -> Color {
         switch theme {
-        case .claude, .t3: accent(s)
+        case .claude, .fondation: accent(s)
         case .codex: FondationThemeStore.shared.codexGreen ? accent(s) : fg(s)
         }
     }
@@ -242,7 +255,7 @@ public extension T3 {
     /// Glyphe du bouton d'envoi.
     static func sendGlyph(_ s: ColorScheme) -> Color {
         switch theme {
-        case .claude, .t3: onAccent(s)
+        case .claude, .fondation: onAccent(s)
         case .codex: FondationThemeStore.shared.codexGreen ? onAccent(s) : canvas(s)
         }
     }

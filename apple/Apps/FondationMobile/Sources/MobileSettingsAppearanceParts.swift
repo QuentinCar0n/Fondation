@@ -15,13 +15,13 @@ struct MSSchemeTile: View {
             VStack(spacing: 7) {
                 phone
                 Text(LocalizedStringKey(label)).font(.scaled(17, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? T3M.fg : T3M.muted)
+                    .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous)
-                .stroke(selected ? T3M.primary : .clear, lineWidth: 2))
+                .stroke(selected ? MStyle.primary : .clear, lineWidth: 2))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(LocalizedStringKey(label)))
@@ -41,18 +41,18 @@ struct MSSchemeTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(3)
         .frame(width: 48, height: 84)
-        .background(T3M.adaptive(light: 0xE4E4E6, dark: 0x0E0E0E), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.chipStrong, lineWidth: 1.5))
+        .background(MStyle.adaptive(light: 0xE4E4E6, dark: 0x0E0E0E), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(MStyle.chipStrong, lineWidth: 1.5))
     }
 
-    /// The T3 thumbnail screen: accent dot, message bars, bottom bar.
+    /// The thumbnail screen: accent dot, message bars, bottom bar.
     private func screen(light: Bool) -> some View {
-        let bg = light ? Color.white : T3.hex(0x161717)
-        let ink = light ? T3.hex(0xD9D9D9) : T3.hex(0x3A3A3A)
-        let strong = T3.hex(0x8A8A8A)
+        let bg = light ? Color.white : FStyle.hex(0x161717)
+        let ink = light ? FStyle.hex(0xD9D9D9) : FStyle.hex(0x3A3A3A)
+        let strong = FStyle.hex(0x8A8A8A)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 3) {
-                Circle().fill(T3M.primary).frame(width: 5, height: 5)
+                Circle().fill(MStyle.primary).frame(width: 5, height: 5)
                 Capsule().fill(strong).frame(width: 16, height: 3)
             }
             Spacer().frame(height: 4)

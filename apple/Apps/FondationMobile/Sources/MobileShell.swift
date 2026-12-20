@@ -5,10 +5,10 @@ import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 
-/// Coque iOS calquée sur la mise en page mobile de T3 Code (web, viewport 393 x 852 et iPad 1024 x 1366) :
+/// Coque iOS calquée sur la mise en page mobile (web, viewport 393 x 852 et iPad 1024 x 1366) :
 /// barre d'en-tête 52 pt (toggle sidebar, fil d'Ariane projet / thread, trois toggles de panneau),
 /// sidebar en tiroir (téléphone) ou colonne fixe 256 pt (iPad), écran "What should we work on?",
-/// composer T3, panneau droit en tiroir, tiroir terminal et popover "Thread details".
+/// composer, panneau droit en tiroir, tiroir terminal et popover "Thread details".
 struct MobileShellView: View {
     @Environment(\.colorScheme) private var scheme
     @UIModeSetting private var uiMode // simple or advanced (composer placeholder)
@@ -40,7 +40,7 @@ struct MobileShellView: View {
     @State private var draftProjectId: String?
     @State private var page: MobilePage?
     @State private var showSettings = false
-    @State private var rawAudioHint = false // [w4] T3 « Raw audio » hint
+    @State private var rawAudioHint = false // [w4] « Raw audio » hint
     @State private var showVoiceSettings = false // [w4]
     @State private var searchQuery = ""
     @State private var showSettled = true
@@ -56,7 +56,7 @@ struct MobileShellView: View {
     @State private var pendingAttachments: [AssetRef] = MobileDraftSeed.assets()
     @State private var openedAttachment: MobileAttachmentItem?
     @State private var uploads = MobileScreensUploadQueue() // [ios-screens] envois en cours (MobileScreensUploads.swift)
-    /// T3 "Reply to this response" : puce de citation au-dessus du composer, retirée par "Cancel reply".
+    /// "Reply to this response" : puce de citation au-dessus du composer, retirée par "Cancel reply".
     @State private var replyQuote: String?
     /// [threads-B2] Position choisie du passage cité (feuille « Choose quote source »), nil = première occurrence.
     @State private var replyQuoteStart: Int?
@@ -72,7 +72,7 @@ struct MobileShellView: View {
     @State private var showQuoteSheet = false
     @State private var quoteJumpId: String?
     @State private var quoteJumpToken = 0
-    /// T3 `/clear` : threads dont le prochain message démarre une session neuve.
+    /// `/clear` : threads dont le prochain message démarre une session neuve.
     @State private var freshSessionThreads: Set<String> = (ProcessInfo.processInfo.environment["FONDATION_FRESH_SESSION"] ?? UserDefaults.standard.string(forKey: "FONDATION_FRESH_SESSION")).map { Set([$0]) } ?? []
     /// Déclencheurs `@` `$` `/` `#` (logique partagée avec le Mac, MobileComposerLogic.swift).
     @State private var triggers = ComposerTriggerController()
@@ -97,15 +97,15 @@ struct MobileShellView: View {
     @State private var showDraftBranches = false
     @State private var instructionsPath: String?
     @AppStorage("fondation.mobile.model") private var selectedModelRaw = ""
-    /// Thread (ou "draft") pour lequel l'utilisateur a choisi le modèle : seul ce choix change le provider (règle Mac/T3).
+    /// Thread (ou "draft") pour lequel l'utilisateur a choisi le modèle : seul ce choix change le provider (même règle que sur Mac).
     @State private var modelPickedFor: String?
     /// File d'attente (MobileThreadQueue.swift) : feuille "Queued" ouverte, message en cours d'édition.
     @State private var queueSheetThread: String?
     @State private var queuedEdit: MobileQueuedEdit?
     @State private var queuedEditSaving = false
-    @State private var approvalFeedbackAlert = false // [ios-threads] T3 ThreadDetailScreen "Approval feedback"
+    @State private var approvalFeedbackAlert = false // [ios-threads] ThreadDetailScreen "Approval feedback"
     @AppStorage("fondation.mobile.effort") private var effort = "medium"
-    /// T3 ThreadSettingsSheet : interrupteur "Thinking" (descripteur booléen) des modèles Claude et Cursor.
+    /// Interrupteur "Thinking" (descripteur booléen) des modèles Claude et Cursor.
     @AppStorage("fondation.mobile.thinking") private var thinking = true
     @AppStorage("fondation.mobile.fastMode") private var fastModeOn = false
     /// Settings › Chat › Model label in composer ("full" | "compact" | "icon", vide = défaut de l'appareil).
@@ -132,12 +132,12 @@ struct MobileShellView: View {
                                       isDrawer: false, onToggle: { padSidebarHidden = true },
                                       onOpen: open(thread:), onNewThread: startDraft, onPage: openPage)
                             .frame(width: 256)
-                            .overlay(alignment: .trailing) { Rectangle().fill(T3.panelDivider(scheme)).frame(width: 1) }
+                            .overlay(alignment: .trailing) { Rectangle().fill(FStyle.panelDivider(scheme)).frame(width: 1) }
                     }
                     let docked = dockedInspector && showRightPanel
                     mainColumn(width: (isPad && showSidebarPinned && !embedded ? w - 256 : w) - (docked ? inspectorWidth : 0))
                     if docked { // [ios-screens] workspace-inspector-pane.tsx
-                        // T3 : "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
+                        // "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
                         // "Resize inspector" pour les autres volets (createWorkspaceStackNavigator.ios.tsx).
                         MobileScreensInspectorDivider(width: Binding(get: { CGFloat(inspectorWidth) }, set: { inspectorWidth = Double($0) }),
                                                       label: rightSurface == .files ? "Resize detail pane" : "Resize inspector")
@@ -156,13 +156,13 @@ struct MobileShellView: View {
                         }
                             .frame(width: inspectorWidth)
                             .frame(maxHeight: .infinity)
-                            .background(T3.canvas(scheme).ignoresSafeArea())
+                            .background(FStyle.canvas(scheme).ignoresSafeArea())
                             .accessibilityElement(children: .contain)
                             .accessibilityLabel("Inspector")
                     }
                 }
 
-                // Tiroir sidebar (téléphone) : 12 pt de marge à droite, voile sombre derrière (T3 Sheet "Threads").
+                // Tiroir sidebar (téléphone) : 12 pt de marge à droite, voile sombre derrière.
                 if showSidebar && !isPad {
                     Color.black.opacity(0.45).ignoresSafeArea()
                         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { showSidebar = false } }
@@ -172,14 +172,14 @@ struct MobileShellView: View {
                                   onOpen: open(thread:), onNewThread: startDraft, onPage: openPage)
                         .frame(width: max(0, w - 12))
                         .frame(maxHeight: .infinity)
-                        .background(T3.sidebarOpaque(scheme).ignoresSafeArea())
-                        .overlay(alignment: .trailing) { Rectangle().fill(T3.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
+                        .background(FStyle.sidebarOpaque(scheme).ignoresSafeArea())
+                        .overlay(alignment: .trailing) { Rectangle().fill(FStyle.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
                         .transition(.move(edge: .leading))
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel("Threads")
                 }
 
-                // Panneau droit (T3 : Sheet "Workspace panel", 47 pt de marge à gauche sur téléphone).
+                // Panneau droit.
                 if showRightPanel && !dockedInspector && isPad {
                     let panelWidth = rightMaximized ? w : (isPad ? min(560, w * 0.55) : w - 47)
                     Color.black.opacity(isPad ? 0.0001 : 0.45).ignoresSafeArea()
@@ -193,8 +193,8 @@ struct MobileShellView: View {
                         .frame(width: panelWidth, alignment: .leading)
                         .frame(maxHeight: .infinity)
                         .clipped()
-                        .background(T3.canvas(scheme).ignoresSafeArea())
-                        .overlay(alignment: .leading) { Rectangle().fill(T3.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
+                        .background(FStyle.canvas(scheme).ignoresSafeArea())
+                        .overlay(alignment: .leading) { Rectangle().fill(FStyle.hairline(scheme)).frame(width: 1).ignoresSafeArea() }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .transition(.move(edge: .trailing))
                         .accessibilityElement(children: .contain)
@@ -221,9 +221,9 @@ struct MobileShellView: View {
                 }
             }
         }
-        .background(T3.canvas(scheme).ignoresSafeArea())
+        .background(FStyle.canvas(scheme).ignoresSafeArea())
         .mobileColorScheme()
-        .tint(T3M.primary)
+        .tint(MStyle.primary)
         // [ios-screens] Fil dans l'inspecteur iPad (MobileScreensIPadInspectorThread.swift).
         .task(id: dockedInspector) {
             inspectorThread.available = dockedInspector
@@ -245,7 +245,7 @@ struct MobileShellView: View {
                              onClose: { showRightPanel = false },
                              onQuote: { promptText += $0 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(T3.canvas(scheme).ignoresSafeArea())
+                .background(FStyle.canvas(scheme).ignoresSafeArea())
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Workspace panel")
                 .mobileZoomDestination(.preview("panel")) // [motion] le dossier de l'en-tête s'agrandit en panneau
@@ -256,7 +256,7 @@ struct MobileShellView: View {
         .sheet(isPresented: Binding(get: { queueSheetThread != nil }, set: { if !$0 { queueSheetThread = nil } })) {
             if let tid = queueSheetThread {
                 MobileThreadQueueSheet(store: store, threadId: tid, editingRunId: queuedEdit?.runId) { run in
-                    // [w4] T3 threadOutboxDelivery : le message rendu au brouillon garde ses pièces jointes, dans la limite.
+                    // [w4] Le message rendu au brouillon garde ses pièces jointes, dans la limite.
                     let added = run.attachments.count
                     if pendingAttachments.count + uploads.items.count + added > AttachmentLimits.maxCount {
                         MobileThreadPRLinks.alert("Could not edit message",
@@ -289,12 +289,12 @@ struct MobileShellView: View {
                 store.selectedThreadId = embeddedThreadId
                 if embeddedThreadId == nil {
                     store.currentPage = nil; draftProjectId = embeddedProjectId
-                    // [threads-A] T3 composer drafts : le brouillon gardé du projet revient dans le composer.
+                    // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
                     if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
                 }
                 takeComposerInbox()
                 if embeddedThreadId == nil {
-                    // [threads-A] T3 DraftThreadHeader reads the project folder's git status.
+                    // [threads-A] DraftThreadHeader reads the project folder's git status.
                     if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
                     // Bouton "New chat" (+) : clavier ouvert sur le composer, après l'animation de la poussée.
                     if MobileNewChat.takeFocusRequest() {
@@ -322,7 +322,7 @@ struct MobileShellView: View {
         .modifier(MobileEmbeddedChrome(enabled: embedded, title: embeddedTitle, subtitle: embeddedSubtitle,
                                        isDraft: embeddedThreadId == nil,
                                        terminalActive: showTerminal, filesActive: showRightPanel && rightSurface == .files,
-                                       onTerminal: { // [ios-screens] T3 pousse ThreadTerminal (ThreadRouteScreen.tsx:1142)
+                                       onTerminal: { // [ios-screens] Pousse ThreadTerminal (ThreadRouteScreen.tsx:1142)
                                            if let tid = embeddedThreadId { MobileScreens.push(.terminal(threadId: tid, terminalId: nil)) } else { showTerminal.toggle() }
                                        },
                                        onFiles: { rightSurface = .files; withAnimation(.easeOut(duration: 0.2)) { showRightPanel.toggle() } },
@@ -352,9 +352,9 @@ struct MobileShellView: View {
             return .handled
         })
         .environment(\.timelineMobileActions, embedded)
-        // [threads-B2] portées de la connexion (T3 canOperateThread) et skills du projet pour les liens d'une réponse.
+        // [threads-B2] portées de la connexion et skills du projet pour les liens d'une réponse.
         .environment(\.timelineCanOperateThread, MobileThreadB2Scopes.shared.canOperateThread)
-        .environment(\.questionAnswerField, MobileWave19QuestionAttachmentsHook.field(store: store)) // [wave19] T3 QuestionAttachments
+        .environment(\.questionAnswerField, MobileWave19QuestionAttachmentsHook.field(store: store)) // [wave19] QuestionAttachments
         .environment(\.timelineCanReadHostFiles, MobileThreadB2Scopes.shared.canReadFiles)
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
@@ -365,7 +365,7 @@ struct MobileShellView: View {
             if let mode = store.selectedThread?.runtimeMode { permission = mode }
             else { permission = RuntimeModes.validated(store.settings?.defaultRuntimeMode ?? "auto") }
         }
-        .modifier(MobileAppAccessSuggestionHost()) // [parity-w3] T3 suggestAppAccessForRemote
+        .modifier(MobileAppAccessSuggestionHost()) // [parity-w3] suggestAppAccessForRemote
         .task(id: store.baseURL) { await MSManagedPolicy.shared.load(store) } // [parity-w3] pilotes autorisés du sélecteur
         .task(id: store.currentPage?.thread.projectId) { await MobileThreadB2.loadSkills(store, projectId: store.currentPage?.thread.projectId) }
     }
@@ -394,7 +394,7 @@ struct MobileShellView: View {
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItems, maxSelectionCount: 10,
                       matching: .any(of: [.images, .videos]))
         .task {
-            // [ios-screens] FONDATION_PASTE_PENDING=<n> : n images collées en cours de lecture (T3 pendingImageCount).
+            // [ios-screens] FONDATION_PASTE_PENDING=<n> : n images collées en cours de lecture.
             // [ios-screens] FONDATION_CONTEXT_FIXTURE=1 : un élément de contexte de chaque type dans le brouillon.
             if UserDefaults.standard.string(forKey: "FONDATION_CONTEXT_FIXTURE") == "1" {
                 try? await Task.sleep(for: .seconds(0.8))
@@ -426,7 +426,7 @@ struct MobileShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .fondationOpenAssistantCitation)) { n in // [ios-screens] puce « Assistant quote »
             if let c = n.object as? AssistantCitation { sentCitation = MobileScreensSentCitation(citation: c) }
         }
-        // [ios-screens] contexte du brouillon ou d'un message envoyé (T3 ComposerContextSheet).
+        // [ios-screens] contexte du brouillon ou d'un message envoyé.
         .onReceive(NotificationCenter.default.publisher(for: .fondationAddComposerContext)) { n in
             guard let r = n.object as? ComposerContextRecord else { return }
             contextRefs.append(.init(contextId: r.contextId, record: r))
@@ -455,7 +455,7 @@ struct MobileShellView: View {
         .alert(sideChatAlert?.title ?? "", isPresented: Binding(get: { sideChatAlert != nil }, set: { if !$0 { sideChatAlert = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(sideChatAlert?.message ?? "") // [threads-B] T3 useStartSideChat
+            Text(sideChatAlert?.message ?? "") // [threads-B] useStartSideChat
         }
         .alert(contextAlert?.title ?? "", isPresented: Binding(get: { contextAlert != nil }, set: { if !$0 { contextAlert = nil } })) {
             Button("OK", role: .cancel) {}
@@ -468,7 +468,7 @@ struct MobileShellView: View {
                                     onGoToMessage: { if source != nil { quoteJumpId = s.citation.messageId; quoteJumpToken += 1 } })
                 .presentationDetents([.medium, .large])
         }
-        .sheet(item: $quoteChoices) { choices in // [threads-B2] T3 « Choose quote source »
+        .sheet(item: $quoteChoices) { choices in // [threads-B2] « Choose quote source »
             MobileThreadB2QuoteSourceSheet(choices: choices) { c in
                 replyQuote = choices.quote
                 replyQuoteStart = c.start
@@ -516,7 +516,7 @@ struct MobileShellView: View {
         .onAppear { if promptText.isEmpty, let t = MobileScreensTriage.takeDraft(projectId: embeddedProjectId) { promptText = t } }
         .modifier(MSGlobalVoiceOwner(key: voiceKey, text: $promptText))
         .onChange(of: promptText) { old, text in
-            // [ios-screens] collage de contexte copié (T3 ComposerEditor importContext).
+            // [ios-screens] collage de contexte copié.
             if let o = MobileScreensContextPaste.importPasted(previous: old, next: text, existing: contextRefs.count + pendingAttachments.count,
                                                              environmentId: store.shell?.environment.environmentId,
                                                              assetExists: { _ in true }) {
@@ -525,7 +525,7 @@ struct MobileShellView: View {
                 if let a = o.alert { contextAlert = MobileScreensContextAlert(title: a.title, message: a.message) }
                 let pasted = o.records
                 Task { // pièces jointes référencées : lisibles sur cette machine ?
-                    // [wave19] T3 ComposerEditor : « Copying context… » pendant l'import.
+                    // [wave19] « Copying context… » pendant l'import.
                     let missing = await MobileWave19ContextImport.shared.during {
                         await MobileScreensContextPaste.missingAttachments(store: store, refs: pasted, local: pendingAttachments)
                     }
@@ -548,7 +548,7 @@ struct MobileShellView: View {
     }
 
     @State private var padSidebarHidden = false
-    /// T3 ThreadFeedLoadEarlierControl : chargement de la fenêtre plus ancienne en cours.
+    /// Chargement de la fenêtre plus ancienne en cours.
     @State private var loadingEarlier = false
     private var showSidebarPinned: Bool { !padSidebarHidden }
 
@@ -573,7 +573,7 @@ struct MobileShellView: View {
             if showTerminal {
                 LiveTerminalView(store: store) { promptText += $0 }
                     .frame(height: 280)
-                    .overlay(alignment: .top) { Rectangle().fill(T3.hairline(scheme)).frame(height: 1) }
+                    .overlay(alignment: .top) { Rectangle().fill(FStyle.hairline(scheme)).frame(height: 1) }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Terminal")
             }
@@ -607,7 +607,7 @@ struct MobileShellView: View {
     }
 
     private var embeddedTitle: String {
-        // [threads-B1] T3 ThreadScreenFallback « New thread » (Switching branch..., brouillon sans modèle).
+        // [threads-B1] ThreadScreenFallback « New thread » (Switching branch..., brouillon sans modèle).
         if embeddedThreadId == nil, b1DraftFallback != nil { return "New thread" }
         if embeddedThreadId == nil { return "New chat" }
         // Offline-first: the cached page or the Settled list name the thread before the daemon answers.
@@ -618,7 +618,7 @@ struct MobileShellView: View {
         return ""
     }
 
-    /// Sous-titre T3 : "<projet> · <machine>".
+    /// Sous-titre : "<projet> · <machine>".
     private var embeddedSubtitle: String {
         [currentProject?.name, store.shell?.environment.name, MobileThreadOrigin.label(store.selectedThread, shell: store.shell)]
             .compactMap { $0 }.joined(separator: " · ")
@@ -644,13 +644,13 @@ struct MobileShellView: View {
                     }
                 }
                 .font(.system(size: 14))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
                 .fixedSize()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New thread in \(currentProject?.name ?? "No project")")
-            Text("/").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme).opacity(0.6))
+            Text("/").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.6))
             if let t = store.selectedThread ?? store.currentPage?.thread {
                 Menu {
                     Button(t.pinned == true ? "Unpin" : "Pin") {
@@ -663,7 +663,7 @@ struct MobileShellView: View {
                 } label: {
                     Text(t.title)
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -672,7 +672,7 @@ struct MobileShellView: View {
             } else {
                 Text("New thread")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -681,7 +681,7 @@ struct MobileShellView: View {
 
     /// "Review changes" du menu Git : panneau diff (comme l'ancien bouton Git).
     private func openReview() {
-        // [ios-screens] T3 pousse ThreadReview (ReviewSheet.tsx) depuis Git controls / GitOverview.
+        // [ios-screens] Pousse ThreadReview (ReviewSheet.tsx) depuis Git controls / GitOverview.
         if embedded, let tid = embeddedThreadId { MobileScreens.push(.review(threadId: tid)); return }
         rightSurface = .diff
         withAnimation(.easeOut(duration: 0.2)) { showRightPanel = true }
@@ -689,7 +689,7 @@ struct MobileShellView: View {
 
     // MARK: - Nouveau thread
 
-    /// [threads-B1] Écran de repli du brouillon (T3 NewTaskDraftRouteScreen / NewTaskDraftScreen).
+    /// [threads-B1] Écran de repli du brouillon.
     private enum B1DraftFallback { case switching, noModel }
     private var b1DraftFallback: B1DraftFallback? {
         if let p = MobileThreadB1BranchCheckout.shared.pending, p.projectId == (draftProjectId ?? embeddedProjectId) { return .switching }
@@ -738,7 +738,7 @@ struct MobileShellView: View {
                         let c = MobileThreadB1Draft.testContext(); if !c.isEmpty { contextRefs += c }
                         b1ExtraDraftAttachments = ["seeded"]
                     }
-                    // T3 names the machine of an attached thread from another environment: linked machines.
+                    // Names the machine of an attached thread from another environment: linked machines.
                     if store.peers.isEmpty, let (d, _) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/peers")),
                        let list = try? JSONDecoder().decode([PeerLink].self, from: d) { store.peers = list }
                     await MobileThreadB1ShareInbox.shared.importInto(projectId: draftProjectId ?? embeddedProjectId, store: store,
@@ -778,7 +778,7 @@ struct MobileShellView: View {
             MobileConnectionPresenceView(store: store, context: .home)
                 .mobileHostActionsHook(store: store) // Relaunch Mac app / Restart service (MobileHostRelaunch.swift)
                 .frame(width: colWidth).padding(.top, 2)
-            if let reason = creationFailure { // [threads-B] T3 ThreadCreationFailedCard
+            if let reason = creationFailure { // [threads-B] ThreadCreationFailedCard
                 MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
                 .frame(width: colWidth).padding(.top, 12)
             }
@@ -786,7 +786,7 @@ struct MobileShellView: View {
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == pid, pid != nil {
                 Text("The shared content is no longer in the inbox. You can continue editing this task draft.") // [threads-B1]
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.top, 8)
             }
             if let p = currentProject {
@@ -838,29 +838,29 @@ struct MobileShellView: View {
             } label: {
                 Text(currentProject?.name ?? "No project")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
             }
             .frame(height: 24)
             .padding(.bottom, 16)
-            if let reason = creationFailure { // [threads-B] T3 ThreadCreationFailedCard
+            if let reason = creationFailure { // [threads-B] ThreadCreationFailedCard
                 MobileThreadBCreationFailedCard(reason: reason) { editFailedCreation() }
                 .frame(width: colWidth).padding(.bottom, 12)
             }
-            // [threads-B2] T3 ProjectCloneBanner : clone en arrière-plan du projet choisi.
+            // [threads-B2] Clone en arrière-plan du projet choisi.
             MobileThreadB2CloneBanner(store: store, projectId: currentProject?.id, projectName: currentProject?.name)
                 .frame(width: colWidth)
             if MobileThreadB1ShareInbox.shared.unavailableFor == (draftProjectId ?? embeddedProjectId), draftProjectId ?? embeddedProjectId != nil {
                 Text("The shared content is no longer in the inbox. You can continue editing this task draft.") // [threads-B1]
-                    .font(.system(size: 13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.system(size: 13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .frame(width: colWidth).padding(.bottom, 8)
             }
-            if let p = currentProject { // [threads-B1] T3 ProjectCloneBanner
+            if let p = currentProject { // [threads-B1] ProjectCloneBanner
                 MobileThreadB1CloneBanner(store: store, project: p) { draftProjectId = nil; dismissDraft() }
                     .frame(width: colWidth).padding(.bottom, 8)
             }
             fullComposer(newThread: true)
                 .frame(width: colWidth)
-            // T3 NewTaskDraftScreen : Project / Current checkout ou New worktree / Branch (MobileThreadDraftContext.swift).
+            // Project / Current checkout ou New worktree / Branch (MobileThreadDraftContext.swift).
             MobileDraftContextRow(store: store, project: currentProject, onPickProject: { b1PickProject($0) })
                 .frame(width: colWidth, alignment: .leading)
             systemBanners.frame(width: colWidth).padding(.top, 8)
@@ -889,7 +889,7 @@ struct MobileShellView: View {
         }
     }
 
-    // MARK: - Composer T3
+    // MARK: - Composer
 
     private var modelLabel: (name: String, effort: String) {
         let raw: String = {
@@ -900,7 +900,7 @@ struct MobileShellView: View {
             }
             return "Opus 5.5"
         }()
-        // "claude-sonnet-4-6" -> "Sonnet 4.6" (libellé court de T3, numéros de version joints par un point).
+        // "claude-sonnet-4-6" -> "Sonnet 4.6" (libellé court, numéros de version joints par un point).
         var words: [String] = []
         for part in raw.split(whereSeparator: { $0 == "-" || $0 == " " }).map(String.init) where part.lowercased() != "claude" {
             if part.allSatisfy(\.isNumber), let last = words.last, last.allSatisfy({ $0.isNumber || $0 == "." }) {
@@ -926,7 +926,7 @@ struct MobileShellView: View {
             let threadProvider = store.providers.first { $0.instanceId == store.selectedThread?.providerInstanceId }?.label
             let provider = f.lowercased().hasPrefix("claude") ? "Claude" : (threadProvider ?? "Claude")
             var gone = MobileModelOption(id: f, label: modelLabel.name, provider: provider)
-            gone.unavailable = true // [w4] T3 isUnavailable
+            gone.unavailable = true // [w4] isUnavailable
             all.insert(gone, at: 0)
         }
         return all
@@ -939,7 +939,7 @@ struct MobileShellView: View {
         })
     }
 
-    /// T3 : dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
+    /// Dans un thread, le sélecteur montre le modèle du thread tant que l'utilisateur n'en choisit pas un autre.
     private var shownModelRaw: String {
         MobileComposerSend.shownModel(threadId: store.selectedThreadId, threadProvider: store.selectedThread?.providerInstanceId,
                                       threadModel: store.selectedThread?.modelId, preferredModel: selectedModelRaw,
@@ -952,7 +952,7 @@ struct MobileShellView: View {
 
     private var effortTitle: String { (MobileEffort(rawValue: effort) ?? .medium).title }
 
-    /// Puce modèle T3 : "Opus 5.5 Medium" ; le tap ouvre le popover modèle (MobileModelPicker).
+    /// Puce modèle : "Opus 5.5 Medium" ; le tap ouvre le popover modèle (MobileModelPicker).
     private var modelChip: some View {
         let name = selectedModelOption?.shortLabel ?? modelLabel.name
         let full = selectedModelOption?.label ?? modelLabel.name
@@ -963,13 +963,13 @@ struct MobileShellView: View {
                     .overlay(alignment: .topTrailing) {
                         if label == "icon" { MobileEffortDot(effort: effort, size: 6).offset(x: 2, y: -2) }
                     }
-                if label != "icon" { Text(name).foregroundStyle(T3.controlFg(scheme)) }
-                if label == "full" { Text(effortTitle).foregroundStyle(T3.fgMuted(scheme)) }
+                if label != "icon" { Text(name).foregroundStyle(FStyle.controlFg(scheme)) }
+                if label == "full" { Text(effortTitle).foregroundStyle(FStyle.fgMuted(scheme)) }
             }
             .font(.system(size: 14))
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(showModelPicker ? T3.pill(scheme) : .clear)
+            .background(showModelPicker ? FStyle.pill(scheme) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -978,11 +978,11 @@ struct MobileShellView: View {
         .e2eMarker("fd.composer.model", value: composerProviderInstanceId) // E2E contract
     }
 
-    /// [ios-threads] T3 ThreadDetailScreen `sendBlockedReason`.
+    /// [ios-threads] ThreadDetailScreen `sendBlockedReason`.
     private var sendBlockedReason: String? {
-        // [threads-B1] T3 ThreadComposer sendBlockedReason : « Saving… » (message en attente modifié), « Attaching pasted text ».
+        // [threads-B1] « Saving… » (message en attente modifié), « Attaching pasted text ».
         if queuedEditSaving { return "Saving…" }
-        if store.selectedThreadId == nil, // [threads-B1] T3 setupBlockReason du brouillon
+        if store.selectedThreadId == nil, // [threads-B1] setupBlockReason du brouillon
            let r = MobileThreadB1Draft.setupBlockReason(store: store, projectId: draftProjectId ?? embeddedProjectId, submitting: b1Submitting) { return r }
         if uploads.items.contains(where: { $0.filename.hasPrefix("pasted-text") && $0.failed == nil }) { return "Attaching pasted text" }
         guard let id = store.selectedThreadId, MobileThreadMissingWorkspaces.shared.ids.contains(id),
@@ -995,7 +995,7 @@ struct MobileShellView: View {
             || (queuedEdit.map { $0.threadId == store.selectedThreadId && !$0.attachments.isEmpty } ?? false))
     }
 
-    /// T3 "Attach files" : envoi au serveur, puis puce dans le composer jusqu'à l'envoi.
+    /// "Attach files" : envoi au serveur, puis puce dans le composer jusqu'à l'envoi.
     private func openCamera() {
         if UIImagePickerController.isSourceTypeAvailable(.camera),
            AVCaptureDevice.authorizationStatus(for: .video) != .denied {
@@ -1014,10 +1014,10 @@ struct MobileShellView: View {
     }
 
     /// Entrée unique des pièces jointes (plateau, caméra, fichiers, dépôt, collage) : normalisation des
-    /// images, limites T3 (avis en ligne), puis envoi au daemon avec progression.
+    /// images, limites (avis en ligne), puis envoi au daemon avec progression.
     private func ingest(_ files: [MobileIncomingFile]) async {
         guard !files.isEmpty else {
-            // Tout a échoué à la lecture : les avertissements T3 s'affichent quand même.
+            // Tout a échoué à la lecture : les avertissements s'affichent quand même.
             MobileAttachmentMedia.shared.show(notice: MobileAttachmentIntake.admit([], existingCount: 0, existingImageBytes: 0).message)
             return
         }
@@ -1067,7 +1067,7 @@ struct MobileShellView: View {
                                 openedContext = MobileScreensContextTarget(reference: ref) { contextRefs.removeAll { $0.contextId == ref.contextId } }
                             }
                             Button { contextRefs.removeAll { $0.contextId == ref.contextId } } label: {
-                                T3Icon(name: .x, size: 12, color: T3.fgMuted(scheme))
+                                FIcon(name: .x, size: 12, color: FStyle.fgMuted(scheme))
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove \(ref.record?.displayLabel ?? "context")")
@@ -1095,16 +1095,16 @@ struct MobileShellView: View {
             // Accent quand l'envoi est possible (action principale), disque neutre et flèche atténuée sinon.
             Image(systemName: "arrow.up")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(canSend ? (isPad ? T3.canvas(scheme) : T3M.onPrimary) : T3M.muted.opacity(0.55))
+                .foregroundStyle(canSend ? (isPad ? FStyle.canvas(scheme) : MStyle.onPrimary) : MStyle.muted.opacity(0.55))
                 .frame(width: size, height: size)
-                .background(canSend ? (isPad ? T3.fg(scheme) : T3M.primary) : T3M.fg.opacity(0.08), in: Circle())
+                .background(canSend ? (isPad ? FStyle.fg(scheme) : MStyle.primary) : MStyle.fg.opacity(0.08), in: Circle())
                 .frame(width: max(size, 44), height: max(size, 44))
                 .contentShape(Circle())
                 .animation(MobileMotion.snappy, value: canSend)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
-        // [ios-screens] T3ComposerEditor.ios.tsx submitTitle: hardware keyboard command (⌘↩) on the
+        // [ios-screens] Composer submit title: hardware keyboard command (⌘↩) on the
         // send button itself. A hidden duplicate button stayed visible to VoiceOver as a clipped,
         // zero-contrast "Send Message" element (XCUITest audit, E2E G3).
         .keyboardShortcut(.return, modifiers: .command)
@@ -1126,7 +1126,7 @@ struct MobileShellView: View {
     }
 
     private func acceptTrigger(_ item: ComposerTriggerItem) {
-        // [threads-B2] T3 onSelect environment : contexte "environment", plafond COMPOSER_CONTEXT_MAX_RECORDS.
+        // [threads-B2] onSelect environment : contexte "environment", plafond COMPOSER_CONTEXT_MAX_RECORDS.
         if let env = MobileThreadB2Environment.selected(item) {
             let record = MobileThreadB2Environment.record(env)
             let attached = contextRefs.contains { $0.contextId == record.contextId }
@@ -1160,7 +1160,7 @@ struct MobileShellView: View {
         case .clear:
             if let tid = store.selectedThreadId { freshSessionThreads.insert(tid) } else { startDraft(currentProject?.id) }
         case .usageLimits:
-            // [ios-threads] T3 openUsageLimits : panneau ou alerte, le brouillon est vidé.
+            // [ios-threads] Panneau ou alerte, le brouillon est vidé.
             if let tid = store.selectedThreadId {
                 promptText = ""
                 Task { await MobileThreadAComposerState.shared.openUsageLimits(store: store, threadId: tid) }
@@ -1177,7 +1177,7 @@ struct MobileShellView: View {
         VStack(alignment: .leading, spacing: 0) {
             MobileComposerHeader(
                 voice: voice,
-                showsReadAloud: voice.currentText != nil && !newThread, // T3 ReadAloudBar pendant la lecture à voix haute.
+                showsReadAloud: voice.currentText != nil && !newThread, // ReadAloudBar pendant la lecture à voix haute.
                 freshSessionThreadId: store.selectedThreadId.flatMap { freshSessionThreads.contains($0) ? $0 : nil },
                 onDismissFreshSession: { freshSessionThreads.remove($0) },
                 quote: replyQuote,
@@ -1187,7 +1187,7 @@ struct MobileShellView: View {
             MobileComposerPromptField(
                 placeholder: b1Suggestion ?? composerPlaceholder, text: $promptText, focused: $composerFocused, isPad: isPad,
                 label: "Message \(store.selectedThread?.title ?? "New thread")",
-                hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] T3 placeholderHint
+                hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] placeholderHint
                 onTextChange: { old, new in b1HandleTextChange(old: old, new: new) },
                 onReturnSend: { guard canSend else { return false }; submit(); return true })
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
@@ -1198,7 +1198,7 @@ struct MobileShellView: View {
         }
         .animation(MobileMotion.snappy, value: dictation.recording)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
-                             fallback: T3.newComposerBg(scheme), border: T3.newComposerBorder(scheme))
+                             fallback: FStyle.newComposerBg(scheme), border: FStyle.newComposerBorder(scheme))
         .mobileAttachmentDrop(cornerRadius: isPad ? 20 : 26) { ingest(providers: $0) } // dépôt de fichiers et d'images
     }
 
@@ -1233,7 +1233,7 @@ struct MobileShellView: View {
                     onMicTap: {
                         composerExpanded = true
                         if W4RawAudio.needsHint(model: shownModelRaw) && !dictation.recording {
-                            // [w4] T3 startVoiceInput : un modèle qui accepte l'audio propose le réglage une fois.
+                            // [w4] Un modèle qui accepte l'audio propose le réglage une fois.
                             UserDefaults.standard.set("off", forKey: W4RawAudio.key)
                             rawAudioHint = true
                         } else {
@@ -1276,24 +1276,24 @@ struct MobileShellView: View {
     private var dictationRow: some View {
         HStack(spacing: 6) {
             Button { dictation.cancel() } label: {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.fg)
+                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
-                    .background(T3M.fg.opacity(0.1), in: Circle())
+                    .background(MStyle.fg.opacity(0.1), in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Cancel dictation")
             // Onde large au vrai niveau du micro, halo à l'accent du thème (DictationVoiceVisuals).
-            DictationVoiceGlyph(state: .listening, levels: { dictation.levels }, tint: T3.accent(scheme),
+            DictationVoiceGlyph(state: .listening, levels: { dictation.levels }, tint: FStyle.accent(scheme),
                                 bars: 29, barWidth: 3, spacing: 3, maxHeight: 24)
                 .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-                .background { DictationPillBackground(state: .listening, levels: { dictation.levels }, tint: T3.accent(scheme)) }
+                .background { DictationPillBackground(state: .listening, levels: { dictation.levels }, tint: FStyle.accent(scheme)) }
                 .accessibilityElement()
                 .accessibilityLabel("Listening")
             Button { dictation.stop() } label: {
-                Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(T3M.fg)
+                Image(systemName: "stop.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
-                    .background(T3M.fg.opacity(0.1), in: Circle())
+                    .background(MStyle.fg.opacity(0.1), in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -1310,9 +1310,9 @@ struct MobileShellView: View {
                     submit()
                 }
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                     .frame(width: 36, height: 36)
-                    .background(T3M.primary, in: Circle())
+                    .background(MStyle.primary, in: Circle())
                     .frame(width: 44, height: 44).contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -1353,7 +1353,7 @@ struct MobileShellView: View {
 
     /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
     private func submit(_ followUp: MobileFollowUp?) {
-        // [threads-B1] T3 NewTaskDraftScreen : contrôles du brouillon avant tout envoi.
+        // [threads-B1] Contrôles du brouillon avant tout envoi.
         if store.selectedThreadId == nil,
            let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,
                                                  environmentId: store.shell?.environment.environmentId,
@@ -1363,7 +1363,7 @@ struct MobileShellView: View {
         }
         var text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         if let q = replyQuote, !text.isEmpty {
-            // [ios-screens] T3 serializeAssistantCitation : lien « Assistant quote » (ScreensAssistantCitation.swift).
+            // [ios-screens] Lien « Assistant quote » (ScreensAssistantCitation.swift).
             let src = quoteSourceItem(q)
             let srcText = src?.kind.text ?? ""
             let start = replyQuoteStart ?? srcText.range(of: q).map { srcText.distance(from: srcText.startIndex, to: $0.lowerBound) } ?? 0
@@ -1379,14 +1379,14 @@ struct MobileShellView: View {
         }
         let files = pendingAttachments
         guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
-        // [w4] T3 use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
+        // [w4] Use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
         if let e = queuedEdit, e.threadId == store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .side || parsed.command == .btw {
             MobileThreadPRLinks.alert("Queued message not updated",
                                       "A queued message can't move to a side chat. Remove \("/side") or \("/btw") to save it.")
             return
         }
-        // [threads-B] T3 `/side <question>`: the question starts a side chat (useStartSideChat).
+        // [threads-B] `/side <question>`: the question starts a side chat (useStartSideChat).
         if let parent = store.selectedThread, let parsed = ComposerBuiltinCommand.parse(text), parsed.command == .side {
             if parsed.argument.isEmpty && files.isEmpty {
                 sideChatAlert = .init(title: "Ask a side question", message: "Type the question after /side, then send it.")
@@ -1408,7 +1408,7 @@ struct MobileShellView: View {
             }
             return
         }
-        // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour (T3).
+        // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour.
         if files.isEmpty, let tid = store.selectedThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .usageLimits || parsed.command == .feedback {
             clearQuoteAndChips()
@@ -1418,7 +1418,7 @@ struct MobileShellView: View {
                 Task { await MobileThreadAComposerState.shared.openUsageLimits(store: store, threadId: tid) }
             } else if store.currentPage?.thread.id == tid,
                       store.currentPage?.items.contains(where: { $0.kind.type == "user_message" }) == false {
-                // [w4] T3 : sans session fournisseur (aucun message envoyé), le retour n'a rien à joindre.
+                // [w4] Sans session fournisseur (aucun message envoyé), le retour n'a rien à joindre.
                 promptText = text // brouillon gardé
                 MobileThreadPRLinks.alert("Start a \("Codex") thread first", "Send a message before you submit feedback.")
             } else {
@@ -1428,12 +1428,12 @@ struct MobileShellView: View {
         }
         // ComposerQueuedEdit : l'envoi enregistre le message en attente modifié au lieu d'envoyer un tour.
         if let e = queuedEdit, e.threadId == store.selectedThreadId, !text.isEmpty || !e.attachments.isEmpty {
-            queuedEditSaving = true // [threads-B1] T3 garde le brouillon et montre « Saving… » jusqu'à la réponse
+            queuedEditSaving = true // [threads-B1] Garde le brouillon et montre « Saving… » jusqu'à la réponse
             Task {
                 if MobileThreadB1Test.on("FONDATION_TEST_QUEUED_EDIT_SLOW") { try? await Task.sleep(for: .seconds(4)) }
                 let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.runId, text: text, keepAttachments: e.keptAttachments)
                 queuedEditSaving = false
-                // [ios-parity2] T3 handleEditPendingMessage : échec, alerte et brouillon gardé.
+                // [ios-parity2] Échec, alerte et brouillon gardé.
                 if !saved || MobileThreadB2Test.on("queued-edit-fail") {
                     MobileThreadPRLinks.alert("Could not edit message", "Please try again.")
                     return
@@ -1446,7 +1446,7 @@ struct MobileShellView: View {
             }
             return
         }
-        // [ios-threads] T3 ThreadDetailScreen: a message sent while an approval waits is its feedback
+        // [ios-threads] A message sent while an approval waits is its feedback
         // (declines the request with this text). Feedback cannot carry attachments.
         if let tid = store.selectedThreadId, let t = store.selectedThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
             if !files.isEmpty { approvalFeedbackAlert = true; return }
@@ -1470,7 +1470,7 @@ struct MobileShellView: View {
         // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
         let mode = RuntimeModes.validated(permission)
         if let tid = store.selectedThreadId, store.selectedThread?.runState.isWorking == true, files.isEmpty {
-            // Tour en cours : Queue (après le tour) ou Steer now (réoriente l'agent), comme T3.
+            // Tour en cours : Queue (après le tour) ou Steer now (réoriente l'agent).
             let action = followUp ?? MobileFollowUp(rawValue: followUpSetting) ?? .queue
             // Provider picked for this thread while it works: steer and queue would drop the
             // switch. Sent as a turn, the daemon queues it with its provider (handoff after the turn).
@@ -1487,9 +1487,9 @@ struct MobileShellView: View {
                 if !ok, promptText.isEmpty { promptText = text }
             }
         } else if let tid = store.selectedThreadId {
-            // T3 : le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
+            // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
             let send = sendPlan(threadId: tid, threadProvider: store.selectedThread?.providerInstanceId)
-            // [threads-B1] T3 thread outbox : hors ligne, le message attend sur l'appareil (« Will send when connected »).
+            // [threads-B1] Thread outbox : hors ligne, le message attend sur l'appareil (« Will send when connected »).
             if !store.isConnected && files.isEmpty {
                 MobileThreadOutbox.shared.enqueue(threadId: tid, text: text, provider: send.provider, model: send.model, runtimeMode: mode)
                 return
@@ -1506,7 +1506,7 @@ struct MobileShellView: View {
                 let outcome = await MobileThreadOutbox.shared.send(store: store, threadId: tid, text: text, attachments: files,
                                                                    provider: send.provider, model: send.model, runtimeMode: mode,
                                                                    options: opts, runId: rid, idempotencyKey: key)
-                // [threads-A] T3 outbox restoreRejectedQueuedMessage: a message refused for good returns to the
+                // [threads-A] Outbox restoreRejectedQueuedMessage: a message refused for good returns to the
                 // composer with its attachments, and the refusal shows as a decision.
                 if outcome == .refuse, let refusal = store.sendTurnFailure {
                     promptText = text
@@ -1522,9 +1522,9 @@ struct MobileShellView: View {
             // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
             let send = sendPlan(threadId: nil, threadProvider: nil, projectId: pid)
             let opts = turnOptions()
-            // [threads-A] T3 outbox : hors ligne, le nouveau fil attend dans la liste (« Sends on reconnect »).
+            // [threads-A] Outbox : hors ligne, le nouveau fil attend dans la liste (« Sends on reconnect »).
             if !store.isConnected && files.isEmpty {
-                if MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] T3 « Could not queue task »
+                if MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] « Could not queue task »
                     promptText = text
                     b1DraftFailure = .init(title: "Could not queue task", message: "The task could not be saved to the outbox.")
                     return
@@ -1553,7 +1553,7 @@ struct MobileShellView: View {
                 let tid = await store.createThread(projectId: pid, title: W4ThreadTitle.title(text: text, attachments: files.count), provider: send.provider,
                                                    modelId: send.model, runtimeMode: mode,
                                                    useWorktree: draft.worktree, baseBranch: draft.baseBranch)
-                // [threads-B] T3: a refused creation keeps the prompt in the project draft.
+                // [threads-B] A refused creation keeps the prompt in the project draft.
                 if let failure = store.createThreadFailure {
                     promptText = text
                     pendingAttachments = files + pendingAttachments.filter { !files.contains($0) }
@@ -1574,7 +1574,7 @@ struct MobileShellView: View {
                     sendRefusal = refusal
                     return // le refus reste sur cet écran, prompt rendu au composer
                 }
-                // T3 : le brouillon devient l'écran du fil créé (titre, terminal, Git, « Last chat » au relancement).
+                // Le brouillon devient l'écran du fil créé (titre, terminal, Git, « Last chat » au relancement).
                 // Sans ça, l'écran restait « New chat » avec les actions du fil bloquées.
                 if embedded, embeddedThreadId == nil, store.selectedThreadId == tid {
                     NotificationCenter.default.post(name: .mobileReplaceThread, object: tid, userInfo: ["instant": true])
@@ -1602,7 +1602,7 @@ struct MobileShellView: View {
                                        providers: store.providers)
     }
 
-    // MARK: - Bannières système (T3 : environnement en reconnexion, erreur)
+    // MARK: - Bannières système
 
     @State private var dismissedError: String?
     @State private var creationFailure: String? // [threads-B] ThreadCreationFailedCard
@@ -1643,7 +1643,7 @@ struct MobileShellView: View {
         switch block {
         case .item(let item):
             if item.kind.type == "handoff" {
-                // [threads-B] T3 HandoffRow "Context handoff" / modelSwitch note (FondationKit TimelineHandoffRow).
+                // [threads-B] HandoffRow "Context handoff" / modelSwitch note (FondationKit TimelineHandoffRow).
                 TimelineHandoffItemRow(item: item)
                     .id(item.id)
             } else if botChrome != nil, TimelineBlock.proactiveIds.contains(item.id) {
@@ -1687,13 +1687,13 @@ struct MobileShellView: View {
             .equatable()
             .id(block.id)
         case .agents(_, let items):
-            // [threads-B] T3 thread-subagent-group (live status from the child threads).
+            // [threads-B] Thread-subagent-group (live status from the child threads).
             MobileThreadBSubagentGroup(store: store, items: items, embedded: embedded)
                 .id(block.id)
         }
     }
 
-    /// [threads-B] Run fold chip when the run started subagents (T3 ThreadFeed agentsLabel).
+    /// [threads-B] Run fold chip when the run started subagents.
     private func agentsChip(runId: String?, threadId: String) -> AnyView? {
         guard let runId, store.currentPage?.items.contains(where: { $0.runId == runId && ($0.kind.type == "subagent" || $0.kind.type == "workflow_opening") }) == true else { return nil }
         return AnyView(MobileThreadBAgentsChip(store: store, threadId: threadId, embedded: embedded))
@@ -1720,7 +1720,7 @@ struct MobileShellView: View {
     /// Lignes du fil pour la variante UICollectionView : mêmes vues que le LazyVStack, une par id stable.
     private func timelineRows(threadId: String, colWidth: CGFloat) -> MobileTimelineRows {
         guard let page = store.currentPage, page.thread.id == threadId else {
-            // [threads-B] T3 OpeningThreadLoadingScreen, offline-first: nothing cached yet. The skeleton is an
+            // [threads-B] OpeningThreadLoadingScreen, offline-first: nothing cached yet. The skeleton is an
             // overlay over the whole timeline (MobileThreadSkeletonOverlay, see threadView), not a row, so it
             // fills the screen and leaves the collection's layout alone; the connection state is the status
             // pill above the composer, never a blocking screen. One empty row keeps the collection valid.
@@ -1747,7 +1747,7 @@ struct MobileShellView: View {
         let gaps = store.timelineGapItemIds
         let blocks = TimelineBlock.cached(page.items, workingRunId: workingRun)
         if page.hasEarlier {
-            // T3 ThreadFeedLoadEarlierControl ; la collection garde la ligne du haut à sa place après l'ajout.
+            // ThreadFeedLoadEarlierControl ; la collection garde la ligne du haut à sa place après l'ajout.
             let loading = $loadingEarlier
             rows.append(.init(id: "load-earlier", content: wrap(
                 MobileFeedHistoryButton(title: "Load earlier activity", loadingTitle: "Loading earlier activity…",
@@ -1774,7 +1774,7 @@ struct MobileShellView: View {
             }
             // Ligne de bloc : un index, sans fermeture par ligne (un fil de 3 000 tours en a 9 000).
             rows.append(.block(block.id, index: i))
-            // [threads-B] T3 ThreadMovedDivider after the messages a moved thread brought with it.
+            // [threads-B] ThreadMovedDivider after the messages a moved thread brought with it.
             if let arrival = MobileThreadBMoveModel.shared.states[threadId]?.arrival, arrival.afterOrdinal > 0,
                block.lastOrdinalB == arrival.afterOrdinal {
                 rows.append(.init(id: "thread-moved", content: wrap(MobileThreadBMovedDivider(store: store, arrival: arrival))))
@@ -1787,7 +1787,7 @@ struct MobileShellView: View {
             rows.append(.init(id: "settled", content: wrap(settledFooter(threadId: threadId, settledAtMs: settled))))
         }
         rows.append(.init(id: "background", content: wrap(MobileBackgroundWorkLine(store: store, threadId: threadId, embedded: embedded))))
-        // [threads-B] T3 ThreadFeed footer "Context handoff pending": the next send changes the provider.
+        // [threads-B] ThreadFeed footer "Context handoff pending": the next send changes the provider.
         let plan = sendPlan(threadId: threadId, threadProvider: page.thread.providerInstanceId)
         if plan.provider != page.thread.providerInstanceId {
             rows.append(.init(id: "handoff-pending", content: wrap(MobileThreadBHandoffDivider(
@@ -1863,7 +1863,7 @@ struct MobileShellView: View {
 
     /// Message lu à voix haute dans ce fil ("Jump to current" y ramène, IOS-0597). Même recherche que le Mac.
     /// [ios-screens] Message d'où vient la citation du brouillon (dernier message qui la contient).
-    /// [ios-parity2] T3 handleEditFailedCreation : rend le prompt du fil refusé au composer ; « Could not restore draft » sinon.
+    /// [ios-parity2] Rend le prompt du fil refusé au composer ; « Could not restore draft » sinon.
     private func editFailedCreation() {
         let draft = MobileThreadB2Test.on("restore-draft-fail") ? nil : creationDraft
         guard let draft else {
@@ -2040,7 +2040,7 @@ struct MobileShellView: View {
                 }
                 .animation(.easeOut(duration: 0.22), value: opening)
             }
-            // [w4] T3 prompt-link-actions : brouillon vide, le prompt le remplit ; sinon « Replace draft? ».
+            // [w4] Prompt-link-actions : brouillon vide, le prompt le remplit ; sinon « Replace draft? ».
             .onReceive(NotificationCenter.default.publisher(for: .w4PromptLinkApply)) { note in
                 guard let text = note.userInfo?["text"] as? String else { return }
                 let notice = note.userInfo?["notice"] as? String
@@ -2058,7 +2058,7 @@ struct MobileShellView: View {
                     W4PromptLinks.present(alert)
                 }
             }
-            // "Use template" / "Add to chat" : texte ajouté au composer (règle T3 O7 pour les modèles).
+            // "Use template" / "Add to chat" : texte ajouté au composer (règle O7 pour les modèles).
             .onReceive(NotificationCenter.default.publisher(for: .fondationAddToChat)) { note in
                 guard let text = note.object as? String else { return }
                 if text.hasPrefix(ArtifactTemplate.appendMarker) {
@@ -2068,17 +2068,17 @@ struct MobileShellView: View {
                 }
                 composerExpanded = true
             }
-            // T3 iOS onCiteText (ThreadFeed.tsx) : "Cite" du menu de sélection, citation au-dessus du composer.
+            // iOS onCiteText (ThreadFeed.tsx) : "Cite" du menu de sélection, citation au-dessus du composer.
             .onReceive(NotificationCenter.default.publisher(for: .fondationCiteText)) { note in
                 guard let text = note.object as? String, !text.isEmpty else { return }
-                // [ios-parity2] T3 assistantCitationDraftWithinLimit : citation sérialisée + brouillon sous la limite d'envoi.
+                // [ios-parity2] Citation sérialisée + brouillon sous la limite d'envoi.
                 let probe = AssistantCitation(environmentId: store.shell?.environment.environmentId ?? "local", threadId: store.selectedThreadId ?? "",
                                               messageId: quoteSourceItem(text)?.id ?? "", text: text, start: 0, prefix: "", suffix: "", comment: "")
                 if probe.serialized.count + 2 + promptText.count > MobileThreadB1ComposerState.maxInputChars {
                     MobileThreadPRLinks.alert("Could not add quote", "This quote would make the message too long to send. Shorten the draft or select less text.")
                     return
                 }
-                // [ios-parity2] T3 collectMobileAssistantTextSelectors vide : passage introuvable dans le message source.
+                // [ios-parity2] collectMobileAssistantTextSelectors vide : passage introuvable dans le message source.
                 if quoteSourceItem(text) == nil && !MobileQuoteLocator.found(text, in: store.currentPage?.items.compactMap { $0.kind.text } ?? []) {
                     MobileThreadPRLinks.alert("Unable to locate quote", "Select more surrounding text to cite its source accurately.")
                     return
@@ -2107,7 +2107,7 @@ struct MobileShellView: View {
                     // useFileChipShare.ts : télécharge le fichier puis ouvre la feuille de partage système ;
                     // échec = alerte "Could not share file".
                     guard let pid = store.activeProject?.id else { MobileShareSheet.fail(); return }
-                    // [threads-B2] T3 useFileChipShare : pas de connexion HTTP = "Reconnect to the environment and try again."
+                    // [threads-B2] Pas de connexion HTTP = "Reconnect to the environment and try again."
                     guard store.isConnected, !MobileThreadB2Test.on("share-offline") else {
                         MobileShareSheet.fail("Reconnect to the environment and try again."); return
                     }
@@ -2116,7 +2116,7 @@ struct MobileShellView: View {
                         MobileShareSheet.present(data: data, name: (rel as NSString).lastPathComponent)
                     }
                 case .openInFileViewer:
-                    // [wave19] T3 ThreadFeed « View instructions » / « Open in file viewer » : écran du fichier.
+                    // [wave19] ThreadFeed « View instructions » / « Open in file viewer » : écran du fichier.
                     MobileWave19FileOpen.open(rel)
                 case .addToChat:
                     // [ios-screens] mediaActions.ts « Add to chat » : le média devient une pièce jointe du composer.
@@ -2136,8 +2136,8 @@ struct MobileShellView: View {
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { MobileUsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth) } // [THR-1] Stop pill or status line
-            MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] T3 ThreadDetailScreen child-input
-            MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] T3 ChildThreadApprovals
+            MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] ThreadDetailScreen child-input
+            MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] ChildThreadApprovals
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)
 
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), let n = t.queuedTurns, n > 0, queuedEdit == nil {
@@ -2149,7 +2149,7 @@ struct MobileShellView: View {
                                        onRemoveAttachment: { f in queuedEdit?.attachments.removeAll { $0 == f } }) { queuedEdit = nil; promptText = "" }
                     .frame(width: colWidth)
             }
-            MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] T3 thread outbox (« Pending »)
+            MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] Thread outbox (« Pending »)
                 if MobileThreadOutbox.shared.take(m.id) != nil {
                     promptText = m.text
                     pendingAttachments += (m.attachments ?? []).filter { !pendingAttachments.contains($0) }
@@ -2164,15 +2164,15 @@ struct MobileShellView: View {
                     if let r = MobileThreadOutbox.shared.rejected.removeValue(forKey: threadId) { promptText = r.text; sendRefusal = r.reason }
                 }
             }
-            MobileThreadSideChatsRow(store: store, threadId: threadId).frame(width: colWidth) // [ios-threads] T3 ThreadSideChatsRow
-            MobileThreadBHandoffCard(store: store, threadId: threadId).frame(width: colWidth) // [threads-B] T3 ThreadHandoffCard
+            MobileThreadSideChatsRow(store: store, threadId: threadId).frame(width: colWidth) // [ios-threads] ThreadSideChatsRow
+            MobileThreadBHandoffCard(store: store, threadId: threadId).frame(width: colWidth) // [threads-B] ThreadHandoffCard
             // Offline-first status pill (MobileThreadConnectionStatus) in place of the reconnect banners.
             MobileThreadConnectionStatus(store: store).mobileHostActionsHook(store: store) // MobileHostRelaunch.swift
                 .frame(width: colWidth).padding(.bottom, 8)
             if store.isConnected, MobileConnectionPhase.of(store) == .connected, let err = store.lastError, err != dismissedError {
                 MobileErrorBanner(message: err, onRetry: { dismissedError = err; Task { await store.retryAfterError() } }) { dismissedError = err }.frame(width: colWidth).padding(.bottom, 8)
             }
-            // T3 ReadAloudBar au-dessus du composer replié aussi (le composer déplié l'affiche lui-même).
+            // ReadAloudBar au-dessus du composer replié aussi (le composer déplié l'affiche lui-même).
             if voice.currentText != nil, !(isPad || composerExpanded) {
                 MobileReadAloudBar(voice: voice).frame(width: colWidth).padding(.bottom, 6)
             }
@@ -2206,9 +2206,9 @@ struct MobileShellView: View {
         }
     }
 
-    // MARK: - [threads-B1] suggestion et collage (T3 ThreadComposer.tsx)
+    // MARK: - [threads-B1] suggestion et collage
 
-    /// T3 ThreadDetailScreen : une approbation en attente fait du message un refus ; « Starting the task… »
+    /// Une approbation en attente fait du message un refus ; « Starting the task… »
     /// pendant la création du fil.
     private var composerPlaceholder: String {
         if b1Submitting { return "Starting the task…" }
@@ -2224,7 +2224,7 @@ struct MobileShellView: View {
         return store.selectedThreadId == nil ? "Ask anything" : "Reply"
     }
 
-    /// Suggestion du composer vide (T3 offeredPromptSuggestion) : texte fantôme, une espace la prend.
+    /// Suggestion du composer vide : texte fantôme, une espace la prend.
     private var b1Suggestion: String? {
         guard let tid = store.selectedThreadId, promptText.isEmpty || promptText == " " else { return nil }
         return MobileThreadB1ComposerState.shared.suggestion[tid]
@@ -2232,7 +2232,7 @@ struct MobileShellView: View {
 
     private func dismissDraft() { if embedded { b1Dismiss() } }
 
-    /// [threads-B1] T3 retargetSavedNewTaskDraft : le brouillon gardé suit le projet choisi.
+    /// [threads-B1] Le brouillon gardé suit le projet choisi.
     private func b1PickProject(_ pid: String?) {
         let old = draftProjectId ?? embeddedProjectId
         guard pid != old else { return }
@@ -2283,14 +2283,14 @@ struct MobileShellView: View {
     private func settledFooter(threadId: String, settledAtMs: Int64) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark.circle").font(.system(size: 12))
-            Text("Settled \(T3.relative(settledAtMs)) ago")
+            Text("Settled \(FStyle.relative(settledAtMs)) ago")
             Text("·").accessibilityHidden(true)
             Button("Un-settle") { Task { await store.settleThread(threadId, settled: false) } }
                 .buttonStyle(.plain)
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
         }
         .font(.system(size: 12.5))
-        .foregroundStyle(T3.fgMuted(scheme))
+        .foregroundStyle(FStyle.fgMuted(scheme))
     }
 
     private func row(_ item: TurnItem, threadId: String) -> TurnItemRow {
@@ -2306,7 +2306,7 @@ struct MobileShellView: View {
                 onSubmitSecret: { reqId, sec, kc in Task { await store.respondSecret(requestId: reqId, secretValue: sec, saveToKeychain: kc) } },
                 onApprovePlan: { itemId, ok, fb in Task { await store.approvePlan(itemId: itemId, approved: ok, feedback: fb) } },
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
-                // Pile de navigation (comme T3) au lieu d'un changement de sélection sur place, et pas pendant le défilement.
+                // Pile de navigation au lieu d'un changement de sélection sur place, et pas pendant le défilement.
                 onOpenChildThread: { cid in MobileSubagents.open(cid, store: store, embedded: embedded) },
                 onOpenDiffFile: { _ in rightSurface = .diff; withAnimation { showRightPanel = true } },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
@@ -2316,9 +2316,9 @@ struct MobileShellView: View {
                     guard !MobileScrollTapGuard.shared.blocksTap else { return }
                     if let it = store.currentPage?.items.first(where: { $0.id == id }) {
                         Task {
-                            // MobileThreadFork : titre "<> fork" et alertes T3 (Could not confirm fork / Fork created).
+                            // MobileThreadFork : titre "<> fork" et alertes (Could not confirm fork / Fork created).
                             guard await MobileThreadFork.fork(store: store, item: it) != nil else { return }
-                            // Le fork devient l'écran du haut de la pile (T3 ouvre le nouveau thread).
+                            // Le fork devient l'écran du haut de la pile.
                             if embedded, let nid = store.selectedThreadId, nid != threadId {
                                 NotificationCenter.default.post(name: .mobileReplaceThread, object: nid)
                             }
@@ -2334,7 +2334,7 @@ struct MobileShellView: View {
                     let rel = path.hasPrefix(root + "/") ? String(path.dropFirst(root.count + 1)) : path
                     if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: rel) } }
                 },
-                // [ios-threads] Cartes Feedback / Handoff : erreur affichée dans la carte (T3).
+                // [ios-threads] Cartes Feedback / Handoff : erreur affichée dans la carte.
                 onRequestActionChecked: { act in await store.respondChecked(to: act, threadId: threadId) }
             )
         )
@@ -2436,17 +2436,17 @@ extension MobileSurface {
     /// Persisted key (`FONDATION_SURFACE`), the registry descriptor's id.
     var key: String { descriptor.id }
 
-    var icon: T3IconName { T3IconName(rawValue: descriptor.t3Icon) ?? .files }
+    var icon: FIconName { FIconName(rawValue: descriptor.fIcon) ?? .files }
 
-    /// Libellés des surfaces du panneau T3 ("Add panel surface").
-    var t3Label: String { descriptor.title }
+    /// Libellés des surfaces du panneau ("Add panel surface").
+    var surfaceLabel: String { descriptor.title }
 }
 
 // MARK: - Petits composants
 
 struct MobileIconButton: View {
     @Environment(\.colorScheme) private var scheme
-    let icon: T3IconName
+    let icon: FIconName
     let label: String
     var active = false
     var size: CGFloat = 32
@@ -2455,9 +2455,9 @@ struct MobileIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            T3Icon(name: icon, size: 16, color: active ? T3.fg(scheme) : (restColor ?? T3.fgMuted(scheme)))
+            FIcon(name: icon, size: 16, color: active ? FStyle.fg(scheme) : (restColor ?? FStyle.fgMuted(scheme)))
                 .frame(width: size, height: size)
-                .background(active ? T3.pill(scheme) : .clear)
+                .background(active ? FStyle.pill(scheme) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(Rectangle())
         }
@@ -2476,20 +2476,20 @@ struct MobileProjectBadge: View {
     }
 }
 
-/// Carré pointillé de T3 pour "No project".
+/// Carré pointillé pour "No project".
 struct NoProjectGlyph: View {
     @Environment(\.colorScheme) private var scheme
     var size: CGFloat = 14
     var body: some View {
         RoundedRectangle(cornerRadius: 2.5)
-            .stroke(T3.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
+            .stroke(FStyle.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
             .frame(width: size - 2, height: size - 2)
             .frame(width: size, height: size)
     }
 }
 
 
-/// Feuille de partage système d'un fichier de l'espace de travail (T3 useFileChipShare.ts, "Save or share").
+/// Feuille de partage système d'un fichier de l'espace de travail.
 @MainActor enum MobileShareSheet {
     private static var top: UIViewController? {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -2515,7 +2515,7 @@ struct NoProjectGlyph: View {
 
 
 extension View {
-    /// Composer en Liquid Glass (iOS 26), comme la barre de saisie de T3 ; fond plein et bordure avant iOS 26.
+    /// Composer en Liquid Glass (iOS 26), comme la barre de saisie ; fond plein et bordure avant iOS 26.
     @ViewBuilder
     func mobileComposerGlass<S: Shape>(_ shape: S, fallback: Color, border: Color) -> some View {
         if #available(iOS 26.0, *) {

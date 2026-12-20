@@ -1,6 +1,6 @@
 import Foundation
 
-/// Commandes T3 sans raccourci par défaut mais liables (Settings › Keybindings › Add keybinding) :
+/// Commandes sans raccourci par défaut mais liables (Settings › Keybindings › Add keybinding) :
 /// "Composer: Cycle Host", "Composer: Increase Effort", "Composer: Decrease Effort", et une commande
 /// "Run Script: <nom>" par script de projet (`script.<id>.run`).
 enum KeybindingExtras {
@@ -19,7 +19,7 @@ enum KeybindingExtras {
         }
     }
 
-    /// Libellé T3 : "Run Script: <nom>" pour `script.<id>.run`, sinon le titre d'une commande non liée.
+    /// Libellé : "Run Script: <nom>" pour `script.<id>.run`, sinon le titre d'une commande non liée.
     static func title(for command: String) -> String? {
         if command.hasPrefix("script."), command.hasSuffix(".run") {
             let id = command.dropFirst("script.".count).dropLast(".run".count)

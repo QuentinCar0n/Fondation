@@ -92,7 +92,7 @@ struct MobileBotProactiveSection: View {
                         .accessibilityLabel("Standing instructions")
                     HStack(spacing: 8) {
                         Text("\(instructions.count) / 4000").font(.scaled(12).monospacedDigit())
-                            .foregroundStyle(instructions.count > 4000 ? FondationPalette.diffRed : T3M.muted)
+                            .foregroundStyle(instructions.count > 4000 ? FondationPalette.diffRed : MStyle.muted)
                         Spacer()
                         if instructions != s.instructions {
                             MobileBotPillButton(title: "Revert") { instructions = s.instructions }
@@ -121,11 +121,11 @@ struct MobileBotProactiveSection: View {
 
     private func timeRow(_ label: String, _ kp: WritableKeyPath<BotProactiveSettings, String>) -> some View {
         HStack {
-            Text(label).font(MSType.body).foregroundStyle(T3M.muted)
+            Text(label).font(MSType.body).foregroundStyle(MStyle.muted)
             Spacer()
             DatePicker(label, selection: dateBinding(kp), displayedComponents: .hourAndMinute)
                 .labelsHidden()
-                .tint(T3M.primary)
+                .tint(MStyle.primary)
         }
         .padding(.leading, 56).padding(.trailing, 16).padding(.vertical, 6)
     }
@@ -222,7 +222,7 @@ struct MobileBotUserFileSection: View {
                     if conflict {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill").font(.scaled(12)).foregroundStyle(FondationPalette.amber)
-                            Text("USER.md changed meanwhile").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg)
+                            Text("USER.md changed meanwhile").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
                             Spacer()
                             MobileBotPillButton(title: "Reload") { Task { await load() } }
                             MobileBotPillButton(title: "Overwrite", prominent: true) { save(overwrite: true) }
@@ -236,7 +236,7 @@ struct MobileBotUserFileSection: View {
                         .msInnerField()
                         .accessibilityLabel("USER.md")
                     HStack(spacing: 8) {
-                        Text("\(text.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text("\(text.utf8.count.formatted()) bytes").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
                         Spacer()
                         MobileBotPillButton(title: "Save", prominent: text != saved && !conflict,
                                             disabled: text == saved || conflict) { save(overwrite: false) }
@@ -294,8 +294,8 @@ struct MobileBotLocalDataAccess: View {
                             .font(.scaled(13))
                             .foregroundStyle(line.ok ? BotProactiveStyle.green : BotProactiveStyle.amber)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(line.label).font(MSType.footnoteMedium).foregroundStyle(T3M.fg)
-                            Text(line.detail).font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text(line.label).font(MSType.footnoteMedium).foregroundStyle(MStyle.fg)
+                            Text(line.detail).font(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -309,12 +309,12 @@ struct MobileBotLocalDataAccess: View {
                             asking = false
                         }
                     }
-                    Text("The Mac shows the prompts: answer them there.").font(MSType.caption).foregroundStyle(T3M.muted)
+                    Text("The Mac shows the prompts: answer them there.").font(MSType.caption).foregroundStyle(MStyle.muted)
                 } else if status.needsSystemSettings {
-                    Text("Change it in the Mac's System Settings › Privacy & Security.").font(MSType.caption).foregroundStyle(T3M.muted)
+                    Text("Change it in the Mac's System Settings › Privacy & Security.").font(MSType.caption).foregroundStyle(MStyle.muted)
                 }
             } else {
-                ProgressView().tint(T3M.muted)
+                ProgressView().tint(MStyle.muted)
             }
         }
         .padding(.leading, 47.5).padding(.trailing, 16).padding(.bottom, 12)

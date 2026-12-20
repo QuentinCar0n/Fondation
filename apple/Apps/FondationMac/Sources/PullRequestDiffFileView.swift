@@ -15,7 +15,7 @@ struct PrDiffFileView: View {
     var onAddToReview: ((String, DiffLine) -> Void)? = nil
     var onAddToAgent: ((String, String) -> Void)? = nil
     var onFixInThread: ((String, String) -> Void)? = nil
-    /// Fils de revue et commentaires en attente sous une ligne (annotations T3).
+    /// Fils de revue et commentaires en attente sous une ligne (annotations).
     var annotation: ((DiffLine) -> AnyView?)? = nil
     /// Fils de ce fichier dont la ligne n'est pas dans le diff affiché.
     var footer: AnyView? = nil
@@ -38,15 +38,15 @@ struct PrDiffFileView: View {
                 HStack(spacing: 6) {
                     Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
                     Text(file.path).font(.system(size: 12, weight: .medium, design: .monospaced)).lineLimit(1)
-                    Text(file.status).font(.system(size: 10.5)).foregroundStyle(T3.textDim(scheme))
+                    Text(file.status).font(.system(size: 10.5)).foregroundStyle(FStyle.textDim(scheme))
                     Spacer()
-                    Text("+\(file.added)").foregroundStyle(T3.diffAdded)
-                    Text("-\(file.removed)").foregroundStyle(T3.diffRemoved)
+                    Text("+\(file.added)").foregroundStyle(FStyle.diffAdded)
+                    Text("-\(file.removed)").foregroundStyle(FStyle.diffRemoved)
                 }
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(AU.fg(scheme))
                 .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(T3.pill(scheme).opacity(0.6))
+                .background(FStyle.pill(scheme).opacity(0.6))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -55,20 +55,20 @@ struct PrDiffFileView: View {
                 ForEach(Array(hunks.enumerated()), id: \.offset) { _, h in
                     let range = prHunkRange(h)
                     HStack(spacing: 6) {
-                        Text(h.header).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.working)
+                        Text(h.header).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.working)
                         Spacer(minLength: 4)
                         if let range, let onAddToAgent {
-                            // T3 : un bloc se cite comme « fichier L{start} to L{end} » (ou « (before) » côté supprimé).
+                            // Un bloc se cite comme « fichier L{start} to L{end} » (ou « (before) » côté supprimé).
                             Button { onAddToAgent("\(file.path) \(range)", prHunkText(h)) } label: {
                                 Text(range).font(.system(size: 10.5, design: .monospaced))
                             }
-                            .buttonStyle(.plain).foregroundStyle(T3.textDim(scheme))
+                            .buttonStyle(.plain).foregroundStyle(FStyle.textDim(scheme))
                             .help("Add \(range) to chat").accessibilityLabel("Add \(file.path) \(range) to chat")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 3)
-                    .background(T3.working.opacity(0.08))
+                    .background(FStyle.working.opacity(0.08))
                     if wrap {
                         hunkLines(h)
                     } else {
@@ -78,13 +78,13 @@ struct PrDiffFileView: View {
                 if file.hunks.isEmpty {
                     // L'hôte compte les lignes mais ne rend pas de patch : fichier trop gros (ou binaire).
                     Text(file.added + file.removed > 0 ? "This file is too large to show in full. Counts include all changes." : "No text diff for this file.")
-                        .font(T3.small).foregroundStyle(T3.textDim(scheme)).padding(10)
+                        .font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)).padding(10)
                 }
                 if let footer { footer }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.cardBorder(scheme), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(split ? "Split diff \(file.path)" : "Stacked diff \(file.path)")
@@ -99,7 +99,7 @@ struct PrDiffFileView: View {
                 ForEach(prSplitRows(h.lines)) { r in
                     HStack(spacing: 0) {
                         half(r.left, old: true)
-                        Rectangle().fill(T3.cardBorder(scheme)).frame(width: 1)
+                        Rectangle().fill(FStyle.cardBorder(scheme)).frame(width: 1)
                         half(r.right, old: false)
                     }
                     if let l = r.right ?? r.left, let a = annotation?(l) { a }
@@ -110,7 +110,7 @@ struct PrDiffFileView: View {
                 ForEach(prSplitRows(h.lines)) { r in
                     GridRow {
                         half(r.left, old: true)
-                        Rectangle().fill(T3.cardBorder(scheme)).frame(width: 1).gridCellUnsizedAxes(.vertical)
+                        Rectangle().fill(FStyle.cardBorder(scheme)).frame(width: 1).gridCellUnsizedAxes(.vertical)
                         half(r.right, old: false)
                     }
                     if let l = r.right ?? r.left, let a = annotation?(l) {
@@ -132,8 +132,8 @@ struct PrDiffFileView: View {
 
     private func style(_ l: DiffLine) -> (Color, String) {
         switch l.kind {
-        case "added", "add", "addition": (T3.diffAdded.opacity(0.13), "+")
-        case "removed", "remove", "deletion", "del": (T3.diffRemoved.opacity(0.13), "-")
+        case "added", "add", "addition": (FStyle.diffAdded.opacity(0.13), "+")
+        case "removed", "remove", "deletion", "del": (FStyle.diffRemoved.opacity(0.13), "-")
         default: (.clear, " ")
         }
     }
@@ -143,12 +143,12 @@ struct PrDiffFileView: View {
             let (bg, sign) = style(l)
             HStack(spacing: 0) {
                 Text((old ? l.oldLine : l.newLine).map(String.init) ?? "").frame(width: 38, alignment: .trailing)
-                Text(" \(sign) ").foregroundStyle(T3.textDim(scheme))
+                Text(" \(sign) ").foregroundStyle(FStyle.textDim(scheme))
                 Text(l.content).foregroundStyle(AU.fg(scheme))
                 Spacer(minLength: 0)
             }
             .font(.system(size: 11.5, design: .monospaced))
-            .foregroundStyle(T3.textDim(scheme))
+            .foregroundStyle(FStyle.textDim(scheme))
             .lineLimit(wrap ? nil : 1)
             .padding(.vertical, 0.5)
             .frame(minWidth: wrap ? nil : max(0, (visibleWidth - 1) / 2), maxWidth: .infinity, alignment: .leading)
@@ -176,13 +176,13 @@ struct PrDiffFileView: View {
         return HStack(spacing: 0) {
             Text(l.oldLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
             Text(l.newLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
-            Text(" \(sign) ").foregroundStyle(T3.textDim(scheme))
+            Text(" \(sign) ").foregroundStyle(FStyle.textDim(scheme))
             Text(l.content).foregroundStyle(AU.fg(scheme))
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .font(.system(size: 11.5, design: .monospaced))
-        .foregroundStyle(T3.textDim(scheme))
+        .foregroundStyle(FStyle.textDim(scheme))
         .lineLimit(wrap ? nil : 1)
         .padding(.vertical, 0.5)
         .frame(minWidth: wrap ? nil : visibleWidth, maxWidth: .infinity, alignment: .leading)

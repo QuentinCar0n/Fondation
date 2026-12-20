@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-// Pièces jointes d'un message utilisateur dans la timeline (T3 ThreadRouteView) :
+// Pièces jointes d'un message utilisateur dans la timeline :
 // images en vignettes "Preview <name>", autres fichiers en lignes nom (Preview) + "Download <name>".
 
 private struct TimelineAssetLoaderKey: EnvironmentKey {
@@ -26,26 +26,26 @@ struct TimelineMessageAttachments: View {
     let attachments: [AssetRef]
     @State private var previewURL: URL?
     @State private var downloaded: Set<String> = []
-    /// T3 iOS ThreadFeed shareFile : alerte "Could not open attachment" quand le fichier n'arrive pas.
+    /// Alerte "Could not open attachment" quand le fichier n'arrive pas.
     @State private var openFailed = false
 
     private func isImage(_ a: AssetRef) -> Bool { a.mime.hasPrefix("image/") }
 
-    /// T3 iOS ThreadFeed : "Open <name>" (images et fichiers) ; le Mac garde "Preview <name>" (web).
+    /// "Open <name>" (images et fichiers) ; le Mac garde "Preview <name>" (web).
     #if os(iOS)
     static let openVerb = "Open"
     #else
     static let openVerb = "Preview"
     #endif
 
-    /// T3 iOS : valeur "<TYPE>, <taille>" (PDF, extension en majuscules, sinon File).
+    /// Valeur "<TYPE>, <taille>" (PDF, extension en majuscules, sinon File).
     static func fileValue(_ a: AssetRef) -> String {
         let ext = (a.filename as NSString).pathExtension
         let type = a.mime == "application/pdf" ? "PDF" : (ext.isEmpty || ext.count > 8 ? "File" : ext.uppercased())
         return "\(type), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
     }
 
-    /// Mac (T3 web ChatMarkdown) : "Image attachment, <name>, <size>" ; iPhone (T3 mobile) : "Open <name>".
+    /// Mac : "Image attachment, <name>, <size>" ; iPhone : "Open <name>".
     static func imageLabel(_ a: AssetRef) -> String {
         #if os(macOS)
         "Image attachment, \(a.filename), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
@@ -54,7 +54,7 @@ struct TimelineMessageAttachments: View {
         #endif
     }
 
-    /// Mac (T3 web ReadOnlyThreadTimeline) : "File attachment, <name>, <size>" ; iPhone : verbe + nom, type et taille en valeur.
+    /// Mac : "File attachment, <name>, <size>" ; iPhone : verbe + nom, type et taille en valeur.
     static func fileLabel(_ a: AssetRef) -> String {
         #if os(macOS)
         "File attachment, \(a.filename), \(ByteCountFormatter.string(fromByteCount: Int64(a.sizeBytes), countStyle: .file))"
@@ -133,7 +133,7 @@ struct TimelineMessageAttachments: View {
         if url == nil { openFailed = true }
     }
 
-    /// T3 "Download" : copie dans le dossier Téléchargements (sur iOS, celui de l'app).
+    /// "Download" : copie dans le dossier Téléchargements (sur iOS, celui de l'app).
     private func download(_ a: AssetRef) async {
         guard let loader, let src = await loader(a) else { return }
         let fm = FileManager.default

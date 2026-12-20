@@ -156,23 +156,23 @@ struct BotVMCreateSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Circle().fill(BotVMLook.tint(vm, scheme)).frame(width: 7, height: 7)
-                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                 }
                 if vm.state == .downloading || vm.state == .installing || vm.state == .created {
                     if let p = vm.progress {
-                        ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                        ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(FStyle.fg(scheme).opacity(0.7))
                             .accessibilityLabel("Install progress")
                     } else {
-                        ProgressView().progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                        ProgressView().progressViewStyle(.linear).tint(FStyle.fg(scheme).opacity(0.7))
                             .accessibilityLabel("Install progress")
                     }
                 }
-                Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(0.045)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.045)))
             .accessibilityElement(children: .combine)
             if let error { errorText(error) }
             HStack {
@@ -206,7 +206,7 @@ struct BotVMCreateSheet: View {
 
     private func header(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
             Text(detail).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }

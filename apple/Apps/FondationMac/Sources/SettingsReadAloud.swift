@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import FondationKit
 
-/// Lignes Read aloud de T3 quand le fournisseur est « System voices » :
+/// Lignes Read aloud quand le fournisseur est « System voices » :
 /// Read-aloud voice (recherche), Speed, Skip code blocks, Preview (Play preview / Stop preview).
 struct ReadAloudSystemRows: View {
     @Environment(\.colorScheme) private var scheme

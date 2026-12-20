@@ -52,10 +52,10 @@ struct MobileWhatsNewSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) { continueBar }
         .overlay(alignment: .topTrailing) { closeButton }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationCornerRadius(38)
-        .presentationBackground(T3M.screen)
+        .presentationBackground(MStyle.screen)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.whatsnew.sheet")
         .accessibilityValue(edition.version)
@@ -71,13 +71,13 @@ struct MobileWhatsNewSheet: View {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Text("What's New")
                 .font(.system(.largeTitle, design: .serif, weight: .semibold))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.title")
             if let subtitle = edition.subtitle {
                 Text(subtitle)
                     .font(.body)
-                    .foregroundStyle(T3M.muted)
+                    .foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -102,7 +102,7 @@ struct MobileWhatsNewSheet: View {
         .frame(maxWidth: .infinity)
         .background {
             // Content scrolls under a soft fade instead of a hard edge.
-            LinearGradient(colors: [T3M.screen.opacity(0), T3M.screen.opacity(0.92), T3M.screen],
+            LinearGradient(colors: [MStyle.screen.opacity(0), MStyle.screen.opacity(0.92), MStyle.screen],
                            startPoint: .top, endPoint: .init(x: 0.5, y: 0.45))
                 .ignoresSafeArea()
         }
@@ -113,7 +113,7 @@ struct MobileWhatsNewSheet: View {
         Button(action: onContinue) {
             Image(systemName: "xmark")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -169,7 +169,7 @@ struct MobileWhatsNewHighlight: View {
         }
         .background(Self.ink)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(T3M.overlay.opacity(0.08), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(MStyle.overlay.opacity(0.08), lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("fd.whatsnew.highlight")
         .modifier(OptionalLink(enabled: highlight.link != nil, label: "Open", action: onOpen))
@@ -197,10 +197,10 @@ struct MobileWhatsNewHighlight: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(highlight.title)
                 .font(.system(.title2, design: .serif, weight: .semibold))
-                .foregroundStyle(onDark ? .white : T3M.fg)
+                .foregroundStyle(onDark ? .white : MStyle.fg)
             Text(highlight.detail)
                 .font(.subheadline)
-                .foregroundStyle(onDark ? .white.opacity(0.82) : T3M.muted)
+                .foregroundStyle(onDark ? .white.opacity(0.82) : MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if highlight.link != nil {
                 Button(action: onOpen) {
@@ -232,17 +232,17 @@ struct MobileWhatsNewSection: View {
                 .font(.footnote.weight(.semibold))
                 .textCase(.uppercase)
                 .tracking(0.8)
-                .foregroundStyle(kind == .fixed ? T3M.muted : WhatsNewTone.indigo)
+                .foregroundStyle(kind == .fixed ? MStyle.muted : WhatsNewTone.indigo)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.section.\(kind.rawValue)")
                 .padding(.leading, 4)
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                    if i > 0 { Divider().overlay(T3M.borderSubtle).padding(.leading, 76) }
+                    if i > 0 { Divider().overlay(MStyle.borderSubtle).padding(.leading, 76) }
                     MobileWhatsNewRow(item: item) { onLink(item.link) }
                 }
             }
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 }
@@ -260,8 +260,8 @@ struct MobileWhatsNewRow: View {
         layout {
             icon
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.headline).foregroundStyle(T3M.fg)
-                Text(item.detail).font(.subheadline).foregroundStyle(T3M.muted)
+                Text(item.title).font(.headline).foregroundStyle(MStyle.fg)
+                Text(item.detail).font(.subheadline).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if item.link != nil {
                     Button(action: onOpen) {
@@ -298,17 +298,17 @@ struct MobileWhatsNewRow: View {
                     switch item.kind {
                     case .new: shape.fill(WhatsNewTone.indigo)
                     case .improved: shape.fill(WhatsNewTone.indigoSoft)
-                    case .fixed: shape.fill(T3M.overlay.opacity(0.07))
+                    case .fixed: shape.fill(MStyle.overlay.opacity(0.07))
                     }
                     Image(systemName: item.symbol)
                         .font(.system(size: size * 0.45, weight: .semibold))
-                        .foregroundStyle(item.kind == .new ? WhatsNewTone.onIndigo : item.kind == .improved ? WhatsNewTone.indigo : T3M.muted)
+                        .foregroundStyle(item.kind == .new ? WhatsNewTone.onIndigo : item.kind == .improved ? WhatsNewTone.indigo : MStyle.muted)
                 }
             }
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(T3M.overlay.opacity(0.08), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(MStyle.overlay.opacity(0.08), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
 }

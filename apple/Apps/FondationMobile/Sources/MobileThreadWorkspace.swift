@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// T3 apps/mobile/src/features/threads/ThreadWorkspaceSheet.tsx :
+// Apps/mobile/src/features/threads/ThreadWorkspaceSheet.tsx :
 // - MissingWorkspaceCard : "Workspace folder missing" + chemin, "Change project folder" (dossier du projet)
 //   ou "Choose folder" (worktree), "Continue without project", "Check again" / "Checking…" ;
 // - ThreadWorkspaceSheet : "Continue without project" ("This thread will continue in an empty folder. Its
@@ -72,7 +72,7 @@ enum MobileThreadWorkspaceAPI {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (data, resp) = try? await DaemonClient.shared.data(for: req),
               let http = resp as? HTTPURLResponse else { return "Could not change the workspace." }
-        // [threads-B] T3 ThreadWorkspaceSheet : errorDisplayMessage(échec) ?? "Could not change the workspace." :
+        // [threads-B] ErrorDisplayMessage(échec) ?? "Could not change the workspace." :
         // le texte du refus du démon (dossier du projet introuvable, projet inconnu) s'affiche s'il existe.
         guard (200..<300).contains(http.statusCode) else { return daemonMessage(data) ?? "Could not change the workspace." }
         await store.refreshShell()
@@ -80,7 +80,7 @@ enum MobileThreadWorkspaceAPI {
     }
 }
 
-/// T3 `MissingWorkspaceCard`.
+/// `MissingWorkspaceCard`.
 struct MobileMissingWorkspaceCard: View {
     let info: MobileThreadWorkspaceInfo
     let checking: Bool
@@ -91,9 +91,9 @@ struct MobileMissingWorkspaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Workspace folder missing").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.warning)
+            Text("Workspace folder missing").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.warning)
                 .accessibilityAddTraits(.isHeader)
-            Text(info.path).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.warning)
+            Text(info.path).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.warning)
                 .textSelection(.enabled)
             if canMove {
                 VStack(alignment: .leading, spacing: 8) {
@@ -102,7 +102,7 @@ struct MobileMissingWorkspaceCard: View {
                 }
             }
             Button(action: onCheckAgain) {
-                Text(checking ? "Checking…" : "Check again").font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
+                Text(checking ? "Checking…" : "Check again").font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
                     .padding(.horizontal, 24).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -110,23 +110,23 @@ struct MobileMissingWorkspaceCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T3M.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(T3M.warning.opacity(0.35)))
+        .background(MStyle.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.warning.opacity(0.35)))
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
     }
 
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).fixedSize()
+            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).fixedSize()
                 .padding(.horizontal, 24).frame(minHeight: 44)
-                .background(T3M.groupedCard, in: Capsule()).contentShape(Capsule())
+                .background(MStyle.groupedCard, in: Capsule()).contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// T3 `ThreadWorkspaceSheet`.
+/// `ThreadWorkspaceSheet`.
 struct MobileThreadWorkspaceSheet: View {
     @Bindable var store: FondationStoreViewModel
     let thread: ThreadSummary
@@ -151,11 +151,11 @@ struct MobileThreadWorkspaceSheet: View {
                     Text(mode == .scratch
                          ? "This thread will continue in an empty folder. Its conversation stays here."
                          : "The conversation stays with the thread. Files stay in their current folder.")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     if mode == .project, let currentFolder {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Current folder").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
-                            Text(currentFolder).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted)
+                            Text("Current folder").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                            Text(currentFolder).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted)
                         }
                     }
                     if mode == .project {
@@ -165,7 +165,7 @@ struct MobileThreadWorkspaceSheet: View {
                         }
                     }
                     if let error {
-                        Text(error).font(.scaled(14)).foregroundStyle(T3M.danger)
+                        Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger)
                             .accessibilityAddTraits(.isStaticText)
                     }
                     Button { Task { await submit() } } label: {
@@ -176,7 +176,7 @@ struct MobileThreadWorkspaceSheet: View {
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(T3M.primary, in: Capsule())
+                        .background(MStyle.primary, in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -200,13 +200,13 @@ struct MobileThreadWorkspaceSheet: View {
         let checked = selection == id
         return Button { selection = id } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
-                if let detail { Text(detail).font(.scaled(12, design: .monospaced)).foregroundStyle(T3M.muted).lineLimit(1) }
+                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                if let detail { Text(detail).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1) }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(checked ? T3M.groupedCard : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(checked ? T3M.primary : T3M.border))
+            .background(checked ? MStyle.groupedCard : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(checked ? MStyle.primary : MStyle.border))
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)

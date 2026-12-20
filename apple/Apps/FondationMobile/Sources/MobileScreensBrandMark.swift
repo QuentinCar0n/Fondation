@@ -2,17 +2,16 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS components/BrandMark.tsx : wordmark « Fondation Ultra » (pas l'icône de l'app),
+// [ios-screens] iOS components/BrandMark.tsx : wordmark « Fondation Ultra » (pas l'icône de l'app),
 // pastille d'étape (ex. BETA), et en mode non compact la ligne "Mobile control surface for your live coding
-// environments". T3 l'affiche compact sur l'écran de chargement (LoadingScreen.tsx) et en entier dans son
-// catalogue de composants (ComponentCatalogScreen) ; Fondation montre la forme entière sur la route
+// environments". Fondation montre la forme entière sur la route
 // FONDATION_SCREEN=brandmark (MobileScreensRouter.swift).
 
 struct MobileScreensBrandMark: View {
     var compact = false
     var stageLabel: String? = MobileScreensBrandMark.defaultStage
 
-    /// T3 : libellé d'étape tiré du canal de l'app (Debug = "Dev").
+    /// Libellé d'étape tiré du canal de l'app (Debug = "Dev").
     static var defaultStage: String? {
         #if DEBUG
         return "Dev"
@@ -27,21 +26,21 @@ struct MobileScreensBrandMark: View {
                 FondationWordmark(size: compact ? 18 : 22)
                 if let stageLabel {
                     Text(stageLabel.uppercased()).font(.scaled(9, weight: .bold)).tracking(1.1)
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(T3M.fg.opacity(0.08), in: Capsule())
+                        .background(MStyle.fg.opacity(0.08), in: Capsule())
                 }
             }
             if !compact {
                 Text("Mobile control surface for your live coding environments")
-                    .font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Catalogue (T3 ComponentCatalogScreen, section BrandMark) : formes entière et compacte.
+/// Catalogue : formes entière et compacte.
 struct MobileScreensBrandMarkCatalog: View {
     var body: some View {
         ScrollView {
@@ -52,7 +51,7 @@ struct MobileScreensBrandMarkCatalog: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Brand mark")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -118,7 +117,7 @@ struct MobileNewChatHero: View {
             Text(greeting)
                 .font(.scaled(keyboardUp ? 22 : 27, weight: .regular, design: .serif))
                 .kerning(-0.4)
-                .foregroundStyle(T3M.fg.opacity(0.92))
+                .foregroundStyle(MStyle.fg.opacity(0.92))
                 .multilineTextAlignment(.center)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -190,7 +189,7 @@ struct MobileNewChatProjectChip: View {
                 } else {
                     Image(systemName: "sparkle")
                         .font(.scaled(12, weight: .semibold))
-                        .foregroundStyle(T3M.indigo)
+                        .foregroundStyle(MStyle.indigo)
                         .frame(width: 16, height: 16)
                 }
                 Text(project?.name ?? "Just chat")
@@ -199,7 +198,7 @@ struct MobileNewChatProjectChip: View {
                 Image(systemName: "chevron.down")
                     .font(.scaled(9, weight: .semibold))
             }
-            .foregroundStyle(T3M.fg.opacity(0.7))
+            .foregroundStyle(MStyle.fg.opacity(0.7))
             .padding(.horizontal, 8)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
@@ -274,7 +273,7 @@ struct MobileWordmarkImage: View {
 
     @MainActor private static func image(size: CGFloat, scheme: ColorScheme, scale: CGFloat) -> CGImage? {
         // The accent follows the active theme: part of the key, so a theme change redraws.
-        let key = "\(size)-\(scheme)-\(scale)-\(T3.accent(scheme))-\(T3.textStrong(scheme))"
+        let key = "\(size)-\(scheme)-\(scale)-\(FStyle.accent(scheme))-\(FStyle.textStrong(scheme))"
         if let hit = cache[key] { return hit }
         let renderer = ImageRenderer(content: FondationWordmark(size: size).environment(\.colorScheme, scheme))
         renderer.scale = scale

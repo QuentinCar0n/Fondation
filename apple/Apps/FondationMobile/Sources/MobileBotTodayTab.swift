@@ -133,11 +133,11 @@ struct MobileBotTodayTab: View {
         Section {
             VStack(spacing: 12) {
                 if loaded {
-                    Image(systemName: "wifi.slash").font(.scaled(28, weight: .regular)).foregroundStyle(T3M.muted)
+                    Image(systemName: "wifi.slash").font(.scaled(28, weight: .regular)).foregroundStyle(MStyle.muted)
                     VStack(spacing: 4) {
-                        Text("Today did not load").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text("Today did not load").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                         Text("Check that your Mac is awake and Fondation is open, then try again.")
-                            .font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     MobileTodayButton(title: retrying ? "Trying…" : "Try again", style: .secondary, busy: retrying) {
                         retrying = true
@@ -148,8 +148,8 @@ struct MobileBotTodayTab: View {
                         }
                     }
                 } else {
-                    ProgressView().tint(T3M.muted)
-                    Text("Loading today…").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    ProgressView().tint(MStyle.muted)
+                    Text("Loading today…").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -288,7 +288,7 @@ struct MobileBotTodayTab: View {
                 Button { markDone(item, l) } label: { Label("Done", systemImage: "checkmark") }
                     .tint(BotProactiveStyle.green)
                 Button { snooze(item, l, untilMs: nil, label: "Snoozed until tomorrow") } label: { Label("Snooze", systemImage: "moon.zzz") }
-                    .tint(T3M.indigo.opacity(0.85))
+                    .tint(MStyle.indigo.opacity(0.85))
             }
             .contextMenu {
                 Button { markDone(item, l) } label: { Label("Done", systemImage: "checkmark") }
@@ -393,11 +393,11 @@ struct MobileBotTodayTab: View {
         if let p = pending {
             HStack(spacing: 12) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(BotProactiveStyle.green)
-                Text(p.title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
+                Text(p.title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
                 Spacer(minLength: 8)
                 Button("Undo", action: undo)
                     .font(.scaled(15, weight: .semibold))
-                    .foregroundStyle(T3M.primary)
+                    .foregroundStyle(MStyle.primary)
                     .frame(minWidth: 44, minHeight: 44)
             }
             .padding(.leading, 18).padding(.trailing, 10)
@@ -435,12 +435,12 @@ struct MobileBotTodayTab: View {
                 }
                 Button(action: openSettings) {
                     HStack(spacing: 10.5) {
-                        Image(systemName: r.0).font(.scaled(17)).foregroundStyle(T3M.fg)
+                        Image(systemName: r.0).font(.scaled(17)).foregroundStyle(MStyle.fg)
                             .frame(width: MSMetrics.rowIcon)
-                        Text(r.1).font(MSType.body).foregroundStyle(T3M.fg)
+                        Text(r.1).font(MSType.body).foregroundStyle(MStyle.fg)
                         Spacer(minLength: 8)
-                        Text(r.2).font(MSType.body.monospacedDigit()).foregroundStyle(T3M.muted).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                        Text(r.2).font(MSType.body.monospacedDigit()).foregroundStyle(MStyle.muted).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -486,12 +486,12 @@ struct MobileTodayRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10.5) {
-            Image(systemName: symbol).font(.scaled(17)).foregroundStyle(T3M.fg)
+            Image(systemName: symbol).font(.scaled(17)).foregroundStyle(MStyle.fg)
                 .frame(width: MSMetrics.rowIcon).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                 if !detail.isEmpty {
-                    Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
+                    Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -516,7 +516,7 @@ struct MobileTodayLoopRow: View {
             Button(action: done) {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.scaled(21, weight: .light))
-                    .foregroundStyle(checked ? BotProactiveStyle.green : T3M.muted)
+                    .foregroundStyle(checked ? BotProactiveStyle.green : MStyle.muted)
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.bounce, value: reduceMotion ? false : checked)
                     .frame(width: MSMetrics.rowIcon, height: 44)
@@ -525,9 +525,9 @@ struct MobileTodayLoopRow: View {
             .buttonStyle(.borderless)
             .accessibilityLabel("Mark \(title) done")
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(checked ? T3M.muted : T3M.fg)
-                    .strikethrough(checked, color: T3M.muted).lineLimit(2)
-                Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(checked ? MStyle.muted : MStyle.fg)
+                    .strikethrough(checked, color: MStyle.muted).lineLimit(2)
+                Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -574,16 +574,16 @@ struct MobileTodayButton: View {
 
     private var foreground: Color {
         switch style {
-        case .primary: T3M.onPrimary
-        case .secondary: T3M.fg
-        case .plain: T3M.primary
+        case .primary: MStyle.onPrimary
+        case .secondary: MStyle.fg
+        case .plain: MStyle.primary
         }
     }
 
     private var fill: Color {
         switch style {
-        case .primary: landed ? BotProactiveStyle.green : T3M.primary
-        case .secondary: landed ? BotProactiveStyle.green.opacity(0.22) : T3M.fg.opacity(0.1)
+        case .primary: landed ? BotProactiveStyle.green : MStyle.primary
+        case .secondary: landed ? BotProactiveStyle.green.opacity(0.22) : MStyle.fg.opacity(0.1)
         case .plain: .clear
         }
     }
@@ -609,9 +609,9 @@ struct MobileProactiveLine: View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             HStack(spacing: 5) {
                 Image(systemName: BotProactiveStyle.sparkle).font(.scaled(11, weight: .bold))
-                    .foregroundStyle(T3M.primary)
+                    .foregroundStyle(MStyle.primary)
                 Text(BotProactiveText.pill(feed, now: ctx.date)).font(.scaled(14, weight: .medium))
-                    .foregroundStyle(T3M.muted)
+                    .foregroundStyle(MStyle.muted)
                     .contentTransition(.numericText())
             }
         }
@@ -628,7 +628,7 @@ struct MobileProactiveBadge: View {
             // iPhone: a plain gray caption, no pink and no sparkle (bot page redesign).
             Text("On its own")
                 .font(.scaled(12, weight: .medium))
-                .foregroundStyle(T3M.muted)
+                .foregroundStyle(MStyle.muted)
                 .accessibilityLabel("Written by the bot on its own initiative")
         } else {
             badge
@@ -640,9 +640,9 @@ struct MobileProactiveBadge: View {
             Image(systemName: BotProactiveStyle.sparkle).font(.scaled(10, weight: .bold))
             Text("Proactive").font(.scaled(12, weight: .semibold))
         }
-        .foregroundStyle(T3.hex(0xF472B6))
+        .foregroundStyle(FStyle.hex(0xF472B6))
         .padding(.horizontal, 8).frame(height: 20)
-        .background(Capsule().fill(T3M.primary.opacity(0.16)))
+        .background(Capsule().fill(MStyle.primary.opacity(0.16)))
         .accessibilityLabel("Written by the bot on its own initiative")
     }
 }

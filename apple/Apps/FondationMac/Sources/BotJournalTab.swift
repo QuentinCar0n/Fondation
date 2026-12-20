@@ -58,7 +58,7 @@ struct BotJournalTab: View {
                                 if loading { ProgressView().controlSize(.small) }
                                 Text("Load older actions").font(.system(size: 12.5, weight: .medium))
                             }
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(maxWidth: .infinity).frame(height: 36)
                             .contentShape(Rectangle())
                         }
@@ -94,24 +94,24 @@ struct BotJournalTab: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text("Queue").font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
-                Text("\(queue.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                Text("\(queue.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(.bottom, 8)
             ForEach(queue) { entry in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     BotTag(text: entry.state == .running ? "Running" : "Waiting",
-                           color: entry.state == .running ? FondationPalette.workingBlue : T3.textMuted(scheme))
-                    Text(entry.source.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                           color: entry.state == .running ? FondationPalette.workingBlue : FStyle.textMuted(scheme))
+                    Text(entry.source.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                     if entry.origin == .webhook {
                         BotTag(text: "Webhook", color: FondationPalette.amber)
                             .help("Sent by a webhook request: each action of this turn needs your OK")
                     }
-                    Text(Self.firstLine(entry.body)).font(.system(size: 13)).foregroundStyle(T3.text(scheme)).lineLimit(1)
+                    Text(Self.firstLine(entry.body)).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(T3.relative(entry.createdAt)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                    Text(FStyle.relative(entry.createdAt)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .padding(.vertical, 7)
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             }
         }
     }
@@ -194,11 +194,11 @@ struct BotJournalTab: View {
             if !loaded {
                 ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "list.bullet.rectangle").font(.system(size: 24, weight: .light)).foregroundStyle(T3.textDim(scheme))
+                Image(systemName: "list.bullet.rectangle").font(.system(size: 24, weight: .light)).foregroundStyle(FStyle.textDim(scheme))
                 Text(turnFilter == nil ? "No actions yet" : "No actions in this turn")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here with its decision and result.")
-                    .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center).frame(maxWidth: 380)
             }
         }
@@ -218,16 +218,16 @@ struct BotJournalRow: View {
             BotJournalThumb(url: thumbURL, symbol: BotJournalText.symbol(entry.tool))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(BotJournalText.action(entry.tool)).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.fg(scheme))
-                    Text(Self.targetSummary(entry.target)).font(.system(size: 12.5)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1)
+                    Text(BotJournalText.action(entry.tool)).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                    Text(Self.targetSummary(entry.target)).font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                     Spacer(minLength: 8)
                     Text(Self.timeLabel(entry.createdAt))
-                        .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 HStack(spacing: 6) {
                     BotTag(text: entry.decision.label, color: entry.decision.tint(scheme))
                     BotTag(text: entry.outcome.label, color: entry.outcome.tint(scheme))
-                    Text(T3.duration(entry.durationMs)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                    Text(FStyle.duration(entry.durationMs)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
                     if running {
                         Text("Current turn").font(.system(size: 11.5)).foregroundStyle(FondationPalette.workingBlue)
                     }
@@ -287,7 +287,7 @@ struct BotJournalThumb: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(T3.fg(scheme).opacity(0.05))
+            .fill(FStyle.fg(scheme).opacity(0.05))
             .frame(width: 72, height: 45)
             .overlay {
                 if let image {
@@ -301,7 +301,7 @@ struct BotJournalThumb: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
             .accessibilityHidden(true)
             .task(id: url) {
                 guard let url else { return }
@@ -319,11 +319,11 @@ struct BotJournalThumb: View {
 extension BotJournalDecision {
     func tint(_ scheme: ColorScheme) -> Color {
         switch self {
-        case .auto: T3.textMuted(scheme)
+        case .auto: FStyle.textMuted(scheme)
         case .approvedOnce, .approvedSession: FondationPalette.doneGreen
         case .denied, .blocked: FondationPalette.diffRed
         case .timeout: FondationPalette.amber
-        case .unknown: T3.textMuted(scheme)
+        case .unknown: FStyle.textMuted(scheme)
         }
     }
 }
@@ -335,7 +335,7 @@ extension BotJournalOutcome {
         case .error, .stopped: FondationPalette.diffRed
         case .screenLocked, .screenBusy: FondationPalette.amber
         case .userTookControl: FondationPalette.terracotta
-        case .unknown: T3.textMuted(scheme)
+        case .unknown: FStyle.textMuted(scheme)
         }
     }
 }

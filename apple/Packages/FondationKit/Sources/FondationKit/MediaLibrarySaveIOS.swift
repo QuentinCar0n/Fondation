@@ -2,7 +2,7 @@
 import Photos
 import UIKit
 
-/// T3 iOS `saveToLibrary` (state/mediaActions.ts) : enregistre une image ou une vidéo dans Photos
+/// iOS `saveToLibrary` (state/mediaActions.ts) : enregistre une image ou une vidéo dans Photos
 /// (accès en ajout seul), vibration de succès et annonce VoiceOver "Saved to Photos" ; échec = alerte
 /// "Could not save image" / "Could not save video" avec la raison, sinon "Try again.".
 @MainActor

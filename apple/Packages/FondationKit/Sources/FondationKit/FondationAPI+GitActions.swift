@@ -1,6 +1,6 @@
 import Foundation
 
-// Actions Git de la carte environnement de T3 (GitActionsControl) : dialogue Commit (fichiers,
+// Actions Git de la carte environnement (GitActionsControl) : dialogue Commit (fichiers,
 // message auto-généré, branche neuve), "Initialize Git" et "Publish repository".
 // Routes : crate fondation-remote, git_actions.rs.
 

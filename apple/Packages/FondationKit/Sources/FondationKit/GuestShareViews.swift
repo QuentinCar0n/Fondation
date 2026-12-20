@@ -5,11 +5,10 @@ import AppKit
 import UIKit
 #endif
 
-// Guest links on the owner's side, shared by the Mac and iOS thread views (T3
-// `GuestShareControls.tsx` / iOS `ThreadGuestShareBar.tsx`): the header status with "Stop sharing",
+// Guest links on the owner's side, shared by the Mac and iOS thread views: the header status with "Stop sharing",
 // and the guest's waiting messages, each sent to the agent or dismissed by the owner.
 
-/// T3 `guestMessageStyle`: the guest's colour (fuchsia).
+/// `guestMessageStyle`: the guest's colour (fuchsia).
 public enum GuestStyle {
     public static func tint(_ s: ColorScheme) -> Color {
         s == .dark ? Color(red: 0.91, green: 0.47, blue: 0.98) : Color(red: 0.75, green: 0.15, blue: 0.83)
@@ -39,17 +38,17 @@ public struct GuestShareBanner: View {
                         .accessibilityHidden(true)
                     Text(share.statusLabel(now: ctx.date))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(T3.fg(scheme))
+                        .foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(1)
                     if !share.expired(now: ctx.date) {
                         Text(share.timeLeft(now: ctx.date))
                             .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     Button { confirm = true } label: {
                         Text("Stop sharing")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(T3.fgMuted(scheme))
+                            .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .contentShape(Capsule())
                     }
@@ -58,7 +57,7 @@ public struct GuestShareBanner: View {
                     .accessibilityIdentifier("guest-stop-sharing")
                 }
                 .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 4)
-                .fondationGlass(Capsule(), fallback: T3.cardBg(scheme), border: T3.border(scheme))
+                .fondationGlass(Capsule(), fallback: FStyle.cardBg(scheme), border: FStyle.border(scheme))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("guest-share-banner")
             }
@@ -120,14 +119,14 @@ public struct GuestPendingMessagesView: View {
                                 .font(.system(size: 11))
                                 .lineLimit(1)
                                 .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                     }
                 }
                 if !m.text.isEmpty {
                     Text(m.text)
                         .font(.system(size: 13))
-                        .foregroundStyle(T3.text(scheme))
+                        .foregroundStyle(FStyle.text(scheme))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -139,16 +138,16 @@ public struct GuestPendingMessagesView: View {
             .frame(maxWidth: 520, alignment: .trailing)
             HStack(spacing: 6) {
                 Button { Task { await monitor.resolve(store, m, send: false) } } label: {
-                    Text("Dismiss").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("Dismiss").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 10).padding(.vertical, 4).contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss message from \(name)")
                 .accessibilityIdentifier("guest-dismiss-\(m.id)")
                 Button { Task { await monitor.resolve(store, m, send: true) } } label: {
-                    Text("Send").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3.sendGlyph(scheme))
+                    Text("Send").font(.system(size: 12, weight: .semibold)).foregroundStyle(FStyle.sendGlyph(scheme))
                         .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(T3.sendFill(scheme), in: Capsule())
+                        .background(FStyle.sendFill(scheme), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Send message from \(name)")
@@ -160,7 +159,7 @@ public struct GuestPendingMessagesView: View {
     }
 }
 
-/// Mac "Share with guest" dialog body (T3 `GuestShareDialog`): make the link, then copy it.
+/// Mac "Share with guest" dialog body: make the link, then copy it.
 public struct GuestShareCreateView: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
@@ -180,10 +179,10 @@ public struct GuestShareCreateView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Share with guest").font(T3.heading(15))
-                .foregroundStyle(T3.textStrong(scheme))
+            Text("Share with guest").font(FStyle.heading(15))
+                .foregroundStyle(FStyle.textStrong(scheme))
             Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
-                .font(.system(size: 13)).foregroundStyle(T3.fgMuted(scheme))
+                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let url {
                 HStack(spacing: 8) {
@@ -193,8 +192,8 @@ public struct GuestShareCreateView: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 10).padding(.vertical, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(T3.border(scheme)))
+                        .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FStyle.border(scheme)))
                         .accessibilityLabel("Guest link")
                         .accessibilityIdentifier("guest-link")
                     Button { copy(url) } label: {
@@ -203,10 +202,10 @@ public struct GuestShareCreateView: View {
                     }
                 }
                 Text("Send it to one person. It works once and expires in 24 hours.")
-                    .font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
             } else {
                 Text(active != nil ? "A new link ends the current one." : "The link works once and expires in 24 hours.")
-                    .font(.system(size: 13)).foregroundStyle(T3.fg(scheme))
+                    .font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme))
             }
             if let failed {
                 Text(failed).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)

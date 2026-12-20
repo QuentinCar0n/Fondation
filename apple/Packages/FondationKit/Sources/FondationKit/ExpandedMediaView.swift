@@ -58,9 +58,9 @@ struct MediaPreviewItem: Identifiable {
 }
 
 #if os(macOS)
-/// Aperçu agrandi T3 (`ExpandedImageDialog` + `ImageAnnotationOverlay`) : Previous / Next media,
+/// Aperçu agrandi (`ExpandedImageDialog` + `ImageAnnotationOverlay`) : Previous / Next media,
 /// Draw on image (Draw, Arrow, Text, Erase ; couleurs ; Undo ; Cancel drawing ; Done), Add to chat,
-/// Close image preview. Les vues "Show extracted text / accessibility JSON / screenshot" de T3 ne
+/// Close image preview. Les vues "Show extracted text / accessibility JSON / screenshot" ne
 /// concernent que les captures de fenêtre qui portent ces métadonnées ; une image Markdown n'en a pas.
 struct ExpandedMediaView: View {
     let urls: [String]

@@ -1,6 +1,6 @@
 import Foundation
 
-// Écrans "activité" et onboarding de T3 : /pull-requests, /issues, /usage, /welcome, flux "Add project".
+// Écrans "activité" et onboarding : /pull-requests, /issues, /usage, /welcome, flux "Add project".
 // Toute la logique (gh, git clone/init, scan des journaux d'agents) tourne dans fondationd.
 
 // ── Modèles ──
@@ -28,7 +28,7 @@ public struct AggregatedList<Item: Decodable & Sendable>: Decodable, Sendable {
     public let ghAvailable: Bool
     /// Login gh de l'utilisateur (filtres Involvement), nil s'il est inconnu.
     public var viewer: String? = nil
-    /// Faux : `gh` ne peut pas lire le tracker (T3 "This tracker cannot be read.").
+    /// Faux : `gh` ne peut pas lire le tracker.
     public var trackerReadable: Bool? = nil
     enum CodingKeys: String, CodingKey {
         case items, errors, viewer
@@ -49,7 +49,7 @@ public struct AggregatedPullRequest: Decodable, Sendable, Identifiable, Equatabl
     public let projectId: String
     public let projectName: String
     public let pr: PullRequestSummary
-    /// Filtres T3 : libellés, état des checks ("passing" | "failing" | "pending" | ""), revues demandées.
+    /// Filtres : libellés, état des checks ("passing" | "failing" | "pending" | ""), revues demandées.
     public var labels: [String] = []
     public var checks: String = ""
     public var reviewRequests: [String] = []
@@ -186,7 +186,7 @@ public struct SourceAmount: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey { case costUsd = "cost_usd", totalTokens = "total_tokens" }
 }
 
-/// Ligne "Model prices" de T3 : prix personnalisés (USD par million de tokens) ou renvoi "Map to".
+/// Ligne "Model prices" : prix personnalisés (USD par million de tokens) ou renvoi "Map to".
 public struct ModelPrice: Codable, Sendable, Equatable, Identifiable {
     public var id: String { modelId }
     public var modelId: String
@@ -406,7 +406,7 @@ public struct ForgeComment: Codable, Sendable, Equatable, Identifiable {
     public let body: String
     public let createdAt: String
     public let url: String?
-    /// Note interne d'un tracker qui en a (T3 "Internal note") ; absent sur GitHub.
+    /// Note interne d'un tracker qui en a ; absent sur GitHub.
     public let isInternal: Bool?
     enum CodingKeys: String, CodingKey { case author, body, url, createdAt = "created_at", isInternal = "internal" }
 }
@@ -493,13 +493,13 @@ public struct IssueFullDetail: Codable, Sendable, Equatable {
     public let viewerCanTriage: Bool?
     /// Audiences de commentaire du tracker (`internal`, `public`) ; vide sur GitHub.
     public let commentAudiences: [String]?
-    /// Le compte peut commenter (T3 `access.comment`) ; nil si inconnu.
+    /// Le compte peut commenter ; nil si inconnu.
     public var viewerCanComment: Bool? = nil
     /// Le tracker n'a pas rendu les commentaires.
     public var commentsUnavailable: Bool? = nil
     /// Commentaires plus anciens à lire par page (`fetchOlderIssueComments`).
     public var olderComments: UInt64? = nil
-    /// Date de fermeture (T3 IssueRouteScreen « Closed … ago ») ; nil si ouverte.
+    /// Date de fermeture ; nil si ouverte.
     public var closedAt: String? = nil
     enum CodingKeys: String, CodingKey {
         case number, title, state, body, author, url, labels, assignees, comments
@@ -546,7 +546,7 @@ public struct ForgeReviewComment: Sendable, Equatable, Hashable {
     var payload: [String: Any] { ["path": path, "line": line, "side": side, "body": body] }
 }
 
-/// Page de fichiers modifiés (T3 « Load more files » : pages de 30 quand le diff complet est trop gros).
+/// Page de fichiers modifiés.
 public struct PullRequestDiffPage: Decodable, Sendable, Equatable {
     public let files: [DiffFile]
     public let nextPage: UInt32?
@@ -564,7 +564,7 @@ public enum ForgeAction: Sendable, Equatable {
     case prConvertToDraft
     case prComment(body: String)
     /// `event` : comment, approve, request_changes. `comments` : brouillons de commentaires de
-    /// ligne envoyés avec la revue (un seul appel REST, comme T3) ; `expectedHeadSha` : tête relue.
+    /// ligne envoyés avec la revue (un seul appel REST) ; `expectedHeadSha` : tête relue.
     case prReview(event: String, body: String, comments: [ForgeReviewComment] = [], expectedHeadSha: String? = nil)
     case prEditTitle(String)
     case prCheckout
@@ -580,15 +580,15 @@ public enum ForgeAction: Sendable, Equatable {
     /// Même garde que la fusion (mutation `updatePullRequestBranch` avec `expectedHeadOid`).
     case prUpdateBranch(rebase: Bool, expectedHeadSha: String?)
     case prEditMeta(addLabels: [String], removeLabels: [String], addReviewers: [String])
-    /// T3 « take back the review request » (`--remove-reviewer`).
+    /// « take back the review request » (`--remove-reviewer`).
     case prRemoveReviewers([String])
     case issueEditBody(String)
     case issueEditAssignees(add: [String], remove: [String])
-    /// T3 "Allow edits from maintainers".
+    /// "Allow edits from maintainers".
     case prMaintainerEdits(allow: Bool)
-    /// T3 "Revert changes" (PR fusionnée).
+    /// "Revert changes" (PR fusionnée).
     case prRevert
-    /// T3 "Delete branch" (branche de tête distante).
+    /// "Delete branch" (branche de tête distante).
     case prDeleteBranch(String)
 
     public var isPullRequest: Bool {
@@ -920,7 +920,7 @@ extension FondationStoreViewModel {
 // MARK: - Carte Thread details : automatisations (Pause / Resume)
 
 extension FondationStoreViewModel {
-    /// Pause / Resume d'une tâche planifiée (bloc Automations de la carte T3).
+    /// Pause / Resume d'une tâche planifiée (bloc Automations de la carte).
     public func setScheduleEnabled(_ task: ScheduledTask, enabled: Bool) async {
         var t = task
         t.enabled = enabled

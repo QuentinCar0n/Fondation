@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-// Review guides (T3 `pullRequests.reviewGuide` / `generateReviewGuide`, daemon `review_guide.rs`).
-// Shared by the Mac Guide tab and the iOS guide screens: models, calls, and T3's client rules
+// Review guides.
+// Shared by the Mac Guide tab and the iOS guide screens: models, calls, and client rules
 // (`reviewGuideState`, `stopFilePaths`, `letterStopNotes`, `excerptRows`).
 
 public struct ReviewGuideAttention: Codable, Sendable, Equatable, Hashable {
@@ -10,7 +10,7 @@ public struct ReviewGuideAttention: Codable, Sendable, Equatable, Hashable {
     public let kind: String
     public let note: String
 
-    /// T3 `attentionLabels`.
+    /// `attentionLabels`.
     public var label: String {
         switch kind {
         case "tradeoff": "A tradeoff to weigh"
@@ -53,24 +53,24 @@ public struct ReviewGuideStop: Codable, Sendable, Equatable, Hashable {
     public let notes: [ReviewGuideNote]
     public let questions: [String]
 
-    /// T3 `stopFilePaths`: excerpt paths, then file paths, without repeats.
+    /// `stopFilePaths`: excerpt paths, then file paths, without repeats.
     public var filePaths: [String] {
         var seen = Set<String>()
         return (excerpts.map(\.path) + files.map(\.path)).filter { seen.insert($0).inserted }
     }
 
-    /// T3 `stopSubline` (desktop tour list).
+    /// `stopSubline` (desktop tour list).
     public var subline: String {
         let n = filePaths.count
         return n == 0 ? "Context, no code" : (n == 1 ? "1 file" : "\(n) files")
     }
 
-    /// T3 `letterStopNotes(stop).lettered`: A, B, C...
+    /// `letterStopNotes(stop).lettered`: A, B, C...
     public var letteredNotes: [(marker: String, note: ReviewGuideNote)] {
         notes.enumerated().map { (i, n) in (i < 26 ? String(UnicodeScalar(65 + i)!) : String(i + 1), n) }
     }
 
-    /// Note markers per line inside one excerpt (T3 `letterStopNotes(stop).byExcerpt`).
+    /// Note markers per line inside one excerpt.
     public func markers(for excerpt: ReviewGuideExcerpt) -> [UInt32: [String]] {
         var out: [UInt32: [String]] = [:]
         for (marker, n) in letteredNotes where n.path == excerpt.path && n.line >= excerpt.start && n.line <= excerpt.end {
@@ -120,7 +120,7 @@ public struct ReviewGuideResult: Codable, Sendable, Equatable, Hashable {
         case currentHeadSha = "current_head_sha"
     }
 
-    /// T3 `reviewGuideState`.
+    /// `reviewGuideState`.
     public var running: Bool { run?.tag == "Running" }
     public var stale: Bool { guide != nil && currentHeadSha != nil && guide?.headSha != currentHeadSha }
     public var failure: String? { run?.tag == "Failed" && run?.headSha == currentHeadSha ? run?.detail : nil }
@@ -140,7 +140,7 @@ public struct ReviewGuideSettings: Codable, Sendable, Equatable {
     }
 }
 
-/// One line of a guide excerpt, sliced from the pull request's diff (T3 `excerptRows`).
+/// One line of a guide excerpt, sliced from the pull request's diff.
 public struct ReviewGuideExcerptRow: Sendable, Equatable, Hashable, Identifiable {
     public var id: Int
     /// add | del | context
@@ -152,7 +152,7 @@ public struct ReviewGuideExcerptRow: Sendable, Equatable, Hashable, Identifiable
 
 extension ReviewGuideExcerpt {
     /// The rows of `file` the excerpt covers, inside one hunk. On the new side, deletions just
-    /// before the first added line come along; on the old side, additions just after (T3 `wu`).
+    /// before the first added line come along; on the old side, additions just after.
     public func rows(in file: DiffFile?) -> [ReviewGuideExcerptRow] {
         guard let file else { return [] }
         for hunk in file.hunks {
@@ -197,12 +197,12 @@ extension FondationStoreViewModel {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// The saved guide and its run (T3 `pullRequests.reviewGuide`).
+    /// The saved guide and its run.
     public func fetchReviewGuide(projectId: String, number: UInt64) async throws -> ReviewGuideResult {
         try await reviewGuideRequest("api/projects/\(projectId)/prs/\(number)/review-guide")
     }
 
-    /// Starts writing a guide for the current head (T3 `pullRequests.generateReviewGuide`).
+    /// Starts writing a guide for the current head.
     public func generateReviewGuide(projectId: String, number: UInt64) async throws -> ReviewGuideResult {
         try await reviewGuideRequest("api/projects/\(projectId)/prs/\(number)/review-guide", method: "POST")
     }
@@ -217,7 +217,7 @@ extension FondationStoreViewModel {
     }
 }
 
-/// One pull request's guide on a client (T3 `useReviewGuide`): the saved answer, a start in
+/// One pull request's guide on a client: the saved answer, a start in
 /// flight, a refresh every 5 s while the agent writes, and the start error.
 @Observable
 @MainActor
@@ -227,11 +227,11 @@ public final class ReviewGuideController {
     public private(set) var data: ReviewGuideResult?
     public private(set) var isPending = true
     public private(set) var starting = false
-    /// A failed start (T3 `startError`).
+    /// A failed start.
     public private(set) var startError: String?
-    /// A failed read (T3 `query.error`); the last good answer is kept.
+    /// A failed read; the last good answer is kept.
     public private(set) var error: String?
-    /// Writing needs a connection to the daemon (T3 `connected && permitted`).
+    /// Writing needs a connection to the daemon.
     public var canWrite: Bool { error == nil || data != nil }
     private weak var store: FondationStoreViewModel?
     private var poll: Task<Void, Never>?
@@ -244,7 +244,7 @@ public final class ReviewGuideController {
 
     public var enabled: Bool { data?.enabled ?? true }
     public var guide: ReviewGuide? { data?.guide }
-    /// A read failure means the run can no longer be confirmed (T3).
+    /// A read failure means the run can no longer be confirmed.
     public var running: Bool { starting || (error == nil && data?.running == true) }
 
     public func refresh() async {

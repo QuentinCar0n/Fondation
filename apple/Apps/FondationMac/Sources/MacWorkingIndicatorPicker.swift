@@ -26,10 +26,10 @@ struct MacWorkingIndicatorPicker: View {
     }
 
     private var palette: AgentThinkingIndicator.Palette {
-        .init(fg: T3.fg(scheme), muted: T3.fgMuted(scheme), tertiary: T3.textDim(scheme))
+        .init(fg: FStyle.fg(scheme), muted: FStyle.fgMuted(scheme), tertiary: FStyle.textDim(scheme))
     }
 
-    /// Auto avec le thème courant (fil sans fournisseur connu : Minimal pour T3).
+    /// Auto avec le thème courant (fil sans fournisseur connu : Minimal pour).
     private var autoResolved: WorkingIndicatorStyle { WorkingIndicatorStyle.auto.resolved(theme: themes.theme, providerInstanceId: "") }
 
     private func card(_ s: WorkingIndicatorStyle) -> some View {
@@ -43,7 +43,7 @@ struct MacWorkingIndicatorPicker: View {
                 WorkingIndicatorPreview(style: shown, palette: palette)
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                    .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 0.5))
                     .clipped()
                 VStack(alignment: .leading, spacing: 2) {
@@ -56,7 +56,7 @@ struct MacWorkingIndicatorPicker: View {
                         }
                         Spacer(minLength: 0)
                         if sel {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(T3.accent(scheme))
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(FStyle.accent(scheme))
                         }
                     }
                     Text(s.subtitle).font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
@@ -68,7 +68,7 @@ struct MacWorkingIndicatorPicker: View {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 if sel {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(T3.accent(scheme), lineWidth: 2).padding(1)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(FStyle.accent(scheme), lineWidth: 2).padding(1)
                 } else {
                     RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(SettingsColors.themeCardBorder(scheme), lineWidth: 1)
                 }

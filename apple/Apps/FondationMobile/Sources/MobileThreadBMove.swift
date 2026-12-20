@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 // [threads-B] Moving a thread to a linked machine (daemon thread_handoff.rs).
-// - T3 ThreadHandoffCard.tsx: "Moving to <> when this turn ends" + "Sending a message keeps it here
+// - ThreadHandoffCard.tsx: "Moving to <> when this turn ends" + "Sending a message keeps it here
 //   instead." + Keep it here; "Moving to <>…"; "This thread continues on <>" + "This copy is
 //   read-only." + Open on <>; "Could not move to <>" + reason + Try again / Dismiss; alerts
 //   "Could not cancel the move", "Could not make it a normal thread".
@@ -33,7 +33,7 @@ struct MobileThreadBMoveState: Decodable, Equatable {
     let handoff: MobileThreadBMoveHandoff?
     let arrival: MobileThreadBMoveArrival?
     let awaitsAdoption: Bool
-    /// T3 "Connecting to <machine>…": departed, and the machine does not answer right now.
+    /// "Connecting to <machine>…": departed, and the machine does not answer right now.
     var targetConnecting: Bool = false
 
     enum CodingKeys: String, CodingKey { case handoff, arrival, awaitsAdoption, targetConnecting }
@@ -67,7 +67,7 @@ struct MobileThreadBMoveError: Error { let message: String }
 final class MobileThreadBMoveModel {
     static let shared = MobileThreadBMoveModel()
     private(set) var states: [String: MobileThreadBMoveState] = [:]
-    /// Failed moves dismissed on this device (hidden at once, T3 `dismissed`).
+    /// Failed moves dismissed on this device (hidden at once, `dismissed`).
     var dismissed: Set<String> = []
 
     private static var decoder: JSONDecoder {
@@ -139,16 +139,16 @@ struct MobileThreadBHandoffCard: View {
         let s = model.states[threadId]
         if let s, s.handoff == nil, s.awaitsAdoption, let a = s.arrival {
             card {
-                Text("This thread was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("This thread was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
                 Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal thread.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
                 button("Make it a normal thread", loading: busy) { adopt() }
             }
         } else if let h = s?.handoff, !(h.state == "failed" && model.dismissed.contains(h.handoffId)) {
             card {
                 Text(title(h)).font(.scaled(14, weight: .bold))
-                    .foregroundStyle(h.state == "failed" ? T3M.danger : T3M.fg)
-                if let d = detail(h) { Text(d).font(.scaled(14)).foregroundStyle(T3M.muted) }
+                    .foregroundStyle(h.state == "failed" ? MStyle.danger : MStyle.fg)
+                if let d = detail(h) { Text(d).font(.scaled(14)).foregroundStyle(MStyle.muted) }
                 switch h.state {
                 case "pending":
                     button("Keep it here", loading: busy) { keepHere() }
@@ -158,7 +158,7 @@ struct MobileThreadBHandoffCard: View {
                     HStack(spacing: 8) {
                         button("Try again") { retrySheet = store.shell?.activeThreads.first { $0.id == threadId } }
                         Button("Dismiss") { dismiss(h) }
-                            .font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
+                            .font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
                             .frame(height: 34).padding(.horizontal, 12).buttonStyle(.plain)
                     }
                 default: EmptyView()
@@ -191,8 +191,8 @@ struct MobileThreadBHandoffCard: View {
         VStack(alignment: .leading, spacing: 8) { c() }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(T3M.border, lineWidth: 1))
+            .background(MStyle.screen, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MStyle.border, lineWidth: 1))
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
@@ -203,8 +203,8 @@ struct MobileThreadBHandoffCard: View {
                 if let icon { Image(systemName: icon).font(.scaled(12, weight: .semibold)) }
                 Text(label).font(.scaled(14, weight: .semibold))
             }
-            .foregroundStyle(T3M.inverseFg).frame(height: 34).padding(.horizontal, 14)
-            .background(T3M.fg, in: Capsule())
+            .foregroundStyle(MStyle.inverseFg).frame(height: 34).padding(.horizontal, 14)
+            .background(MStyle.fg, in: Capsule())
         }
         .buttonStyle(.plain).disabled(loading)
         .accessibilityLabel(label)
@@ -238,7 +238,7 @@ struct MobileThreadBHandoffCard: View {
         }
     }
 
-    /// Without a connection to that machine, this one reads the thread over its link (T3 openLinkedRead).
+    /// Without a connection to that machine, this one reads the thread over its link.
     private func openThere(_ h: MobileThreadBMoveHandoff) {
         guard let tid = h.threadId else { return }
         let title = store.shell?.activeThreads.first { $0.id == threadId }?.title ?? ""
@@ -247,13 +247,13 @@ struct MobileThreadBHandoffCard: View {
     }
 }
 
-/// T3 ThreadMovedDivider: drawn as a context handoff is, with the two machines in place of the models.
+/// Drawn as a context handoff is, with the two machines in place of the models.
 struct MobileThreadBMovedDivider: View {
     let store: FondationStoreViewModel
     let arrival: MobileThreadBMoveArrival
 
     var body: some View {
-        // [threads-B2] T3 compares environment ids: the source is known when it is this machine or a saved
+        // [threads-B2] Compares environment ids: the source is known when it is this machine or a saved
         // environment; it "arrives" only on another machine. Moved back to its source: "Thread moved from".
         let fromIsCurrent = store.shell?.environment.environmentId == arrival.fromEnvironmentId
         let known = fromIsCurrent || MobileEnvironmentStore.shared.saved.contains { $0.label == arrival.fromLabel }
@@ -261,18 +261,18 @@ struct MobileThreadBMovedDivider: View {
         let arrives = !to.isEmpty && !fromIsCurrent
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                Rectangle().fill(T3M.border).frame(height: 1)
-                Image(systemName: "arrow.up.right").font(.scaled(11)).foregroundStyle(T3M.muted)
+                Rectangle().fill(MStyle.border).frame(height: 1)
+                Image(systemName: "arrow.up.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
                 Text(known && !arrives ? "Thread moved from" : "Thread moved").font(.scaled(12, weight: .medium))
-                    .foregroundStyle(T3M.muted).fixedSize()
-                Rectangle().fill(T3M.border).frame(height: 1)
+                    .foregroundStyle(MStyle.muted).fixedSize()
+                Rectangle().fill(MStyle.border).frame(height: 1)
             }
             HStack(spacing: 6) {
                 if known { endpoint(arrival.fromLabel) } else {
-                    Text("from another machine").font(.scaled(12)).foregroundStyle(T3M.muted)
+                    Text("from another machine").font(.scaled(12)).foregroundStyle(MStyle.muted)
                 }
                 if arrives {
-                    Image(systemName: "arrow.right").font(.scaled(11)).foregroundStyle(T3M.muted).accessibilityHidden(true)
+                    Image(systemName: "arrow.right").font(.scaled(11)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
                     endpoint(to)
                 }
             }
@@ -283,8 +283,8 @@ struct MobileThreadBMovedDivider: View {
 
     private func endpoint(_ label: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "desktopcomputer").font(.scaled(11)).foregroundStyle(T3M.muted)
-            Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted).lineLimit(1)
+            Image(systemName: "desktopcomputer").font(.scaled(11)).foregroundStyle(MStyle.muted)
+            Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted).lineLimit(1)
         }
     }
 }

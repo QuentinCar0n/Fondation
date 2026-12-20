@@ -176,17 +176,17 @@ struct MobileUsageRingGlyph: View {
 
     static func tint(_ level: UsageRingMath.Level) -> Color {
         switch level {
-        case .normal: T3M.primary
+        case .normal: MStyle.primary
         case .warning: .orange
-        case .critical: T3M.danger
+        case .critical: MStyle.danger
         }
     }
 
     var body: some View {
         let used = ring?.usedPercent ?? 0
-        let tint = ring.map { Self.tint($0.level) } ?? T3M.muted
+        let tint = ring.map { Self.tint($0.level) } ?? MStyle.muted
         ZStack {
-            Circle().stroke(T3M.fg.opacity(0.2), lineWidth: 2.5)
+            Circle().stroke(MStyle.fg.opacity(0.2), lineWidth: 2.5)
             Circle()
                 .trim(from: 0, to: used / 100)
                 .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
@@ -195,7 +195,7 @@ struct MobileUsageRingGlyph: View {
                 Text("\(Int(ring.usedPercent.rounded()))")
                     .font(.scaled(8.5, weight: .bold, design: .rounded)).monospacedDigit()
                     .minimumScaleFactor(0.6).lineLimit(1)
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .contentTransition(.numericText(value: ring.usedPercent))
             }
         }
@@ -248,7 +248,7 @@ struct MobileUsagePage: View {
                 .scrollContentBackground(.hidden)
                 .refreshable { await usage.refresh(store.baseURL, fresh: true) }
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Usage")
         .navigationBarTitleDisplayMode(.large)
         .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)") {
@@ -296,12 +296,12 @@ struct MobileUsagePage: View {
         return Section {
             Label {
                 Text("\(title): showing last known values\(when)")
-                    .font(.subheadline).foregroundStyle(T3M.fg)
+                    .font(.subheadline).foregroundStyle(MStyle.fg)
             } icon: {
                 Image(systemName: offline ? "wifi.slash" : "exclamationmark.arrow.triangle.2.circlepath")
                     .foregroundStyle(.orange)
             }
-            .listRowBackground(T3M.groupedCard)
+            .listRowBackground(MStyle.groupedCard)
         }
     }
 
@@ -319,26 +319,26 @@ struct MobileUsagePage: View {
         return Section {
             ForEach(pool.accounts) { acc in
                 if pool.accounts.count > 1 {
-                    Text(acc.label).font(.subheadline.weight(.semibold)).foregroundStyle(T3M.fg)
-                        .listRowBackground(T3M.groupedCard)
+                    Text(acc.label).font(.subheadline.weight(.semibold)).foregroundStyle(MStyle.fg)
+                        .listRowBackground(MStyle.groupedCard)
                 }
                 if acc.windows.isEmpty {
                     issueRow(acc.error)
                 }
                 ForEach(acc.windows) { w in windowRow(w, accent: accent, now: now) }
                 if let plan = acc.plan, !plan.isEmpty {
-                    LabeledContent("Plan") { Text(plan).foregroundStyle(T3M.muted) }
-                        .foregroundStyle(T3M.fg).listRowBackground(T3M.groupedCard)
+                    LabeledContent("Plan") { Text(plan).foregroundStyle(MStyle.muted) }
+                        .foregroundStyle(MStyle.fg).listRowBackground(MStyle.groupedCard)
                 }
                 if let email = acc.email, !email.isEmpty {
                     LabeledContent("Account") { MobileUsageEmail(value: email) }
-                        .foregroundStyle(T3M.fg).listRowBackground(T3M.groupedCard)
+                        .foregroundStyle(MStyle.fg).listRowBackground(MStyle.groupedCard)
                 }
             }
         } header: {
             HStack(spacing: 8) {
                 MobileProviderLogo(provider: pool.driver, size: 18).frame(width: 18, height: 18).accessibilityHidden(true)
-                Text(pool.label).font(pool.appearance.nameFont(size: 17, base: .semibold)).foregroundStyle(T3M.fg)
+                Text(pool.label).font(pool.appearance.nameFont(size: 17, base: .semibold)).foregroundStyle(MStyle.fg)
                 Circle().fill(accent).frame(width: 7, height: 7).accessibilityHidden(true)
             }
             .textCase(nil)
@@ -349,14 +349,14 @@ struct MobileUsagePage: View {
     private func issueRow(_ message: String?) -> some View {
         let issue = UsageRingMath.issue(for: message)
         return VStack(alignment: .leading, spacing: 3) {
-            Text(issue.title).font(.body).foregroundStyle(T3M.fg)
+            Text(issue.title).font(.body).foregroundStyle(MStyle.fg)
             if let message, !message.isEmpty, message != issue.title {
-                Text(message).font(.footnote).foregroundStyle(T3M.muted)
+                Text(message).font(.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-        .listRowBackground(T3M.groupedCard)
+        .listRowBackground(MStyle.groupedCard)
     }
 
     private func windowRow(_ w: MobileScreensLimitWindow, accent: Color, now: Date) -> some View {
@@ -369,22 +369,22 @@ struct MobileUsagePage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(w.label).font(.body).foregroundStyle(T3M.fg)
-                    if let span { Text(span).font(.caption).foregroundStyle(T3M.muted) }
+                    Text(w.label).font(.body).foregroundStyle(MStyle.fg)
+                    if let span { Text(span).font(.caption).foregroundStyle(MStyle.muted) }
                 }
                 Spacer(minLength: 8)
                 Text("\(Int(used.rounded()))%").font(.body.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(level == .normal ? T3M.fg : tint)
+                    .foregroundStyle(level == .normal ? MStyle.fg : tint)
                     .contentTransition(.numericText(value: used))
-                Text("used").font(.footnote).foregroundStyle(T3M.muted)
+                Text("used").font(.footnote).foregroundStyle(MStyle.muted)
             }
             ProgressView(value: used, total: 100).tint(tint)
-            if let reset { Text(reset).font(.footnote).monospacedDigit().foregroundStyle(T3M.muted) }
+            if let reset { Text(reset).font(.footnote).monospacedDigit().foregroundStyle(MStyle.muted) }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([w.label, span, "\(Int(used.rounded()))% used", reset].compactMap { $0 }.joined(separator: ", "))
-        .listRowBackground(T3M.groupedCard)
+        .listRowBackground(MStyle.groupedCard)
     }
 
     /// "Resets in 2h 14m · 18:00" (weekday added past today).
@@ -407,7 +407,7 @@ private struct MobileUsageEmail: View {
     @State private var revealed = false
     var body: some View {
         Button { revealed.toggle() } label: {
-            Text(revealed ? value : "••••••@••••••").foregroundStyle(T3M.muted).lineLimit(1)
+            Text(revealed ? value : "••••••@••••••").foregroundStyle(MStyle.muted).lineLimit(1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(revealed ? value : "Account email hidden")

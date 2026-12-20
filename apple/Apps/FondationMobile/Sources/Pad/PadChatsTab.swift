@@ -62,7 +62,7 @@ struct PadChatsTab: View {
                 ForEach(shown) { p in Text(p.name).tag(Optional(p.id)) }
             }
         } label: {
-            Label(title, systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(T3M.fg)
+            Label(title, systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(MStyle.fg)
         }
         .accessibilityLabel("Project filter, \(title)")
     }
@@ -127,7 +127,7 @@ struct PadChatsTab: View {
                 .id(pid ?? "")
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
-                .background(T3M.screen.ignoresSafeArea())
+                .background(MStyle.screen.ignoresSafeArea())
         }
     }
 

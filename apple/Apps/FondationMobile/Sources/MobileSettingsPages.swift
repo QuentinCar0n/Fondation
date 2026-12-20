@@ -2,8 +2,8 @@ import SwiftUI
 import AVFoundation
 import FondationKit
 
-// Pages de réglages iOS, sur le modèle de l'app iOS de T3 (apps/mobile/src/features/settings/*RouteScreen.tsx).
-// Une page par ligne de la liste Settings, mêmes sections, libellés, contrôles et pieds que T3.
+// Pages de réglages iOS, sur le modèle de l'app iOS (apps/mobile/src/features/settings/*RouteScreen.tsx).
+// Une page par ligne de la liste Settings, mêmes sections, libellés, contrôles et pieds que.
 // Réglages de l'appareil : @AppStorage "fondation.mobile.*". Réglages de l'environnement : ServerSettings
 // (routes settings de fondationd) ou KV "settings.*", lus à l'ouverture et écrits à chaque changement.
 
@@ -63,7 +63,7 @@ struct MobileSettingsDetail: View {
     }
 }
 
-/// Nom de la machine du daemon, comme T3 affiche le libellé de l'environnement.
+/// Nom de la machine du daemon affiche le libellé de l'environnement.
 @MainActor
 func msHostLabel(_ store: FondationStoreViewModel) -> String {
     store.shell?.environment.hostname ?? "This Mac"
@@ -146,7 +146,7 @@ struct MobileChatSettings: View {
                                         ("steer", "Steer", "Your message reaches the agent right away, changing what it is working on.")],
                               selection: followUp) { followUp = $0 }
             }
-            // [w4] T3 SettingsFollowUpRouteScreen « Opening threads », lu par le fil à son ouverture.
+            // [w4] SettingsFollowUpRouteScreen « Opening threads », lu par le fil à son ouverture.
             MSSection("Opening threads") {
                 MSSwitch(label: "Open threads at your last message",
                          hint: "Show your last message at the top with the reply below it, instead of jumping to the end.",
@@ -173,7 +173,7 @@ struct MobileChatSettings: View {
 // MARK: - Navigation tabs (SettingsNavigationRouteScreen.tsx, iOS : pas de réordonnancement)
 
 struct MobileNavigationTabsSettings: View {
-    /// OPTIONAL_NAVIGATION_ENTRIES de T3, avec leurs icônes (NAVIGATION_TAB_ICONS).
+    /// OPTIONAL_NAVIGATION_ENTRIES, avec leurs icônes (NAVIGATION_TAB_ICONS).
     static let entries: [(id: String, icon: String)] = [("PRs", "arrow.triangle.pull"), ("Issues", "smallcircle.filled.circle"), ("Usage", "chart.bar.xaxis")]
     @AppStorage("fondation.mobile.hiddenTabs") private var hiddenRaw = ""
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
@@ -186,13 +186,13 @@ struct MobileNavigationTabsSettings: View {
                     if i > 0 { MSSeparator(icon: true) }
                     HStack(spacing: MSMetrics.rowIconGap) {
                         Group {
-                            if e.id == "PRs" { T3Icon(name: .pullRequests, size: 22, color: T3M.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.scaled(19)) }
+                            if e.id == "PRs" { FIcon(name: .pullRequests, size: 22, color: MStyle.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.scaled(19)) }
                         }
                         .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
                         Text(e.id).font(MSType.body)
                         Spacer()
-                        if isHidden { Text("Hidden").font(MSType.footnote).foregroundStyle(T3M.muted) }
+                        if isHidden { Text("Hidden").font(MSType.footnote).foregroundStyle(MStyle.muted) }
                         Button { toggle(e.id) } label: {
                             Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(18)).frame(width: 44, height: 44)
                         }
@@ -236,25 +236,25 @@ struct MSNoTarget: View {
     let projectSelected: Bool
     var body: some View {
         Text(projectSelected ? "Select a project with a checkout on a connected environment." : "Use the filter above to select a connected environment.")
-            .font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
     }
 }
 
 /// Réglage commun à tous les projets, affiché grisé quand un projet est filtré : dit pourquoi.
 let msGlobalOnlyFooter = "Applies to every project. Clear the project filter to change it."
 
-/// Clé KV d'un réglage d'environnement, propre au projet quand le filtre en choisit un (surcharges T3).
+/// Clé KV d'un réglage d'environnement, propre au projet quand le filtre en choisit un (surcharges).
 @MainActor
 func msScopedKey(_ key: String) -> String {
     MSFilter.shared.projectId.map { "project.\($0).\(key)" } ?? key
 }
 
-/// T3 `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`: auto-settle is on, 7 days, while the key is absent
+/// `DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`: auto-settle is on, 7 days, while the key is absent
 /// (the daemon's ticker reads the same default). `""` turns it off.
 let msAutoSettleDefaultDays = 7
 
 /// Value shown while `autoSettleAfterDays` is absent: the global value for a project (its override
-/// inherits it), else T3's 7 days.
+/// inherits it), else 7 days.
 @MainActor func msAutoSettleDaysDefault(_ store: FondationStoreViewModel) async -> String {
     let fallback = String(msAutoSettleDefaultDays)
     guard MSFilter.shared.projectId != nil, let data = await store.fetchKV("settings.autoSettleAfterDays") else { return fallback }
@@ -263,7 +263,7 @@ let msAutoSettleDefaultDays = 7
     return fallback
 }
 
-/// Value shown while `autoSettleMerged` is absent: the global switch for a project, else T3's `true`.
+/// Value shown while `autoSettleMerged` is absent: the global switch for a project, else `true`.
 @MainActor func msAutoSettleMergedDefault(_ store: FondationStoreViewModel) async -> Bool {
     guard MSFilter.shared.projectId != nil, let data = await store.fetchKV("settings.autoSettleMerged") else { return true }
     return (try? JSONDecoder().decode(Bool.self, from: data)) ?? true
@@ -275,14 +275,14 @@ struct MobileThreadsSettings: View {
     @State private var filter = MSFilter.shared
     @State private var targets = MSSettingsTargets.shared
 
-    /// Écrit une clé KV sur toutes les cibles (T3 writeToAll) : l'environnement connecté puis les autres.
+    /// Écrit une clé KV sur toutes les cibles : l'environnement connecté puis les autres.
     private func writeAll(_ key: String, _ v: some Encodable) {
         let data = (try? JSONEncoder().encode(v)) ?? Data()
         Task { await targets.writeKV(key, json: data) }
     }
 
     private static let workspaces: [(String, String, String?)] = [
-        ("inherit", "Inherit", "Use the repository's t3.json, or the current checkout."),
+        ("inherit", "Inherit", "Use the repository's fondation.json, or the current checkout."),
         ("local", "Current checkout", "Start new threads in the existing workspace."),
         ("worktree", "New worktree", "Give each new thread a separate checkout."),
     ]
@@ -338,7 +338,7 @@ struct MobileThreadsSettings: View {
                 }
                 if filter.projectId == nil {
                     MSSection("Usage limits", footer: "You can cancel auto-resume in each thread.") {
-                        // [ios-screens] T3 ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
+                        // [ios-screens] ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
                         ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."),
                                  ("snoozeUntilReset", "Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
                             let local = prefs.bool(store, k)
@@ -368,7 +368,7 @@ struct MobileThreadsSettings: View {
                                 Text("\(days)").font(MSType.body).monospacedDigit()
                             }
                             .fixedSize()
-                            // T3 AutoSettleDaysField : « Days before auto-settle », valeur « N day(s) ».
+                            // « Days before auto-settle », valeur « N day(s) ».
                             .accessibilityLabel("Days before auto-settle")
                             .accessibilityValue(days == 1 ? "1 day" : "\(days) days")
                         }
@@ -402,9 +402,9 @@ struct MobileScheduledTasksSettings: View {
     @State private var creating = false
     @State private var confirmDelete: ScheduledTask?
     @State private var options: [String: MSTaskOptions] = [:]
-    /// Tâche webhook dont on lit les livraisons (T3 « Deliveries »).
+    /// Tâche webhook dont on lit les livraisons.
     @State private var deliveriesFor: String?
-    /// T3 « Loading tasks… » : la première lecture de la liste n'a pas encore répondu.
+    /// « Loading tasks… » : la première lecture de la liste n'a pas encore répondu.
     @State private var listLoaded = false
     /// [ios-parity2] Erreur du dernier lancement par tâche (kv schedule.<id>.last_error).
     @State private var lastErrors: [String: String] = [:]
@@ -431,11 +431,11 @@ struct MobileScheduledTasksSettings: View {
 
     private var page: some View {
         MSPage(spacing: 17.5) {
-            // T3 : aucun environnement connecté (la copie locale du shell ne compte pas).
+            // Aucun environnement connecté (la copie locale du shell ne compte pas).
             if !store.isConnected {
                 MSNote("Connect an environment to view and create scheduled tasks.")
             } else if let pid = filter.projectId, store.shell?.projects.contains(where: { $0.id == pid }) == false {
-                // T3 : le projet du filtre n'a de checkout sur aucun environnement connecté.
+                // Le projet du filtre n'a de checkout sur aucun environnement connecté.
                 MSNote("No environments match these filters. Change the filter above.")
             } else {
                 tasksSection
@@ -449,10 +449,10 @@ struct MobileScheduledTasksSettings: View {
         return MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
             if !listLoaded && store.schedules.isEmpty {
                 Text("Loading tasks…")
-                    .font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             } else if tasks.isEmpty {
                 Text(emptyText)
-                    .font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             }
             ForEach(rows, id: \.element.id) { i, t in
                 taskRow(i, t)
@@ -468,14 +468,14 @@ struct MobileScheduledTasksSettings: View {
             HStack(alignment: .top, spacing: 4) {
                 Button { editing = t.id } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
+                        Text(t.title).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
                         Text(subtitle)
-                            .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2)
-                        // [ios-parity2] T3 : échec du dernier lancement, sinon la prochaine exécution.
+                            .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
+                        // [ios-parity2] Échec du dernier lancement, sinon la prochaine exécution.
                         if let e = lastErrors[t.id] {
-                            Text("Last run failed: \(e)").font(MSType.footnote).foregroundStyle(T3M.danger).lineLimit(2)
+                            Text("Last run failed: \(e)").font(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
                         } else if t.enabled, let next = MSTaskNextRun.next(t, options[t.id]) {
-                            Text(MSTaskNextRun.format(next)).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(MSTaskNextRun.format(next)).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -505,7 +505,7 @@ struct MobileScheduledTasksSettings: View {
         Button("Delete", role: .destructive) { confirmDelete = t }
     }
 
-    /// [ios-parity2] T3 Alert.alert(title, error) après une action refusée par l'environnement.
+    /// [ios-parity2] Alert.alert(title, error) après une action refusée par l'environnement.
     private func report(_ title: String, _ failure: String?) {
         let forced = MobileThreadB2Test.on("schedule-fail") ? "The environment refused the request." : nil
         if let message = failure ?? forced { MobileThreadPRLinks.alert(title, message) }
@@ -518,8 +518,8 @@ struct MobileScheduledTasksSettings: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { MSFilterMenu(store: store) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    // T3 : le bouton reste actif ; le formulaire dit pourquoi aucune tâche ne peut être créée.
-                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                    // Le bouton reste actif ; le formulaire dit pourquoi aucune tâche ne peut être créée.
+                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                         .accessibilityLabel("New task")
                 }
             }
@@ -566,9 +566,9 @@ enum MSSchedule {
         return interval(t.intervalSecs)
     }
 
-    /// T3 formatScheduledTaskInterval : unités semaine, jour, heure, minute, seconde, composées
+    /// Unités semaine, jour, heure, minute, seconde, composées
     /// ("Every 1 day 2 hours"), forme courte quand l'intervalle vaut exactement une unité.
-    /// Un intervalle nul n'existe pas chez T3 (everyMs > 0, 1 min au moins à l'enregistrement, refusé
+    /// Un intervalle nul n'existe pas (everyMs > 0, 1 min au moins à l'enregistrement, refusé
     /// aussi par le démon) ; une ancienne tâche à 0 ne part jamais (planificateur), d'où "Never".
     static func interval(_ secs: UInt64) -> String {
         guard secs > 0 else { return "Never" }
@@ -597,10 +597,10 @@ struct MobileProjectsSettings: View {
         if let id = filter.projectId, let p = store.shell?.projects.first(where: { $0.id == id }) {
             MobileProjectOverview(store: store, project: p)
         } else if filter.projectId != nil {
-            // [w4] T3 SettingsProjectOverview : projet choisi sans checkout sur les environnements filtrés.
-            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").font(MSType.body).foregroundStyle(T3M.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            // [w4] Projet choisi sans checkout sur les environnements filtrés.
+            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         } else {
-            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").font(MSType.body).foregroundStyle(T3M.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         }
     }
 }
@@ -641,7 +641,7 @@ struct MobileSourceControlSettings: View {
             MSManagedPolicyNotice(store: store)
             if filter.projectId == nil {
                 if let d = discovery {
-                    // T3 : « · <environnement> » dans le titre dès que plusieurs environnements sont ciblés.
+                    // « · <environnement> » dans le titre dès que plusieurs environnements sont ciblés.
                     let suffix = targets.remotes.isEmpty ? "" : " · \(msHostLabel(store))"
                     MSSection("Source control providers\(suffix)") {
                         ForEach(Array(d.sourceControlProviders.enumerated()), id: \.element.kind) { i, h in
@@ -751,12 +751,12 @@ struct MSProviderRow: View {
                     Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                     Text(label).font(MSType.body).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(description)
-                Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(T3M.primary).accessibilityLabel(toggleLabel)
+                Toggle(toggleLabel, isOn: $isOn).labelsHidden().tint(MStyle.primary).accessibilityLabel(toggleLabel)
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
             .frame(minHeight: MSMetrics.hig.minRow)
@@ -771,7 +771,7 @@ struct MobileWorktreesSettings: View {
     @State private var prefs = MSServerPrefs()
     @State private var filter = MSFilter.shared
     private let submodules: [(String, String, String?)] = [
-        ("inherit", "Inherit", "Use the repository's t3.json, or initialize recursively."),
+        ("inherit", "Inherit", "Use the repository's fondation.json, or initialize recursively."),
         ("recursive", "Recursive", "Initialize nested submodules too."),
         ("top-level", "Top level only", "Skip submodules declared inside other submodules."),
         ("none", "Skip", "Leave submodules empty for a setup script."),
@@ -834,7 +834,7 @@ struct MobileWorktreesSettings: View {
     }
 
     @State private var targets = MSSettingsTargets.shared
-    /// T3 BranchNamingSettings : valeurs différentes entre les cibles sélectionnées (« Mixed »).
+    /// Valeurs différentes entre les cibles sélectionnées (« Mixed »).
     private func mixed(_ key: String, default d: String) -> Bool {
         let local = prefs.strings[key] ?? d
         return targets.remotes.contains { targets.kvString($0, key, default: d) != local }
@@ -907,7 +907,7 @@ struct MobileLabsSettings: View {
         ("on-request", "When I ask", "When you ask, you see a short report and send it if you approve."),
         ("auto", "Automatic", "Agents also report Fondation problems they hit on their own."),
     ]
-    /// [w4] T3 labsWarningAccepted : avertissement avant la première ouverture.
+    /// [w4] Avertissement avant la première ouverture.
     @AppStorage("fondation.mobile.labsWarningAccepted") private var labsAccepted = false
 
     var body: some View {
@@ -964,7 +964,7 @@ struct MobileAboutSettings: View {
     }
     var body: some View {
         MSPage(spacing: 21) {
-            // [ui-mode] Simple by default; on: the full T3-parity interface (FondationKit UIMode).
+            // [ui-mode] Simple by default; on: the full interface (FondationKit UIMode).
             MSSection("Interface", footer: UIMode.toggleDetail) {
                 MSSwitch(icon: "slider.horizontal.3", label: UIMode.toggleTitle, isOn: $uiMode)
             }
@@ -1006,21 +1006,21 @@ struct MobileClientStorage: View {
             MSSection("Environment caches") {
                 if unavailable {
                     VStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(T3M.muted)
+                        Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(MStyle.muted)
                         Text("Storage unavailable").font(MSType.body)
-                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                     .accessibilityElement(children: .combine)
                 } else if bytes == nil {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Inspecting cached data…").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("Inspecting cached data…").font(MSType.footnote).foregroundStyle(MStyle.muted)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 } else if (bytes ?? 0) > 0 {
                     MSActionRow(icon: "laptopcomputer", label: host, value: size, disabled: clearing, danger: true, chevron: false) { confirmEnv = true }
                 } else {
                     VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle").font(.scaled(28)).foregroundStyle(T3M.muted)
+                        Image(systemName: "checkmark.circle").font(.scaled(28)).foregroundStyle(MStyle.muted)
                         Text("No cached data").font(MSType.body)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 }
@@ -1086,7 +1086,7 @@ struct MobileDiagnosticsPage: View {
                             if i > 0 { MSSeparator() }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.command).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(T3M.muted)
+                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(MStyle.muted)
                             }
                             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
                         }
@@ -1113,7 +1113,7 @@ struct MSLicenseEntry: Identifiable, Hashable {
     var id: String { name }
 }
 
-/// Liste T3 (SettingsOpenSourceLicensesRouteScreen.tsx) : lignes séparées, recherche en bas.
+/// Liste (SettingsOpenSourceLicensesRouteScreen.tsx) : lignes séparées, recherche en bas.
 /// L'app iOS n'embarque aucun paquet tiers (FondationKit seul, sans dépendance) : liste vide.
 struct MobileLicensesPage: View {
     static let entries: [MSLicenseEntry] = []
@@ -1125,16 +1125,16 @@ struct MobileLicensesPage: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if Self.entries.isEmpty {
-                    Text("This build ships no third-party packages.").font(MSType.body).foregroundStyle(T3M.muted)
+                    Text("This build ships no third-party packages.").font(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 } else if filtered.isEmpty {
-                    Text("No licenses match that search.").font(MSType.body).foregroundStyle(T3M.muted)
+                    Text("No licenses match that search.").font(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 }
                 ForEach(filtered) { e in
                     NavigationLink { MobileLicenseNotice(entry: e) } label: {
                         MSRowLayout(label: e.name, description: [e.version, e.license].compactMap { $0 }.joined(separator: " · ")) {
-                            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.muted)
+                            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.muted)
                         }
                     }.buttonStyle(.plain)
                     Divider()
@@ -1143,10 +1143,10 @@ struct MobileLicensesPage: View {
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search packages", text: $query).accessibilityLabel("Search open-source licenses")
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
                         .accessibilityLabel("Clear package search")
                 }
             }
@@ -1164,7 +1164,7 @@ struct MobileLicenseNotice: View {
         MSPage(spacing: 17.5) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(entry.name).font(.scaled(24, weight: .bold))
-                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(T3M.muted)
+                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(MStyle.muted)
                 if let url = entry.sourceURL {
                     Link(destination: url) {
                         HStack(spacing: 8) {
@@ -1182,7 +1182,7 @@ struct MobileLicenseNotice: View {
     }
 }
 
-/// T3 SettingsRow fullScreenTarget="SettingsLegal" : le document s'ouvre en modale (modalRoute).
+/// SettingsRow fullScreenTarget="SettingsLegal" : le document s'ouvre en modale (modalRoute).
 struct MSLegalRow: View {
     @Bindable var store: FondationStoreViewModel
     @State private var open = false
@@ -1199,7 +1199,7 @@ struct MSLegalRow: View {
             NavigationStack {
                 MobileLegalPage()
                     .toolbar {
-                        // T3 SheetHeader : « Close legal document » et action safari « Open legal documents in
+                        // « Close legal document » et action safari « Open legal documents in
                         // external browser ». Le document est servi par l'environnement (GET /legal de fondationd).
                         ToolbarItem(placement: .topBarLeading) {
                             Button { open = false } label: { Image(systemName: "xmark") }
@@ -1220,18 +1220,18 @@ struct MobileLegalPage: View {
     var body: some View {
         // Même politique que le Mac (FondationKit PrivacyPolicy.swift).
         MSPage(spacing: 14) {
-            Text(PrivacyPolicy.summary).font(MSType.body).foregroundStyle(T3M.fg)
+            Text(PrivacyPolicy.summary).font(MSType.body).foregroundStyle(MStyle.fg)
             ForEach(PrivacyPolicy.sections) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(section.title).font(MSType.body.weight(.semibold)).foregroundStyle(T3M.fg)
+                    Text(section.title).font(MSType.body.weight(.semibold)).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, p in
-                        Text(p).font(MSType.body).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
+                        Text(p).font(MSType.body).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Updated \(PrivacyPolicy.updated)").font(MSType.body).foregroundStyle(T3M.muted)
+            Text("Updated \(PrivacyPolicy.updated)").font(MSType.body).foregroundStyle(MStyle.muted)
         }
         .msPageChrome("Legal")
     }
@@ -1239,7 +1239,7 @@ struct MobileLegalPage: View {
 
 // MARK: - Archive : MobileArchivedThreadsScreen (MobileMiscArchive.swift)
 
-/// [ios-parity2] T3 scheduledTaskPresentation formatNextScheduledTaskRun : prochaine exécution d'une tâche.
+/// [ios-parity2] Prochaine exécution d'une tâche.
 enum MSTaskNextRun {
     /// Heure fixe (jours de la semaine, 0 = dimanche), une seule fois, ou intervalle depuis le dernier lancement.
     static func next(_ t: ScheduledTask, _ o: MSTaskOptions?, now: Date = Date()) -> Date? {
@@ -1290,7 +1290,7 @@ enum MSTaskNextRun {
 }
 
 
-/// Réglages > Threads > « Text generation » (T3 `textGenerationModelSelection`) : modèle qui écrit les
+/// Réglages > Threads > « Text generation » : modèle qui écrit les
 /// titres des fils après le premier message et pour « Regenerate title ». Le démon le lit dans son KV
 /// (`text_generation_model`, crates/fondation-remote/src/thread_titles.rs).
 struct MobileTitleGenerationSection: View {

@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-// Modèles des aperçus Office, EPUB et SQLite (T3 filePreview), construits depuis les octets du fichier.
+// Modèles des aperçus Office, EPUB et SQLite, construits depuis les octets du fichier.
 
 public enum DocumentPreviewKind: String, Sendable {
     case spreadsheet, word, slides, epub, archive, tar, sqlite, notebook, font
@@ -27,7 +27,7 @@ public enum DocumentPreviewKind: String, Sendable {
 
 public struct SpreadsheetSheet: Sendable {
     public let name: String
-    /// Lignes de cellules, 500 lignes et 50 colonnes au plus (T3).
+    /// Lignes de cellules, 500 lignes et 50 colonnes au plus.
     public let rows: [[String]]
     public let truncatedColumns: Bool
 }
@@ -152,7 +152,7 @@ public func parseWord(_ zip: ZipArchive) -> [[WordParagraph]]? {
 public struct Slide: Hashable, Sendable {
     public let title: String
     public let lines: [String]
-    /// `<p:sld show="0">`: hidden in the slide show (T3 "Hidden slide").
+    /// `<p:sld show="0">`: hidden in the slide show.
     public var hidden = false
 }
 

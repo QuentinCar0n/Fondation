@@ -2,17 +2,17 @@ import FondationKit
 import Observation
 import SwiftUI
 
-// [threads-B] T3 ThreadRouteScreen.tsx fallbacks for a pushed thread that cannot open yet:
+// [threads-B] ThreadRouteScreen.tsx fallbacks for a pushed thread that cannot open yet:
 // - ThreadUnavailableScreen: "Environment not added" / "Add it to open this thread." (Add environment),
 //   "Client not supported" / "Use compatible versions of the app and server to connect." (Connections),
-//   "<Mac> is paused in Fondation" / "Resume it to open this thread." (Resume, Computers; T3 "switched off"),
+// "<Mac> is paused in Fondation" / "Resume it to open this thread." (Resume, Computers; "switched off"),
 //   "Thread not found" / "It may be deleted or not on <environment>." (Reconnect, Connections);
-// The T3 ThreadConnectionWaitScreen ("Connecting to <>", "The thread opens once it connects.") is
+// The ThreadConnectionWaitScreen ("Connecting to <>", "The thread opens once it connects.") is
 // gone on purpose: a thread never waits for its environment. It opens at once on its cached
 // transcript (ThreadPageCache) or a skeleton, with a non-blocking status pill above the composer
 // (MobileThreadConnectionStatus) and an outbox for messages typed offline.
 // Every message sits in a 256 pt column under an app bar "Thread" with the environment as subtitle.
-// A thread route keeps the environment it was opened on (T3 route param environmentId): Fondation
+// A thread route keeps the environment it was opened on: Fondation
 // records it per thread, and the launch default FONDATION_THREAD_ENV sets it for FONDATION_THREAD.
 // Fondation connects to one environment at a time, so a saved environment other than the active one
 // is "Off" in Connections (MobileEnvironmentRow) and switched off here.
@@ -119,14 +119,14 @@ struct MobileThreadBUnavailableScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(T3M.screen)
+        .background(MStyle.screen)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text("Thread").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text("Thread").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                     if let sub = subtitle {
-                        Text(sub).font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -151,9 +151,9 @@ struct MobileThreadBUnavailableScreen: View {
     private func message<B: View>(title: String, detail: String, @ViewBuilder buttons: () -> B) -> some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(20, weight: .bold)).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(.center)
-                Text(detail).font(.scaled(17)).foregroundStyle(T3M.muted)
+                Text(detail).font(.scaled(17)).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center).padding(.top, 6)
                 HStack(spacing: 8) { buttons() }.padding(.top, 24)
             }
@@ -166,14 +166,14 @@ struct MobileThreadBUnavailableScreen: View {
     private func button(_ label: String, primary: Bool, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().controlSize(.mini).tint(primary ? T3M.inverseFg : T3M.fg) }
+                if busy { ProgressView().controlSize(.mini).tint(primary ? MStyle.inverseFg : MStyle.fg) }
                 Text(label).font(.scaled(13, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(primary ? T3M.inverseFg : T3M.fg)
+                    .foregroundStyle(primary ? MStyle.inverseFg : MStyle.fg)
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Capsule().fill(primary ? T3M.fg : Color.clear))
-            .overlay(Capsule().stroke(primary ? Color.clear : T3M.fg.opacity(0.15), lineWidth: 1))
+            .background(Capsule().fill(primary ? MStyle.fg : Color.clear))
+            .overlay(Capsule().stroke(primary ? Color.clear : MStyle.fg.opacity(0.15), lineWidth: 1))
             .opacity(busy ? 0.55 : 1)
         }
         .buttonStyle(.plain)
@@ -181,7 +181,7 @@ struct MobileThreadBUnavailableScreen: View {
     }
 }
 
-/// [threads-B] T3 ThreadCreationFailedCard.tsx: "Could not start task" (danger, small caps), the reason,
+/// [threads-B] ThreadCreationFailedCard.tsx: "Could not start task" (danger, small caps), the reason,
 /// "Your prompt was kept in the project draft." and the primary button "Edit task".
 struct MobileThreadBCreationFailedCard: View {
     let reason: String
@@ -190,19 +190,19 @@ struct MobileThreadBCreationFailedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Could not start task".uppercased()).font(.scaled(11, weight: .bold)).kerning(1.1)
-                .foregroundStyle(T3M.danger)
+                .foregroundStyle(MStyle.danger)
                 .accessibilityLabel("Could not start task")
-            Text(reason).font(.scaled(14)).foregroundStyle(T3M.fg.opacity(0.8))
-            Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(T3M.fg.opacity(0.8))
+            Text(reason).font(.scaled(14)).foregroundStyle(MStyle.fg.opacity(0.8))
+            Text("Your prompt was kept in the project draft.").font(.scaled(12)).foregroundStyle(MStyle.fg.opacity(0.8))
             Button(action: onEditTask) {
-                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.inverseFg)
-                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(T3M.fg))
+                Text("Edit task").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.inverseFg)
+                    .padding(.horizontal, 14).frame(minHeight: 36).background(Capsule().fill(MStyle.fg))
             }
             .buttonStyle(.plain)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(T3M.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(T3M.border, lineWidth: 1))
+        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MStyle.border, lineWidth: 1))
     }
 }

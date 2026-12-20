@@ -3,7 +3,7 @@ import AppKit
 import Speech
 import FondationKit
 
-// Lignes Voice de T3 (_chat.settings.voice) qui n'apparaissent qu'avec un moteur choisi :
+// Lignes Voice (_chat.settings.voice) qui n'apparaissent qu'avec un moteur choisi :
 // Language (Apple Speech), Transcription models / Use existing / Streaming / Hardware / Unload (modèle local),
 // Correction cue et Use a separate cleanup model (Cleanup activé).
 
@@ -109,7 +109,7 @@ final class DaemonSpeechModels {
 }
 
 /// Lignes du modèle local : catalogue Whisper du démon (taille, vitesse, qualité FR / EN), téléchargement
-/// avec progression, choix, suppression ; puis les réglages T3 de streaming, matériel et déchargement.
+/// avec progression, choix, suppression ; puis les réglages de streaming, matériel et déchargement.
 struct VoiceLocalModelRows: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -171,15 +171,15 @@ struct VoiceLocalModelRows: View {
             .sBorder(SettingsColors.cardBorder(scheme), radius: 10)
             VStack(alignment: .leading, spacing: 4) {
                 if cancelFailed {
-                    Text("Could not cancel the download").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                    Text("Could not cancel the download").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 if catalog.models.contains(where: \.failed) {
                     Text("Could not download the model. Check the environment’s connection and disk space.")
-                        .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 if catalog.status?.helper == false {
                     Text("This Fondation build has no speech helper. Update Fondation to transcribe with a local model.")
-                        .font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                        .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
             }
         }
@@ -271,7 +271,7 @@ struct VoiceModelListRow: View {
     }
 
     private var background: Color {
-        if m.active { return T3.accentSoft(scheme).opacity(scheme == .dark ? 0.55 : 0.6) }
+        if m.active { return FStyle.accentSoft(scheme).opacity(scheme == .dark ? 0.55 : 0.6) }
         if hovering { return SettingsColors.navSelected(scheme).opacity(0.6) }
         return .clear
     }
@@ -282,13 +282,13 @@ struct VoiceModelListRow: View {
             if m.active {
                 ZStack {
                     Circle().fill(accent)
-                    Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(T3.onAccent(scheme))
+                    Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(FStyle.onAccent(scheme))
                 }
             } else {
                 Circle().strokeBorder(SettingsColors.muted(scheme).opacity(hovering ? 0.9 : 0.5), lineWidth: 1.5)
             }
         case "missing":
-            SIcon.view("triangle-alert", size: 14).foregroundStyle(T3.hex(0xF59E0B))
+            SIcon.view("triangle-alert", size: 14).foregroundStyle(FStyle.hex(0xF59E0B))
         default:
             Circle().strokeBorder(SettingsColors.muted(scheme).opacity(0.22), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2.5]))
         }
@@ -523,7 +523,7 @@ struct TranscriptionTestRow: View {
     var body: some View {
         SRow("Test dictation", detail) {
             HStack(spacing: 8) {
-                if session.isRecording { DictationWaveform(levels: session.levels, color: T3.stop).frame(width: 22, height: 14) }
+                if session.isRecording { DictationWaveform(levels: session.levels, color: FStyle.stop).frame(width: 22, height: 14) }
                 SButton(session.isRecording ? "Stop" : session.isBusy ? "Transcribing…" : "Record a test", systemImage: session.isRecording ? "stop.fill" : "waveform") {
                     if session.isRecording { session.stop() } else { start() }
                 }
@@ -566,7 +566,7 @@ struct VoiceCleanupExtraRows: View {
         SRow("Use a separate cleanup model", "Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.") {
             HStack(spacing: 8) {
                 if separate {
-                    // T3 « Cleanup model not saved » : un modèle d'un fournisseur indisponible n'est pas enregistré.
+                    // « Cleanup model not saved » : un modèle d'un fournisseur indisponible n'est pas enregistré.
                     SModelPicker(store: store, value: Binding(get: { model }, set: { v in
                         let inst = String(v.split(separator: "/").first ?? "")
                         if let p = store.providers.first(where: { $0.instanceId == inst }), !p.available {

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] Écrans poussés de la pile Chats qui reprennent les routes de T3 (apps/mobile/src/Stack.tsx) :
+// [ios-screens] Écrans poussés de la pile Chats qui reprennent les routes (apps/mobile/src/Stack.tsx) :
 // ThreadTerminal, ThreadReview, ThreadLocalPreview, AddProject*, NotFound.
 // Un seul cas `.screen` dans MobileRoute (MobileNativeRoot.swift) ; tout le reste vit ici.
 
@@ -12,25 +12,25 @@ enum MobileScreensRoute: Hashable {
     case addProject
     case addProjectMove(threadId: String)
     case addProjectMoved(threadId: String)
-    /// T3 ThreadWorkspaceFolder ("Change project folder" / "Choose a workspace folder").
+    /// ThreadWorkspaceFolder ("Change project folder" / "Choose a workspace folder").
     case workspaceFolder(threadId: String, changeProject: Bool)
     case browser(tabId: String?)
     case environments
     case device(deviceId: String)
     case notFound(String)
-    /// T3 ThreadPullRequests (feuille "Linked pull requests").
+    /// ThreadPullRequests (feuille "Linked pull requests").
     case threadPullRequests(threadId: String)
-    /// T3 NewTaskEnvironment ("new/draft/environment").
+    /// NewTaskEnvironment ("new/draft/environment").
     case environmentPicker
-    /// T3 ThreadAgents (feuille "Agents").
+    /// ThreadAgents (feuille "Agents").
     case threadAgents(threadId: String)
-    /// T3 ThreadGuestShare (feuille "Share with guest").
+    /// ThreadGuestShare (feuille "Share with guest").
     case guestShare(threadId: String)
-    /// Catalogue de composants (T3 ComponentCatalogScreen) : BrandMark non compact.
+    /// Catalogue de composants : BrandMark non compact.
     case brandMark
-    /// T3 NewTaskRepositories (dépôts du worktree d'un projet multi-dépôts).
+    /// NewTaskRepositories (dépôts du worktree d'un projet multi-dépôts).
     case repositories(projectId: String)
-    /// [threads-A] T3 McpAppFullscreen (environmentId, threadId, itemId).
+    /// [threads-A] McpAppFullscreen (environmentId, threadId, itemId).
     case mcpApp(environmentId: String, threadId: String, itemId: String)
     /// [bots] List of the bots (MobileBotsList.swift); `newBot` opens the New bot sheet over it.
     case bots(newBot: Bool = false)
@@ -56,7 +56,7 @@ enum MobileScreensRoute: Hashable {
 extension Notification.Name {
     /// object: MobileScreensRoute. Pousse l'écran dans la pile Chats.
     static let mobileScreensPush = Notification.Name("fondation.mobile.screens.push")
-    /// object: MobileScreensRoute. Remplace l'écran du haut (StackActions.replace de T3).
+    /// object: MobileScreensRoute. Remplace l'écran du haut (StackActions.replace).
     static let mobileScreensReplace = Notification.Name("fondation.mobile.screens.replace")
 }
 
@@ -79,7 +79,7 @@ enum MobileScreens {
         case "review": return .review(threadId: tid)
         case "addproject": return .addProject
         case "addproject-move": return .addProjectMove(threadId: tid)
-        case "missing": return .notFound("t3code://unknown/route")
+        case "missing": return .notFound("fondation://unknown/route")
         case "browser": return .browser(tabId: nil)
         case "environments": return .environments
         case "environment-picker": return .environmentPicker
@@ -190,7 +190,7 @@ struct MobileScreensNotFound: View {
             VStack(spacing: 16) {
                 Text("Route not found")
                     .font(.scaled(30, weight: .bold))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                 Button(action: onReturnHome) {
@@ -198,7 +198,7 @@ struct MobileScreensNotFound: View {
                         .font(.scaled(16, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20).padding(.vertical, 14)
-                        .background(T3M.primary, in: Capsule())
+                        .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -206,7 +206,7 @@ struct MobileScreensNotFound: View {
             .frame(maxWidth: .infinity)
             .containerRelativeFrame(.vertical)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -228,7 +228,7 @@ extension View {
     }
 }
 
-/// Après "Add project and move" : le fil est dans son nouveau projet (T3 revient au fil, StackActions.pop).
+/// Après "Add project and move" : le fil est dans son nouveau projet.
 struct MobileScreensThreadMovedScreen: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
@@ -237,12 +237,12 @@ struct MobileScreensThreadMovedScreen: View {
         let t = store.shell?.activeThreads.first { $0.id == threadId }
         let project = store.shell?.projects.first { $0.id == t?.projectId }
         VStack(spacing: 12) {
-            Image(systemName: "checkmark.circle").font(.scaled(34)).foregroundStyle(T3M.emerald)
-            Text(t?.title ?? "Thread").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
-            Text("Moved to \(project?.name ?? "the new project")").font(.scaled(14)).foregroundStyle(T3M.muted)
+            Image(systemName: "checkmark.circle").font(.scaled(34)).foregroundStyle(MStyle.emerald)
+            Text(t?.title ?? "Thread").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text("Moved to \(project?.name ?? "the new project")").font(.scaled(14)).foregroundStyle(MStyle.muted)
             Button("Back to chat") { dismiss() }.buttonStyle(.bordered).padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
     }
 }

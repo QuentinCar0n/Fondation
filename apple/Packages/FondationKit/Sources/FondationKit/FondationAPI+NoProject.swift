@@ -1,6 +1,6 @@
 import Foundation
 
-// Threads sans projet (T3 `chat.newWithoutProject`, ⌥⌘N) : le daemon range ces threads dans un
+// Threads sans projet : le daemon range ces threads dans un
 // projet intégré caché, "No project", dont le dossier est un dossier de travail vide.
 
 extension Project {
@@ -25,9 +25,9 @@ extension FondationStoreViewModel {
 }
 
 extension Notification.Name {
-    /// Raccourci T3 "Terminal: New" (⌘N, terminalFocus) : ouvre un nouveau terminal dans la surface Terminal.
+    /// Raccourci "Terminal: New" (⌘N, terminalFocus) : ouvre un nouveau terminal dans la surface Terminal.
     public static let fondationTerminalNew = Notification.Name("fondation.terminal.new")
-    /// T3 "Terminal: Split" (⌘D) / "Split Vertical" (⇧⌘D) / "Close" (⌘W) / "Next" / "Previous", tous `terminalFocus`.
+    /// "Terminal: Split" (⌘D) / "Split Vertical" (⇧⌘D) / "Close" (⌘W) / "Next" / "Previous", tous `terminalFocus`.
     public static let fondationTerminalSplit = Notification.Name("fondation.terminal.split")
     public static let fondationTerminalSplitVertical = Notification.Name("fondation.terminal.splitVertical")
     public static let fondationTerminalClose = Notification.Name("fondation.terminal.close")
@@ -35,14 +35,14 @@ extension Notification.Name {
     public static let fondationTerminalPrevious = Notification.Name("fondation.terminal.previous")
 }
 
-/// Focus clavier du terminal (clause T3 `terminalFocus`). Le terminal est une vue SwiftUI focusable :
+/// Focus clavier du terminal (clause `terminalFocus`). Le terminal est une vue SwiftUI focusable :
 /// la classe du premier répondeur ne dit pas qu'il s'agit d'un terminal, d'où cet état explicite.
 @MainActor
 public enum TerminalFocus {
     public static var active = false
 }
 
-// Limite d'usage (T3 "Usage limit reached") : reprise automatique à la réinitialisation
+// Limite d'usage : reprise automatique à la réinitialisation
 // (crate fondation-remote, usage_limit.rs).
 extension FondationStoreViewModel {
     /// `POST /api/shell/usage-limit/auto-resume` puis rafraîchit la sidebar. Renvoie false en cas d'échec.
@@ -59,7 +59,7 @@ extension FondationStoreViewModel {
     }
 }
 
-/// Commande de raccourci T3 `terminal.*` vers la notification écoutée par `LiveTerminalView`.
+/// Commande de raccourci `terminal.*` vers la notification écoutée par `LiveTerminalView`.
 public enum TerminalShortcuts {
     public static func name(_ command: String) -> Notification.Name {
         switch command {
@@ -73,7 +73,7 @@ public enum TerminalShortcuts {
     }
 }
 
-// Force stop (T3 "Agent not responding to Stop" > "Force stop") : crate fondation-remote, force_stop.rs.
+// Force stop : crate fondation-remote, force_stop.rs.
 extension FondationStoreViewModel {
     /// `POST /api/shell/force-stop` : tue le processus du tour et termine le run. Renvoie false en cas d'échec.
     @discardableResult
@@ -81,7 +81,7 @@ extension FondationStoreViewModel {
         await forceStopOutcome(threadId: threadId) != nil
     }
 
-    /// Same call, with T3's outcome: `stopped`, `releasing` (the process has not exited yet) or
+    /// Same call, with its outcome: `stopped`, `releasing` (the process has not exited yet) or
     /// `shared` (other working threads use it, so it kept running). Nil on failure.
     public func forceStopOutcome(threadId: String) async -> ForceStopOutcome? {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/shell/force-stop"))
@@ -101,7 +101,7 @@ extension FondationStoreViewModel {
 public struct ForceStopOutcome: Sendable, Equatable {
     public let outcome: String
     public let sharedWithThreadIds: [String]
-    /// T3 ThreadDetailScreen alert for this outcome (title, message), nil for a clean stop.
+    /// ThreadDetailScreen alert for this outcome (title, message), nil for a clean stop.
     public var alert: (title: String, message: String?)? {
         switch outcome {
         case "releasing": return ("Turn stopped; the agent is still shutting down", nil)

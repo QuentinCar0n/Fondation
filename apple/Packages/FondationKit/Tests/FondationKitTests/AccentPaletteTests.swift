@@ -29,11 +29,11 @@ import FondationWidgetCore
     }
 
     /// Every theme's label on its accent reaches 4.5:1 once read through `readableOn` (the label
-    /// colour of T3.onAccent and of every accent-filled button), light and dark.
+    /// colour.onAccent and of every accent-filled button), light and dark.
     @Test func everyThemeLabelOnAccentMeetsWCAGAA() {
         let themes: [(String, ThemePalette)] = [
             ("claude dark", .claudeDark), ("claude light", .claudeLight), ("codex dark", .codexDark),
-            ("codex light", .codexLight), ("t3 dark", .t3Dark), ("t3 light", .t3Light),
+            ("codex light", .codexLight), ("fondation dark", .fondationDark), ("fondation light", .fondationLight),
         ]
         for (name, p) in themes {
             let label = AccentMath.readableOn(p.accent, preferred: p.onAccent)

@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS AssistantCitationSheet.tsx : feuille "Quote" d'une citation du brouillon.
+// [ios-screens] iOS AssistantCitationSheet.tsx : feuille "Quote" d'une citation du brouillon.
 // Passage cité avec son contexte, section "Comment" (champ "Comment on quote", indice
 // "Add an optional comment…", 8 000 caractères au plus ; "This comment makes the message too long to send.
 // Shorten it to save and close." quand le message dépasserait 120 000 caractères), puis
@@ -51,27 +51,27 @@ struct MobileScreensQuoteSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack(alignment: .top, spacing: 12) {
-                        Capsule().fill(T3M.primary).frame(width: 4)
-                        (Text(context.before).foregroundColor(T3M.muted)
-                         + Text(citation.text).fontWeight(.medium).foregroundColor(T3M.fg)
-                         + Text(context.after).foregroundColor(T3M.muted))
+                        Capsule().fill(MStyle.primary).frame(width: 4)
+                        (Text(context.before).foregroundColor(MStyle.muted)
+                         + Text(citation.text).fontWeight(.medium).foregroundColor(MStyle.fg)
+                         + Text(context.after).foregroundColor(MStyle.muted))
                             .font(.scaled(16))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(16)
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     if onRemove != nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
+                        Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
                         VStack(alignment: .leading, spacing: 0) {
                             // Titre = libellé d'accessibilité (un TextField vertical ignore .accessibilityLabel).
                             TextField("Comment on quote", text: $comment, prompt: Text("Add an optional comment…"), axis: .vertical)
                                 .lineLimit(4...12)
                                 .accessibilityLabel("Comment on quote")
                                 .font(.scaled(16))
-                                .foregroundStyle(T3M.fg)
+                                .foregroundStyle(MStyle.fg)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                                 .frame(minHeight: 96, alignment: .topLeading)
                                 .accessibilityLabel("Comment on quote")
@@ -80,19 +80,19 @@ struct MobileScreensQuoteSheet: View {
                                 }
                             if tooLong {
                                 Text("This comment makes the message too long to send. Shorten it to save and close.")
-                                    .font(.scaled(15)).foregroundStyle(T3M.muted)
+                                    .font(.scaled(15)).foregroundStyle(MStyle.muted)
                                     .padding(.horizontal, 16).padding(.bottom, 12)
                             }
                         }
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
 
                     } else if !citation.comment.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted).padding(.leading, 16)
-                            Text(citation.comment).font(.scaled(16)).foregroundStyle(T3M.fg).textSelection(.enabled)
+                            Text("COMMENT").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                            Text(citation.comment).font(.scaled(16)).foregroundStyle(MStyle.fg).textSelection(.enabled)
                                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                     }
 
@@ -113,12 +113,12 @@ struct MobileScreensQuoteSheet: View {
                             action("trash", "Remove from draft", danger: true) { dismiss(); onRemove() }
                         }
                     }
-                    .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Quote")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -146,14 +146,14 @@ struct MobileScreensQuoteSheet: View {
                 Text(label).font(.scaled(16))
                 Spacer()
             }
-            .foregroundStyle(danger ? T3M.danger : T3M.fg)
+            .foregroundStyle(danger ? MStyle.danger : MStyle.fg)
             .padding(.horizontal, 16).frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    /// contextBefore / contextAfter de T3 (80 caractères autour du passage, coupés au mot).
+    /// contextBefore / contextAfter (80 caractères autour du passage, coupés au mot).
     static func context(of quote: String, in message: String?) -> (before: String, after: String) {
         guard let message, let r = message.range(of: quote) else { return ("", "") }
         let flat: (Substring) -> String = { $0.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression) }

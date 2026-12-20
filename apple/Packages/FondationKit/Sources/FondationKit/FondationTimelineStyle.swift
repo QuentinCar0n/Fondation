@@ -156,15 +156,15 @@ public struct FStepIndicator: View {
     private var content: AnyView {
         switch state {
         case .active:
-            return AnyView(FSpinnerRing(color: T3.fg(scheme), track: T3.textDim(scheme), size: size))
+            return AnyView(FSpinnerRing(color: FStyle.fg(scheme), track: FStyle.textDim(scheme), size: size))
         case .pending:
             return AnyView(Circle()
-                .stroke(T3.textDim(scheme), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [1.6, 2.2]))
+                .stroke(FStyle.textDim(scheme), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [1.6, 2.2]))
                 .padding(0.6))
         case .done:
             return AnyView(Image(systemName: "checkmark.circle")
                 .font(.system(size: size, weight: .regular))
-                .foregroundStyle(T3.textDim(scheme)))
+                .foregroundStyle(FStyle.textDim(scheme)))
         }
     }
 }
@@ -220,7 +220,7 @@ struct FChecklistRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.5 }
             Text(step.title)
                 .font(.system(size: 13))
-                .foregroundStyle(step.state == .active ? T3.fg(scheme) : (step.state == .done ? T3.textDim(scheme) : T3.textMuted(scheme)))
+                .foregroundStyle(step.state == .active ? FStyle.fg(scheme) : (step.state == .done ? FStyle.textDim(scheme) : FStyle.textMuted(scheme)))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -248,7 +248,7 @@ public struct FChecklistCard: View {
             if let intro, !intro.isEmpty {
                 Text(intro)
                     .font(.system(size: 13))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.bottom, 4)
             }
             ForEach(steps) { FChecklistRow(step: $0) }
@@ -256,8 +256,8 @@ public struct FChecklistCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(scheme == .dark ? 0.025 : 0.02)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(T3.hairline(scheme), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(scheme == .dark ? 0.025 : 0.02)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FStyle.hairline(scheme), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Plan")
     }
@@ -284,22 +284,22 @@ public struct FInlineNotice: View {
                 HStack(spacing: 6) {
                     Image(systemName: content.symbol)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(content.tone == .warning ? FTone.warning.color.opacity(0.85) : T3.textDim(scheme))
+                        .foregroundStyle(content.tone == .warning ? FTone.warning.color.opacity(0.85) : FStyle.textDim(scheme))
                     Text(content.label)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(1)
                     if content.body != nil {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(T3.textDim(scheme))
+                            .foregroundStyle(FStyle.textDim(scheme))
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(T3.fg(scheme).opacity(0.04)))
-                .overlay(Capsule().strokeBorder(T3.hairline(scheme), lineWidth: 1))
+                .background(Capsule().fill(FStyle.fg(scheme).opacity(0.04)))
+                .overlay(Capsule().strokeBorder(FStyle.hairline(scheme), lineWidth: 1))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -308,7 +308,7 @@ public struct FInlineNotice: View {
             if open, let body = content.body {
                 Text(body)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 26)
@@ -345,24 +345,24 @@ public struct FActivityRow: View {
                 withAnimation(.snappy(duration: 0.22)) { open.toggle() }
             } label: {
                 HStack(spacing: 7) {
-                    FSpinnerRing(color: T3.textMuted(scheme), track: T3.textDim(scheme), size: fontSize - 1)
+                    FSpinnerRing(color: FStyle.textMuted(scheme), track: FStyle.textDim(scheme), size: fontSize - 1)
                         .frame(width: 16)
                     Text(label)
                         .font(.system(size: fontSize))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(1)
                     if let startedAt {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
                             Text(AgentWorkingRow.format(max(0, Int(ctx.date.timeIntervalSince(startedAt)))))
                                 .font(.system(size: fontSize - 0.5))
                                 .monospacedDigit()
-                                .foregroundStyle(T3.textDim(scheme))
+                                .foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     if detail != nil {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(T3.textDim(scheme))
+                            .foregroundStyle(FStyle.textDim(scheme))
                             .rotationEffect(.degrees(open ? 90 : 0))
                     }
                 }
@@ -374,7 +374,7 @@ public struct FActivityRow: View {
             if open, let detail {
                 Text(detail)
                     .font(.system(size: fontSize - 1.5, design: .monospaced))
-                    .foregroundStyle(T3.textDim(scheme))
+                    .foregroundStyle(FStyle.textDim(scheme))
                     .lineLimit(3)
                     .textSelection(.enabled)
                     .padding(.leading, 23)

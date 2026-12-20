@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Brouillons par thread (T3 `composerDraftStore`) : le texte et les pièces jointes non envoyés d'un
+/// Brouillons par thread : le texte et les pièces jointes non envoyés d'un
 /// thread survivent à la navigation et au relancement. La ligne du thread porte alors un crayon
 /// « Unsent draft » tant qu'il n'est pas ouvert (`useThreadHasUnsentDraft(isRouteThread ? null : ref)`).
 @MainActor
@@ -59,7 +59,7 @@ final class ThreadDraftStore: ObservableObject {
     }
 }
 
-/// Crayon T3 (`draftPenClassName` : `size-3 text-warning-foreground`) avec l'infobulle « Unsent draft ».
+/// Crayon (`draftPenClassName` : `size-3 text-warning-foreground`) avec l'infobulle « Unsent draft ».
 struct UnsentDraftIndicator: View {
     var body: some View {
         Image(systemName: "square.and.pencil")
@@ -71,9 +71,9 @@ struct UnsentDraftIndicator: View {
     }
 }
 
-/// Dépôt de fichiers sur la sidebar (T3 `SidebarFolderDrop` et `handleThreadFileDrop`).
+/// Dépôt de fichiers sur la sidebar.
 enum SidebarFileDrop {
-    /// Fichiers (pas des dossiers) lâchés hors d'une ligne de thread : T3 rappelle où les déposer.
+    /// Fichiers (pas des dossiers) lâchés hors d'une ligne de thread : l'app rappelle où les déposer.
     @MainActor private static var lastToast = Date.distantPast
     @MainActor static func toastFilesNotProjects() {
         // Un dépôt de plusieurs fichiers ne donne qu'un toast.
@@ -88,7 +88,7 @@ enum SidebarFileDrop {
     }
 
     /// Fichiers lâchés sur une ligne de thread : ouvrir le thread, puis les joindre à son composer une
-    /// fois la navigation faite (comme T3 attend le commit de l'entrée d'historique).
+    /// fois la navigation faite.
     @MainActor static func attach(_ providers: [NSItemProvider], open: @escaping @MainActor () -> Void) -> Bool {
         let files = providers.filter { $0.hasItemConformingToTypeIdentifier("public.file-url") }
         guard !files.isEmpty else { return false }
@@ -106,18 +106,18 @@ enum SidebarFileDrop {
     }
 }
 
-/// T3 SidebarFolderDrop : pendant le survol d'un glisser de fichiers, la sidebar affiche « Drop folders to
+/// Pendant le survol d'un glisser de fichiers, la sidebar affiche « Drop folders to
 /// add projects » dans un cadre teinté.
 struct SidebarFolderDropOverlay: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "folder.badge.plus").font(.system(size: 18)).foregroundStyle(T3.textMuted(scheme))
-            Text("Drop folders to add projects").font(.system(size: 13)).foregroundStyle(T3.text(scheme))
+            Image(systemName: "folder.badge.plus").font(.system(size: 18)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("Drop folders to add projects").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(T3.accent(scheme).opacity(0.7), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(FStyle.accent(scheme).opacity(0.7), lineWidth: 1))
         .padding(6)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

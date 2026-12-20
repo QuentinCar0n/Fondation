@@ -51,9 +51,9 @@ enum ActivityStatus {
 
     func color(_ s: ColorScheme) -> Color {
         switch self {
-        case .issueOpen, .prOpen: T3.done
-        case .issueClosed, .prMerged: T3.hex(0xA371F7)
-        case .prClosed: T3.removed
+        case .issueOpen, .prOpen: FStyle.done
+        case .issueClosed, .prMerged: FStyle.hex(0xA371F7)
+        case .prClosed: FStyle.removed
         case .prDraft: AU.muted(s)
         }
     }
@@ -78,7 +78,7 @@ struct ActivityLabelChip: View {
     let name: String
     var body: some View {
         HStack(spacing: 4) {
-            Circle().fill(T3.badgeTint(for: name).opacity(scheme == .dark ? 0.75 : 0.9)).frame(width: 6, height: 6)
+            Circle().fill(FStyle.badgeTint(for: name).opacity(scheme == .dark ? 0.75 : 0.9)).frame(width: 6, height: 6)
             Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
         }
         .padding(.horizontal, 6)
@@ -140,7 +140,7 @@ struct ActivityRowChrome: ViewModifier {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(shape.fill(danger ? T3.removed.opacity(0.12)
+            .background(shape.fill(danger ? FStyle.removed.opacity(0.12)
                 : selected ? AU.blue.opacity(scheme == .dark ? 0.16 : 0.10)
                 : hover ? AU.fg(scheme).opacity(0.045) : .clear))
             .overlay(shape.strokeBorder(selected ? AU.blue.opacity(0.35) : .clear, lineWidth: 1))
@@ -252,7 +252,7 @@ struct ActivityStaleBanner: View {
     let retry: () -> Void
     var body: some View {
         HStack(spacing: 8) {
-            AUIcon(glyph: .circleX, size: 14, color: T3.removed.opacity(0.85))
+            AUIcon(glyph: .circleX, size: 14, color: FStyle.removed.opacity(0.85))
             Text(message).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1).truncationMode(.tail)
                 .help(message)
             Spacer(minLength: 8)
@@ -264,8 +264,8 @@ struct ActivityStaleBanner: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 12).frame(height: 36)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.removed.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(T3.removed.opacity(0.18), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FStyle.removed.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(FStyle.removed.opacity(0.18), lineWidth: 1))
         .padding(.bottom, 8)
     }
 }

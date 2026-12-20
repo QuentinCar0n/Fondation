@@ -1,6 +1,6 @@
 import Foundation
 
-/// [ios-parity2] T3 packages/shared/changedFileKind.ts : range un fichier modifié par son seul chemin
+/// [ios-parity2] Packages/shared/changedFileKind.ts : range un fichier modifié par son seul chemin
 /// (fichiers générés, mocks et fixtures, tests, documentation, code) et somme les lignes par catégorie.
 public enum ChangedFileKind: String, CaseIterable, Sendable {
     case code, tests, mocks, generated, docs
@@ -55,7 +55,7 @@ public enum ChangedFileKind: String, CaseIterable, Sendable {
         return k == .tests || k == .mocks
     }
 
-    /// T3 ChangeBreakdownLine : « Code +12 −3 · Tests +40 −0 », catégories vides omises.
+    /// « Code +12 −3 · Tests +40 −0 », catégories vides omises.
     public static func breakdownLine(_ files: [(path: String, additions: Int, deletions: Int)]) -> String? {
         var sums: [ChangedFileKind: (Int, Int)] = [:]
         for f in files {

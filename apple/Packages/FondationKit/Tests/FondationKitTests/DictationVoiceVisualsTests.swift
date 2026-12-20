@@ -67,20 +67,20 @@ struct DictationVoiceVisualsTests {
             let active = state != .idle
             HStack(spacing: 0) {
                 if active {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 22, height: 28)
                 }
                 ZStack {
                     if active {
-                        DictationVoiceGlyph(state: state, levels: { levels }, tint: T3.accent(scheme))
+                        DictationVoiceGlyph(state: state, levels: { levels }, tint: FStyle.accent(scheme))
                     } else {
-                        Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                        Image(systemName: "mic").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 }
                 .frame(width: active ? 44 : 28, height: 28)
             }
             .padding(.leading, active ? 3 : 0)
-            .background { if active { DictationPillBackground(state: state, levels: { levels }, tint: T3.accent(scheme)) } }
+            .background { if active { DictationPillBackground(state: state, levels: { levels }, tint: FStyle.accent(scheme)) } }
         }
     }
 
@@ -100,24 +100,24 @@ struct DictationVoiceVisualsTests {
                 ]
                 let view = VStack(alignment: .leading, spacing: 16) {
                     Text("\(theme.title) \u{00B7} \(dark ? "dark" : "light")")
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
                     ForEach(rows, id: \.0) { name, state, lv in
                         HStack(spacing: 16) {
-                            Text(name).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme)).frame(width: 130, alignment: .leading)
+                            Text(name).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 130, alignment: .leading)
                             Spacer(minLength: 0)
                             Pill(state: state, levels: lv, scheme: scheme)
                                 .environment(\.dictationStaticRendering, name == "Reduce motion")
-                            Circle().fill(T3.sendFill(scheme)).frame(width: 28, height: 28)
-                                .overlay(Image(systemName: "arrow.up").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3.sendGlyph(scheme)))
+                            Circle().fill(FStyle.sendFill(scheme)).frame(width: 28, height: 28)
+                                .overlay(Image(systemName: "arrow.up").font(.system(size: 12, weight: .semibold)).foregroundStyle(FStyle.sendGlyph(scheme)))
                         }
                         .padding(.horizontal, 12).frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(T3.newComposerBg(scheme)))
-                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(T3.newComposerBorder(scheme)))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(FStyle.newComposerBg(scheme)))
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(FStyle.newComposerBorder(scheme)))
                     }
                 }
                 .padding(24)
                 .frame(width: 380)
-                .background(T3.canvas(scheme))
+                .background(FStyle.canvas(scheme))
                 .environment(\.colorScheme, scheme)
                 let r = ImageRenderer(content: view)
                 r.scale = 2
@@ -128,6 +128,6 @@ struct DictationVoiceVisualsTests {
                 CGImageDestinationFinalize(dest)
             }
         }
-        FondationThemeStore.shared.theme = .t3
+        FondationThemeStore.shared.theme = .fondation
     }
 }

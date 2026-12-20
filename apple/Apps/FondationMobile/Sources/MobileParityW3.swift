@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 
 // Vague 3 de parité iOS (docs-spec/parity/ios.tsv) : écrans et aides ajoutés sans toucher aux gros fichiers.
-// - « Set up Fondation Connect » (T3 ConnectOnboardingRouteScreen) : ouvert une fois après la connexion du
+// - « Set up Fondation Connect » : ouvert une fois après la connexion du
 //   compte, liste les machines, « Refresh environments », « Don't show this again » mémorisé par compte.
 
 // MARK: - Onboarding Fondation Connect
@@ -25,14 +25,14 @@ struct MobileConnectOnboardingSheet: View {
                             UserDefaults.standard.set(true, forKey: Self.optOutKey(id))
                             dismiss()
                         }
-                        .font(.scaled(15, weight: .medium)).foregroundStyle(T3M.muted)
+                        .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity)
                     }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 16)
             }
             .refreshable { await refresh() }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Set up Fondation Connect")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -55,7 +55,7 @@ struct MobileConnectOnboardingSheet: View {
     }
 }
 
-/// Ouvre l'onboarding quand le compte vient d'être approuvé pendant ce lancement (T3 : après la connexion).
+/// Ouvre l'onboarding quand le compte vient d'être approuvé pendant ce lancement.
 struct MobileConnectOnboardingModifier: ViewModifier {
     @Bindable var store: FondationStoreViewModel
     @State private var account = AccountStore.shared
@@ -76,7 +76,7 @@ extension View {
     func mobileConnectOnboarding(store: FondationStoreViewModel) -> some View { modifier(MobileConnectOnboardingModifier(store: store)) }
 }
 
-/// T3 SourceControlAppAccessNotice : l'app GitHub connectée n'est pas installée sur le propriétaire du
+/// L'app GitHub connectée n'est pas installée sur le propriétaire du
 /// dépôt (GET /api/github-app/reach = not-covered), donc les requêtes passent par la connexion GitHub
 /// personnelle et sa limite de débit plus basse.
 struct MobilePRAppAccessNotice: View {
@@ -93,17 +93,17 @@ struct MobilePRAppAccessNotice: View {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(s.appName) isn't installed on \(owner), so requests here use your own GitHub login and its lower rate limit.")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { openURL(install) } label: {
-                        Text("Install on \(owner)").font(.scaled(14, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Install on \(owner)").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isLink)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             }
         }
         .task(id: repository) { await load() }
@@ -125,7 +125,7 @@ struct MobilePRAppAccessNotice: View {
     }
 }
 
-/// T3 suggestAppAccessForRemote : après un clonage GitHub, propose d'installer l'app GitHub connectée
+/// Après un clonage GitHub, propose d'installer l'app GitHub connectée
 /// sur le propriétaire du dépôt quand elle ne l'atteint pas (GET /api/github-app/reach).
 struct MobileAppAccessSuggestion: Identifiable, Equatable {
     let appName: String

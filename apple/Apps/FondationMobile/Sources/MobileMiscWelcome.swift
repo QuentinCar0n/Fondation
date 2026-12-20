@@ -1,10 +1,10 @@
 import SwiftUI
 import FondationKit
 
-// [ios-misc] Welcome, copie de WelcomeRouteScreen.tsx (T3 iOS) : fond noir, titre 32/39 gras
+// [ios-misc] Welcome, copie de WelcomeRouteScreen.tsx : fond noir, titre 32/39 gras
 // centré (letterSpacing -1.25), sous-titre 17/24 #aaa9b2, lien souligné 15 pt "Connect locally
 // instead" (indice "Pair with a QR code or address") qui ouvre l'ajout d'environnement.
-// T3 l'ouvre au lancement quand aucun environnement n'est appairé et qu'aucun compte n'est connecté
+// L'ouvre au lancement quand aucun environnement n'est appairé et qu'aucun compte n'est connecté
 // (App.tsx). [account] Bouton "Sign in to Fondation Connect" (compte Fondation, MobileAccountScreens.swift).
 
 struct MobileWelcomeScreen: View {
@@ -105,7 +105,7 @@ extension MobileWelcomeScreen {
     }
 }
 
-/// T3 App.tsx : Welcome au premier lancement s'il n'y a aucun environnement enregistré.
+/// App.tsx : Welcome au premier lancement s'il n'y a aucun environnement enregistré.
 /// FONDATION_WELCOME=1 (argument de lancement ou variable) l'affiche pour les captures.
 @MainActor
 enum MobileWelcomeGate {

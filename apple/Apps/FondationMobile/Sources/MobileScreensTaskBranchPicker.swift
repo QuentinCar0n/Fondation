@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 iOS ScheduledTaskBranchPickerRouteScreen (features/settings/ScheduledTaskPickerScreens.tsx:126)
+// [ios-screens] iOS ScheduledTaskBranchPickerRouteScreen (features/settings/ScheduledTaskPickerScreens.tsx:126)
 // sur BranchPickerScreen (NewTaskContextPickerScreens.tsx:493) : route SettingsScheduledTaskBranch, titre
 // "Base branch", recherche "Find a branch" ("Clear branch search"), interrupteur "Start from remote", branches
 // locales (badge CURRENT / DEFAULT, coche sur la branche choisie), "Loading branches…", "No matching branches",
@@ -42,11 +42,11 @@ struct MobileScreensTaskBranchPicker: View {
                     message("This project is no longer available.")
                 } else if let error {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(error).foregroundStyle(T3M.muted)
+                        Text(error).foregroundStyle(MStyle.muted)
                         Button("Try again") { Task { await load() } }
                     }
                 } else if refs == nil {
-                    HStack(spacing: 8) { ProgressView(); Text("Loading branches…").foregroundStyle(T3M.muted) }
+                    HStack(spacing: 8) { ProgressView(); Text("Loading branches…").foregroundStyle(MStyle.muted) }
                 } else if branches.isEmpty {
                     message(query.isEmpty ? "No branches available" : "No matching branches")
                 } else {
@@ -56,15 +56,15 @@ struct MobileScreensTaskBranchPicker: View {
                             dismiss()
                         } label: {
                             HStack {
-                                Image(systemName: "arrow.triangle.branch").foregroundStyle(T3M.muted)
+                                Image(systemName: "arrow.triangle.branch").foregroundStyle(MStyle.muted)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(b.name).foregroundStyle(T3M.fg)
+                                    Text(b.name).foregroundStyle(MStyle.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
+                                        Text(badge).font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.muted)
                                     }
                                 }
                                 Spacer()
-                                if checked == b.name { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                if checked == b.name { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                             }
                         }
                         .accessibilityAddTraits(checked == b.name ? .isSelected : [])
@@ -79,20 +79,20 @@ struct MobileScreensTaskBranchPicker: View {
         .task { await load() }
     }
 
-    private func message(_ s: String) -> some View { Text(s).foregroundStyle(T3M.muted) }
+    private func message(_ s: String) -> some View { Text(s).foregroundStyle(MStyle.muted) }
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+            Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
             TextField("Find a branch", text: $query)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
                     .accessibilityLabel("Clear branch search")
             }
         }
         .padding(.horizontal, 10).frame(height: 36)
-        .background(T3M.chip, in: Capsule())
+        .background(MStyle.chip, in: Capsule())
         .padding(.horizontal, 16).padding(.top, 6)
     }
 

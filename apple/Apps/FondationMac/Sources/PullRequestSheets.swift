@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Flux PR du thread (T3 ThreadRouteView / GitActionsControl), ouverts depuis le menu "Git action options" :
+// Flux PR du thread, ouverts depuis le menu "Git action options" :
 // - "Link pull request to thread" : recherche dans les PR du projet ("No pull request matches {query}."),
 //   le lien est gardé sous la même clé que le panneau Pull request du thread (`fondation.linkedPRs.<thread>`) ;
 // - "Checkout pull request" : numéro, `#n` ou URL, "Resolving pull request..." puis `gh pr checkout` par le démon ;
@@ -56,7 +56,7 @@ func w4CreatePullRequest(base: URL, projectId: String, threadId: String?, title:
 
 struct W4PullRequestError: Error { let message: String }
 
-/// Copie dans le presse-papiers ; faux si macOS refuse (T3 « Failed to copy … »).
+/// Copie dans le presse-papiers ; faux si macOS refuse.
 @discardableResult
 func w4Copy(_ text: String) -> Bool {
     NSPasteboard.general.clearContents()
@@ -96,8 +96,8 @@ struct W4PullRequestPickerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                T3Icon(name: .gitPullRequest, size: 16, color: T3.fgMuted(scheme))
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                FIcon(name: .gitPullRequest, size: 16, color: FStyle.fgMuted(scheme))
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
             }
             TextField(mode == .link ? "Search pull requests" : "Pull request number or URL", text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -106,20 +106,20 @@ struct W4PullRequestPickerSheet: View {
             if resolving {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Resolving pull request...").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    Text("Resolving pull request...").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .accessibilityElement(children: .combine)
             }
             Group {
                 if let loadError {
-                    Text("Pull requests could not be read for this project.").foregroundStyle(T3.stop)
-                    Text(loadError).foregroundStyle(T3.textMuted(scheme)).lineLimit(3)
+                    Text("Pull requests could not be read for this project.").foregroundStyle(FStyle.stop)
+                    Text(loadError).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(3)
                 } else if prs == nil {
-                    HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading pull requests").foregroundStyle(T3.textMuted(scheme)) }
+                    HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Loading pull requests").foregroundStyle(FStyle.textMuted(scheme)) }
                 } else if matches.isEmpty {
                     let q = query.trimmingCharacters(in: .whitespaces)
                     Text(q.isEmpty ? "This project has no open pull requests." : "No pull request matches \(q).")
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             .font(.system(size: 12))
@@ -129,7 +129,7 @@ struct W4PullRequestPickerSheet: View {
                 }
             }
             .frame(minHeight: 60, maxHeight: 260)
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(T3.stop).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button(mode == .link ? "Done" : "Cancel", action: onClose).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -152,11 +152,11 @@ struct W4PullRequestPickerSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isLinked ? "link.circle.fill" : "arrow.triangle.pull")
-                    .font(.system(size: 11)).foregroundStyle(p.isDraft ? T3.textMuted(scheme) : T3.done)
-                Text("#\(p.number)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
-                Text(p.title).font(.system(size: 12.5)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                    .font(.system(size: 11)).foregroundStyle(p.isDraft ? FStyle.textMuted(scheme) : FStyle.done)
+                Text("#\(p.number)").font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(p.title).font(.system(size: 12.5)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(p.headRef).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                Text(p.headRef).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             .frame(height: 28)
             .contentShape(Rectangle())
@@ -228,11 +228,11 @@ struct W4CreatePullRequestSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Create PR").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+            Text("Create PR").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
             HStack(spacing: 6) {
-                T3Icon(name: .branch, size: 14, color: T3.fgMuted(scheme))
-                Text(branch).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
-                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(T3.textMuted(scheme))
+                FIcon(name: .branch, size: 14, color: FStyle.fgMuted(scheme))
+                Text(branch).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(FStyle.textMuted(scheme))
                 TextField("Default branch", text: $baseRef).textFieldStyle(.roundedBorder).frame(width: 160)
                     .accessibilityLabel("Base branch")
             }
@@ -240,11 +240,11 @@ struct W4CreatePullRequestSheet: View {
             TextEditor(text: $bodyText)
                 .font(.system(size: 13)).scrollContentBackground(.hidden).padding(6)
                 .frame(minHeight: 90, maxHeight: 180)
-                .background(T3.composerBg(scheme))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.composerBorder(scheme), lineWidth: 1))
+                .background(FStyle.composerBg(scheme))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .accessibilityLabel("Pull request description")
             Toggle("Draft pull request", isOn: $draft).toggleStyle(.checkbox).font(.system(size: 12.5))
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(T3.stop).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button("Cancel", action: onClose).keyboardShortcut(.cancelAction)
                 Spacer()

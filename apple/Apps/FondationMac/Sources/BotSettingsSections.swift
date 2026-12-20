@@ -96,7 +96,7 @@ struct BotSettingsSections: View {
     }
 
     private func footer(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 12)
+        Text(text).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
     }
 
     private func run(_ failure: String, _ action: @escaping () async -> String?) {

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 iOS NewTaskRepositoriesPickerRouteScreen (NewTaskContextPickerScreens.tsx) : dans un
+// [ios-screens] iOS NewTaskRepositoriesPickerRouteScreen (NewTaskContextPickerScreens.tsx) : dans un
 // projet qui suit plusieurs dépôts, choix des dépôts qui reçoivent un worktree sur la branche du thread.
 // Liste GET /api/projects/{id}/repositories, choix enregistré par PUT /api/projects/{id}/worktree-repositories
 // (WorktreeRepositoriesAPI) ; le démon crée un worktree par dépôt coché (worktree_repositories.rs).
@@ -10,18 +10,18 @@ import SwiftUI
 @MainActor @Observable
 final class MobileScreensRepositoriesModel {
     var choices: [MSProjectRepo]?
-    /// Chemins cochés ; nil = jamais choisi (présélection T3 : tous, 8 au plus).
+    /// Chemins cochés ; nil = jamais choisi (présélection : tous, 8 au plus).
     var saved: [String]?
     var failed = false
 
     var selected: Set<String> {
         if let saved { return Set(saved) }
-        // [threads-B1] T3 resolveWorktreeRepositorySelection : tous par défaut jusqu'à 8, aucun au-delà (choix requis).
+        // [threads-B1] Tous par défaut jusqu'à 8, aucun au-delà (choix requis).
         let all = choices ?? []
         return all.count <= 8 ? Set(all.map(\.repositoryPath)) : []
     }
 
-    /// [threads-B1] T3 worktreeRepositorySelection.label.
+    /// [threads-B1] worktreeRepositorySelection.label.
     var selectionLabel: String {
         guard let choices else { return "Repositories" }
         if needsChoice { return "Choose repositories" }
@@ -31,7 +31,7 @@ final class MobileScreensRepositoriesModel {
         return n == 1 ? "1 repository" : "\(n) repositories"
     }
 
-    /// T3 selection.needsChoice : plus de 8 dépôts et aucun choix enregistré.
+    /// Selection.needsChoice : plus de 8 dépôts et aucun choix enregistré.
     var needsChoice: Bool { saved == nil && (choices?.count ?? 0) > 8 }
 
     func load(store: FondationStoreViewModel, projectId: String) async {
@@ -83,12 +83,12 @@ struct MobileScreensRepositoriesPicker: View {
                     VStack(spacing: 12) {
                         if model.choices == nil { ProgressView() }
                         Text(model.choices == nil ? "Loading repositories…" : "This project tracks no repositories")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding(16)
                 }
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Repositories")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
@@ -99,7 +99,7 @@ struct MobileScreensRepositoriesPicker: View {
     private func header(_ choices: [MSProjectRepo]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(model.needsChoice ? "Choose the repositories this thread works on." : "Each gets its own worktree on the thread's branch.")
-                .font(.scaled(13)).foregroundStyle(T3M.muted).textCase(nil)
+                .font(.scaled(13)).foregroundStyle(MStyle.muted).textCase(nil)
             HStack(spacing: 8) {
                 Button("Select all") { model.set(choices.map(\.repositoryPath), store: store, projectId: projectId) }
                     .disabled(model.selected.count == choices.count)
@@ -119,13 +119,13 @@ struct MobileScreensRepositoriesPicker: View {
             model.set(next, store: store, projectId: projectId)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "folder").foregroundStyle(T3M.muted)
+                Image(systemName: "folder").foregroundStyle(MStyle.muted)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.name).foregroundStyle(T3M.fg)
-                    if c.relativePath != c.name { Text(c.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted) }
+                    Text(c.name).foregroundStyle(MStyle.fg)
+                    if c.relativePath != c.name { Text(c.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted) }
                 }
                 Spacer()
-                Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? T3M.primary : T3M.muted)
+                Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? MStyle.primary : MStyle.muted)
             }
         }
         .accessibilityLabel(c.name)
@@ -151,10 +151,10 @@ struct MobileScreensRepositoriesChip: View {
                         Text(model.selectionLabel).font(.scaled(13, weight: .medium)).lineLimit(1)
                         Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold))
                     }
-                    .foregroundStyle(model.needsChoice ? T3M.warning : T3M.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+                    .foregroundStyle(model.needsChoice ? MStyle.warning : MStyle.muted).padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // [threads-B1] T3 NewTaskDraftScreen : libellé et indice de la puce des dépôts.
+                // [threads-B1] Libellé et indice de la puce des dépôts.
                 .accessibilityLabel("Repositories in the new worktree: \(model.selectionLabel)")
                 .accessibilityHint("Chooses the repositories the new worktree holds")
             }

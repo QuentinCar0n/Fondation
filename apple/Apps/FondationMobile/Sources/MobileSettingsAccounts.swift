@@ -26,15 +26,15 @@ struct MobileAccountsSection: View {
         HStack(spacing: MSMetrics.rowIconGap) {
             MobileProviderLogo(provider: a.provider == "codex" ? "codex" : "claude", size: 21)
                 .overlay(alignment: .bottomTrailing) {
-                    Circle().fill(Color(providerHex: a.color ?? "") ?? T3M.muted).frame(width: 8, height: 8)
+                    Circle().fill(Color(providerHex: a.color ?? "") ?? MStyle.muted).frame(width: 8, height: 8)
                 }
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(a.isMain ? "\(a.label) · Main" : a.label).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
-                Text(detail(a)).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
+                Text(a.isMain ? "\(a.label) · Main" : a.label).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(detail(a)).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted)
+            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, 6)
         .frame(minHeight: MSMetrics.hig.minRowDescribed)
@@ -76,7 +76,7 @@ private struct MobileAccountEditSheet: View {
                         ForEach(ProviderAccountColors.palette, id: \.self) { hex in
                             Button { color = hex } label: {
                                 Circle().fill(Color(providerHex: hex) ?? .gray).frame(width: 28, height: 28)
-                                    .overlay(Circle().strokeBorder(T3M.fg.opacity(color == hex ? 0.8 : 0), lineWidth: 2.5))
+                                    .overlay(Circle().strokeBorder(MStyle.fg.opacity(color == hex ? 0.8 : 0), lineWidth: 2.5))
                                     .frame(width: 44, height: 44)
                             }
                             .buttonStyle(.plain)

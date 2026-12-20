@@ -253,7 +253,7 @@ struct HealthMetricDetail: View {
         VStack(spacing: 6) {
             Button { onAsk(range) } label: {
                 HStack(spacing: 8) {
-                    if asking { ProgressView().controlSize(.small).tint(T3.onAccent(scheme)) } else { Image(systemName: "bubble.left.and.text.bubble.right.fill") }
+                    if asking { ProgressView().controlSize(.small).tint(FStyle.onAccent(scheme)) } else { Image(systemName: "bubble.left.and.text.bubble.right.fill") }
                     Text("Ask about this")
                 }
                 .frame(maxWidth: .infinity)

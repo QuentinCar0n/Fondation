@@ -1,10 +1,10 @@
 import SwiftUI
 
-// Blocs Markdown spéciaux de T3 (ChatMarkdown) :
+// Blocs Markdown spéciaux (ChatMarkdown) :
 // - ```mermaid : diagramme rendu, "Show code" / "Show diagram", "Expand diagram"
 //   (dialogue Zoom in / Zoom out / Reset zoom / Close), "Retry" en cas d'échec ;
 // - ```markdown : "Show rendered markdown" / "Show markdown source".
-// T3 charge mermaid.js ; ici un moteur natif couvre les flowcharts (graph / flowchart).
+// Charge mermaid.js ; ici un moteur natif couvre les flowcharts (graph / flowchart).
 
 // MARK: - Modèle et analyse des flowcharts Mermaid
 
@@ -16,7 +16,7 @@ public struct MermaidGraph: Equatable {
     public var nodes: [Node]
     public var edges: [Edge]
 
-    /// Pourquoi `parse` a échoué (T3 "Unable to render diagram: <raison>").
+    /// Pourquoi `parse` a échoué.
     public static func failureReason(_ source: String) -> String {
         let head = source.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("%%") }
@@ -26,7 +26,7 @@ public struct MermaidGraph: Equatable {
         return "no nodes were found"
     }
 
-    /// `nil` si le texte n'est pas un flowchart pris en charge (T3 : "The diagram could not be rendered.").
+    /// `nil` si le texte n'est pas un flowchart pris en charge.
     public static func parse(_ source: String) -> MermaidGraph? {
         var lines = source.components(separatedBy: .newlines)
             .flatMap { $0.components(separatedBy: ";") }
@@ -255,7 +255,7 @@ private struct DiamondShape: Shape {
 
 // MARK: - Blocs
 
-/// Bloc ```mermaid de T3 : diagramme par défaut, "Show code" / "Show diagram", "Expand diagram".
+/// Bloc ```mermaid : diagramme par défaut, "Show code" / "Show diagram", "Expand diagram".
 struct MermaidCodeBlock: View {
     @Environment(\.colorScheme) private var scheme
     let code: String
@@ -296,7 +296,7 @@ struct MermaidCodeBlock: View {
                 }
                 .buttonStyle(.plain)
                 #if os(iOS)
-                // MermaidCodeBlock.tsx (app iOS T3).
+                // MermaidCodeBlock.tsx (app iOS).
                 .accessibilityLabel("Mermaid diagram")
                 .accessibilityHint("Opens the diagram full screen")
                 #else
@@ -356,7 +356,7 @@ struct DiagramZoomSheet: View {
     }
 }
 
-/// Bloc ```markdown de T3 : source par défaut, "Show rendered markdown" / "Show markdown source".
+/// Bloc ```markdown : source par défaut, "Show rendered markdown" / "Show markdown source".
 struct MarkdownFenceBlock: View {
     let language: String
     let code: String
@@ -386,7 +386,7 @@ struct MarkdownFenceBlock: View {
     }
 }
 
-/// Case à cocher d'une liste de tâches (T3 : input checkbox "Toggle task").
+/// Case à cocher d'une liste de tâches.
 struct MarkdownTaskCheckbox: View {
     let initial: Bool
     let fontSize: CGFloat
@@ -419,7 +419,7 @@ private struct MarkdownRunInTerminalKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// T3 : bouton "Run in terminal" des blocs de code shell. Nil : bouton masqué (iOS, lecture seule).
+    /// Bouton "Run in terminal" des blocs de code shell. Nil : bouton masqué (iOS, lecture seule).
     var markdownRunInTerminal: (@MainActor (String) -> Void)? {
         get { self[MarkdownRunInTerminalKey.self] }
         set { self[MarkdownRunInTerminalKey.self] = newValue }
@@ -439,14 +439,14 @@ private struct PlanSaveToWorkspaceKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// T3 Plan actions ▸ "Save to workspace". Nil : entrée masquée.
+    /// Plan actions ▸ "Save to workspace". Nil : entrée masquée.
     var planSaveToWorkspace: (@MainActor (_ path: String, _ content: String) -> Void)? {
         get { self[PlanSaveToWorkspaceKey.self] }
         set { self[PlanSaveToWorkspaceKey.self] = newValue }
     }
 }
 
-/// Dialogue T3 "Save to workspace" : champ "Workspace path", Cancel / Save.
+/// Dialogue "Save to workspace" : champ "Workspace path", Cancel / Save.
 struct PlanSaveToWorkspaceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var path: String

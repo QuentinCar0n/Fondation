@@ -69,7 +69,7 @@ struct MobileRemoteDesktopButton: View {
         Group {
             if let s = model.status(for: store), s.enabled {
                 Button { model.open = true } label: {
-                    Image(systemName: "display").foregroundStyle(T3M.fg)
+                    Image(systemName: "display").foregroundStyle(MStyle.fg)
                 }
                 .accessibilityLabel("Connect to \(MobileRemoteDesktop.name(s))")
                 .accessibilityHint("Shows and controls the Mac's screen")
@@ -119,17 +119,17 @@ struct MobileRemoteDesktopEntry: View {
     private func row(_ s: DesktopStatus) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "display")
-                .font(.scaled(16)).foregroundStyle(T3M.fg)
+                .font(.scaled(16)).foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Connect to \(MobileRemoteDesktop.name(s))").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg)
-                Text(MobileRemoteDesktop.detail(s)).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                Text("Connect to \(MobileRemoteDesktop.name(s))").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                Text(MobileRemoteDesktop.detail(s)).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.tertiary)
+            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.tertiary)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
     }
 }

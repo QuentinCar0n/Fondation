@@ -34,11 +34,11 @@ struct MobileConnectorRowLabel: View {
         let status = service.status(for: kind)
         HStack(spacing: MSMetrics.iconGap) {
             DeviceConnectorIcon(kind: kind, size: MSMetrics.appIcon)
-            Text(kind.title).font(.scaled(17)).foregroundStyle(T3M.fg).lineLimit(1)
+            Text(kind.title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
             Spacer(minLength: 8)
             Text(status.label)
-                .font(T3.status(16))
-                .foregroundStyle(status.isAction ? T3M.primary : T3M.muted)
+                .font(FStyle.status(16))
+                .foregroundStyle(status.isAction ? MStyle.primary : MStyle.muted)
                 .lineLimit(1)
             MSChevron()
         }
@@ -262,7 +262,7 @@ struct MobileConnectorDetail: View {
                 ScrollView(.horizontal) {
                     Text(preview.count > 4000 ? String(preview.prefix(4000)) + "\n…" : preview)
                         .font(.scaled(12, design: .monospaced))
-                        .foregroundStyle(T3M.fg)
+                        .foregroundStyle(MStyle.fg)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
@@ -320,7 +320,7 @@ struct MobileConnectorDetail: View {
                 ForEach(Array(service.vault.enumerated()), id: \.element.id) { i, s in
                     if i > 0 { MSSeparator() }
                     MSRowLayout(icon: "key", label: s.name, description: Self.secretLine(s)) {
-                        Button { deleting = s } label: { Image(systemName: "trash").foregroundStyle(T3M.danger) }
+                        Button { deleting = s } label: { Image(systemName: "trash").foregroundStyle(MStyle.danger) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Delete \(s.name)")
                     }
@@ -375,7 +375,7 @@ struct MobileAddSecretSheet: View {
                         .font(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }
-                if let error { MSNote(error).foregroundStyle(T3M.danger) }
+                if let error { MSNote(error).foregroundStyle(MStyle.danger) }
             }
             .navigationTitle("Add secret")
             .navigationBarTitleDisplayMode(.inline)
@@ -422,7 +422,7 @@ struct MobilePasswordSourceDetail: View {
                         .font(.scaled(30, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 64, height: 64)
-                        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(id == "onepass" ? T3.hex(0x30B05A) : T3.hex(0x1A73E8)))
+                        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(id == "onepass" ? FStyle.hex(0x30B05A) : FStyle.hex(0x1A73E8)))
                 }
                 MSSection(footer: s.message) {
                     MSSwitch(label: "Let agents use \(s.title)", subtitle: s.statusLabel,
@@ -457,7 +457,7 @@ struct MobilePasswordSourceDetail: View {
                         MSActionRow(label: "Disconnect", danger: true, chevron: false) { confirmDisconnect = true }
                     }
                 }
-                if let error { MSNote(error).foregroundStyle(T3M.danger) }
+                if let error { MSNote(error).foregroundStyle(MStyle.danger) }
                 MSNote("Agent tools: \(s.agentTools).")
             } else {
                 MSSection { MSRowLayout(label: "Loading…") }
@@ -526,13 +526,13 @@ struct MSConnectorHeader<Icon: View>: View {
         VStack(spacing: 10) {
             VStack(spacing: 10) {
                 icon.accessibilityHidden(true)
-                Text(title).font(.scaled(22, weight: .semibold)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                 tracker.threshold = Self.topInset + h
             }
-            Text(explanation).font(MSType.footnote).foregroundStyle(T3M.muted)
+            Text(explanation).font(MSType.footnote).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
         }
@@ -559,7 +559,7 @@ struct MSLargeHeaderNavTitle: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                         .lineLimit(1)
                         .opacity(tracker.showsInline ? 1 : 0)
                         .accessibilityHidden(!tracker.showsInline)
@@ -603,9 +603,9 @@ struct MSInfoRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Self.glyphGap) {
             Image(systemName: included ? "checkmark" : "minus")
                 .font(.scaled(14, weight: .semibold))
-                .foregroundStyle(included ? T3M.fg.opacity(0.7) : T3M.tertiary)
+                .foregroundStyle(included ? MStyle.fg.opacity(0.7) : MStyle.tertiary)
                 .frame(width: Self.glyphWidth)
-            Text(text).font(.scaled(15)).foregroundStyle(T3M.muted)
+            Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -628,11 +628,11 @@ struct MSEmptyState: View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.scaled(26, weight: .regular))
-                .foregroundStyle(T3M.tertiary)
+                .foregroundStyle(MStyle.tertiary)
                 .padding(.bottom, 2)
                 .accessibilityHidden(true)
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
-            Text(message).font(MSType.footnote).foregroundStyle(T3M.muted)
+            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(message).font(MSType.footnote).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

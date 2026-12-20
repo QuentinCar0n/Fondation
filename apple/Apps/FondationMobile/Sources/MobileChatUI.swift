@@ -71,7 +71,7 @@ struct MobileEdgeFrost: View {
         let end: UnitPoint = edge == .top ? .bottom : .top
         ZStack {
             Rectangle().fill(.ultraThinMaterial)
-            T3.canvas(scheme).opacity(0.45)
+            FStyle.canvas(scheme).opacity(0.45)
         }
         .mask(LinearGradient(stops: [.init(color: .black, location: 0),
                                      .init(color: .black, location: edge == .top ? 0.6 : 0.35),
@@ -90,7 +90,7 @@ struct MobileHeaderScrimBar: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let canvas = T3.canvas(scheme)
+        let canvas = FStyle.canvas(scheme)
         let veil = LinearGradient(stops: [.init(color: canvas.opacity(0.94), location: 0),
                                           .init(color: canvas.opacity(0.8), location: 0.55),
                                           .init(color: canvas.opacity(0), location: 1)],

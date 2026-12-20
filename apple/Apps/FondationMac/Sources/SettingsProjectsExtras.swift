@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 import FondationKit
 
-// Lignes de la page Settings › Projects reprises de T3 (_chat.settings.projects) :
-// Project icon, Archive, Checkouts (règle de regroupement), Repositories (Add folder), Import from t3.json.
+// Lignes de la page Settings › Projects reprises (_chat.settings.projects) :
+// Project icon, Archive, Checkouts (règle de regroupement), Repositories (Add folder), Import from fondation.json.
 // Préférences locales par projet (UserDefaults), comme les autres réglages de projet de Fondation.
 
 enum ProjectLocalPrefs {
@@ -239,7 +239,7 @@ struct ProjectRepositoriesSection: View {
 
     private func save() { UserDefaults.standard.set(folders, forKey: ProjectLocalPrefs.foldersKey(project.id)) }
 
-    /// Dossiers du répertoire tapé (T3 `ProjectRepositoriesSettings` : 8 suggestions puis « N more »).
+    /// Dossiers du répertoire tapé.
     @ViewBuilder private var browseList: some View {
         let limit = 8
         let (dir, prefix) = Self.split(path)
@@ -289,7 +289,7 @@ struct ProjectRepositoriesSection: View {
     }
 }
 
-/// Dossiers listés par un fichier `*.code-workspace` à la racine du projet (T3 « In workspace file »).
+/// Dossiers listés par un fichier `*.code-workspace` à la racine du projet.
 enum ProjectWorkspaceFile {
     static func folders(in root: String) -> [String] {
         let fm = FileManager.default
@@ -309,7 +309,7 @@ enum ProjectWorkspaceFile {
     }
 }
 
-/// Images du projet proposées comme icône (T3 `ProjectFaviconPickerDialog`, « Search image files… »).
+/// Images du projet proposées comme icône.
 enum ProjectImageFiles {
     static func find(in root: String) -> [String] {
         let exts: Set<String> = ["png", "svg", "ico", "icns", "jpg", "jpeg", "webp"]
@@ -329,10 +329,10 @@ enum ProjectImageFiles {
     }
 }
 
-/// Lit les actions déclarées par le checkout (t3.json ou fondation.json : `actions` [{name, command}] ou `scripts` {nom: commande}).
-enum ProjectT3Json {
+/// Lit les actions déclarées par le checkout (fondation.json : `actions` [{name, command}] ou `scripts` {nom: commande}).
+enum ProjectConfigActions {
     static func actions(in root: String) -> [ProjectAction]? {
-        for name in ["t3.json", "fondation.json"] {
+        for name in ProjectConfigFile.names {
             let url = URL(fileURLWithPath: root).appendingPathComponent(name)
             guard let data = try? Data(contentsOf: url),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
@@ -344,7 +344,7 @@ enum ProjectT3Json {
                     out.append(ProjectAction(name: (a["name"] as? String) ?? cmd, command: cmd, shortcut: (a["shortcut"] as? String) ?? ""))
                 }
             }
-            // Format T3 (t3ProjectFile.ts) : `scripts` est une liste d'objets.
+            // Format : `scripts` est une liste d'objets.
             if let list = obj["scripts"] as? [[String: Any]] {
                 for a in list {
                     guard let cmd = a["command"] as? String, !cmd.isEmpty else { continue }

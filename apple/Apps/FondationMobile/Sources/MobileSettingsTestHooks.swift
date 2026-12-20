@@ -32,7 +32,7 @@ enum MSTest {
 }
 
 // Lien profond de test, Debug seulement : fondation://debug/scheduled-task-picker ouvre le sélecteur
-// de fil d'une tâche planifiée sans formulaire (état T3 « Open a scheduled task form first. »).
+// de fil d'une tâche planifiée sans formulaire (état « Open a scheduled task form first. »).
 // En Release, le modificateur ne fait rien et le lien est ignoré.
 struct MSDebugDeepLinks: ViewModifier {
     @Bindable var store: FondationStoreViewModel

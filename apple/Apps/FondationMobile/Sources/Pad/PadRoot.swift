@@ -35,17 +35,17 @@ struct PadRoot: View {
 
     var body: some View {
         tabs
-            .tint(T3M.primary)
+            .tint(MStyle.primary)
             .mobileActionFailures(store)
             .mobileTurnHaptics(store)
             .mobileColorScheme()
             .environment(nav)
-            .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale (T3 GlobalVoiceInputControl)
+            .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale
             .onChange(of: hiddenTabsRaw) { _, raw in nav.applyHiddenTabs(raw) }
             .task(id: store.isConnected) {
                 guard store.isConnected else { return }
                 await store.pullTheme() // thème partagé avec le Mac
-                await T3ClientPrefs.sync(store, platform: "ios") // préférences importées de T3
+                await ImportedClientPrefs.sync(store, platform: "ios") // préférences importées
             }
             // Promos (widgets) seulement sur l'accueil de Chats, jamais par-dessus un fil.
             .onChange(of: nav.tab == .chats && nav.chatsSelection == nil && nav.chatsPath.isEmpty, initial: true) { _, home in
@@ -58,7 +58,7 @@ struct PadRoot: View {
                 #endif
                 MobileFrameProbe.shared.startIfRequested()
             }
-            .task { // [ios-misc] Welcome au premier lancement (T3 App.tsx)
+            .task { // [ios-misc] Welcome au premier lancement
                 if !MobileWelcomeGate.forced { try? await Task.sleep(for: .seconds(2)) }
                 showWelcome = MobileWelcomeGate.shouldShow(store: store)
             }
@@ -67,7 +67,7 @@ struct PadRoot: View {
                 MobileScreensDestination(store: store, route: item.route) { screenSheet = nil; nav.route(.compose) }
             }
             .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
-            .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] T3 LinkedThreadSheet
+            .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] LinkedThreadSheet
             .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet))
             .modifier(PadLaunchRouteTracker(nav: nav, store: store)) // écran d'ouverture (dernier fil)
             .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet

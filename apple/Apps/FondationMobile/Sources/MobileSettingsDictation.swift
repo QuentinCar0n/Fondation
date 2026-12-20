@@ -37,7 +37,7 @@ struct MobileDictationSettings: View {
                 }
                 MSChoice(label: "Cloud provider", description: cloudDescription, selected: kind == .cloud, separated: true) { select(.cloud) }
             }
-            // T3 : l'environnement autorisé pour la dictée n'est plus appairé sur cet appareil.
+            // L'environnement autorisé pour la dictée n'est plus appairé sur cet appareil.
             if kind == .mac && !grantedEnv.isEmpty && grantedEnv != host
                 && !MobileEnvironmentStore.shared.saved.contains(where: { $0.label == grantedEnv }) {
                 MSSection {
@@ -218,11 +218,11 @@ struct MobileDictationTestSection: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(session.isBusy)
-                    if session.isRecording { MobileDictationWaveform(levels: session.levels, color: T3M.danger).frame(height: 18) }
+                    if session.isRecording { MobileDictationWaveform(levels: session.levels, color: MStyle.danger).frame(height: 18) }
                 }
                 if !result.isEmpty || session.isRecording {
                     Text(session.isRecording ? (session.text.isEmpty ? "Listening\u{2026}" : session.text) : result)
-                        .font(MSType.body).foregroundStyle(session.isRecording ? T3M.muted : T3M.fg)
+                        .font(MSType.body).foregroundStyle(session.isRecording ? MStyle.muted : MStyle.fg)
                         .textSelection(.enabled)
                         .accessibilityLabel("Test transcript")
                 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// T3 ThreadDetailScreen floating status "child-input": a side chat or subagent of this thread waits
+/// ThreadDetailScreen floating status "child-input": a side chat or subagent of this thread waits
 /// for an approval or an answer. The pill names it ("Side chat needs approval", "2 subagents need
 /// input"), reads "Open approval from <title>" / "Open question from <title>" to VoiceOver and opens
 /// the first waiting child thread.
@@ -38,7 +38,7 @@ struct MobileThreadChildInputPill: View {
                     Image(systemName: first.pendingApprovals > 0 ? "checkmark.shield" : "questionmark.bubble")
                         .font(.scaled(13)).foregroundStyle(FondationPalette.amber)
                     Text(Self.title(children))
-                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 14).frame(height: 44)
@@ -50,7 +50,7 @@ struct MobileThreadChildInputPill: View {
     }
 }
 
-/// Threads whose workspace folder is gone (set by the timeline's MissingWorkspaceCard check). T3 blocks
+/// Threads whose workspace folder is gone (set by the timeline's MissingWorkspaceCard check). The app blocks
 /// the composer's send with "Workspace folder missing" for them, unless a queued message is edited.
 @MainActor
 @Observable

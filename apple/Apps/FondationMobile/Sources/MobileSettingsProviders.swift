@@ -1,8 +1,8 @@
 import SwiftUI
 import FondationKit
 
-// « Providers » de T3 iOS (SettingsProviderAccountsRouteScreen.tsx, ClaudeAccounts.tsx).
-// États T3 par fournisseur : Signed in, Not signed in, Turned off, Not installed, Connect to load models.
+// « Providers » iOS (SettingsProviderAccountsRouteScreen.tsx, ClaudeAccounts.tsx).
+// États par fournisseur : Signed in, Not signed in, Turned off, Not installed, Connect to load models.
 // La connexion d'un fournisseur se fait par son CLI sur la machine de l'environnement (même choix que
 // le Mac) : l'app n'ouvre ni page de connexion ni OAuth. Comptes Claude : une instance « claude » par
 // dossier CLAUDE_CONFIG_DIR déjà connecté, passé au CLI par fondationd (args "CLAUDE_CONFIG_DIR=…").
@@ -11,7 +11,7 @@ enum MSProviderDocs {
     /// Réglage de test `docs-open-fail` (Debug) : adresse sans application pour l'ouvrir, openURL échoue.
     private static var unopenable: URL? { MSTest.on("docs-open-fail") ? URL(string: "fondation-test-unhandled://open") : nil }
 
-    /// Page où l'utilisateur crée la clé d'un fournisseur à identifiants (T3 startSignIn, page de connexion).
+    /// Page où l'utilisateur crée la clé d'un fournisseur à identifiants.
     static func signInURL(_ p: ProviderInstanceStatus) -> URL? {
         if let u = unopenable { return u }
         if p.instanceId.contains("gemini") || p.label.localizedCaseInsensitiveContains("gemini") { return URL(string: "https://aistudio.google.com/apikey") }
@@ -35,7 +35,7 @@ struct MobileSettingsProviders: View {
     @State private var loaded = false
     @State private var limited = false
     @State private var error: String?
-    /// T3 signOut : confirmation « Sign out? » avant de couper la session du fournisseur.
+    /// Confirmation « Sign out? » avant de couper la session du fournisseur.
     @State private var signingOut: ProviderInstanceStatus?
     @State private var signInInfo: String?
     @State private var connecting: ProviderInstanceStatus?
@@ -51,18 +51,18 @@ struct MobileSettingsProviders: View {
             if limited || MSTest.on("providers-limited") {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Limited permissions").font(.scaled(16, weight: .semibold))
-                    Text("View only. Settings can't be changed from this session.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("View only. Settings can't be changed from this session.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
                 .msCard()
             }
             MSSection(host) {
                 if !store.isConnected {
-                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if !loaded || MSTest.on("providers-discovering") {
-                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if store.providers.isEmpty && offConfigs.isEmpty {
-                    Text("No providers yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("No providers yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
                     providerRow(p, cfg: configs.first { $0.instanceId == p.instanceId }, separated: i > 0)
@@ -85,10 +85,10 @@ struct MobileSettingsProviders: View {
                             .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(c.label).font(c.appearance.nameFont(size: 16)).lineLimit(1)
-                                // [w4] T3 ClaudeAccounts : état du compte devant le dossier (Signed in, Not signed in...).
+                                // [w4] État du compte devant le dossier (Signed in, Not signed in...).
                                 let st = claudeStatus(c)
                                 Text([st, dir ?? "~/.claude (default)"].compactMap { $0 }.joined(separator: " · "))
-                                    .font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                                    .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
@@ -141,14 +141,14 @@ struct MobileSettingsProviders: View {
 
     private var optionsLabel: some View {
         Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
-            .frame(width: 36, height: 36).background(T3M.overlay.opacity(0.08), in: Circle())
+            .frame(width: 36, height: 36).background(MStyle.overlay.opacity(0.08), in: Circle())
     }
 
     private func claude_dir(_ c: ProviderInstanceConfig) -> String? {
         c.args.first { $0.hasPrefix("CLAUDE_CONFIG_DIR=") }.map { String($0.dropFirst("CLAUDE_CONFIG_DIR=".count)) }
     }
 
-    /// [w4] T3 ClaudeAccounts status : Turned off, Signed in, Not signed in, Not installed (instance inconnue : rien).
+    /// [w4] ClaudeAccounts status : Turned off, Signed in, Not signed in, Not installed (instance inconnue : rien).
     private func claudeStatus(_ c: ProviderInstanceConfig) -> String? {
         if c.enabled == false { return "Turned off" }
         guard let p = store.providers.first(where: { $0.instanceId == c.instanceId }) else { return nil }
@@ -159,11 +159,11 @@ struct MobileSettingsProviders: View {
     private func status(_ p: ProviderInstanceStatus, cfg: ProviderInstanceConfig?) -> String {
         if cfg?.enabled == false { return "Turned off" }
         if !p.available { return "Not installed" }
-        // T3 : needsExternalSetup passe avant usesCredentials.
+        // NeedsExternalSetup passe avant usesCredentials.
         // Agents ACP : ce que la sonde de modèles a trouvé (liste en direct, connexion demandée...).
         if p.driverKind == "acp", p.authRequired != "credentials", p.modelSource != nil { return p.modelStatusText }
         if p.models.isEmpty {
-            // [w4] T3 SettingsProviderAccountsRouteScreen : external, credentials, sinon « Not signed in ».
+            // [w4] External, credentials, sinon « Not signed in ».
             switch p.authRequired {
             case "credentials": return "Connect to load models"
             case "external": return "Setup needed"
@@ -201,11 +201,11 @@ struct MobileSettingsProviders: View {
                 }
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 MSProviderSummary(name: p.label, status: status(p, cfg: cfg), email: email(p, cfg: cfg), note: nil)
-                // T3 : pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
+                // Pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
                 if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
                     Button("Connect") { connecting = p }
                         .font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(height: 36).background(T3M.primary, in: Capsule())
+                        .padding(.horizontal, 14).frame(height: 36).background(MStyle.primary, in: Capsule())
                         .buttonStyle(.plain)
                         .accessibilityLabel("Connect to \(p.label)")
                 }
@@ -249,7 +249,7 @@ struct MobileSettingsProviders: View {
                 MobileProviderLogo(provider: cfg.driverKind == "acp" ? (cfg.binaryPath ?? cfg.instanceId) : cfg.driverKind, size: 21, hint: cfg.label).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cfg.label).font(MSType.body).lineLimit(1)
-                    Text("Turned off").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("Turned off").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -274,7 +274,7 @@ struct MobileSettingsProviders: View {
 }
 
 /// Formulaire « Add Claude account » / « Edit » (ClaudeAccounts.tsx) : nom, dossier de config,
-/// couleur (T3 accentColor), libellé du badge et typographie, avec aperçu du badge.
+/// couleur, libellé du badge et typographie, avec aperçu du badge.
 struct MobileSettingsClaudeAccountForm: View {
     @Bindable var store: FondationStoreViewModel
     let existing: ProviderInstanceConfig?
@@ -290,12 +290,12 @@ struct MobileSettingsClaudeAccountForm: View {
             MSPage(spacing: 21) {
                 MSSection(footer: "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Account name").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                        Text("Account name").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                         TextField("Name, e.g. Perso or Pro", text: $name).autocorrectionDisabled().textInputAutocapitalization(.words).accessibilityLabel("Account name")
                     }.padding(.horizontal, 16).padding(.vertical, 11)
                     MSSeparator()
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                        Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                         TextField("Config folder, e.g. ~/.claude-work", text: $folder)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.scaled(15, design: .monospaced))
@@ -348,7 +348,7 @@ struct MobileSettingsClaudeAccountForm: View {
     }
 }
 
-/// Nom + état du fournisseur ; avec un email, un appui le révèle ou le masque (ProviderAccountSummary de T3).
+/// Nom + état du fournisseur ; avec un email, un appui le révèle ou le masque (ProviderAccountSummary).
 struct MSProviderSummary: View {
     let name: String
     let status: String
@@ -358,9 +358,9 @@ struct MSProviderSummary: View {
 
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(MSType.body).foregroundStyle(T3M.fg).lineLimit(1)
-            Text(email.map { "\(status) · \(revealed ? $0 : "••••••@••••••")" } ?? status).font(MSType.footnote).foregroundStyle(T3M.muted)
-            if let note { Text(note).font(MSType.footnote).foregroundStyle(T3M.muted) }
+            Text(name).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+            Text(email.map { "\(status) · \(revealed ? $0 : "••••••@••••••")" } ?? status).font(MSType.footnote).foregroundStyle(MStyle.muted)
+            if let note { Text(note).font(MSType.footnote).foregroundStyle(MStyle.muted) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         if let email {

@@ -1,13 +1,13 @@
 import SwiftUI
 import FondationKit
 
-// Fiche d'un environnement (T3 iOS SettingsEnvironmentDetailRouteScreen.tsx, EnvironmentRoutesSection.tsx,
+// Fiche d'un environnement (iOS SettingsEnvironmentDetailRouteScreen.tsx, EnvironmentRoutesSection.tsx,
 // OutdatedServerUpdateSection.tsx). Routes : celles annoncées par fondationd (descriptor.routes,
 // « Found automatically ») et l'adresse enregistrée sur l'appareil (« Paired directly »).
 // Mises à jour : canal de fondationd (self_update.rs, MobileSettingsEnvUpdate.swift). « Check for updates »
 // lit le manifeste de version ; sous la version minimale, la section « Update required » remplace la section.
 
-/// Portées T3 (AuthScope) affichées sous « Your permissions ».
+/// Portées (AuthScope) affichées sous « Your permissions ».
 enum MSScopes {
     static let all: [(String, String)] = [
         ("orchestration:read", "View threads"), ("orchestration:operate", "Run agents"), ("settings:write", "Change settings"),
@@ -57,10 +57,10 @@ struct MobileSettingsEnvironmentDetail: View {
             }
             if updater.outdated { MSEnvUpdateSection(store: store) }
             if let n = updater.notice {
-                Text(n).font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(n).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection("Environment") {
-                // [w4] T3 EnvironmentMachineSymbol : type de machine (Server, Laptop, Desktop...) et son symbole.
+                // [w4] Type de machine (Server, Laptop, Desktop...) et son symbole.
                 let kind = W4MachineKind.of(env)
                 MSRowLayout(icon: kind.symbol, label: kind.label, detail: versionText)
                 MSSwitch(icon: "pin", label: "Pin", hint: "Pinned environments come first in environment pickers.", isOn: $pinned, separated: true)
@@ -168,19 +168,19 @@ struct MobileSettingsEnvironmentDetail: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.0).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
-                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(T3M.muted)
+                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(MStyle.muted)
                                 if i == 0 && store.isConnected {
-                                    Text("In use").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.primary)
-                                        .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.primary.opacity(0.15), in: Capsule())
+                                    Text("In use").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.primary)
+                                        .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.primary.opacity(0.15), in: Capsule())
                                 }
-                                // [w4] T3 EnvironmentRoutesSection : route dont l'hôte refuse la connexion de l'appareil.
+                                // [w4] Route dont l'hôte refuse la connexion de l'appareil.
                                 if i == 0 && refused {
-                                    Text("Sign-in refused").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.danger)
-                                        .padding(.horizontal, 6).padding(.vertical, 2).background(T3M.danger.opacity(0.15), in: Capsule())
+                                    Text("Sign-in refused").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.danger)
+                                        .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.danger.opacity(0.15), in: Capsule())
                                 }
                             }
                             if i == 0 && refused {
-                                Text(W4Routes.refusedHint).font(MSType.footnote).foregroundStyle(T3M.muted)
+                                Text(W4Routes.refusedHint).font(MSType.footnote).foregroundStyle(MStyle.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -190,7 +190,7 @@ struct MobileSettingsEnvironmentDetail: View {
                                              i == 0 && refused ? "Sign-in refused" : nil, "Route \(i + 1) of \(all.count)",
                                              i == 0 && refused ? W4Routes.refusedHint : nil].compactMap { $0 }.joined(separator: ", "))
                         if editing && r.1 {
-                            Button { removingRoute = r.0 } label: { Image(systemName: "minus.circle.fill").foregroundStyle(T3M.danger) }
+                            Button { removingRoute = r.0 } label: { Image(systemName: "minus.circle.fill").foregroundStyle(MStyle.danger) }
                                 .buttonStyle(.plain).accessibilityLabel("Remove \(r.0) route")
                         }
                     }
@@ -198,7 +198,7 @@ struct MobileSettingsEnvironmentDetail: View {
                 }
             }
             MSActionRow(icon: "plus", label: "Add route", separated: true, chevron: false) { addingRoute = true }
-            // [w4] T3 : « Pairing… » tant que l'appairage direct est en cours (feuille ouverte), bouton désactivé.
+            // [w4] « Pairing… » tant que l'appairage direct est en cours (feuille ouverte), bouton désactivé.
             MSActionRow(icon: "link", label: pairingDirect ? "Pairing…" : "Pair directly", separated: true, disabled: pairingDirect, chevron: false) {
                 // Réglage de test `pair-fail` : la route ne répond pas (« Could not pair directly »).
                 if MSTest.on("pair-fail") { pairError = true } else { pairingDirect = true; addingRoute = true }

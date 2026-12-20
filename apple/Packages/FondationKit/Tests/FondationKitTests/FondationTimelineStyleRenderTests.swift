@@ -27,7 +27,7 @@ struct FondationTimelineStyleRenderTests {
                     Text("Ran 3 commands, edited 2 files").font(.system(size: 13))
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                 }
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 FActivityRow(label: "Running a command", detail: "xcodebuild -scheme FondationMac build",
                              startedAtMs: Int64(Date().timeIntervalSince1970 * 1000) - 29_000)
             }

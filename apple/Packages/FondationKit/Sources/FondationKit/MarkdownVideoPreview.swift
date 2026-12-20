@@ -3,7 +3,7 @@ import AVKit
 import SwiftUI
 import UIKit
 
-/// Vidéo Markdown d'un message (T3 iOS `ThreadMarkdownVideo` / `MediaVideoPlayer`) : vignette 16:9 arrondie
+/// Vidéo Markdown d'un message : vignette 16:9 arrondie
 /// avec bouton lecture, appui = lecteur plein écran, appui long = actions média (Copy URL, Save video, Share).
 /// La vignette est extraite hors du fil principal (AVAssetImageGenerator).
 struct MarkdownVideoPreview<Actions: View>: View {
@@ -69,7 +69,7 @@ struct MarkdownVideoPreview<Actions: View>: View {
         }
         .overlay {
             if denied {
-                // [threads-B2] T3 ThreadMarkdownVideo.tsx 52-56 : fichier de la machine sans portée filesystem:read.
+                // [threads-B2] ThreadMarkdownVideo.tsx 52-56 : fichier de la machine sans portée filesystem:read.
                 Text(Self.deniedText).font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
                     .multilineTextAlignment(.center).padding(.horizontal, 16)
             } else if failed {

@@ -8,7 +8,7 @@ import XCTest
 final class MobileSurfaceKeysTests: XCTestCase {
     func test_mobileSurfaceKeysAreStable() {
         XCTAssertEqual(MobileSurface.allCases.map(\.key), ["diff", "files", "terminal", "pr", "browser", "devices", "sideChat"])
-        XCTAssertEqual(MobileSurface.allCases.map(\.t3Label), ["Diff", "Files", "Terminal", "Pull request", "Browser", "Devices", "Side chat"])
+        XCTAssertEqual(MobileSurface.allCases.map(\.surfaceLabel), ["Diff", "Files", "Terminal", "Pull request", "Browser", "Devices", "Side chat"])
         XCTAssertEqual(MobileSurface.allCases.map(\.icon), [.fileDiff, .files, .squareTerminal, .gitPullRequest, .globe, .smartphone, .messages])
     }
 

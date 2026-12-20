@@ -3,7 +3,7 @@ import FondationKit
 import Observation
 import SwiftUI
 
-// Logique des déclencheurs du composer T3 (`@` fichiers, `/` commandes, `$` skills, `#` pull requests),
+// Logique des déclencheurs du composer (`@` fichiers, `/` commandes, `$` skills, `#` pull requests),
 // copiée de FondationMac/Sources/ComposerTriggers.swift (logique pure, sans AppKit) pour la cible iOS.
 // Ne pas modifier ici sans reporter le changement côté Mac.
 
@@ -41,10 +41,10 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
     case command = "/"
     case skill = "$"
     case pullRequest = "#"
-    /// "```" en début de ligne : choix du langage du bloc de code (T3 : "Search languages").
+    /// "```" en début de ligne : choix du langage du bloc de code.
     case codeLanguage = "`"
 
-    /// Titre du menu, repris de T3 (libellé d'accessibilité de la liste).
+    /// Titre du menu, repris (libellé d'accessibilité de la liste).
     var menuTitle: String {
         switch self {
         case .mention: return "Files and folders"
@@ -55,7 +55,7 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
         }
     }
 
-    /// Texte de liste vide (T3 : ComposerCommandMenu, emptyStateText).
+    /// Texte de liste vide.
     var emptyText: String {
         switch self {
         case .mention: return "No matching files or folders."
@@ -76,7 +76,7 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
     }
 
     /// `#` sans pull request disponible (projet sans dépôt GitHub).
-    /// [threads-B2] T3 use-composer-command-menu : projet sans dépôt distant (pullRequestRepository null).
+    /// [threads-B2] Use-composer-command-menu : projet sans dépôt distant (pullRequestRepository null).
     static let pullRequestsUnavailable = "Pull requests are unavailable for this project."
 }
 
@@ -96,7 +96,7 @@ struct ComposerTrigger: Equatable, Sendable {
     /// Détecte le déclencheur dont le jeton se termine au curseur (fin du texte par défaut :
     /// le TextField SwiftUI n'expose pas la sélection).
     ///
-    /// Règles T3 : le jeton commence en début de texte ou après un blanc ; `/` seulement en début
+    /// Règles : le jeton commence en début de texte ou après un blanc ; `/` seulement en début
     /// de ligne (pas de faux positif sur un chemin) ; aucun blanc dans la requête.
     static func detect(in text: String, cursor: String.Index? = nil) -> ComposerTrigger? {
         let end = cursor ?? text.endIndex
@@ -123,10 +123,10 @@ struct ComposerTrigger: Equatable, Sendable {
     }
 }
 
-/// Commandes `/` natives de T3 (+ /compact, /fork, /settle déjà gérées par l'app).
+/// Commandes `/` natives (+ /compact, /fork, /settle déjà gérées par l'app).
 enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
     case model, side, btw, clear, compact, fork, settle
-    /// [ios-threads] T3 `USAGE_LIMITS_COMMAND` et `/feedback` (ComposerUsageLimits, ComposerFeedback).
+    /// [ios-threads] `USAGE_LIMITS_COMMAND` et `/feedback` (ComposerUsageLimits, ComposerFeedback).
     case usageLimits = "usage-limits", feedback
 
     var id: String { rawValue }
@@ -161,7 +161,7 @@ enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Source d'un skill (badge T3 : icône + "Personal Skill", "Project Skill"…).
+/// Source d'un skill (badge : icône + "Personal Skill", "Project Skill"…).
 enum SkillSourceKind: String, Sendable, Hashable {
     case app, repo, project, personal, system, other
 
@@ -184,7 +184,7 @@ enum SkillSourceKind: String, Sendable, Hashable {
         if i > 0, items[i - 1].badge == b { return nil }
         return b.label
     }
-    /// Icône lucide de T3 (sw : blocks, folder, user-round, settings, package).
+    /// Icône lucide (sw : blocks, folder, user-round, settings, package).
     var icon: String {
         switch self {
         case .app: return "blocks"
@@ -199,7 +199,7 @@ enum SkillSourceKind: String, Sendable, Hashable {
 /// Icône de tête d'une ligne de menu.
 enum ComposerItemGlyph: Hashable, Sendable {
     case none
-    /// Icône de fichier T3 (jeton pierre : markdown, rust…) ou dossier.
+    /// Icône de fichier (jeton pierre : markdown, rust…) ou dossier.
     case file(String)
     case folder
     /// État de pull request (open, draft, closed, merged).
@@ -219,7 +219,7 @@ struct ComposerTriggerItem: Identifiable, Hashable, Sendable {
     let kind: ComposerTriggerKind
     /// Libellé principal (12 px medium).
     let title: String
-    /// Préfixe secondaire du libellé (T3 : "/skill:" dans le menu `/`).
+    /// Préfixe secondaire du libellé.
     var titlePrefix: String?
     /// Description ou dossier parent (12 px secondaire).
     var subtitle: String?
@@ -237,12 +237,12 @@ struct ComposerTriggerSources: Sendable {
     var catalog = ComposerCatalog()
     var pullRequests: [PullRequestSummary] = []
     var showSkillsInSlashMenu = true
-    /// [threads-B2] Machines liées (T3 matchComposerEnvironmentItems) : id, nom.
+    /// [threads-B2] Machines liées : id, nom.
     var environments: [MobileThreadB2Environment] = []
 }
 
 enum ComposerTriggerPrefs {
-    /// Montrer les skills dans le menu `/` (réglage T3 "skills shown if setting is on").
+    /// Montrer les skills dans le menu `/` (réglage "skills shown if setting is on").
     static let showSkillsInSlashMenu = "pref.chat.showSkillsInSlashMenu"
 }
 
@@ -283,7 +283,7 @@ enum ComposerTriggerLogic {
         let q = trigger.query
         switch trigger.kind {
         case .mention:
-            // [threads-B2] T3 : machines d'abord (requête non vide), description "Machine".
+            // [threads-B2] Machines d'abord (requête non vide), description "Machine".
             let envRows = MobileThreadB2Environment.items(sources.environments, query: q)
             let rows = sources.paths.map { p -> (ComposerTriggerItem, String) in
                 let name = p.path.split(separator: "/").last.map(String.init) ?? p.path
@@ -311,7 +311,7 @@ enum ComposerTriggerLogic {
                     instructionsPath: s.path
                 ), s.name)
             }
-            // T3 : sans requête, les skills sont regroupés par source (App, Personal, Project, Provider, Repo, System).
+            // Sans requête, les skills sont regroupés par source (App, Personal, Project, Provider, Repo, System).
             if q.isEmpty {
                 // Plafond par groupe : 500 skills personnels ne masquent pas les skills du projet.
                 var perGroup: [String: Int] = [:]
@@ -393,7 +393,7 @@ enum ComposerTriggerLogic {
         }
     }
 
-    /// Langages proposés par le sélecteur de bloc de code (identifiants Shiki de T3).
+    /// Langages proposés par le sélecteur de bloc de code (identifiants Shiki).
     static let codeLanguages: [(id: String, title: String)] = [
         ("text", "Plain text"), ("bash", "Bash"), ("c", "C"), ("cpp", "C++"), ("csharp", "C#"),
         ("css", "CSS"), ("diff", "Diff"), ("dockerfile", "Dockerfile"), ("go", "Go"), ("html", "HTML"),
@@ -442,7 +442,7 @@ final class ComposerTriggerController {
     private(set) var isLoading = false
     /// Vrai une fois les pull requests chargées au moins une fois pour ce projet.
     private(set) var pullRequestsLoaded = false
-    /// [threads-B2] Vrai quand le projet n'a pas de remote origin (T3 : pas de dépôt pour les PR).
+    /// [threads-B2] Vrai quand le projet n'a pas de remote origin.
     private(set) var pullRequestRepositoryMissing = false
     var highlighted = 0
     private(set) var sources = ComposerTriggerSources()
@@ -612,7 +612,7 @@ final class ComposerTriggerController {
     }
 }
 
-/// Jeton d'icône de fichier T3 (teintes zZ), version réduite pour iOS.
+/// Jeton d'icône de fichier (teintes zZ), version réduite pour iOS.
 enum FileIconToken {
     static func token(for name: String) -> String {
         let lower = name.lowercased()

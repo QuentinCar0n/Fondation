@@ -1,7 +1,7 @@
 import Foundation
 import Compression
 
-// [ios-misc] Lecteur ZIP natif (T3 client-runtime/zip/boundedZip.ts + apps/mobile zipTree.ts) :
+// [ios-misc] Lecteur ZIP natif :
 // répertoire central, entrées stockées (0) ou deflate (8, via Compression), chiffrées refusées.
 
 struct MobileZipEntry: Identifiable, Hashable {
@@ -18,7 +18,7 @@ struct MobileZipEntry: Identifiable, Hashable {
 enum MobileZipError: Error, Equatable {
     case notZip, unsupported, corrupt
 
-    /// [w4] T3 ZIP_ERROR_MESSAGES.
+    /// [w4] ZIP_ERROR_MESSAGES.
     var text: String {
         switch self {
         case .notZip: "This is not a readable ZIP archive."

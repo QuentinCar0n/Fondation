@@ -50,7 +50,7 @@ enum HealthSnapshots {
             }
             .padding(.vertical, 8)
             .frame(width: 280)
-            .background(T3.canvas(scheme))
+            .background(FStyle.canvas(scheme))
             write(rows, scheme, out.appendingPathComponent("mac-sidebar-health-row-\(tag).png"))
         }
         // iPhone layout of the same shared page (the phone app is dark only), 393 pt wide.

@@ -1,20 +1,20 @@
 import XCTest
 @testable import FondationKit
 
-/// Parité T3 : formatDuration, ThreadErrorBanner/ExpandableText, SidebarDraftBlock.
+/// Parité : formatDuration, ThreadErrorBanner/ExpandableText, SidebarDraftBlock.
 final class ThreadCopyRulesTests: XCTestCase {
-    func testDurationMatchesT3FormatDuration() {
-        XCTAssertEqual(T3.duration(-5), "0ms")
-        XCTAssertEqual(T3.duration(0), "1ms")
-        XCTAssertEqual(T3.duration(640), "640ms")
-        XCTAssertEqual(T3.duration(4_200), "4.2s")
-        XCTAssertEqual(T3.duration(5_000), "5s")
-        XCTAssertEqual(T3.duration(42_000), "42s")
-        XCTAssertEqual(T3.duration(59_600), "1m 0s")
-        XCTAssertEqual(T3.duration(185_000), "3m 5s")
-        XCTAssertEqual(T3.duration(3_723_000), "1h 2m 3s")
-        XCTAssertEqual(T3.duration(3_603_000), "1h 3s")
-        XCTAssertEqual(T3.duration(3_600_000), "1h")
+    func testDurationFormat() {
+        XCTAssertEqual(FStyle.duration(-5), "0ms")
+        XCTAssertEqual(FStyle.duration(0), "1ms")
+        XCTAssertEqual(FStyle.duration(640), "640ms")
+        XCTAssertEqual(FStyle.duration(4_200), "4.2s")
+        XCTAssertEqual(FStyle.duration(5_000), "5s")
+        XCTAssertEqual(FStyle.duration(42_000), "42s")
+        XCTAssertEqual(FStyle.duration(59_600), "1m 0s")
+        XCTAssertEqual(FStyle.duration(185_000), "3m 5s")
+        XCTAssertEqual(FStyle.duration(3_723_000), "1h 2m 3s")
+        XCTAssertEqual(FStyle.duration(3_603_000), "1h 3s")
+        XCTAssertEqual(FStyle.duration(3_600_000), "1h")
     }
 
     func testErrorBannerCollapsesNestedJSONMessage() {

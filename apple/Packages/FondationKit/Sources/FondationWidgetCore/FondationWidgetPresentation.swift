@@ -1,13 +1,13 @@
 import Foundation
 
-// [ios-parity2] Textes des widgets, mot pour mot ceux de T3 (subscriptionUsageSnapshot.ts subscriptionUsageText,
-// agentActivityWidgetTimeline.ts agentActivityText), avec « Fondation » à la place de « T3 ».
+// [ios-parity2] Textes des widgets, mot pour mot (subscriptionUsageSnapshot.ts subscriptionUsageText,
+// agentActivityWidgetTimeline.ts agentActivityText).
 
 public enum FondationWidgetText {
     public static let app = "Fondation"
-    /// Un instantané de limites vaut 15 minutes (T3 SNAPSHOT_MAX_AGE).
+    /// Un instantané de limites vaut 15 minutes.
     public static let usageMaxAge: TimeInterval = 15 * 60
-    /// Après 10 minutes sans publication, un agent en cours n'est plus affirmé (T3 AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS).
+    /// Après 10 minutes sans publication, un agent en cours n'est plus affirmé.
     public static let agentsStaleAfter: TimeInterval = 10 * 60
 
     // Limites (subscriptionUsageText).
@@ -31,7 +31,7 @@ public enum FondationWidgetText {
     public static var resetUnavailable: String { "Reset time unavailable" }
     public static var noLimitsForProvider: String { "No limits available" }
     public static func pooled(_ count: Int) -> String { count == 1 ? "\(count) account · pooled" : "\(count) accounts · pooled" }
-    /// Compte sans nom (T3 accountName) : « Account ».
+    /// Compte sans nom : « Account ».
     public static var unnamedAccount: String { "Account" }
 
     // Agents (agentActivityText).
@@ -54,7 +54,7 @@ public enum FondationWidgetText {
     public static func needYou(_ count: Int) -> String { count == 1 ? "\(count) needs you" : "\(count) need you" }
 }
 
-/// T3 accountName : jamais d'adresse e-mail dans un widget ; initiales locale + domaine, sinon « Account ».
+/// Jamais d'adresse e-mail dans un widget ; initiales locale + domaine, sinon « Account ».
 public func fondationWidgetAccountName(label: String?, email: String?) -> String {
     if let label, !label.isEmpty, !label.contains("@") { return label }
     guard let mail = email ?? label, mail.contains("@") else { return FondationWidgetText.unnamedAccount }
@@ -62,7 +62,7 @@ public func fondationWidgetAccountName(label: String?, email: String?) -> String
     return ((parts.first?.first.map(String.init) ?? "") + (parts.dropFirst().first?.first.map(String.init) ?? "")).uppercased()
 }
 
-/// Présentation d'un fournisseur à un instant donné (T3 subscriptionUsageProps et subscriptionUsageTimeline).
+/// Présentation d'un fournisseur à un instant donné.
 public struct FondationWidgetProviderView: Equatable, Sendable {
     public let name: String
     public let driver: String
@@ -144,7 +144,7 @@ extension FondationWidgetSnapshot.Agents {
         phase == "stale" ? nil : FStatus(turnPhase: phase)
     }
 
-    /// Message quand aucune ligne n'est montrée (T3 emptyMessage / sous-titres des états).
+    /// Message quand aucune ligne n'est montrée.
     public var emptyMessage: String {
         switch state {
         case "signedOut": return FondationWidgetText.signedOut
@@ -154,7 +154,7 @@ extension FondationWidgetSnapshot.Agents {
         }
     }
 
-    /// Header summary (T3 AgentActivityWidget summary). Always "needs you" (FStatus); `small` kept for callers.
+    /// Header summary. Always "needs you" (FStatus); `small` kept for callers.
     public func summary(at now: Date, small: Bool) -> String {
         let r = rows(at: now)
         let attention = r.filter { $0.phase == "waiting_for_approval" || $0.phase == "waiting_for_input" }.count

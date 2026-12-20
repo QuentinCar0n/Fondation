@@ -297,7 +297,7 @@ struct MarkdownTableBlock: View {
             ForEach(Array(header.enumerated()), id: \.offset) { c, h in
                 Text(inline(h))
                     .font(.system(size: cellSize, weight: .medium))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .lineSpacing(cellSize * 0.3)
                     .multilineTextAlignment(textAlignment(aligns[c]))
                     .fixedSize(horizontal: false, vertical: true)
@@ -317,7 +317,7 @@ struct MarkdownTableBlock: View {
                 }
             }
             ForEach(0..<(rows.count), id: \.self) { r in
-                Rectangle().fill(r == 0 ? T3.hairline(scheme) : T3.divider(scheme))
+                Rectangle().fill(r == 0 ? FStyle.hairline(scheme) : FStyle.divider(scheme))
                     .layoutValue(key: MarkdownTableLayout.RoleKey.self, value: .divider(row: r))
             }
         }
@@ -334,7 +334,7 @@ struct MarkdownTableBlock: View {
                 if hovering && !snapshot {
                     MarkdownTableCopyMenu(header: header, rows: rows, aligns: aligns, png: pngImage)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(T3.hairline(scheme), lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(FStyle.hairline(scheme), lineWidth: 0.5))
                         .padding(5)
                         .transition(.opacity)
                 }
@@ -375,7 +375,7 @@ struct MarkdownTableBlock: View {
 
     private func styled(_ v: some View) -> some View {
         v.clipShape(container)
-            .overlay(container.strokeBorder(T3.hairline(scheme), lineWidth: borderWidth))
+            .overlay(container.strokeBorder(FStyle.hairline(scheme), lineWidth: borderWidth))
     }
 
     @MainActor private func pngImage() -> CGImage? {

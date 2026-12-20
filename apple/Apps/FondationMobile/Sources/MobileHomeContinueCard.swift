@@ -43,7 +43,7 @@ struct MobileHomeContinueCard: View {
                     .layoutPriority(1)
                     status(p)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold, relativeTo: .caption1)).foregroundStyle(T3M.tertiary)
+                    Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold, relativeTo: .caption1)).foregroundStyle(MStyle.tertiary)
                 }
                 // Mark at 20 pt from the screen edge (12 column inset + 8), the leading edge of the
                 // project chip's icon on the line under it.
@@ -65,15 +65,15 @@ struct MobileHomeContinueCard: View {
 
     private func title(_ p: Pick) -> some View {
         Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
-            .font(.scaled(15, weight: .medium, relativeTo: .subheadline)).foregroundStyle(T3M.fg)
+            .font(.scaled(15, weight: .medium, relativeTo: .subheadline)).foregroundStyle(MStyle.fg)
     }
 
     private func mark(_ p: Pick) -> some View {
         Group {
             if p.needsYou {
-                Circle().fill(T3M.warning).frame(width: 7, height: 7)
+                Circle().fill(MStyle.warning).frame(width: 7, height: 7)
             } else {
-                ProgressView().controlSize(.mini).tint(T3M.muted)
+                ProgressView().controlSize(.mini).tint(MStyle.muted)
             }
         }
         .frame(width: 16)
@@ -85,11 +85,11 @@ struct MobileHomeContinueCard: View {
     @ViewBuilder
     private func status(_ p: Pick) -> some View {
         if p.needsYou {
-            Text("Needs you").font(.scaled(13, relativeTo: .footnote)).foregroundStyle(T3M.warning).fixedSize()
+            Text("Needs you").font(.scaled(13, relativeTo: .footnote)).foregroundStyle(MStyle.warning).fixedSize()
         } else if let start = p.thread.runState.startedAtMs {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(ElapsedFormat.short(fromMs: start, to: ctx.date))
-                    .font(.scaled(13, relativeTo: .footnote)).monospacedDigit().foregroundStyle(T3M.muted).fixedSize()
+                    .font(.scaled(13, relativeTo: .footnote)).monospacedDigit().foregroundStyle(MStyle.muted).fixedSize()
             }
         }
     }

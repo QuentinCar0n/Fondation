@@ -6,7 +6,7 @@ import UIKit
 import AppKit
 #endif
 
-// App GitHub de Fondation (T3 « T3 Code for GitHub », SourceControlSignInSection.tsx).
+// App GitHub de Fondation.
 // Le démon fait tout le flux par code d'appareil (routes /api/github-app, github_app.rs) : l'app
 // affiche et copie le code, ouvre github.com/login/device, puis attend. La connexion se termine côté
 // serveur même si l'app quitte. Aucun jeton ne transite par l'app.
@@ -44,7 +44,7 @@ public struct GitHubAppStatus: Decodable, Equatable, Sendable {
     public let fallback: GitHubFallback?
 }
 
-/// État de la ligne « Sign in » (T3 AppSignInRow : Signed in, Starting…, Enter <code>, Sign in).
+/// État de la ligne « Sign in ».
 @MainActor
 @Observable
 public final class GitHubAppModel {
@@ -59,7 +59,7 @@ public final class GitHubAppModel {
 
     public init() {}
 
-    /// Libellé de droite de la ligne, identique à T3.
+    /// Libellé de droite de la ligne, fixe.
     public var rowValue: String {
         if status?.signedIn == true { return "Signed in" }
         if starting { return "Starting…" }
@@ -87,7 +87,7 @@ public final class GitHubAppModel {
         guide = String(data: d, encoding: .utf8)
     }
 
-    /// T3 signIn : « Starting… », puis code affiché et copié, puis attente côté serveur.
+    /// « Starting… », puis code affiché et copié, puis attente côté serveur.
     public func signIn() async {
         guard let base = baseURL, !starting, prompt == nil else { return }
         starting = true
@@ -191,7 +191,7 @@ public final class GitHubAppModel {
 
 /// Carte « GitHub App » : état non configuré (lien vers le guide), code affiché et copié,
 /// « Open github.com/login/device », progression, « Signed in », « Install on an organization »,
-/// déconnexion. Surface Liquid Glass, couleurs des 3 thèmes (T3, Claude, Codex) via T3.*.
+/// déconnexion. Surface Liquid Glass, couleurs des 3 thèmes via.*.
 public struct GitHubAppSignInCard: View {
     @Bindable var model: GitHubAppModel
     let baseURL: URL
@@ -233,7 +233,7 @@ public struct GitHubAppSignInCard: View {
         }
         .padding(compact ? 14 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .policySurface(shape, fallback: T3.cardBg(scheme), border: T3.cardBorder(scheme))
+        .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
         .task { await model.load(baseURL) }
         .alert(model.alert?.title ?? "", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK", role: .cancel) { model.alert = nil }
@@ -247,15 +247,15 @@ public struct GitHubAppSignInCard: View {
         HStack(spacing: 10) {
             Image(systemName: "person.crop.circle.badge.checkmark")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.status?.appName ?? "GitHub App").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                Text(model.status?.appName ?? "GitHub App").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
                 Text("A far higher API rate limit than a personal token or CLI login.")
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Text(model.status?.configured == false ? "Not configured" : model.rowValue)
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                 .accessibilityIdentifier("github-app-row-value")
         }
     }
@@ -263,9 +263,9 @@ public struct GitHubAppSignInCard: View {
     private var notConfigured: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(model.notConfiguredText, systemImage: "exclamationmark.triangle")
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.text(scheme))
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.text(scheme))
             Text("Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use \(fallbackText).")
-                .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 pill("Setup guide", icon: "book") { Task { await model.loadGuide(); showGuide = true } }
                 pill(configuring ? "Close" : "Configure", icon: "slider.horizontal.3") { toggleConfig() }
@@ -296,11 +296,11 @@ public struct GitHubAppSignInCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(p.userCode)
                 .font(.system(size: compact ? 26 : 30, weight: .semibold, design: .monospaced))
-                .foregroundStyle(T3.textStrong(scheme))
+                .foregroundStyle(FStyle.textStrong(scheme))
                 .textSelection(.enabled)
                 .accessibilityIdentifier("github-app-user-code")
             Text("Enter this code on GitHub, then approve \(s.appName). It is copied. The server finishes signing in even if you leave the app.")
-                .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 pill("Copy code & open GitHub", icon: "arrow.up.right.square", prominent: true) {
                     GitHubAppModel.copy(p.userCode)
@@ -318,16 +318,16 @@ public struct GitHubAppSignInCard: View {
     private func signedIn(_ s: GitHubAppStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(s.login.map { "Signed in as \($0)" } ?? "Signed in", systemImage: "checkmark.circle.fill")
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.text(scheme))
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.text(scheme))
                 .accessibilityLabel("Signed-in GitHub account")
                 .accessibilityValue(s.login ?? "")
             Text("Signed in. GitHub requests use the app's higher rate limit, in repositories where the app is installed.")
-                .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if let u = s.installUrl.flatMap(URL.init(string:)) {
                     pill("Install on an organization", icon: "building.2") { openURL(u) }
                 }
-                // T3 `revokeUrl` : autorisations de l'app sur github.com.
+                // `revokeUrl` : autorisations de l'app sur github.com.
                 if let u = URL(string: "https://github.com/settings/apps/authorizations") {
                     pill("Manage on GitHub", icon: "arrow.up.right.square") { openURL(u) }
                 }
@@ -367,12 +367,12 @@ public struct GitHubAppSignInCard: View {
 
     private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
             TextField(label, text: text, prompt: Text(prompt))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, design: label == "App name" ? .default : .monospaced))
                 .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(T3.codeBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(FStyle.codeBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -386,8 +386,8 @@ public struct GitHubAppSignInCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 11).padding(.vertical, 6)
-                .foregroundStyle(destructive ? Color.red : (prominent ? T3.canvas(scheme) : T3.fg(scheme)))
-                .background(prominent ? T3.fg(scheme) : T3.pill(scheme), in: Capsule(style: .continuous))
+                .foregroundStyle(destructive ? Color.red : (prominent ? FStyle.canvas(scheme) : FStyle.fg(scheme)))
+                .background(prominent ? FStyle.fg(scheme) : FStyle.pill(scheme), in: Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
     }

@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// MARK: - Sidebar T3 (tiroir "Threads" sur téléphone, colonne fixe sur iPad)
+// MARK: - Sidebar (tiroir "Threads" sur téléphone, colonne fixe sur iPad)
 
 struct MobileSidebar: View {
     @Environment(\.colorScheme) private var scheme
@@ -24,7 +24,7 @@ struct MobileSidebar: View {
                 if !isDrawer {
                     Text("Fondation")
                         .font(.scaled(14, weight: .semibold))
-                        .foregroundStyle(T3.textStrong(scheme))
+                        .foregroundStyle(FStyle.textStrong(scheme))
                         .accessibilityLabel("Fondation home")
                         .onTapGesture { onNewThread(nil) }
                 }
@@ -37,7 +37,7 @@ struct MobileSidebar: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
 
-            // T3 : l'étagère Settled reste collée au bas de la liste (au-dessus du pied).
+            // L'étagère Settled reste collée au bas de la liste (au-dessus du pied).
             GeometryReader { geo in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -51,7 +51,7 @@ struct MobileSidebar: View {
 
             footer
         }
-        .background(T3.sidebarOpaque(scheme))
+        .background(FStyle.sidebarOpaque(scheme))
         .task {
             if store.settledThreads.isEmpty { await store.refreshSettledThreads() }
         }
@@ -60,18 +60,18 @@ struct MobileSidebar: View {
     private var searchRow: some View {
         HStack(spacing: 0) {
             HStack(spacing: 8) {
-                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme))
+                FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme))
                 TextField("Search", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.scaled(14))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
                     .submitLabel(.search)
                     .accessibilityLabel("Search threads")
                     .onChange(of: searchQuery) { _, q in Task { await store.search(q) } }
                 if !searchQuery.isEmpty {
                     Button { searchQuery = "" } label: {
-                        T3Icon(name: .x, size: 14, color: T3.fgMuted(scheme)).frame(width: 24, height: 24)
+                        FIcon(name: .x, size: 14, color: FStyle.fgMuted(scheme)).frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear thread search")
@@ -85,12 +85,12 @@ struct MobileSidebar: View {
                     ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
                 }
             } label: {
-                T3Icon(name: .folder, size: 16, color: scope == "all" ? T3.fgMuted(scheme) : T3.fg(scheme))
+                FIcon(name: .folder, size: 16, color: scope == "all" ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .frame(width: 28, height: 28)
             }
             .accessibilityLabel("Projects")
             Button { onNewThread(scope == "all" ? nil : scope) } label: {
-                T3Icon(name: .newThread, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
+                FIcon(name: .newThread, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("New chat")
@@ -108,20 +108,20 @@ struct MobileSidebar: View {
     private var listContent: some View {
         if store.shell == nil {
             Text(store.isConnected ? "No projects" : "Connecting to fondationd…")
-                .font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+                .font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
         } else if !searchQuery.isEmpty {
             let q = searchQuery.lowercased()
             let hits = visibleThreads.filter { $0.title.lowercased().contains(q) }
             ForEach(hits) { threadRow($0) }
             let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
             if !messageHits.isEmpty {
-                Text("In messages").font(.scaled(12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                Text("In messages").font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 18).frame(height: 26)
                 ForEach(messageHits.prefix(12)) { h in
                     if let t = visibleThreads.first(where: { $0.id == h.threadId }) {
                         Button { onOpen(t) } label: {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(h.threadTitle).font(.scaled(13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                Text(h.threadTitle).font(.scaled(13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                 SearchMatchExcerpt(hit: h, query: searchQuery, size: 12, lineLimit: 2)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,18 +133,18 @@ struct MobileSidebar: View {
                 }
             }
             if hits.isEmpty && messageHits.isEmpty {
-                Text("No matching threads").font(T3.small).foregroundStyle(T3.textMuted(scheme)).padding(17)
+                Text("No matching threads").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
             }
         } else {
             let pinned = visibleThreads.filter { $0.pinned == true }
             let active = visibleThreads.filter { $0.pinned != true }
             if pinned.isEmpty && active.isEmpty {
                 Text(scope == "all" ? "No threads yet" : "No threads in this project")
-                    .font(.scaled(12)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.scaled(12)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity).frame(height: 64)
                 if scope != "all" {
                     Button("Show all projects") { scope = "all" }.buttonStyle(.plain)
-                        .font(.scaled(12, weight: .medium)).foregroundStyle(T3.fg(scheme)).frame(maxWidth: .infinity)
+                        .font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).frame(maxWidth: .infinity)
                 }
             }
             ForEach(pinned) { threadRow($0) }
@@ -155,7 +155,7 @@ struct MobileSidebar: View {
             if showSettled {
                 let settled = store.settledThreads.filter { scope == "all" || $0.projectId == scope }
                 if settled.isEmpty {
-                    Text("No settled threads").font(T3.small).foregroundStyle(T3.textMuted(scheme))
+                    Text("No settled threads").font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 18).frame(height: 30)
                 }
                 ForEach(settled) { threadRow($0, settled: true) }
@@ -169,12 +169,12 @@ struct MobileSidebar: View {
             if showSettled { Task { await store.refreshSettledThreads() } }
         } label: {
             HStack {
-                Text(title).font(T3.small)
+                Text(title).font(FStyle.small)
                 Spacer()
-                Text("\(count)").font(T3.small)
+                Text("\(count)").font(FStyle.small)
                 Image(systemName: showSettled ? "chevron.down" : "chevron.right").font(.scaled(9.5, weight: .semibold))
             }
-            .foregroundStyle(T3.text(scheme))
+            .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 18)
             .frame(height: 33)
             .contentShape(Rectangle())
@@ -191,14 +191,14 @@ struct MobileSidebar: View {
                 if let project { MobileProjectBadge(name: project.name, size: 16) } else { NoProjectGlyph(size: 16) }
                 Text(t.title)
                     .font(.scaled(14))
-                    .foregroundStyle(settled ? T3.fgMuted(scheme) : T3.fg(scheme))
+                    .foregroundStyle(settled ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 MobileThreadStatus(thread: t)
             }
             .padding(.horizontal, 10)
             .frame(height: 36)
-            .background(selected ? T3.selectedRow(scheme) : .clear)
+            .background(selected ? FStyle.selectedRow(scheme) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -214,13 +214,13 @@ struct MobileSidebar: View {
 
     private var footer: some View {
         HStack(spacing: 4) {
-            MobileIconButton(icon: .settings, label: "Settings", restColor: T3.hex(0x8B8B8B)) { onPage(.settings) }
+            MobileIconButton(icon: .settings, label: "Settings", restColor: FStyle.hex(0x8B8B8B)) { onPage(.settings) }
             // One entry: the page shows pull requests and issues together.
-            MobileIconButton(icon: .pullRequests, label: "Pull requests and issues", restColor: T3.hex(0x8B8B8B)) { onPage(.pullRequests) }
-            MobileIconButton(icon: .usage, label: "Usage", restColor: T3.hex(0x8B8B8B)) { onPage(.usage) }
+            MobileIconButton(icon: .pullRequests, label: "Pull requests and issues", restColor: FStyle.hex(0x8B8B8B)) { onPage(.pullRequests) }
+            MobileIconButton(icon: .usage, label: "Usage", restColor: FStyle.hex(0x8B8B8B)) { onPage(.usage) }
             Spacer()
             Circle()
-                .fill(store.isConnected ? T3.done : T3.removed)
+                .fill(store.isConnected ? FStyle.done : FStyle.removed)
                 .frame(width: 7, height: 7)
                 .frame(width: 32, height: 32)
                 .accessibilityLabel(store.isConnected ? "Connected" : "Offline")
@@ -230,7 +230,7 @@ struct MobileSidebar: View {
     }
 }
 
-/// Statut d'un thread dans la sidebar T3 : Waiting, Working, Done ou âge.
+/// Statut d'un thread dans la sidebar : Waiting, Working, Done ou âge.
 struct MobileThreadStatus: View {
     @Environment(\.colorScheme) private var scheme
     let thread: ThreadSummary
@@ -238,22 +238,22 @@ struct MobileThreadStatus: View {
         Group {
             if thread.pendingApprovals > 0 || thread.runState.isAwaitingInput {
                 HStack(spacing: 4) { Image(systemName: "circle.dashed").font(.scaled(11)); Text("Waiting") }
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
             } else if thread.runState.isWorking {
-                HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(T3.working); Text("Working") }
-                    .foregroundStyle(T3.working)
+                HStack(spacing: 4) { ProgressView().controlSize(.mini).tint(FStyle.working); Text("Working") }
+                    .foregroundStyle(FStyle.working)
             } else if thread.runState.kind == "completed" && Int64(Date().timeIntervalSince1970 * 1000) - thread.updatedAtMs < 120_000 {
                 HStack(spacing: 4) { Image(systemName: "checkmark.circle").font(.scaled(11)); Text("Done") }
-                    .foregroundStyle(T3.done)
+                    .foregroundStyle(FStyle.done)
             } else {
-                Text(T3.relative(thread.updatedAtMs)).foregroundStyle(T3.textMuted(scheme))
+                Text(FStyle.relative(thread.updatedAtMs)).foregroundStyle(FStyle.textMuted(scheme))
             }
         }
         .font(.scaled(12.5))
     }
 }
 
-// MARK: - Panneau droit T3 ("Workspace panel")
+// MARK: - Panneau droit ("Workspace panel")
 
 struct MobileRightPanel: View {
     @Environment(\.colorScheme) private var scheme
@@ -274,12 +274,12 @@ struct MobileRightPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
-                    T3Icon(name: surface.icon, size: 13, color: T3.fg(scheme))
-                    Text(surface.displayTitle).font(.scaled(13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    FIcon(name: surface.icon, size: 13, color: FStyle.fg(scheme))
+                    Text(surface.displayTitle).font(.scaled(13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 }
                 .padding(.horizontal, 6)
                 .frame(height: 24)
-                .background(T3.pill(scheme))
+                .background(FStyle.pill(scheme))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(surface.displayTitle)
@@ -294,7 +294,7 @@ struct MobileRightPanel: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    T3Icon(name: .plus, size: 16, color: T3.fgMuted(scheme)).frame(width: 28, height: 28)
+                    FIcon(name: .plus, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 28, height: 28)
                 }
                 .accessibilityLabel("Add panel surface")
                 Spacer(minLength: 4)
@@ -320,7 +320,7 @@ struct MobileRightPanel: View {
                 case .diff:
                     DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
                 case .files:
-                    // [ios-misc] Variante iOS de T3 ThreadFilesRouteScreen (le Mac garde FilesExplorerView).
+                    // [ios-misc] Variante iOS ThreadFilesRouteScreen (le Mac garde FilesExplorerView).
                     MobileThreadFilesScreen(store: store, onQuote: onQuote, onReturnToChat: onClose)
                 case .terminal:
                     LiveTerminalView(store: store, onAddToChat: onQuote)
@@ -360,11 +360,11 @@ struct MobileThreadDetails: View {
                 if let pid = store.activeProject?.id { Task { await store.openInEditor(projectId: pid) } }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.scaled(12)).foregroundStyle(T3.hex(0x3B9DED))
+                    Image(systemName: "chevron.left.forwardslash.chevron.right").font(.scaled(12)).foregroundStyle(FStyle.hex(0x3B9DED))
                         .frame(width: 16)
-                    Text("Open in VS Code").font(.scaled(14)).foregroundStyle(T3.fg(scheme))
+                    Text("Open in VS Code").font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
                     Spacer()
-                    T3Icon(name: .chevronDown, size: 14, color: T3.fgMuted(scheme))
+                    FIcon(name: .chevronDown, size: 14, color: FStyle.fgMuted(scheme))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 32)
@@ -376,20 +376,20 @@ struct MobileThreadDetails: View {
                 .accessibilityLabel("Add project script")
         }
         .padding(8)
-        .background(T3.cardBg(scheme))
+        .background(FStyle.cardBg(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(T3.hairline(scheme), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FStyle.hairline(scheme), lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Thread details")
     }
 
-    private func detailRow(icon: T3IconName, text: String, muted: Bool, trailing: T3IconName?) -> some View {
+    private func detailRow(icon: FIconName, text: String, muted: Bool, trailing: FIconName?) -> some View {
         HStack(spacing: 10) {
-            T3Icon(name: icon, size: 16, color: T3.fgMuted(scheme))
-            Text(text).font(.scaled(14)).foregroundStyle(muted ? T3.fgMuted(scheme) : T3.fg(scheme)).lineLimit(1)
+            FIcon(name: icon, size: 16, color: FStyle.fgMuted(scheme))
+            Text(text).font(.scaled(14)).foregroundStyle(muted ? FStyle.fgMuted(scheme) : FStyle.fg(scheme)).lineLimit(1)
             Spacer()
-            if let trailing { T3Icon(name: trailing, size: 16, color: T3.fgMuted(scheme)) }
+            if let trailing { FIcon(name: trailing, size: 16, color: FStyle.fgMuted(scheme)) }
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
@@ -425,7 +425,7 @@ struct MobilePageSheet: View {
             .toolbar {
                 if !inTab { ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() } } }
             }
-            .background(T3.canvas(scheme))
+            .background(FStyle.canvas(scheme))
         }
         .mobileColorScheme()
         .task {
@@ -460,7 +460,7 @@ struct MobilePageSheet: View {
                     }
                 }
             } else if let e = usageError {
-                Text(e).foregroundStyle(T3.fgMuted(scheme))
+                Text(e).foregroundStyle(FStyle.fgMuted(scheme))
             } else {
                 ProgressView()
             }
@@ -523,7 +523,7 @@ extension MobileSurface {
     /// Icône lucide de la surface figée en image modèle : un `Menu` iOS n'affiche que des `Image`.
     @MainActor var menuImage: Image {
         if let i = Self.menuImages[self] { return i }
-        let renderer = ImageRenderer(content: T3Icon(name: icon, size: 20, color: .black).frame(width: 22, height: 22))
+        let renderer = ImageRenderer(content: FIcon(name: icon, size: 20, color: .black).frame(width: 22, height: 22))
         renderer.scale = 3
         let img = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysTemplate)) } ?? Image(systemName: "square")
         Self.menuImages[self] = img
@@ -547,7 +547,7 @@ extension MobileSurface {
         switch self {
         case .diff: return "Changes"
         case .browser: return "Preview"
-        default: return t3Label
+        default: return surfaceLabel
         }
     }
 

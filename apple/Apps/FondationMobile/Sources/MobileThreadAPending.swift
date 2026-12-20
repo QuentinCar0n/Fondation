@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// [threads-A] Tâches non envoyées de la liste (T3 usePendingNewTasks, ThreadListV2PendingTaskRow,
+// [threads-A] Tâches non envoyées de la liste (usePendingNewTasks, ThreadListV2PendingTaskRow,
 // usePendingTaskListActions) : brouillons de nouveau fil gardés sur l'appareil (badge « Draft »,
 // « Discard <titre> ») et nouveaux fils envoyés hors ligne (« Sends on reconnect », « Delete <titre> »).
 // La boîte d'envoi part dès que l'environnement répond.
@@ -28,7 +28,7 @@ struct MobilePendingTask: Codable, Identifiable, Equatable {
     var created: Bool?
     var id: String { key }
 
-    /// Première ligne non vide du texte (T3 pendingTask.title).
+    /// Première ligne non vide du texte.
     var title: String {
         let line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         return line.isEmpty ? "New task" : String(line.prefix(80))
@@ -185,18 +185,18 @@ struct MobilePendingTaskRow: View {
                     else { NoProjectGlyph(size: 20) }
                 }
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
-                Text(task.title).font(.scaled(17, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(task.title).font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if task.kind == .draft {
                     HStack(spacing: 4) {
                         Image(systemName: "square.and.pencil").font(.scaled(13, weight: .semibold))
                         Text("Draft").font(.scaled(12, weight: .bold))
                     }
-                    .foregroundStyle(T3M.warning)
+                    .foregroundStyle(MStyle.warning)
                 }
             }
             if task.kind == .queued {
-                Text("Sends on reconnect").font(.scaled(12)).foregroundStyle(T3M.tertiary)
+                Text("Sends on reconnect").font(.scaled(12)).foregroundStyle(MStyle.tertiary)
                     .padding(.leading, 28)
             }
         }
@@ -209,7 +209,7 @@ struct MobilePendingTaskRow: View {
 /// Séparateur « Unsent » au-dessus des tâches (ThreadListV2SectionDivider).
 struct MobilePendingDivider: View {
     var body: some View {
-        Text("Unsent").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted)
+        Text("Unsent").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// Réglages > Providers > Usage providers (T3 `UsageLimitSources`) : hubs CLIProxyAPI et sources
+/// Réglages > Providers > Usage providers : hubs CLIProxyAPI et sources
 /// HTTP lus par le démon (`usage_limit_sources.rs`). La clé reste sur l'environnement.
 struct UsageLimitSourcesSection: View {
     @Environment(\.colorScheme) private var scheme
@@ -95,7 +95,7 @@ struct UsageLimitSourcesSection: View {
     }
 }
 
-/// « Add a CLIProxyAPI hub » / « Add an HTTP quota source » (T3 `AddUsageLimitSourceDialog`).
+/// « Add a CLIProxyAPI hub » / « Add an HTTP quota source ».
 struct AddUsageLimitSourceSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -132,7 +132,7 @@ struct AddUsageLimitSourceSheet: View {
                 }
             }
             field("Label (optional)") { STextField(placeholder: "Defaults to the hub's host name", text: $label, width: nil) }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -158,7 +158,7 @@ struct AddUsageLimitSourceSheet: View {
     }
 }
 
-/// Réglages > Providers > Text generators (T3 `TextGeneratorsSettings`) : API compatibles OpenAI,
+/// Réglages > Providers > Text generators : API compatibles OpenAI,
 /// enregistrées dans le KV `textGenerators`. « Connect » et « Show models » listent les modèles
 /// (`GET <base>/models`) via le démon, sans envoyer de prompt.
 struct TextGeneratorsSection: View {
@@ -262,7 +262,7 @@ struct AddTextGeneratorSheet: View {
                 SecureField("", text: $key).textFieldStyle(.roundedBorder).accessibilityLabel("API key")
                 Text("Name (optional)").font(SFont.ui(12, .medium))
                 STextField(placeholder: preset == "custom" ? "e.g. My local model" : Self.presets.first { $0.id == preset }?.label ?? "", text: $name, width: nil)
-                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
                 HStack {
                     Spacer()
                     SButton("Cancel") { onDone(nil) }
@@ -301,7 +301,7 @@ struct TextGeneratorModelsSheet: View {
             Text("\(generator.name) models").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
             SMuted(models == nil ? (error != nil ? "The model list couldn't load." : "Loading the model list.")
                                  : "\(models?.count ?? 0) models available. Pick one in a text generation model picker.")
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             if let models {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import FondationKit
 
-/// Deux comptes Claude (T3 « Claude accounts ») : l'id nu reste sur `claude-default`, la clé
+/// Deux comptes Claude : l'id nu reste sur `claude-default`, la clé
 /// qualifiée envoie sur l'autre compte avec son `provider_instance_id`.
 struct ProviderAccountsTests {
     private let twoClaude = """

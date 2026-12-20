@@ -1,8 +1,8 @@
 import Compression
 import Foundation
 
-// Lecture des conteneurs des aperçus de fichiers (T3 filePreview) : ZIP (Office, EPUB, archives)
-// et TAR / TAR.GZ. Lecture seule, en mémoire, avec les limites de T3.
+// Lecture des conteneurs des aperçus de fichiers : ZIP (Office, EPUB, archives)
+// et TAR / TAR.GZ. Lecture seule, en mémoire, avec les limites.
 
 /// Une entrée d'archive.
 public struct ArchiveEntry: Identifiable, Hashable, Sendable {
@@ -23,7 +23,7 @@ public enum ArchiveError: Error, Equatable {
     case damaged
     case unsupportedTar
 
-    /// Messages de T3 (filePreview).
+    /// Messages (filePreview).
     public var message: String {
         switch self {
         case .notAnArchive: "This archive has no readable entries."

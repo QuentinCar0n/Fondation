@@ -1,10 +1,10 @@
 import FondationKit
 import SwiftUI
 
-// Wave 4A, Providers > Models (T3 AddProviderInstanceDialog / ProviderModelsSection) :
+// Wave 4A, Providers > Models :
 // - « Shown in picker » / « Hidden from picker » par modèle ;
 // - « Edit name and options » d'un modèle personnalisé : nom, options du composer (« Custom option »,
-//   « Option label », « Option type », « Choice value »), « Copy from… » un modèle intégré, contrôles T3.
+//   « Option label », « Option type », « Choice value »), « Copy from… » un modèle intégré, contrôles.
 // Rangé dans le KV `provider-model-meta.<instance>` de l'environnement, partagé avec les autres appareils.
 
 struct CustomModelOptionW4: Codable, Hashable, Identifiable {
@@ -46,7 +46,7 @@ enum ProviderModelMetaStore {
         MacKV.write(store, key(instanceId), clean)
     }
 
-    /// Contrôles T3 de l'éditeur : chaque option a un libellé, une liste a au moins un choix.
+    /// Contrôles de l'éditeur : chaque option a un libellé, une liste a au moins un choix.
     static func validate(_ options: [CustomModelOptionW4]) -> String? {
         for (i, o) in options.enumerated() {
             if o.label.trimmingCharacters(in: .whitespaces).isEmpty { return "Option \(i + 1) needs a label." }
@@ -72,7 +72,7 @@ enum ProviderModelMetaStore {
         return out
     }
 
-    /// Niveaux « Thinking » d'un agent Pi (T3 : Off, Minimal, Low, Medium, High).
+    /// Niveaux « Thinking » d'un agent Pi.
     static var thinkingTemplate: CustomModelOptionW4 {
         CustomModelOptionW4(key: "thinking", label: "Thinking", type: "select", choices: [
             .init(value: "off", label: "Off"), .init(value: "minimal", label: "Minimal"), .init(value: "low", label: "Low"),
@@ -145,7 +145,7 @@ struct CustomModelOptionsSheet: View {
             SButton("Custom option", systemImage: "plus") {
                 meta.options.append(CustomModelOptionW4(choices: [.init()]))
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }

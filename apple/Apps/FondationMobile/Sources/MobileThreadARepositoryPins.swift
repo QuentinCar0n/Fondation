@@ -1,10 +1,9 @@
 import FondationKit
 import SwiftUI
 
-// [threads-A] Dépôts épinglés au fil (T3 state/thread-repository-pins.ts, ThreadRepositoryRows.tsx
-// « Other repositories… », GitOverviewSheet.tsx:553) : un dépôt suivi par le projet peut être épinglé au
+// [threads-A] Dépôts épinglés au fil (« Other repositories… ») : un dépôt suivi par le projet peut être épinglé au
 // fil pour la session ; sa feuille Git propose « Remove from this thread » / « The repository stays
-// tracked by the project ». Comme T3, les épingles ne survivent pas à un relancement.
+// tracked by the project ». Comme, les épingles ne survivent pas à un relancement.
 
 struct MobileThreadARepository: Decodable, Hashable, Identifiable {
     let name: String
@@ -62,8 +61,8 @@ struct MobileThreadARepositoriesSection: View {
                             MobileThreadAPinnedRepositorySheet(threadId: threadId, repo: repo)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
-                                Text(repo.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted)
+                                Text(repo.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
+                                Text(repo.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted)
                             }
                         }
                     }
@@ -71,12 +70,12 @@ struct MobileThreadARepositoriesSection: View {
                         Button { pickerOpen.toggle() } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Other repositories…").font(.scaled(15)).foregroundStyle(T3M.fg)
+                                    Text("Other repositories…").font(.scaled(15)).foregroundStyle(MStyle.fg)
                                     if !pickerOpen {
-                                        Text("Add a tracked repository to this thread").font(.scaled(12)).foregroundStyle(T3M.muted)
+                                        Text("Add a tracked repository to this thread").font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     }
                                 }
-                            } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(T3M.fg) }
+                            } icon: { Image(systemName: "folder.badge.plus").foregroundStyle(MStyle.fg) }
                         }
                         if pickerOpen {
                             ForEach(others) { repo in
@@ -85,8 +84,8 @@ struct MobileThreadARepositoriesSection: View {
                                     pickerOpen = false
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(repo.name).font(.scaled(15)).foregroundStyle(T3M.fg)
-                                        Text(repo.relativePath).font(.scaled(12)).foregroundStyle(T3M.muted)
+                                        Text(repo.name).font(.scaled(15)).foregroundStyle(MStyle.fg)
+                                        Text(repo.relativePath).font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     }
                                 }
                             }
@@ -113,10 +112,10 @@ struct MobileThreadAPinnedRepositorySheet: View {
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Remove from this thread").font(.scaled(15)).foregroundStyle(T3M.fg)
-                            Text("The repository stays tracked by the project").font(.scaled(12)).foregroundStyle(T3M.muted)
+                            Text("Remove from this thread").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                            Text("The repository stays tracked by the project").font(.scaled(12)).foregroundStyle(MStyle.muted)
                         }
-                    } icon: { Image(systemName: "pin.slash").foregroundStyle(T3M.fg) }
+                    } icon: { Image(systemName: "pin.slash").foregroundStyle(MStyle.fg) }
                 }
             }
         }

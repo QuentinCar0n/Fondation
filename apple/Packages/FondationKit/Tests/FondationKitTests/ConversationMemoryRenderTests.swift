@@ -58,7 +58,7 @@ struct ConversationMemoryRenderTests {
                     let view = ConversationMemorySettingsView(model: model, baseURL: base, projects: projects, compact: compact)
                         .padding(compact ? 16 : 28)
                         .frame(width: width)
-                        .background(T3.canvas(scheme))
+                        .background(FStyle.canvas(scheme))
                         .environment(\.colorScheme, scheme)
                     let r = ImageRenderer(content: view)
                     r.scale = 2
@@ -70,6 +70,6 @@ struct ConversationMemoryRenderTests {
                 }
             }
         }
-        FondationThemeStore.shared.theme = .t3
+        FondationThemeStore.shared.theme = .fondation
     }
 }

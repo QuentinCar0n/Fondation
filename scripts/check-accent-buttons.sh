@@ -3,7 +3,7 @@
 # `.buttonStyle(.glassProminent)`) outside scripts/accent-buttons-allowlist.txt. A raw prominent
 # button fills with the accent and lets the system pick a white label, which is below WCAG AA on
 # the light accents (dark-mode indigo #8EA5FD: 2.3:1, the Claude coral). Use the shared style
-# instead: fAccentProminentButton() (label on T3.onAccent), or fProminentButton(fill:) for a
+# instead: fAccentProminentButton() (label on FStyle.onAccent), or fProminentButton(fill:) for a
 # fixed non-accent colour (label picked by contrast).
 #
 # Scans apple/Apps/*/{Sources,Shared,Widgets} and apple/Packages/FondationKit/Sources. Comment

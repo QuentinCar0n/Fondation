@@ -53,7 +53,7 @@ public struct BotJournalSummaryCard: View {
 
     public var body: some View {
         DataCard(title: filtered ? "This turn" : "Recent actions", symbol: "list.bullet.rectangle.fill", hue: .orange,
-                 timestamp: summary.medianMs.map { "Typical \(T3.duration($0))" }) {
+                 timestamp: summary.medianMs.map { "Typical \(FStyle.duration($0))" }) {
             VStack(alignment: .leading, spacing: 12) {
                 let cols = typeSize.isAccessibilitySize ? 1 : 3
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: cols), alignment: .leading, spacing: 12) {

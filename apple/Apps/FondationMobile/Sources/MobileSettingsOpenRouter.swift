@@ -3,7 +3,7 @@ import AuthenticationServices
 import CryptoKit
 import FondationKit
 
-// Connexion OpenRouter (T3 iOS OpenRouterSignIn.tsx) : « Sign in with OpenRouter » (OAuth PKCE public
+// Connexion OpenRouter : « Sign in with OpenRouter » (OAuth PKCE public
 // d'OpenRouter, sans enregistrement d'app : https://openrouter.ai/auth puis POST /api/v1/auth/keys avec le
 // vérificateur), « Finish signing in on OpenRouter, then come back here. », messages d'échec, puis le séparateur
 // « or paste an API key » au-dessus du champ de clé. La clé (obtenue ou collée) est gardée dans le trousseau de
@@ -63,22 +63,22 @@ struct MSOpenRouterSignIn: View {
                     Text(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter").font(.scaled(15, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
-                .foregroundStyle(T3M.inverseFg)
-                .background(T3M.fg, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
+                .foregroundStyle(MStyle.inverseFg)
+                .background(MStyle.fg, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(phase == "starting")
             .accessibilityLabel(phase == "waiting" ? "Sign in again" : "Sign in with OpenRouter")
             if phase == "waiting" {
-                Text("Finish signing in on OpenRouter, then come back here.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text("Finish signing in on OpenRouter, then come back here.").font(MSType.footnote).foregroundStyle(MStyle.muted)
             }
             if !error.isEmpty {
-                Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).accessibilityAddTraits(.isStaticText)
+                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText)
             }
             HStack(spacing: 12) {
-                Rectangle().fill(T3M.border).frame(height: 1)
-                Text("or paste an API key").font(MSType.footnote).foregroundStyle(T3M.muted).fixedSize()
-                Rectangle().fill(T3M.border).frame(height: 1)
+                Rectangle().fill(MStyle.border).frame(height: 1)
+                Text("or paste an API key").font(MSType.footnote).foregroundStyle(MStyle.muted).fixedSize()
+                Rectangle().fill(MStyle.border).frame(height: 1)
             }
             .accessibilityElement(children: .combine)
         }

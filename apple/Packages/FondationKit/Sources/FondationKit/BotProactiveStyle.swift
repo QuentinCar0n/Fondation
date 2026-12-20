@@ -4,16 +4,16 @@ import SwiftUI
 /// of the pill, the ✦ and the "Needs you" badge, and the tint of each card's icon tile.
 public enum BotProactiveStyle {
     /// Fixed pink of the proactive marks, the same in every theme so the mark reads as one thing.
-    public static let pink = T3.hex(0xDB2777)
+    public static let pink = FStyle.hex(0xDB2777)
     /// Lighter pink for text on a pink-tinted background in dark mode.
-    public static func pinkText(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF472B6) : T3.hex(0xBE185D) }
+    public static func pinkText(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF472B6) : FStyle.hex(0xBE185D) }
     public static let sparkle = "sparkle"
 
     /// The single "Needs you" amber (FStatus), not a second one.
     public static var amber: Color { FStatus.needsYouColor }
-    public static let blue = T3.hex(0x3B82F6)
-    public static let green = T3.hex(0x22C55E)
-    public static let violet = T3.hex(0xA855F7)
+    public static let blue = FStyle.hex(0x3B82F6)
+    public static let green = FStyle.hex(0x22C55E)
+    public static let violet = FStyle.hex(0xA855F7)
 
     /// Symbol and tint of a "Needs you" item's icon tile.
     public static func tile(_ item: BotNeedsYouItem) -> (symbol: String, tint: Color) {

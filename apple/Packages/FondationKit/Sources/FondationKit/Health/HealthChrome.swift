@@ -81,7 +81,7 @@ struct HealthSolidButtonStyle: ButtonStyle {
             .font(.system(large ? .body : .subheadline, weight: .semibold))
             .padding(.horizontal, large ? 20 : 14)
             .frame(minHeight: Self.height(large))
-            .foregroundStyle(prominent ? T3.onAccent(scheme) : DataSurface.primary(scheme))
+            .foregroundStyle(prominent ? FStyle.onAccent(scheme) : DataSurface.primary(scheme))
             .background(
                 Capsule().fill(prominent ? DataHue.accent.mark(scheme) : DataSurface.inset(scheme))
             )

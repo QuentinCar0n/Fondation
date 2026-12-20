@@ -1,7 +1,7 @@
 import FondationKit
 import Foundation
 
-/// Toasts T3 au lancement après la mise à jour d'un fournisseur : "<Provider> updated: <version>"
+/// Toasts au lancement après la mise à jour d'un fournisseur : "<Provider> updated: <version>"
 /// ("New sessions will use the updated provider.") ou "<Provider> <version> update failed".
 /// Fondation compare les versions des fournisseurs à celles du lancement précédent.
 /// `FONDATION_PROVIDER_VERSIONS_BEFORE="id=version,id=version"` simule le lancement précédent (rien n'est enregistré).
@@ -42,7 +42,7 @@ enum ProviderUpdateToasts {
         }, uniquingKeysWith: { $1 })
     }
 
-    /// "A", "A and B", "A, B, and C" (comme T3).
+    /// "A", "A and B", "A, B, and C".
     private static func list(_ names: [String]) -> String {
         switch names.count {
         case 0: return ""

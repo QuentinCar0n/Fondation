@@ -3,10 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // Logique partagée Mac / iOS des pièces jointes du composer : type d'un fichier (icône, teinte, libellé),
-// limites T3 et messages d'erreur doux. Valeurs de T3 (bundle desktop) :
+// limites et messages d'erreur doux. Valeurs (bundle desktop) :
 // PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 MB, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 MB,
 // PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES = 80 MB, 100 pièces au plus par message.
-// Textes T3 : "'<name>' exceeds the <size> attachment limit." et "The attachment limit has been reached.".
+// Textes : "'<name>' exceeds the <size> attachment limit." et "The attachment limit has been reached.".
 
 public enum AttachmentKind: String, Sendable, CaseIterable {
     case image, video, audio, pdf, code, text, archive, spreadsheet, presentation, document, other
@@ -103,7 +103,7 @@ public enum AttachmentLimits {
             self.bytes = bytes
         }
         var isImage: Bool { mime.hasPrefix("image/") }
-        /// Image the providers cannot read (T3 accepts GIF, HEIC, HEIF, JPEG, PNG, WebP). SVG stays a text file.
+        /// Image the providers cannot read. SVG stays a text file.
         var isUnsupportedImage: Bool {
             isImage && mime != "image/svg+xml" && !AttachmentLimits.imageMimes.contains(mime)
         }
@@ -154,7 +154,7 @@ public enum AttachmentLimits {
         "\(bytes / (1024 * 1024)) MB"
     }
 
-    /// Texte T3 de chaque refus, une ligne par refus.
+    /// Texte de chaque refus, une ligne par refus.
     public static func message(_ r: Rejection) -> String {
         switch r {
         case .tooMany: "The attachment limit has been reached."

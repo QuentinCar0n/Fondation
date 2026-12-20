@@ -3,9 +3,15 @@ import Testing
 @testable import FondationKit
 
 @Suite struct FondationThemeTests {
-    @Test func t3KeepsHistoricTokens() {
+    @Test func legacyDefaultIDReadsAsFondation() {
+        #expect(FondationThemeID(rawValue: "t3") == .fondation)
+        #expect(FondationThemeID(rawValue: "fondation") == .fondation)
+        #expect(FondationThemeID(rawValue: "nope") == nil)
+    }
+
+    @Test func defaultThemeKeepsHistoricTokens() {
         let store = FondationThemeStore(defaults: UserDefaults(suiteName: "theme-tests-\(UUID())")!)
-        #expect(store.theme == .t3)
+        #expect(store.theme == .fondation)
         #expect(store.palette(.dark) == nil)
         #expect(store.palette(.light) == nil)
     }

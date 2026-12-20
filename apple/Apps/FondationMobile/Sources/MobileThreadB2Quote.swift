@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B2] T3 ThreadFeed.tsx 1547-1566 : un passage cité qui apparaît plusieurs fois dans la réponse ouvre
+// [threads-B2] ThreadFeed.tsx 1547-1566 : un passage cité qui apparaît plusieurs fois dans la réponse ouvre
 // la feuille « Choose quote source » ; section « This text appears more than once. Choose the passage you
 // selected. », une ligne « Occurrence <i> of <n> » par passage, décrite par son contexte (préfixe, texte, suffixe).
 // Le choix fixe la position de la citation envoyée (start, prefix, suffix).
@@ -34,7 +34,7 @@ enum MobileThreadB2Quote {
         return out
     }
 
-    /// Contexte T3 (80 caractères de chaque côté, coupés au mot) autour d'une position donnée.
+    /// Contexte (80 caractères de chaque côté, coupés au mot) autour d'une position donnée.
     static func context(of quote: String, in message: String, start: Int) -> (before: String, after: String) {
         guard start >= 0, start + quote.count <= message.count else { return ("", "") }
         let lo = message.index(message.startIndex, offsetBy: start)
@@ -82,8 +82,8 @@ struct MobileThreadB2QuoteSourceSheet: View {
                             dismiss()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Occurrence \(c.index + 1) of \(c.count)").font(.scaled(15)).foregroundStyle(T3M.fg)
-                                Text(c.before + choices.quote + c.after).font(.scaled(12)).foregroundStyle(T3M.muted)
+                                Text("Occurrence \(c.index + 1) of \(c.count)").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                                Text(c.before + choices.quote + c.after).font(.scaled(12)).foregroundStyle(MStyle.muted)
                                     .lineLimit(3)
                             }
                         }

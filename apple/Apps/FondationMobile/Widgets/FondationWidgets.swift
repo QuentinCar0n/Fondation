@@ -2,7 +2,7 @@ import FondationWidgetCore
 import SwiftUI
 import WidgetKit
 
-// [ios-parity2] Extension WidgetKit (T3 apps/mobile/src/widgets) : « Agents » (AgentActivityWidget.tsx) et
+// [ios-parity2] Extension WidgetKit : « Agents » (AgentActivityWidget.tsx) et
 // « Usage » (SubscriptionUsage.tsx). L'app publie un instantané dans le groupe d'apps (MobileWidgetPublisher) ;
 // le widget ne fait aucun appel réseau. Toucher le widget ouvre l'app (fondation://thread/<id> ou fondation://usage).
 
@@ -25,7 +25,7 @@ struct FondationWidgetEntry: TimelineEntry {
 }
 
 /// Une entrée maintenant, puis une à chaque échéance (agents périmés, limites expirées), comme
-/// T3 subscriptionUsageTimeline et agentActivityWidgetTimeline.
+/// subscriptionUsageTimeline et agentActivityWidgetTimeline.
 struct FondationWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> FondationWidgetEntry { .init(date: .now, snapshot: nil) }
 

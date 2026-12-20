@@ -9,7 +9,7 @@ import UserNotifications
 /// the system notification, the sound and the Dock badge. Replaces the old per-surface rules
 /// (a toast per state change, a system alert per change, no dedupe).
 ///
-/// Réglage T3 « Thread notifications » (Off / Notifications only / Sound only / Notifications with
+/// Réglage « Thread notifications » (Off / Notifications only / Sound only / Notifications with
 /// sound) : il décide de l'alerte système et du son ; « In-app notifications » décide des bannières.
 @MainActor
 final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
@@ -61,7 +61,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
     }
 
-    /// Mac preferences: the T3 mode picks system alert and sound; categories from Settings > Notifications.
+    /// Mac preferences: the mode picks system alert and sound; categories from Settings > Notifications.
     static func preferences() -> NoticePreferences {
         let d = UserDefaults.standard
         let mode = d.string(forKey: Pref.threadNotifications) ?? "off"

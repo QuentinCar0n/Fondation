@@ -48,10 +48,10 @@ enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {
 
     var tint: Color {
         switch self {
-        case .finished: return T3M.emerald
-        case .approval, .question, .pullRequest, .info: return T3M.sky
-        case .failed, .error: return T3M.danger
-        case .hostHealth: return T3M.warning
+        case .finished: return MStyle.emerald
+        case .approval, .question, .pullRequest, .info: return MStyle.sky
+        case .failed, .error: return MStyle.danger
+        case .hostHealth: return MStyle.warning
         }
     }
 }
@@ -68,7 +68,7 @@ enum MobileNotificationPrefs {
 
     static func key(_ e: MobileNoticeEvent) -> String { "fondation.mobile.notify.\(e.rawValue)" }
 
-    /// Run finished follows T3's "Only when a thread needs you" (on by default: finished runs stay quiet).
+    /// Run finished "Only when a thread needs you" (on by default: finished runs stay quiet).
     static func enabled(_ e: MobileNoticeEvent) -> Bool {
         let d = UserDefaults.standard
         if e == .finished { return !(d.object(forKey: onlyNeededKey) as? Bool ?? true) }
@@ -296,7 +296,7 @@ struct MobileNotificationInbox: View {
                     Text(e.body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 }
                 if !e.read {
-                    Circle().fill(T3M.primary).frame(width: 8, height: 8).padding(.top, 6)
+                    Circle().fill(MStyle.primary).frame(width: 8, height: 8).padding(.top, 6)
                 }
             }
             .contentShape(Rectangle())
@@ -306,7 +306,7 @@ struct MobileNotificationInbox: View {
             Button { center.setRead(e.id, !e.read) } label: {
                 Label(e.read ? "Mark as unread" : "Mark as read", systemImage: e.read ? "envelope.badge" : "envelope.open")
             }
-            .tint(T3M.primary)
+            .tint(MStyle.primary)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) { withAnimation { center.remove(e.id) } } label: { Label("Delete", systemImage: "trash") }

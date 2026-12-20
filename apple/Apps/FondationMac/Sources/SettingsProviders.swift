@@ -26,7 +26,7 @@ enum ProviderRecipes {
         }
     }
 
-    /// Choix « Sign-in method » de T3 : liste Gemini (BE dans le bundle T3) pour le CLI Gemini, sinon méthodes du driver.
+    /// Choix « Sign-in method » : liste Gemini (BE dans le bundle) pour le CLI Gemini, sinon méthodes du driver.
     static func signInMethods(_ kind: String, binary: String) -> [(String, String)] {
         if (binary as NSString).lastPathComponent.hasPrefix("gemini") {
             return [("oauth-personal", "Google account"), ("oauth-business", "Gemini Enterprise"), ("gemini-api-key", "Gemini API key"), ("agent-platform", "Agent Platform (Vertex AI)")]
@@ -131,7 +131,7 @@ struct ProvidersSettingsPage: View {
                             var c = c
                             if let hex { c.accentColor = "#" + hex }
                             Task {
-                                // T3 : un ACP mal configuré a son propre titre d'erreur.
+                                // Un ACP mal configuré a son propre titre d'erreur.
                                 let ok = await ProviderSettingsWriter.upsert(store, c, environment: envName,
                                                                              failureTitle: c.driverKind == "acp" ? "Could not configure ACP provider" : "Could not update provider instance")
                                 await refresh()
@@ -190,7 +190,7 @@ struct ProvidersSettingsPage: View {
                             return true
                         }
                 }
-                // T3 : une config dont le driver manque à ce build reste listée, intacte.
+                // Une config dont le driver manque à ce build reste listée, intacte.
                 ForEach(configs.filter { c in !store.providers.contains { $0.instanceId == c.instanceId } && !["claude", "codex", "acp", "replay", "opencode", "gemini", "kiro"].contains(c.driverKind) }, id: \.instanceId) { c in
                     ProviderUnavailableDriverRow(config: c)
                 }
@@ -231,7 +231,7 @@ struct ProvidersSettingsPage: View {
         }
         Group {
         if selected != nil {
-            // Environnement entier (T3) : sources de quotas et générateurs de texte, lus par le démon.
+            // Environnement entier : sources de quotas et générateurs de texte, lus par le démon.
             UsageLimitSourcesSection(store: store)
             TextGeneratorsSection(store: store)
         }
@@ -303,7 +303,7 @@ struct ProvidersSettingsPage: View {
                     }
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
-                        Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
+                        Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
                         Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
                             .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
@@ -315,7 +315,7 @@ struct ProvidersSettingsPage: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Select \(p.label)")
                 if p.instanceId.hasSuffix("-default") && !cfg.enabled {
-                    // T3 : la bascule d'une instance par défaut changée se remet à sa valeur d'origine.
+                    // La bascule d'une instance par défaut changée se remet à sa valeur d'origine.
                     SIconButton(icon: "undo", label: "Reset \(p.label) enablement to default") {
                         var c = cfg
                         c.enabled = true
@@ -351,7 +351,7 @@ struct ProvidersSettingsPage: View {
             if !p.instanceId.hasSuffix("-default") {
                 SConfirmGhost(
                     title: "", icon: "trash-2",
-                    // T3 (An) : « Remove the <provider> provider instance? » + texte sur les réglages ; libellé AX « Delete instance <id> ».
+                    // « Remove the <provider> provider instance? » + texte sur les réglages ; libellé AX « Delete instance <id> ».
                     confirmTitle: "Remove the \(cfg.label.isEmpty ? p.label : cfg.label) provider instance?",
                     message: "Its saved settings, including any custom binary path, will be removed.",
                     confirmLabel: "Remove",
@@ -385,7 +385,7 @@ struct ProvidersSettingsPage: View {
             VStack(alignment: .leading, spacing: 4) {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                 HStack(spacing: 6) {
-                    Circle().fill(p.available ? T3.hex(0x00C950) : T3.hex(0xFB2C36)).frame(width: 6, height: 6)
+                    Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6)
                     Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .frame(height: 16)
@@ -492,7 +492,7 @@ struct ProvidersSettingsPage: View {
                 }
             }
             SRow("Launch arguments", p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start." : "Additional CLI arguments passed to the provider on session start.") {
-                // T3 ProviderSettingsForm : un argument littéral par ligne (les espaces restent dans l'argument).
+                // Un argument littéral par ligne (les espaces restent dans l'argument).
                 // Les entrées CLAUDE_CONFIG_DIR= sont gérées par la ligne Config folder.
                 ProviderArgsEditor(args: cfg.args.filter { !$0.hasPrefix("CLAUDE_CONFIG_DIR=") }) { v in
                     var c = cfg
@@ -583,7 +583,7 @@ struct ProvidersSettingsPage: View {
         HStack {
             STextField(placeholder: placeholder, text: Binding(get: { list.wrappedValue[safe: i] ?? "" }, set: { if i < list.wrappedValue.count { list.wrappedValue[i] = $0 } }), width: nil, mono: true, onCommit: save)
             Button { list.wrappedValue.remove(at: i); save() } label: { Image(systemName: "trash") }
-                .buttonStyle(.plain).foregroundStyle(T3.removed)
+                .buttonStyle(.plain).foregroundStyle(FStyle.removed)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -618,7 +618,7 @@ struct ProvidersSettingsPage: View {
                             c.enabled = true
                             addingProvider = false
                             Task {
-                                // T3 : un ACP mal configuré a son propre titre d'erreur.
+                                // Un ACP mal configuré a son propre titre d'erreur.
                                 let ok = await ProviderSettingsWriter.upsert(store, c, environment: envName,
                                                                              failureTitle: c.driverKind == "acp" ? "Could not configure ACP provider" : "Could not update provider instance")
                                 await refresh()

@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Feuille « Customize » de T3 (SidebarRowLayout, `xs` / `Ws` / `Fs`) : aperçu One / Multiple environments,
+/// Feuille « Customize » (SidebarRowLayout, `xs` / `Ws` / `Fs`) : aperçu One / Multiple environments,
 /// Randomize, Preview width, lignes Top / Middle / Bottom / Hidden avec jetons déplaçables (glisser ou menu),
 /// formes « Show <item> as » (Icon only / Icon and name, One line / Wrap to two lines), espaceur,
 /// Row height (Fit each thread / Same height), Reset / Done. La sidebar applique la mise en page (SidebarCardLines).
@@ -85,17 +85,17 @@ struct SidebarRowLayoutSheet: View {
         let content = SidebarCardContent(
             projectIcon: AnyView(ProjectBadge(name: s.project, size: 14)),
             projectName: s.project,
-            title: { wrap in AnyView(Text(s.title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
+            title: { wrap in AnyView(Text(s.title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(wrap ? 2 : 1)) },
             // Like the sidebar: the machine shows only with several machines.
             environment: multiEnv ? "Studio Mac" : nil,
             branch: s.branch, terminals: 0, pullRequest: s.pr, issues: s.issues,
             agent: AnyView(AgentLogo(id: "claude", label: "Claude", size: 12)),
             subagents: s.subagents,
-            time: AnyView(Text(s.status).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))))
+            time: AnyView(Text(s.status).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))))
         return SidebarCardLines(layout: layout, content: content)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? T3.selectedRow(scheme) : .clear))
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? FStyle.selectedRow(scheme) : .clear))
     }
 
     // ── Lignes ──
@@ -124,7 +124,7 @@ struct SidebarRowLayoutSheet: View {
             .dropDestination(for: String.self) { dropped, _ in
                 for d in dropped {
                     let name = SidebarRowLayout.label(SidebarRowLayout.id(d))
-                    // Lâché sur sa propre ligne : rien ne bouge (T3 « Put X back. »).
+                    // Lâché sur sa propre ligne : rien ne bouge.
                     let same = keys(line).contains { $0.key == d }
                     layout.move(d, to: line)
                     if same { AccessibilityNotification.Announcement("Put \(name) back.").post() }
@@ -134,7 +134,7 @@ struct SidebarRowLayoutSheet: View {
         }
     }
 
-    /// Source « Spacer » : ajoute un espace flexible à une ligne (T3 : élément « Spacer » à glisser).
+    /// Source « Spacer » : ajoute un espace flexible à une ligne.
     private var spacerSource: some View {
         Menu {
             ForEach(["top", "middle", "bottom"], id: \.self) { l in
@@ -192,7 +192,7 @@ struct SidebarRowLayoutSheet: View {
 
     // ── Hauteur ──
 
-    /// T3 `Ws` : « Row height », Fit each thread (lignes vides repliées) / Same height (Middle et Bottom gardées).
+    /// `Ws` : « Row height », Fit each thread (lignes vides repliées) / Same height (Middle et Bottom gardées).
     private var rowHeight: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Row height").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
@@ -214,7 +214,7 @@ struct SidebarRowLayoutSheet: View {
             .foregroundStyle(SettingsColors.strong(scheme))
             .padding(10)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? T3SettingsView.accent.opacity(0.6) : SettingsColors.fieldBorder(scheme)))
+            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? SettingsRootView.accent.opacity(0.6) : SettingsColors.fieldBorder(scheme)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

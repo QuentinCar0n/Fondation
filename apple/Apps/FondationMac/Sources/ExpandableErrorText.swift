@@ -1,11 +1,11 @@
 import FondationKit
 import SwiftUI
 
-/// T3 `ExpandableText` (settings et `ThreadErrorBanner`) : texte replié sur 3 lignes avec « Show full error »
+/// `ExpandableText` (settings et `ThreadErrorBanner`) : texte replié sur 3 lignes avec « Show full error »
 /// quand il est long (> 180 caractères), sur plusieurs lignes, ou quand la version courte diffère du texte
 /// complet ; « Show less » le replie.
 /// Simple mode (PLAN 6, lot 6): the shared `FInlineError`, one line with the full text on demand.
-/// Advanced mode keeps the T3 body below.
+/// Advanced mode keeps the body below.
 struct ExpandableErrorText: View {
     @Environment(\.colorScheme) private var scheme
     @UIModeSetting private var uiMode
@@ -23,14 +23,14 @@ struct ExpandableErrorText: View {
                 .font(font)
                 .textSelection(.enabled)
         } else {
-            t3Body(short: short, canExpand: canExpand)
+            standardBody(short: short, canExpand: canExpand)
         }
     }
 
-    private func t3Body(short: String, canExpand: Bool) -> some View {
+    private func standardBody(short: String, canExpand: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(expanded ? text : short)
-                .font(font).foregroundStyle(T3.fgMuted(scheme))
+                .font(font).foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(!expanded && canExpand ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -38,7 +38,7 @@ struct ExpandableErrorText: View {
                 Button(expanded ? "Show less" : (expandLabel ?? "Show full error")) { expanded.toggle() }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .underline(false)
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             }

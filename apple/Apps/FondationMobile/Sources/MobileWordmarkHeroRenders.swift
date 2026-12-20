@@ -17,7 +17,7 @@ enum MobileWordmarkHeroRenders {
         // The phone app is dark only (.preferredColorScheme(.dark) on the root).
         let hero = MobileNewChatHero(still: true)
             .frame(width: 393, height: 420)
-            .background(T3M.screen)
+            .background(MStyle.screen)
             .environment(\.colorScheme, .dark)
         write(hero, to: dir.appendingPathComponent("ios-new-chat-hero-dark.png"))
         let brand = VStack(alignment: .leading, spacing: 32) {
@@ -26,7 +26,7 @@ enum MobileWordmarkHeroRenders {
         }
         .padding(24)
         .frame(width: 393, alignment: .leading)
-        .background(T3M.screen)
+        .background(MStyle.screen)
         .environment(\.colorScheme, .dark)
         write(brand, to: dir.appendingPathComponent("ios-brandmark-catalog-dark.png"))
         // Every connection capsule state, dark and light (the light set checks the shared FondationKit
@@ -46,7 +46,7 @@ enum MobileWordmarkHeroRenders {
             }
             .padding(24)
             .frame(width: 393)
-            .background(scheme == .dark ? T3M.screen : T3.canvas(.light))
+            .background(scheme == .dark ? MStyle.screen : FStyle.canvas(.light))
             .environment(\.colorScheme, scheme)
             write(states, to: dir.appendingPathComponent("ios-status-capsules-\(scheme == .dark ? "dark" : "light").png"))
         }

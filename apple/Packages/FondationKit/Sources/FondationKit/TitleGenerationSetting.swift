@@ -1,6 +1,6 @@
 import Foundation
 
-// Réglage « Title generation model » (T3 `textGenerationModelSelection`) : le démon demande un titre
+// Réglage « Title generation model » : le démon demande un titre
 // court au CLI déjà connecté (crates/fondation-remote/src/thread_titles.rs), après le premier message
 // d'un fil et pour « Regenerate title ». Stocké dans le KV du démon, clé `text_generation_model` :
 // `{ "off": true }` ou `{ "instance_id": "...", "model": "..." }` ; vide = fournisseur du fil.

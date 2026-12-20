@@ -3,15 +3,15 @@ import AVFoundation
 import Speech
 import FondationKit
 
-// Voix iOS, sur le modèle de T3 iOS : SettingsVoiceRouteScreen.tsx, SettingsVoiceModelsRouteScreen.tsx,
+// Voix iOS, sur le modèle iOS : SettingsVoiceRouteScreen.tsx, SettingsVoiceModelsRouteScreen.tsx,
 // VoiceModelSection.tsx, CloudVoiceSection.tsx, ReadAloudSection.tsx.
 // Sur l'appareil : Speech (SFSpeechRecognizer, reconnaissance locale) et AVSpeechSynthesizer.
 // Sur l'environnement : fondationd n'a pas de serveur de parole ; la page interroge
-// /api/speech/models et affiche les états T3 d'échec (« Transcription unavailable »,
+// /api/speech/models et affiche les états d'échec (« Transcription unavailable »,
 // « didn’t return its model list »). Les clés cloud sont enregistrées sur l'environnement
 // (KV "secrets.speech.<fournisseur>") ; aucun appel à un service payant n'est fait d'ici.
 
-/// Fournisseurs cloud T3 (CLOUD_SPEECH_PROVIDER_NAMES).
+/// Fournisseurs cloud (CLOUD_SPEECH_PROVIDER_NAMES).
 enum MSCloudSpeech {
     static let providers: [(id: String, label: String, company: String)] = [
         ("openai", "OpenAI", "OpenAI"), ("grok", "Grok Voice", "xAI"), ("openrouter", "OpenRouter", "OpenRouter"),
@@ -61,7 +61,7 @@ struct MobileSettingsVoice: View {
                 // micros et réglages de lecture en mode avancé, sur cette même page.
                 if uiMode == .advanced {
                     MobileDictationSettings(store: store)
-                    W4RawAudioSection() // [w4] T3 « Raw audio »
+                    W4RawAudioSection() // [w4] « Raw audio »
                 }
                 MSSection("Microphone access", footer: permission == .denied
                           ? "Turn on microphone access for Fondation in Settings to use voice input."
@@ -121,7 +121,7 @@ struct MobileSettingsVoiceAdvanced: View {
     var body: some View {
         let forgotten = Set(MicrophonePreference.list(forgottenRaw))
         let order = MicrophonePreference.list(micOrderRaw)
-        // « Other » se trie comme les micros nommés (T3 : liste ordonnée, le premier connecté gagne).
+        // « Other » se trie comme les micros nommés.
         // Réglage de test `mic-extra` : un micro Bluetooth nommé, pour capturer « Forget <micro> » sur simulateur.
         let extra: [(String, String, Bool)] = MSTest.on("mic-extra") && !forgotten.contains("Test Headset") ? [("Test Headset", "Bluetooth", true)] : []
         let named = (inputs.filter { !forgotten.contains($0.portName) }.map { ($0.portName, kind($0.portType), $0.portType != .builtInMic) } + extra + [(MicrophonePreference.other, "Wired or Bluetooth", false)])
@@ -144,16 +144,16 @@ struct MobileSettingsVoiceAdvanced: View {
                         MSRowLayout(icon: r.0 == "Other" ? "headphones" : "mic", label: r.0, detail: r.1) {
                             if r.2 {
                                 Button { forgottenRaw = MicrophonePreference.raw(forgotten.union([r.0]).sorted()) } label: {
-                                    Image(systemName: "minus.circle").foregroundStyle(T3M.danger)
+                                    Image(systemName: "minus.circle").foregroundStyle(MStyle.danger)
                                 }
                                 .buttonStyle(.plain).accessibilityLabel("Forget \(r.0)")
                             }
-                            // Poignée de tri (SettingsDragHandle de T3) : Move up / Move down.
+                            // Poignée de tri (SettingsDragHandle) : Move up / Move down.
                             Menu {
                                 if i > 0 { Button("Move up") { move(named.map(\.0), i, by: -1) } }
                                 if i < named.count - 1 { Button("Move down") { move(named.map(\.0), i, by: 1) } }
                             } label: {
-                                Image(systemName: "line.3.horizontal").foregroundStyle(T3M.muted).frame(width: 48, height: 44)
+                                Image(systemName: "line.3.horizontal").foregroundStyle(MStyle.muted).frame(width: 48, height: 44)
                             }
                             .disabled(named.count < 2)
                             .accessibilityLabel("Reorder \(r.0)")
@@ -218,7 +218,7 @@ struct MobileSettingsVoiceModels: View {
                     empty(needle.isEmpty ? "No transcription models" : "No models match", needle.isEmpty ? "\(host) has no models to list." : "Try another name or language.")
                 } else {
                     if !voice.canManage {
-                        Text("This connection can’t change settings on \(host).").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("This connection can’t change settings on \(host).").font(MSType.footnote).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MSMetrics.hig.textInset)
                     }
                     MSSection {
@@ -231,10 +231,10 @@ struct MobileSettingsVoiceModels: View {
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search models or languages", text: $query).accessibilityLabel("Search models or languages")
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
                         .accessibilityLabel("Clear model search")
                 }
             }
@@ -249,7 +249,7 @@ struct MobileSettingsVoiceModels: View {
     private func empty(_ title: String, _ detail: String, action: String? = nil) -> some View {
         VStack(spacing: 8) {
             Text(title).font(.scaled(17, weight: .semibold))
-            Text(detail).font(MSType.footnote).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             if let action { MSTextButton(label: action) { Task { await voice.load(store) } } }
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 40)
@@ -330,7 +330,7 @@ struct MobileSettingsCloudVoiceProvider: View {
     @State private var models: MSSpeechModels = .loading
     @State private var query = ""
     @State private var showAll = false
-    /// Modèle choisi sur cet appareil (T3 : le choix du modèle ne vaut que pour l'appareil).
+    /// Modèle choisi sur cet appareil.
     @AppStorage("fondation.mobile.cloudVoiceModel") private var modelChoices = ""
     private var model: String {
         get { (try? JSONDecoder().decode([String: String].self, from: Data(modelChoices.utf8)))?[id] ?? "" }
@@ -346,7 +346,7 @@ struct MobileSettingsCloudVoiceProvider: View {
         MSPage(spacing: 21) {
             MSSection(label, footer: hasKey ? "The model choice applies only to this device." : "Add an API key to use this provider.") {
                 if id == "openrouter" {
-                    // T3 OpenRouterSignIn : connexion OpenRouter puis « or paste an API key ».
+                    // Connexion OpenRouter puis « or paste an API key ».
                     MSOpenRouterSignIn { k in key = k; await saveKey() }
                     MSSeparator()
                 }
@@ -355,7 +355,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                     MSSeparator()
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("API key").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                    Text("API key").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                     SecureField(hasKey ? "Saved key · enter a new one to replace" : "\(label) API key", text: $key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("\(label) API key")
@@ -387,9 +387,9 @@ struct MobileSettingsCloudVoiceProvider: View {
                         ForEach(showAll ? shown : Array(shown.prefix(6)), id: \.self) { m in
                             Button { model = m } label: {
                                 HStack {
-                                    Text(m).font(.scaled(16)).foregroundStyle(T3M.fg)
+                                    Text(m).font(.scaled(16)).foregroundStyle(MStyle.fg)
                                     Spacer()
-                                    if model == m { Image(systemName: "checkmark").foregroundStyle(T3M.primary) }
+                                    if model == m { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                 }
                                 .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
                             }
@@ -522,7 +522,7 @@ struct MobileSettingsReadAloudSection: View {
                 }
                 if cloud && keySaved == false {
                     Text("\(host) has no \(company) API key. Add one under Speech API key.")
-                        .font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                        .font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
@@ -563,7 +563,7 @@ struct MobileSettingsReadAloudSection: View {
                             Button("Remove shared API key") { confirmRemove = true }
                                 .buttonStyle(.bordered).controlSize(.small)
                         }
-                        if !error.isEmpty { Text(error).font(MSType.footnote).foregroundStyle(T3M.danger).accessibilityAddTraits(.isStaticText) }
+                        if !error.isEmpty { Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText) }
                     }
                     .padding(MSMetrics.innerPad)
                 }
@@ -654,10 +654,10 @@ struct MobileSettingsVoicePicker: View {
             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 80)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search voices", text: $query).accessibilityLabel("Search voices")
             }
             .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()

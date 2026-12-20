@@ -1,9 +1,9 @@
 import Foundation
 import SwiftUI
 
-// Politique locale gérée (T3 managedPolicy). Le démon lit le fichier ou le profil MDM, applique chaque
+// Politique locale gérée. Le démon lit le fichier ou le profil MDM, applique chaque
 // règle et publie un résumé sur GET /api/policy (managed_policy.rs) : organisation, réglages
-// verrouillés, limites, et les phrases exactes de T3 (« Acme limits threads to Full access. »,
+// verrouillés, limites, et les phrases exactes (« Acme limits threads to Full access. »,
 // « Acme's policy does not allow webhook tasks. »). Les apps affichent ces phrases telles quelles,
 // avec un cadenas « Managed by <org> ». Sans politique : rien ne s'affiche.
 
@@ -66,7 +66,7 @@ public final class ManagedPolicyModel {
 
     public var organization: String? { summary?.managed == true ? summary?.organization : nil }
 
-    /// T3 managedCapabilityDenial (`webhookTasks`, `worktreeLayoutCommands`, `browserCookieImport`,
+    /// managedCapabilityDenial (`webhookTasks`, `worktreeLayoutCommands`, `browserCookieImport`,
     /// `previewTunnel`, `remoteClients`, `connect`, `linkedEnvironments`), `updates`, `nightly`.
     public func denial(_ key: String) -> String? {
         guard let s = summary, s.managed else { return nil }
@@ -74,7 +74,7 @@ public final class ManagedPolicyModel {
         return s.messages[key]
     }
 
-    /// T3 managedRuntimeModeDenial : mode Fondation (`supervised`, `auto_accept_edits`, `auto`, `full_access`).
+    /// Mode Fondation (`supervised`, `auto_accept_edits`, `auto`, `full_access`).
     public func runtimeDenial(_ mode: String) -> String? {
         guard let s = summary, s.managed, let ceiling = s.maxRuntimeMode else { return nil }
         let order = ["approval-required", "auto-accept-edits", "auto", "full-access"]
@@ -86,7 +86,7 @@ public final class ManagedPolicyModel {
     /// Message du plafond, même quand le mode choisi est permis (« Acme limits threads to Full access. »).
     public var ceilingMessage: String? { summary?.managed == true ? summary?.messages["maxRuntimeMode"] : nil }
 
-    /// T3 isManagedSettingPath, plus le dernier segment (clés KV Fondation).
+    /// isManagedSettingPath, plus le dernier segment (clés KV Fondation).
     public func locked(_ path: String) -> Bool {
         guard let s = summary, s.managed else { return false }
         let leaf = path.split(separator: ".").last.map(String.init) ?? path
@@ -113,14 +113,14 @@ public struct ManagedLockBadge: View {
         Label("Managed by \(organization)", systemImage: "lock.fill")
             .font(.system(size: 11, weight: .medium))
             .labelStyle(.titleAndIcon)
-            .foregroundStyle(T3.textMuted(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .policySurface(Capsule(style: .continuous), fallback: T3.pill(scheme), border: T3.hairline(scheme))
+            .policySurface(Capsule(style: .continuous), fallback: FStyle.pill(scheme), border: FStyle.hairline(scheme))
             .accessibilityLabel("Managed by \(organization)")
     }
 }
 
-/// Note d'une capacité refusée : cadenas et phrase exacte de T3. Rien quand la politique la permet.
+/// Note d'une capacité refusée : cadenas et phrase exacte. Rien quand la politique la permet.
 /// `key` : clé de `messages` (`webhookTasks`, `maxRuntimeMode`, `updates`…).
 public struct ManagedPolicyNote: View {
     let key: String
@@ -141,10 +141,10 @@ public struct ManagedPolicyNote: View {
                     Text(message).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 12))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .policySurface(RoundedRectangle(cornerRadius: 10, style: .continuous), fallback: T3.pill(scheme), border: T3.hairline(scheme))
+                .policySurface(RoundedRectangle(cornerRadius: 10, style: .continuous), fallback: FStyle.pill(scheme), border: FStyle.hairline(scheme))
                 .accessibilityIdentifier("managed-policy-\(key)")
             } else {
                 Color.clear.frame(height: 0)

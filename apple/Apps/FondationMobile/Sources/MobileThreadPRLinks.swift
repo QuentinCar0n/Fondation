@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Liens fil ↔ PR de T3 iOS :
+// Liens fil ↔ PR iOS :
 // - use-open-thread-pull-requests.ts : la pastille PR d'une ligne de la liste ouvre la PR ; échec =
 //   alerte "Unable to open PR" / "The pull request could not be opened.".
 // - usePullRequestThreads.ts : ouvrir un fil depuis une PR (menu "Open thread") ; échec =
@@ -55,7 +55,7 @@ enum MobileThreadPRLinks {
         return nil
     }
 
-    /// Pastille PR d'un fil : ouvre la PR dans l'onglet PRs, sinon alerte T3.
+    /// Pastille PR d'un fil : ouvre la PR dans l'onglet PRs, sinon alerte.
     static func openPullRequest(store: FondationStoreViewModel, number: UInt64, projectId: String?,
                                 onFound: @escaping @MainActor (MobilePullRequest) -> Void) {
         Task { @MainActor in

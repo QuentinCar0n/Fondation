@@ -18,7 +18,7 @@ struct MobileExtensionsPage: View {
     var body: some View {
         MSPage {
             if !catalog.loaded {
-                HStack(spacing: 8) { ProgressView(); Text("Loading extensions…").foregroundStyle(T3M.muted) }
+                HStack(spacing: 8) { ProgressView(); Text("Loading extensions…").foregroundStyle(MStyle.muted) }
                     .padding(.top, 12)
             } else if catalog.extensions.isEmpty {
                 MSNote(catalog.legacy ? "Update Fondation on your Mac to manage its extensions." : "Your Mac has no extensions yet.")
@@ -62,27 +62,27 @@ struct MobileExtensionRow: View {
                 HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
                     Image(systemName: Self.symbol(info.id))
                         .font(.scaled(17))
-                        .foregroundStyle(T3M.primary)
+                        .foregroundStyle(MStyle.primary)
                         .frame(width: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(info.name).font(MSType.body)
                             if info.builtin {
-                                Text("Built in").font(MSType.caption).foregroundStyle(T3M.muted)
+                                Text("Built in").font(MSType.caption).foregroundStyle(MStyle.muted)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(T3M.muted.opacity(0.12), in: Capsule())
+                                    .background(MStyle.muted.opacity(0.12), in: Capsule())
                             }
                         }
                         if !info.summary.isEmpty {
-                            Text(info.summary).font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text(info.summary).font(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if let line = row.stateLine {
                             Text(line).font(MSType.footnote).foregroundStyle(.orange)
                         }
                         if !Self.showsToggle(row), let locked = row.phoneLockedText {
-                            Text(locked).font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Text(locked).font(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                         if let error { Text(error).font(MSType.footnote).foregroundStyle(.red) }
                     }
@@ -91,7 +91,7 @@ struct MobileExtensionRow: View {
                         Toggle(info.name, isOn: Binding(get: { info.enabled }, set: { v in Task { await set(v) } }))
                             .toggleStyle(.switch)
                             .labelsHidden()
-                            .tint(T3M.primary)
+                            .tint(MStyle.primary)
                             .disabled(busy)
                             .accessibilityLabel("\(info.name) enabled")
                             .accessibilityIdentifier("fd.extensions.toggle.\(info.id)")
@@ -100,13 +100,13 @@ struct MobileExtensionRow: View {
                 DisclosureGroup(isExpanded: $showPermissions) {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(row.permissionWords.isEmpty ? ["No special permissions"] : row.permissionWords, id: \.self) { word in
-                            Label(word, systemImage: "checkmark.shield").font(MSType.footnote).foregroundStyle(T3M.muted)
+                            Label(word, systemImage: "checkmark.shield").font(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
                 } label: {
-                    Text("Permissions").font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text("Permissions").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
                 .padding(.leading, MSMetrics.rowIcon + MSMetrics.rowIconGap)
                 .accessibilityElement(children: .contain)

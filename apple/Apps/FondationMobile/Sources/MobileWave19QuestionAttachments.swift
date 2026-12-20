@@ -3,13 +3,13 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-// [wave19] T3 iOS QuestionAttachments.tsx : la réponse libre d'une question accepte des fichiers.
+// [wave19] iOS QuestionAttachments.tsx : la réponse libre d'une question accepte des fichiers.
 // - bouton « Add attachment » (menu Photo Library / Choose Files, ComposerAttachmentButton) ;
 // - bande des pièces jointes (« Remove <nom> ») ;
 // - collage d'images dans le champ (useNativePaste) ;
-// - erreurs T3 : « Could not attach file » (« Too many attachments. » ou la raison) et « Could not paste image »
+// - erreurs : « Could not attach file » (« Too many attachments. » ou la raison) et « Could not paste image »
 //   (raison de lecture, puis « Too many attachments. » quand des images ne tiennent plus).
-// Les fichiers partent avec la réponse (respond_user_input.attachments, T3 attachmentsByQuestionId).
+// Les fichiers partent avec la réponse (respond_user_input.attachments, attachmentsByQuestionId).
 // Réglage de test (Debug) : FONDATION_TEST_MAX_ATTACHMENTS abaisse la limite de 100.
 
 enum MobileWave19QuestionAttachmentsHook {
@@ -52,15 +52,15 @@ struct MobileWave19QuestionAnswerField: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.scaled(15, weight: .semibold))
-                        .foregroundStyle(T3M.fg)
+                        .foregroundStyle(MStyle.fg)
                         .frame(width: 36, height: 36)
-                        .background(T3M.groupedCard, in: Circle())
+                        .background(MStyle.groupedCard, in: Circle())
                 }
                 .disabled(disabled)
                 .accessibilityLabel("Add attachment")
                 if uploading > 0 {
                     ProgressView().controlSize(.small)
-                    Text("Preparing attachment").font(.scaled(12)).foregroundStyle(T3M.muted)
+                    Text("Preparing attachment").font(.scaled(12)).foregroundStyle(MStyle.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -77,7 +77,7 @@ struct MobileWave19QuestionAnswerField: View {
             .frame(minHeight: 44, maxHeight: 120)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
             .disabled(disabled)
         }
         .onAppear {
@@ -112,10 +112,10 @@ struct MobileWave19QuestionAnswerField: View {
             .disabled(disabled)
             .accessibilityLabel("Remove \(file.filename)")
         }
-        .foregroundStyle(T3M.fg)
+        .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 10)
         .frame(height: 30)
-        .background(T3M.groupedCard, in: Capsule())
+        .background(MStyle.groupedCard, in: Capsule())
     }
 
     private var room: Int { max(0, MobileWave19QuestionAttachmentsHook.limit - attachments.count) }
@@ -170,7 +170,7 @@ struct MobileWave19QuestionAnswerField: View {
         Task {
             let files = result.images.enumerated().map { (name: "pasted-image-\($0.offset + 1).png", mime: "image/png", data: $0.element) }
             let r = files.isEmpty ? (rejected: 0, error: nil) : await add(files)
-            // T3 : erreurs de lecture puis « Too many attachments. », séparées par une ligne vide.
+            // Erreurs de lecture puis « Too many attachments. », séparées par une ligne vide.
             let problems = [result.error, r.error, r.rejected > 0 ? "Too many attachments." : nil].compactMap { $0 }
             if !problems.isEmpty { failure = ("Could not paste image", problems.joined(separator: "\n\n")) }
         }

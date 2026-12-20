@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-screens] T3 iOS ThreadPullRequestsSheet.tsx (route ThreadPullRequests, Stack.tsx:858) :
+// [ios-screens] iOS ThreadPullRequestsSheet.tsx (route ThreadPullRequests, Stack.tsx:858) :
 // feuille "Linked pull requests" d'un fil, en-tête "<n> open · <m> linked", lignes des PR liées
 // (liens explicites /api/thread-links + PR de la branche du fil), "No linked pull requests." si vide,
 // bouton "+" "Link pull request" (POST /api/threads/{id}/links). Ouverte depuis le menu Git du fil
@@ -28,7 +28,7 @@ final class MobileScreensThreadPRModel {
 
     private struct Link: Decodable { let thread_id: String; let url: String; let number: UInt64?; let watching: Bool? }
 
-    /// [threads-B] T3 changeRequestTermKind: GitLab says merge request, Gerrit change request.
+    /// [threads-B] GitLab says merge request, Gerrit change request.
     enum Term { case pull, merge, change }
     private(set) var term: Term = .pull
     static func term(remote: String) -> Term {
@@ -61,7 +61,7 @@ final class MobileScreensThreadPRModel {
         var dismissed: [String] = []
         if let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/dismissed")),
            (r as? HTTPURLResponse)?.statusCode == 200 { dismissed = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
-        // [wave19] T3 : une PR trouvée par la branche du fil peut aussi être suivie (Watch for changes).
+        // [wave19] Une PR trouvée par la branche du fil peut aussi être suivie (Watch for changes).
         var watched: [String] = []
         if let (d, r) = try? await DaemonClient.shared.data(from: store.baseURL.appendingPathComponent("api/threads/\(threadId)/links/watched")),
            (r as? HTTPURLResponse)?.statusCode == 200 { watched = (try? JSONDecoder().decode([String].self, from: d)) ?? [] }
@@ -80,7 +80,7 @@ final class MobileScreensThreadPRModel {
         loaded = true
     }
 
-    /// [threads-B] Unlink / watch (T3 useLinkedPullRequestActions). nil on success, else the daemon's reason or "Try again.".
+    /// [threads-B] Unlink / watch. nil on success, else the daemon's reason or "Try again.".
     func send(_ base: URL, _ path: String, method: String, body: [String: Any]) async -> String? {
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = method
@@ -136,11 +136,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     Section {
                         ForEach(model.lines) { line in row(line) }
                     } header: {
-                        Text(model.summary).font(.scaled(12)).foregroundStyle(T3M.muted).textCase(nil)
+                        Text(model.summary).font(.scaled(12)).foregroundStyle(MStyle.muted).textCase(nil)
                     }
                 } else if model.loaded {
                     Text("No linked \(model.noun)s.")
-                        .font(.scaled(14)).foregroundStyle(T3M.muted)
+                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity).padding(.top, 24)
                         .listRowBackground(Color.clear)
                 } else {
@@ -149,7 +149,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(model.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -187,23 +187,23 @@ struct MobileScreensThreadPullRequestsSheet: View {
                                             userInfo: ["number": line.number, "projectId": pid as Any])
         } label: {
             HStack(spacing: 12) {
-                T3Icon(name: .pullRequests, size: 18, color: line.pr?.state == "merged" ? T3.hex(0xA684FF) : line.isOpen ? T3M.emerald : T3M.muted, strokeScale: 0.9)
+                FIcon(name: .pullRequests, size: 18, color: line.pr?.state == "merged" ? FStyle.hex(0xA684FF) : line.isOpen ? MStyle.emerald : MStyle.muted, strokeScale: 0.9)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(line.pr?.title ?? "Waiting for host state") // [threads-B] T3 LinkedPullRequestList fallback
-                        .font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
-                    Text(subtitle(line)).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
+                    Text(line.pr?.title ?? "Waiting for host state") // [threads-B] LinkedPullRequestList fallback
+                        .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                    Text(subtitle(line)).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.tertiary)
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.tertiary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(T3M.card)
+        .listRowBackground(MStyle.card)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(model.nounTitle) \(line.number), \(line.pr?.title ?? "waiting for host state")") // [threads-B] T3 row label
-        .contextMenu { menu(line) } // [threads-B] T3 useLinkedPullRequestActions menuActions
+        .accessibilityLabel("\(model.nounTitle) \(line.number), \(line.pr?.title ?? "waiting for host state")") // [threads-B] Row label
+        .contextMenu { menu(line) } // [threads-B] useLinkedPullRequestActions menuActions
     }
 
     @ViewBuilder private func menu(_ line: MobileScreensThreadPRModel.Line) -> some View {
@@ -213,7 +213,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
             if let u = URL(string: url), u.scheme != nil { UIApplication.shared.open(u) }
             else { failure = ("Unable to open \(model.term == .merge ? "MR" : model.term == .change ? "change request" : "PR")", "The \(model.noun) could not be opened.") }
         } label: { Label("Open in browser", systemImage: "safari") }
-        if line.isOpen { // [wave19] T3 menuActions : liée à la main ou trouvée par la branche
+        if line.isOpen { // [wave19] Liée à la main ou trouvée par la branche
             Button { act(line, "Couldn't change watching", "api/threads/\(threadId)/links/watch", "POST", ["url": line.url, "watching": !line.watching]) } label: {
                 Label(line.watching ? "Stop watching" : "Watch for changes", systemImage: line.watching ? "eye.slash" : "eye")
             }

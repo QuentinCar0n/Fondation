@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B] T3 ThreadWorkflowGroup.tsx inside the Agents sheet: one card per workflow
+// [threads-B] ThreadWorkflowGroup.tsx inside the Agents sheet: one card per workflow
 // (`workflow_opening` item). Header "<name>" + status, label "<name> workflow, <status>", hints
 // "Opens the current phase" / "Collapses the workflow"; phase rail chips ("1/2 Research",
 // "<title> phase, working, 1/2 completed"); members of the open phase ("Opens this agent's thread",
@@ -74,7 +74,7 @@ struct MobileThreadBWorkflowCard: View {
         }
         let phases: [(title: String, members: [MobileThreadBWorkflowMember])] =
             wf.phases.map { ($0.title, $0.members.map(mk)) }
-            // [w4] T3 threadAgentsPresentation : « Agents » seul, « Other » après des phases.
+            // [w4] « Agents » seul, « Other » après des phases.
             + (wf.unphasedMembers.isEmpty ? [] : [(wf.phases.isEmpty ? "Agents" : "Other", wf.unphasedMembers.map(mk))])
         let all = phases.flatMap(\.members)
         let status = MobileThreadBWorkflows.overall(all)
@@ -88,11 +88,11 @@ struct MobileThreadBWorkflowCard: View {
                     selected = open == nil ? current : nil
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.scaled(15)).foregroundStyle(T3M.primary)
-                        Text(wf.title).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                        Text(statusLabel).font(.scaled(12, weight: .medium)).foregroundStyle(status == "failed" ? T3M.danger : T3M.muted)
+                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.scaled(15)).foregroundStyle(MStyle.primary)
+                        Text(wf.title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(statusLabel).font(.scaled(12, weight: .medium)).foregroundStyle(status == "failed" ? MStyle.danger : MStyle.muted)
                         Spacer(minLength: 4)
-                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").font(.scaled(12)).foregroundStyle(T3M.chevron)
+                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").font(.scaled(12)).foregroundStyle(MStyle.chevron)
                     }
                     .padding(.vertical, 12).contentShape(Rectangle())
                 }
@@ -115,17 +115,17 @@ struct MobileThreadBWorkflowCard: View {
             if let o = open {
                 let members = phases[o].members
                 if members.isEmpty {
-                    Rectangle().fill(T3M.border).frame(height: 0.5)
-                    Text("No agents yet").font(.scaled(13)).foregroundStyle(T3M.muted).padding(.vertical, 12).padding(.leading, 40)
+                    Rectangle().fill(MStyle.border).frame(height: 0.5)
+                    Text("No agents yet").font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.vertical, 12).padding(.leading, 40)
                 } else {
                     ForEach(members) { m in
-                        Rectangle().fill(T3M.border).frame(height: 0.5)
+                        Rectangle().fill(MStyle.border).frame(height: 0.5)
                         memberRow(m)
                     }
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T3M.groupedCard))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MStyle.groupedCard))
         .alert("Stop workflow?", isPresented: Binding(get: { stopPhase == 1 }, set: { if !$0 && stopPhase == 1 { stopPhase = 0 } })) {
             Button("Cancel", role: .cancel) { stopPhase = 0 }
             Button("Stop", role: .destructive) { stop(members: all) }
@@ -145,9 +145,9 @@ struct MobileThreadBWorkflowCard: View {
                 Image(systemName: icon).font(.scaled(11))
                 Text(count.map { "\($0) \(title)" } ?? title).font(.scaled(13, weight: .medium))
             }
-            .foregroundStyle(selected ? T3M.fg : T3M.muted)
+            .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
             .padding(.horizontal, 10).frame(height: 30)
-            .background(Capsule().fill(selected ? T3M.overlay.opacity(0.14) : T3M.overlay.opacity(0.06)))
+            .background(Capsule().fill(selected ? MStyle.overlay.opacity(0.14) : MStyle.overlay.opacity(0.06)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count.map { "\(title) phase, \(tone), \($0) completed" } ?? "\(title) phase, \(tone)")
@@ -158,10 +158,10 @@ struct MobileThreadBWorkflowCard: View {
         let label = MobileThreadBWorkflows.label(m.status)
         return Button { if m.threadExists, let c = m.childThreadId { onOpen(c) } } label: {
             HStack(spacing: 10) {
-                Circle().fill(m.status == "completed" ? T3.hex(0x22C55E) : m.status == "failed" ? T3M.danger : m.status == "running" ? T3M.primary : T3M.muted)
+                Circle().fill(m.status == "completed" ? FStyle.hex(0x22C55E) : m.status == "failed" ? MStyle.danger : m.status == "running" ? MStyle.primary : MStyle.muted)
                     .frame(width: 7, height: 7)
-                Text(m.title).font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(T3M.muted)
+                Text(m.title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
                 Spacer(minLength: 4)
             }
             .padding(.vertical, 11).padding(.leading, 40).padding(.trailing, 14).contentShape(Rectangle())
@@ -174,7 +174,7 @@ struct MobileThreadBWorkflowCard: View {
 
     private func stopButton(_ label: String, members: [MobileThreadBWorkflowMember]) -> some View {
         Button { if stopPhase == 0 { stopPhase = 1 } } label: {
-            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(T3M.muted).frame(width: 44, height: 44)
+            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(MStyle.muted).frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .disabled(stopPhase != 0)

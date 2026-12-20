@@ -3,13 +3,13 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Image Markdown d'un message (T3 mobile `ThreadMarkdownImage`) :
+/// Image Markdown d'un message :
 /// - un fichier de l'hôte (chemin absolu, `~`, `file://`, relatif au dossier du fil) passe par le démon
 ///   (`/api/media`, copie à la taille de l'écran) quand l'appareil ne peut pas le lire lui-même ;
 /// - cadre aux vraies proportions dès la première image (taille lue sur l'hôte), reflet discret pendant le
 ///   chargement, fondu à l'arrivée ; en cas d'échec, tuile compacte avec Retry et Open on Mac ;
 /// - libellé d'accessibilité = texte alternatif, sinon "Markdown image", indice "Touch and hold for media actions" ;
-/// - appui : plein écran ; appui long : actions média T3 (Copy URL, Save image, Share) ; légende = texte alternatif.
+/// - appui : plein écran ; appui long : actions média (Copy URL, Save image, Share) ; légende = texte alternatif.
 public struct MarkdownImageBlock: View {
     let alt: String
     let url: String
@@ -58,7 +58,7 @@ public struct MarkdownImageBlock: View {
     }
 
     private var label: String { alt.isEmpty ? "Markdown image" : alt }
-    /// Mac (T3 web ChatMarkdown) : "<name>, zoomable image" ; iPhone : le nom seul (T3 mobile).
+    /// Mac : "<name>, zoomable image" ; iPhone : le nom seul.
     private var zoomLabel: String {
         #if os(macOS)
         "\(label), zoomable image"
@@ -67,7 +67,7 @@ public struct MarkdownImageBlock: View {
         #endif
     }
 
-    /// [threads-B2] Audio et documents : pas de légende sous la carte (T3 la remplace par la carte ou le lien).
+    /// [threads-B2] Audio et documents : pas de légende sous la carte.
     private var isB2Media: Bool {
         #if os(iOS)
         guard let u = resolvedURL ?? URL(string: url) else { return false }
@@ -93,7 +93,7 @@ public struct MarkdownImageBlock: View {
             MarkdownImageViewer(entries: entries, index: at, host: mediaHost) { zoomed = false }
         }
         #else
-        // T3 ExpandedImageDialog : Previous / Next media dans les images du message, Draw on image, Add to chat.
+        // Previous / Next media dans les images du message, Draw on image, Add to chat.
         .sheet(isPresented: $zoomed) {
             ExpandedMediaView(urls: gallery.isEmpty ? [url] : gallery, index: gallery.firstIndex(of: url) ?? 0, alt: alt,
                               host: mediaHost) { zoomed = false }
@@ -107,9 +107,9 @@ public struct MarkdownImageBlock: View {
         if let u = resolvedURL, MarkdownMediaURL.isVideo(u) {
             MarkdownVideoPreview(url: u, label: alt.isEmpty ? "Markdown video" : alt) { mediaActions(u) }
         } else if let u = resolvedURL, MarkdownB2MediaKind.of(u) == .audio {
-            MarkdownAudioPreview(url: u, alt: alt) // [threads-B2] T3 ThreadInlineFilePreview
+            MarkdownAudioPreview(url: u, alt: alt) // [threads-B2] ThreadInlineFilePreview
         } else if let u = resolvedURL ?? URL(string: url), MarkdownB2MediaKind.of(u) == .file {
-            MarkdownFileMediaLink(url: u, alt: alt) // [threads-B2] T3 « Open <name> »
+            MarkdownFileMediaLink(url: u, alt: alt) // [threads-B2] « Open <name> »
         } else { imageContent }
         #else
         imageContent
@@ -148,14 +148,14 @@ public struct MarkdownImageBlock: View {
 
     @ViewBuilder private func mediaActions(_ u: URL) -> some View {
         #if os(macOS)
-        // Menu média T3 (MediaActions) : Copy full path, Copy relative path / Copy URL, Open in file viewer,
+        // Menu média (MediaActions) : Copy full path, Copy relative path / Copy URL, Open in file viewer,
         // Save image, Copy image.
         ForEach(FileLinkCommands.mediaMenu(for: u, isVideo: MarkdownMediaURL.isVideo(u)), id: \.title) { item in
             Button(item.title) { FileLinkCommands.post(item.command, path: u.isFileURL ? u.path : u.absoluteString) }
         }
         #endif
         #if os(iOS)
-        // T3 iOS useMediaActions (state/mediaActions.ts) : Copy full path / Copy relative path / Open in file
+        // iOS useMediaActions (state/mediaActions.ts) : Copy full path / Copy relative path / Open in file
         // viewer pour un fichier, Copy URL pour une adresse, puis Save image (photothèque) et Share.
         let path = u.isFileURL ? u.path : u.absoluteString
         // mediaActions.ts:218 : « Add to chat » en tête, joint l'image au composer du fil.

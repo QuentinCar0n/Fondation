@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// Référence de secret d'une variable fournisseur (T3 `SecretReference`) : lue par le démon au
+/// Référence de secret d'une variable fournisseur : lue par le démon au
 /// lancement du tour (`secret_providers.rs`), jamais renvoyée à l'app.
 struct SecretRefW3: Codable, Hashable {
     var provider: String
@@ -42,7 +42,7 @@ final class SecretProvidersModel {
         loadFailed = false
     }
 
-    /// Identifiant dérivé du nom (T3 `SecretProviderSlug`), suffixé s'il est déjà pris.
+    /// Identifiant dérivé du nom, suffixé s'il est déjà pris.
     func newId(for label: String) -> String {
         var base = String(label.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" })
             .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
@@ -77,7 +77,7 @@ final class SecretProvidersModel {
     }
 }
 
-/// Réglages > Secrets (T3 `SecretsSettingsPanel`) : comptes 1Password dont les variables
+/// Réglages > Secrets : comptes 1Password dont les variables
 /// fournisseur peuvent lire leurs valeurs.
 struct SecretsSettingsPage: View {
     @Environment(\.colorScheme) private var scheme
@@ -135,7 +135,7 @@ struct SecretsSettingsPage: View {
     }
 }
 
-/// Fenêtre « Add a 1Password provider » / édition (T3 `SecretProviderDialog`).
+/// Fenêtre « Add a 1Password provider » / édition.
 struct SecretProviderSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -159,7 +159,7 @@ struct SecretProviderSheet: View {
                 STextField(placeholder: "my.1password.com", text: $account, width: nil, mono: true)
                 SMuted("The account shorthand, sign-in address without https://, or ID that op account list shows.")
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -187,7 +187,7 @@ struct SecretProviderSheet: View {
 }
 
 /// Source d'une variable fournisseur : « Value » (saisie) ou un fournisseur de secrets, avec la
-/// référence `op://…` et le bouton de vérification (T3 `SecretSourceInput`).
+/// référence `op://…` et le bouton de vérification.
 struct ProviderSecretSource: View {
     @Binding var secret: SecretRefW3?
     let label: String
@@ -203,7 +203,7 @@ struct ProviderSecretSource: View {
         VStack(alignment: .leading, spacing: 3) {
             row
             if rejected {
-                Text("Enter a valid secret reference.").font(SFont.ui(11)).foregroundStyle(T3.removed)
+                Text("Enter a valid secret reference.").font(SFont.ui(11)).foregroundStyle(FStyle.removed)
                     .accessibilityAddTraits(.isStaticText)
             }
         }
@@ -235,8 +235,8 @@ struct ProviderSecretSource: View {
                 if !rejected && !(secret?.reference.isEmpty ?? true) {
                     Button { Task { await runCheck() } } label: {
                         if checking { ProgressView().controlSize(.small) }
-                        else if case .some(.none) = check { Image(systemName: "checkmark").foregroundStyle(T3.added) }
-                        else if case .some(.some) = check { Image(systemName: "exclamationmark.triangle").foregroundStyle(T3.removed) }
+                        else if case .some(.none) = check { Image(systemName: "checkmark").foregroundStyle(FStyle.added) }
+                        else if case .some(.some) = check { Image(systemName: "exclamationmark.triangle").foregroundStyle(FStyle.removed) }
                         else { Image(systemName: "checkmark.shield") }
                     }
                     .buttonStyle(.plain).disabled(checking)

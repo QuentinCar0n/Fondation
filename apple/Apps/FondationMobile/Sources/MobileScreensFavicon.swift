@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS components/ProjectFavicon.tsx. MobileScreensProjectIcon passe maintenant par
+// [ios-screens] iOS components/ProjectFavicon.tsx. MobileScreensProjectIcon passe maintenant par
 // FondationKit ProjectIconView (GET /api/projects/<id>/icon, icône générée sinon) ; le magasin ci-dessous
 // reste pour les appelants qui posent encore `base`. Ancien fonctionnement : le favicon du projet remplace le monogramme quand le
 // projet en a un (libellé d'accessibilité "<projet> favicon"). Source : GET /api/projects/<id>/favicon

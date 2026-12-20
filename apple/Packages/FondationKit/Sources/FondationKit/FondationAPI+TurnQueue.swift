@@ -1,6 +1,6 @@
 import Foundation
 
-// File d'attente des messages d'un thread (T3 mobile `ThreadQueueSheet`), routes du module
+// File d'attente des messages d'un thread, routes du module
 // crates/fondation-remote/src/turn_queue.rs : liste, retrait, édition, réordonnancement, "Send now".
 
 public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
@@ -9,7 +9,7 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
     public let text: String
     public let attachments: [AssetRef]
     public let queuedAtMs: Int64
-    /// Expéditeur quand ce n'est pas l'utilisateur (T3 `QueuedRunSender`).
+    /// Expéditeur quand ce n'est pas l'utilisateur.
     public let sender: QueuedSenderDTO?
 
     public init(runId: String, text: String, attachments: [AssetRef] = [], queuedAtMs: Int64 = 0, sender: QueuedSenderDTO? = nil) {
@@ -27,14 +27,14 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// T3 `resolveUserMessagePresentation` : `app` ("Sent by Fondation"), `agent` (titre du thread
+/// `resolveUserMessagePresentation` : `app` ("Sent by Fondation"), `agent` (titre du thread
 /// expéditeur, sinon "Agent"), `automation` (titre de la tâche, sinon "Automation").
 public struct QueuedSenderDTO: Codable, Sendable, Equatable {
     public let attribution: String
     public let label: String?
-    /// T3 `senderThreadId` : fil expéditeur ("Open thread").
+    /// `senderThreadId` : fil expéditeur ("Open thread").
     public let threadId: String?
-    /// T3 `scheduledTaskId` : automatisation expéditrice ("Open automation").
+    /// `scheduledTaskId` : automatisation expéditrice ("Open automation").
     public let taskId: String?
 
     enum CodingKeys: String, CodingKey {
@@ -64,11 +64,11 @@ public struct QueuedSenderDTO: Codable, Sendable, Equatable {
 
 public struct TurnQueueDTO: Codable, Sendable, Equatable {
     public let queued: [QueuedTurnDTO]
-    /// T3 `canSendNow` : le thread est au repos, "Send now" démarre un tour.
+    /// `canSendNow` : le thread est au repos, "Send now" démarre un tour.
     public let canSendNow: Bool
-    /// T3 `canPromoteToSteer` : un tour travaille, "Send now" le réoriente.
+    /// `canPromoteToSteer` : un tour travaille, "Send now" le réoriente.
     public let canPromoteToSteer: Bool
-    /// T3 `isHeld` : après un arrêt, un échec ou une limite d'usage, la file attend ("Queue paused").
+    /// `isHeld` : après un arrêt, un échec ou une limite d'usage, la file attend ("Queue paused").
     public let isHeld: Bool
 
     public init(queued: [QueuedTurnDTO], canSendNow: Bool, canPromoteToSteer: Bool, isHeld: Bool = false) {
@@ -94,7 +94,7 @@ public struct TurnQueueDTO: Codable, Sendable, Equatable {
     }
 }
 
-/// Déplacements possibles d'un message (T3 `queuedRunMoves`) : "Move up" passe avant le précédent,
+/// Déplacements possibles d'un message : "Move up" passe avant le précédent,
 /// "Move down" passe avant celui d'après le suivant (nil = à la fin).
 public enum TurnQueueMoves {
     public struct Move: Equatable, Sendable {
@@ -163,7 +163,7 @@ extension FondationStoreViewModel {
         return ok
     }
 
-    /// "Resume queue" : nil si la file repart, sinon le message d'erreur du daemon (T3 "Could not resume queue").
+    /// "Resume queue" : nil si la file repart, sinon le message d'erreur du daemon.
     public func resumeTurnQueue(threadId: String) async -> String? {
         var req = URLRequest(url: queueURL(threadId, "/resume"))
         req.httpMethod = "POST"

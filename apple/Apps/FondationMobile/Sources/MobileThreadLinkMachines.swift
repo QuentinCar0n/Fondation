@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [ios-threads] Machines de la feuille T3 "Link a machine" : les pairs liés du démon ("Linked"), puis les
+// [ios-threads] Machines de la feuille "Link a machine" : les pairs liés du démon ("Linked"), puis les
 // environnements enregistrés dans l'app qui ne sont ni le démon courant ni liés ("Not connected").
 @MainActor
 func mobileTimelineMachines(_ store: FondationStoreViewModel) -> [TimelineMachine] {

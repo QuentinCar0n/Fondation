@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import FondationKit
 
-/// Le démon envoie, par modèle, les efforts du manifeste T3 et l'effort par défaut ; un démon ancien
+/// Le démon envoie, par modèle, les efforts du manifeste et l'effort par défaut ; un démon ancien
 /// ne les envoie pas et le décodage reste valide.
 struct ModelCatalogDecodingTests {
     private let json = """

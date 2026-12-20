@@ -1,9 +1,9 @@
 import SwiftUI
 import FondationKit
 
-/// T3 "remote-links" mode of the Open in… menu: when the app talks to a daemon on
+/// "remote-links" mode of the Open in… menu: when the app talks to a daemon on
 /// another machine, local editors cannot open that machine's files and Fondation has
-/// no SSH editor route, so the menu shows the T3 hint in place of the editor list.
+/// no SSH editor route, so the menu shows the hint in place of the editor list.
 enum EnvSSHRoute {
     /// Name of the remote environment, or nil when the daemon runs on this Mac.
     @MainActor static func remoteName(_ store: FondationStoreViewModel) -> String?? {
@@ -25,7 +25,7 @@ struct EnvSSHRouteHintRow: View {
     var body: some View {
         Text(EnvSSHRoute.hint(environment))
             .font(.system(size: 13))
-            .foregroundStyle(T3.fgMuted(scheme))
+            .foregroundStyle(FStyle.fgMuted(scheme))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 7)
             .accessibilityLabel(EnvSSHRoute.hint(environment))

@@ -7,11 +7,11 @@ import UIKit
 import AppKit
 #endif
 
-// Viewer of the daemon's server browser, T3 parity:
+// Viewer of the daemon's server browser, :
 // - packages/client-runtime/src/preview/serverBrowserStream.ts (protocol, control labels, host setup),
 // - apps/mobile/src/features/browser/PreviewStreamWebView.tsx 366-385 (control row, "Take control"),
 //   560-620 (page dialog panel, "Take control to respond."), 621-664 (connecting, error, Copy command).
-// T3 paints JPEG frames in a WebView canvas; Fondation decodes them into a native image.
+// Paints JPEG frames in a WebView canvas; Fondation decodes them into a native image.
 
 /// Stable id of this device as a stream viewer (same id the REST control route uses).
 public enum PreviewViewerIdentity {
@@ -48,7 +48,7 @@ public struct PreviewStreamControlState: Equatable, Sendable {
     public let generation: Int
     public let dialog: PreviewStreamDialog?
 
-    /// T3 `previewStreamControlLabel`.
+    /// `previewStreamControlLabel`.
     public var label: String {
         if !canOperate { return "Read-only" }
         switch controller {
@@ -86,9 +86,9 @@ public final class PreviewStreamClient {
     public private(set) var fileChooser: PreviewStreamFileChooser?
     public var selectMenu: PreviewStreamSelectMenu?
     public private(set) var lastDownload: (name: String, url: URL)?
-    /// Host of the page that sent the download (T3 "<name> from <host> was downloaded instead.").
+    /// Host of the page that sent the download.
     public private(set) var lastDownloadHost: String?
-    /// The tab answers (control arrived) but no frame came: T3 "is not drawing it" notice.
+    /// The tab answers (control arrived) but no frame came: "is not drawing it" notice.
     public private(set) var notDrawing = false
     private var drawWatch: Task<Void, Never>?
     public private(set) var editableProbe = false
@@ -279,7 +279,7 @@ public final class PreviewStreamClient {
         }
     }
 
-    /// T3 client rule: page input only while "you" control; takeControl whenever allowed.
+    /// Client rule: page input only while "you" control; takeControl whenever allowed.
     @discardableResult
     public func send(_ input: [String: Any]) -> Bool {
         guard let task, let c = control, c.canOperate else { return false }
@@ -359,7 +359,7 @@ public final class PreviewStreamClient {
         selectMenu = nil
     }
 
-    /// Empty `files` cancels the page's picker (T3 `uploadPreviewStreamFiles`).
+    /// Empty `files` cancels the page's picker.
     public func upload(_ files: [URL]) async -> String? {
         guard let fc = fileChooser else { return nil }
         var c = URLComponents(url: base.appendingPathComponent("api/preview-stream/upload"), resolvingAgainstBaseURL: false)!
@@ -394,7 +394,7 @@ public final class PreviewStreamRemote {
     public init() {}
 }
 
-/// The stream with T3's control row, dialog panel, and connecting/error states.
+/// The stream with its control row, dialog panel, and connecting/error states.
 public struct PreviewStreamView: View {
     @State private var client: PreviewStreamClient
     @State private var promptText = ""
@@ -411,7 +411,7 @@ public struct PreviewStreamView: View {
     private let fillsPane: Bool
     @Environment(\.displayScale) private var displayScale
 
-    /// Page address, for the frame's accessibility name (T3 "PDF document" for a PDF tab).
+    /// Page address, for the frame's accessibility name.
     private let pageURL: String?
 
     /// [browser] iPhone chrome (PreviewStreamMobile.swift): floating driving bar, zoomable page that
@@ -432,7 +432,7 @@ public struct PreviewStreamView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // With control, "Release control" stays reachable (T3 keeps it in the bar's menu).
+            // With control, "Release control" stays reachable.
             if !compact && !mobileChrome { controlRow }
             GeometryReader { geo in
                 ZStack {
@@ -758,7 +758,7 @@ public struct PreviewStreamView: View {
 
 // MARK: - EXTRA Fondation: "Le site demande ton intervention"
 
-/// Timeline card for `browser_intervention` items. Not in T3: T3 shows the stream and the control
+/// Timeline card for `browser_intervention` items. Not: the app shows the stream and the control
 /// row but does not detect captchas or sign-in pages. The card appears on every connected device.
 struct BrowserInterventionCard: View {
     @Environment(\.colorScheme) private var scheme
@@ -829,7 +829,7 @@ private extension Optional where Wrapped == String {
 /// Polls the daemon's pending interventions and posts one local notification per request, on the
 /// Mac and the iPhone alike (both reach the daemon directly or through Fondation Connect).
 /// Secret cards need nothing here: they put the thread in "awaiting input", which the apps'
-/// existing thread notifiers already announce, as T3 does for requests.
+/// existing thread notifiers already announce.
 @MainActor
 public final class BrowserInterventionNotifier {
     public static let shared = BrowserInterventionNotifier()

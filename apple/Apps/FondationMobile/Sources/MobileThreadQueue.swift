@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// File d'attente des messages, comme l'app iOS T3 :
+// File d'attente des messages, comme l'app iOS :
 // - floating-working-control.tsx : bouton "N queued" (list.number) qui ouvre la file ;
 // - ThreadQueueControl.tsx (ThreadQueueSheet) : feuille "Queued", "Send now", Move up / Move down,
 //   Edit (rouvre le message dans le composer), Remove (menu et glissement) ;
@@ -19,11 +19,11 @@ struct MobileQueuePill: View {
                 Image(systemName: "list.number").font(.scaled(13))
                 Text("\(count) queued").font(.scaled(12, weight: .medium)).monospacedDigit().lineLimit(1)
             }
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .padding(.horizontal, 12)
             .frame(height: 44)
             .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(T3M.border, lineWidth: 1))
+            .overlay(Capsule().stroke(MStyle.border, lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -61,13 +61,13 @@ struct MobileQueuedEditBanner: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "pencil").font(.scaled(12)).foregroundStyle(T3M.muted)
+            Image(systemName: "pencil").font(.scaled(12)).foregroundStyle(MStyle.muted)
             Text("Editing queued message")
-                .font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                .font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Cancel", action: onCancel)
                 .font(.scaled(14, weight: .medium))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .disabled(saving)
                 .accessibilityLabel("Cancel editing queued message")
         }
@@ -76,7 +76,7 @@ struct MobileQueuedEditBanner: View {
     }
 }
 
-/// Pastille d'une pièce jointe du message en cours d'édition (T3 `QueuedAttachmentChip`).
+/// Pastille d'une pièce jointe du message en cours d'édition.
 struct MobileQueuedAttachmentChip: View {
     let file: AssetRef
     let url: URL
@@ -90,17 +90,17 @@ struct MobileQueuedAttachmentChip: View {
         HStack(spacing: 8) {
             Group {
                 if isImage {
-                    AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { T3M.groupedCard }
+                    AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
                 } else {
-                    Image(systemName: "doc").font(.scaled(12)).foregroundStyle(T3M.muted)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(T3M.groupedCard)
+                    Image(systemName: "doc").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(MStyle.groupedCard)
                 }
             }
             .frame(width: 24, height: 24)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(name).font(.scaled(12)).foregroundStyle(T3M.fg).lineLimit(1) // [w4] « Audio » (T3 ComposerQueuedEdit)
+            Text(name).font(.scaled(12)).foregroundStyle(MStyle.fg).lineLimit(1) // [w4] « Audio »
             Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Image(systemName: "xmark.circle.fill").font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
             .buttonStyle(.plain)
             .disabled(disabled)
@@ -108,8 +108,8 @@ struct MobileQueuedAttachmentChip: View {
         }
         .padding(.vertical, 4).padding(.leading, 4).padding(.trailing, 8)
         .frame(maxWidth: 180, alignment: .leading)
-        .background(T3M.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(T3M.border, lineWidth: 1))
+        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(MStyle.border, lineWidth: 1))
     }
 }
 
@@ -155,12 +155,12 @@ struct MobileThreadQueueSheet: View {
                 if queue?.isHeld == true && !runs.isEmpty {
                     // ThreadQueueSheet : file en pause (arrêt, échec ou limite d'usage) + "Resume queue".
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Queue paused").font(.scaled(14)).foregroundStyle(T3M.muted)
+                        Text("Queue paused").font(.scaled(14)).foregroundStyle(MStyle.muted)
                         Button { resume() } label: {
                             Text("Resume queue").font(.scaled(15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(T3M.primary, in: RoundedRectangle(cornerRadius: 12))
+                                .background(MStyle.primary, in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
                         .disabled(resuming || busyRunId != nil)
@@ -175,10 +175,10 @@ struct MobileThreadQueueSheet: View {
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 } else if runs.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "tray").font(.scaled(28)).foregroundStyle(T3M.muted).accessibilityHidden(true)
-                        Text("Queue is clear").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Image(systemName: "tray").font(.scaled(28)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
+                        Text("Queue is clear").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                         Text("Messages you send while the agent works wait here, then go out one by one.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 24)
                     .accessibilityElement(children: .combine)
@@ -186,8 +186,8 @@ struct MobileThreadQueueSheet: View {
                 }
                 ForEach(Array(runs.enumerated()), id: \.element.runId) { index, run in
                     row(run, index: index)
-                        .listRowBackground(T3M.card)
-                        .listRowSeparatorTint(T3M.border)
+                        .listRowBackground(MStyle.card)
+                        .listRowSeparatorTint(MStyle.border)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) { act(run, "remove") } label: {
                                 Label("Remove", systemImage: "trash")
@@ -199,7 +199,7 @@ struct MobileThreadQueueSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(T3M.card)
+            .background(MStyle.card)
             .navigationTitle("Queued")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -210,7 +210,7 @@ struct MobileThreadQueueSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(T3M.card)
+        .presentationBackground(MStyle.card)
         .task { await reload() }
         .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -230,7 +230,7 @@ struct MobileThreadQueueSheet: View {
         let moves = TurnQueueMoves.moves(runs, index: index)
         return HStack(spacing: 10) {
             HStack(spacing: 0) { editButton(run, index: index, editing: editing, canEdit: canEdit, sendable: sendable, moves: moves) }
-                // T3 Menu (appui long) autour de la ligne : "Actions for queued message N".
+                // Menu (appui long) autour de la ligne : "Actions for queued message N".
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Actions for queued message \(index + 1)")
             sendNowButton(run, index: index, sendable: sendable)
@@ -243,21 +243,21 @@ struct MobileThreadQueueSheet: View {
                     thumbnails(run)
                     VStack(alignment: .leading, spacing: 2) {
                         if let sender = run.sender?.presentation {
-                            // T3 QueuedRunSender : qui a mis le message en file, comme dans le fil.
+                            // Qui a mis le message en file, comme dans le fil.
                             HStack(spacing: 4) {
                                 if let icon = sender.icon { Image(systemName: icon).font(.scaled(11, weight: .medium)) }
                                 Text(sender.label).font(.scaled(11, weight: .medium)).lineLimit(1)
                             }
-                            .foregroundStyle(T3M.muted)
+                            .foregroundStyle(MStyle.muted)
                         }
                         Text(title(run))
                             .font(.scaled(14))
-                            .foregroundStyle(editing ? T3M.muted : T3M.fg)
+                            .foregroundStyle(editing ? MStyle.muted : MStyle.fg)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if editing {
-                        Text("EDITING").font(.scaled(11)).tracking(0.6).foregroundStyle(T3M.primary)
+                        Text("EDITING").font(.scaled(11)).tracking(0.6).foregroundStyle(MStyle.primary)
                     }
                 }
                 .frame(minHeight: 56)
@@ -296,7 +296,7 @@ struct MobileThreadQueueSheet: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 36)
-                    .background(T3M.primary, in: Capsule())
+                    .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(!sendable)
@@ -310,7 +310,7 @@ struct MobileThreadQueueSheet: View {
         return title(run)
     }
 
-    /// T3 QueueAttachmentThumbnails : 3 vignettes d'image au plus, puis "+N" (ou "N" sans image).
+    /// 3 vignettes d'image au plus, puis "+N" (ou "N" sans image).
     @ViewBuilder private func thumbnails(_ run: QueuedTurnDTO) -> some View {
         let images = run.attachments.filter { $0.mime.hasPrefix("image/") }
         let shown = Array(images.prefix(3))
@@ -318,16 +318,16 @@ struct MobileThreadQueueSheet: View {
         if !run.attachments.isEmpty {
             HStack(spacing: 4) {
                 ForEach(shown, id: \.hashBlake3) { file in
-                    AsyncImage(url: store.assetURL(hash: file.hashBlake3)) { img in img.resizable().scaledToFill() } placeholder: { T3M.groupedCard }
+                    AsyncImage(url: store.assetURL(hash: file.hashBlake3)) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .accessibilityLabel("Open \(file.filename)")
                 }
                 if overflow > 0 {
                     Text(shown.isEmpty ? "\(overflow)" : "+\(overflow)")
-                        .font(.scaled(11)).monospacedDigit().foregroundStyle(T3M.muted)
+                        .font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.muted)
                         .frame(minWidth: 24, minHeight: 24).padding(.horizontal, 2)
-                        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 4))
+                        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 4))
                 }
             }
         }
@@ -348,7 +348,7 @@ struct MobileThreadQueueSheet: View {
     private func reload() async {
         queue = await store.loadTurnQueue(threadId: threadId)
         if !runs.isEmpty { hadRuns = true }
-        // T3 : la feuille se ferme quand la file se vide après avoir eu des messages.
+        // La feuille se ferme quand la file se vide après avoir eu des messages.
         else if hadRuns { dismiss() }
     }
 

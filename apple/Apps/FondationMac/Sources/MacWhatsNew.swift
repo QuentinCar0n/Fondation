@@ -77,13 +77,13 @@ extension View {
 
 /// Layered surfaces: a base and raised cards, no glass on glass.
 private enum MacWhatsNewTone {
-    static func base(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x141415) : T3.hex(0xF5F5F7) }
-    static func card(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x1C1C1E) : T3.hex(0xFFFFFF) }
+    static func base(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x141415) : FStyle.hex(0xF5F5F7) }
+    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x1C1C1E) : FStyle.hex(0xFFFFFF) }
     static func stroke(_ s: ColorScheme) -> Color { s == .dark ? .white.opacity(0.07) : .black.opacity(0.07) }
-    static func indigo(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x8EA5FD) : T3.hex(0x4353D6) }
-    static func onIndigo(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x0D1033) : .white }
-    static func fg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F7) : T3.hex(0x1D1D1F) }
-    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A6) : T3.hex(0x5E5E63) }
+    static func indigo(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x8EA5FD) : FStyle.hex(0x4353D6) }
+    static func onIndigo(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x0D1033) : .white }
+    static func fg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F7) : FStyle.hex(0x1D1D1F) }
+    static func muted(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A6) : FStyle.hex(0x5E5E63) }
 }
 
 struct MacWhatsNewSheet: View {

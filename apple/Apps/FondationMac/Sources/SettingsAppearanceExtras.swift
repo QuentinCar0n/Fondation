@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Aperçu de la police du prompt (T3 `Prompt font preview`) : phrase d'exemple avec une puce de skill
+/// Aperçu de la police du prompt : phrase d'exemple avec une puce de skill
 /// (« Skill frontend-design. Show details ») et deux puces de fichier (« Preview <chemin> »).
 struct PromptFontPreview: View {
     @Environment(\.colorScheme) private var scheme
@@ -37,7 +37,7 @@ struct PromptFontPreview: View {
         // Un Text par mot (espace final conservé) pour que la mise en page passe à la ligne comme du texte.
         let parts: [String] = Self.tokens(s)
         ForEach(Array(parts.enumerated()), id: \.offset) { _, w in
-            Text(w).font(font).foregroundStyle(T3.text(scheme))
+            Text(w).font(font).foregroundStyle(FStyle.text(scheme))
         }
     }
 
@@ -53,7 +53,7 @@ struct PromptFontPreview: View {
             LucideIcon(name: icon, size: 12)
             Text(text).font(accent ? font : .system(size: monoSize, design: .monospaced))
         }
-        .foregroundStyle(accent ? T3SettingsView.accent : T3.text(scheme))
+        .foregroundStyle(accent ? SettingsRootView.accent : FStyle.text(scheme))
         .padding(.horizontal, 4)
         .frame(height: 20)
         .background(RoundedRectangle(cornerRadius: 4).fill(scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)))
@@ -71,7 +71,7 @@ struct PromptFontPreview: View {
     }
 }
 
-/// Bouton T3 « <résumé>. Show where this value comes from » : popover des couches (Environment, Default).
+/// Bouton « <résumé>. Show where this value comes from » : popover des couches (Environment, Default).
 struct SProvenanceButton: View {
     @Environment(\.colorScheme) private var scheme
     let environment: String
@@ -84,7 +84,7 @@ struct SProvenanceButton: View {
 
     var body: some View {
         Button { open.toggle() } label: {
-            LucideIcon(name: "layers", size: 12).foregroundStyle(isSet ? T3SettingsView.accent : SettingsColors.muted(scheme))
+            LucideIcon(name: "layers", size: 12).foregroundStyle(isSet ? SettingsRootView.accent : SettingsColors.muted(scheme))
                 .frame(width: 18, height: 18).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -110,7 +110,7 @@ struct SProvenanceButton: View {
     }
 }
 
-/// Bouton T3 « <outil>: not installed. Show details » / « <outil>: version X. Show details » (page Devices).
+/// Bouton « <outil>: not installed. Show details » / « <outil>: version X. Show details » (page Devices).
 struct DeviceToolInfoButton: View {
     @Environment(\.colorScheme) private var scheme
     let tool: String
@@ -133,7 +133,7 @@ struct DeviceToolInfoButton: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tool).font(SFont.ui(13, .semibold))
-                Text(installed ? "Running" : "Not running").font(SFont.ui(12)).foregroundStyle(installed ? T3.added : SettingsColors.muted(scheme))
+                Text(installed ? "Running" : "Not running").font(SFont.ui(12)).foregroundStyle(installed ? FStyle.added : SettingsColors.muted(scheme))
                 HStack { Text("Installed").foregroundStyle(SettingsColors.muted(scheme)); Spacer(); Text(installed ? (version.isEmpty ? "Version unknown" : version) : "None") }
                     .font(SFont.ui(12))
             }

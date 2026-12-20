@@ -2,9 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Onglets Pull requests, Usage et Settings, et écran "Choose project" de la coque native,
-// calqués sur l'app iOS de T3 compilée (captures w3-t3-native-*.png) et sur sa source
-// (NewTaskRouteScreen.tsx, settings/*, pull-requests/*, usage/*).
+// Onglets Pull requests, Usage et Settings, et écran "Choose project" de la coque native.
 
 // MARK: - Choose project (NewTaskRouteScreen)
 
@@ -17,7 +15,7 @@ struct MobileChooseProjectScreen: View {
     @State private var b1Failure: MobileThreadB1Failure?
     @State private var startingScratch = false
 
-    /// [threads-B1] T3 startScratch : « No project » passe par le projet intégré du démon.
+    /// [threads-B1] « No project » passe par le projet intégré du démon.
     private func startScratch() {
         guard !startingScratch else { return }
         startingScratch = true
@@ -30,7 +28,7 @@ struct MobileChooseProjectScreen: View {
         }
     }
 
-    /// [threads-B1] Le partage entrant est réservé au projet choisi (T3 selectProject).
+    /// [threads-B1] Le partage entrant est réservé au projet choisi.
     private func choose(_ pid: String?) {
         if let pid, !share.reserve(projectId: pid) {
             if let f = share.failure { b1Failure = .init(title: f.title, message: f.message); share.failure = nil }
@@ -40,7 +38,7 @@ struct MobileChooseProjectScreen: View {
     }
 
     var body: some View {
-        // [threads-B1] T3 pickableProjectGroups : le projet intégré « No project » n'est pas listé.
+        // [threads-B1] Le projet intégré « No project » n'est pas listé.
         let listed = MobileProjectOrder.byActivity(store.shell, settled: store.settledThreads).filter { $0.id != MobileThreadB1Projects.noProjectId }
         let projects = listed.filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.rootPath.localizedCaseInsensitiveContains(query)
@@ -52,22 +50,22 @@ struct MobileChooseProjectScreen: View {
                 if store.shell == nil || (listed.isEmpty && (store.shellIsStale || !store.isConnected)) {
                     VStack(spacing: 8) {
                         ProgressView().padding(.bottom, 4)
-                        Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+                        Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
                         Text("Checking saved environments on this device.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .padding(.vertical, 28).padding(.horizontal, 24)
                     .frame(maxWidth: .infinity)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                } else if listed.isEmpty { // [threads-B1] T3 deriveProjectEmptyState
+                    .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                } else if listed.isEmpty { // [threads-B1] deriveProjectEmptyState
                     MobileThreadB1NoProjectsCard(canStartScratch: share.current == nil && store.isConnected,
                                                  onAdd: { MobileScreens.push(.addProject) }, onScratch: startScratch)
                 } else {
                     if share.current == nil {
                         group {
                             projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
-                                Image(systemName: "text.bubble").font(.scaled(18)).foregroundStyle(T3M.muted))) { startScratch() }
-                                .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: T3M.groupedCard) // [motion]
+                                Image(systemName: "text.bubble").font(.scaled(18)).foregroundStyle(MStyle.muted))) { startScratch() }
+                                .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: MStyle.groupedCard) // [motion]
                         }
                     }
                     if projects.isEmpty {
@@ -78,8 +76,8 @@ struct MobileChooseProjectScreen: View {
                                 projectRow(title: p.name, subtitle: p.rootPath, icon: AnyView(MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 20))) {
                                     choose(p.id)
                                 }
-                                .mobileZoomSource(.project(p.id), background: T3M.groupedCard) // [motion] la ligne s'agrandit en nouveau fil
-                                .overlay(alignment: .top) { if i > 0 { Rectangle().fill(T3M.borderSubtle).frame(height: 1) } }
+                                .mobileZoomSource(.project(p.id), background: MStyle.groupedCard) // [motion] la ligne s'agrandit en nouveau fil
+                                .overlay(alignment: .top) { if i > 0 { Rectangle().fill(MStyle.borderSubtle).frame(height: 1) } }
                             }
                         }
                     }
@@ -88,7 +86,7 @@ struct MobileChooseProjectScreen: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         // Liste à jour à chaque ouverture (projets importés depuis le Mac), et tirer pour rafraîchir.
         .task { await store.refreshShell() }
         .refreshable { await store.refreshShell() }
@@ -96,20 +94,20 @@ struct MobileChooseProjectScreen: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                // [threads-B1] T3 : « Start a task » + sous-titre pour un partage entrant.
+                // [threads-B1] « Start a task » + sous-titre pour un partage entrant.
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(share.current == nil ? "Choose project" : "Start a task").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+                    Text(share.current == nil ? "Choose project" : "Start a task").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     if let sub = share.current?.subtitle {
-                        Text(sub).font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
                 }
                 .fixedSize()
             }
             .withoutGlass()
             ToolbarItem(placement: .topBarTrailing) {
-                // [ios-screens] T3 pousse AddProject (Stack.tsx:705) au lieu d'une feuille.
-                Button { MobileScreens.push(.addProject) } label: { Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                // [ios-screens] Pousse AddProject (Stack.tsx:705) au lieu d'une feuille.
+                Button { MobileScreens.push(.addProject) } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                     .accessibilityLabel("Add project")
             }
         }
@@ -120,11 +118,11 @@ struct MobileChooseProjectScreen: View {
         // Champ de recherche en bas d'écran (headerSearchBarOptions placé dans la barre d'outils inférieure).
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search projects", text: $query)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .accessibilityLabel("Search projects")
             }
             .font(.scaled(17))
@@ -138,7 +136,7 @@ struct MobileChooseProjectScreen: View {
 
     private func group<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         VStack(spacing: 0, content: content)
-            .background(T3M.groupedCard)
+            .background(MStyle.groupedCard)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
@@ -147,11 +145,11 @@ struct MobileChooseProjectScreen: View {
             HStack(spacing: 12) {
                 icon.frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.scaled(16, weight: .bold)).foregroundStyle(T3M.fg).lineLimit(1)
-                    Text(subtitle).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1).truncationMode(.middle)
+                    Text(title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(subtitle).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .contentShape(Rectangle())
@@ -244,7 +242,7 @@ struct MobilePullRequestsTab: View {
             // Pastille PR d'un fil (liste des fils) : ouverture du détail.
             .onAppear { consumePendingPR() }
             .onChange(of: router.pending) { consumePendingPR() }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
             .toolbar {
@@ -260,7 +258,7 @@ struct MobilePullRequestsTab: View {
                             .accessibilityLabel("Pull requests or issues")
                             .accessibilityIdentifier("fd.activity.kind")
                     } else {
-                        Text(showIssues ? "Issues" : "Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                        Text(showIssues ? "Issues" : "Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).fixedSize()
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -268,7 +266,7 @@ struct MobilePullRequestsTab: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // [ios-screens] WorkspaceToolbar.tsx:175 : la loupe devient « Close search » (xmark) pendant la recherche.
                     Button { if searching { searching = false; query = "" } else { searching = true } } label: {
-                        Image(systemName: searching ? "xmark" : "magnifyingglass").foregroundStyle(T3M.fg)
+                        Image(systemName: searching ? "xmark" : "magnifyingglass").foregroundStyle(MStyle.fg)
                             .contentTransition(.symbolEffect(.replace)) // [motion]
                     }
                     .accessibilityLabel(searching ? "Close search" : "Search")
@@ -309,9 +307,9 @@ struct MobilePullRequestsTab: View {
                 Text(title).font(.scaled(14))
                 if menu { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
             }
-            .foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
             .padding(.horizontal, 11).frame(height: 30)
-            .background(T3M.groupedCard, in: Capsule())
+            .background(MStyle.groupedCard, in: Capsule())
         }
     }
 
@@ -334,7 +332,7 @@ struct MobilePullRequestsTab: View {
                 emptyState("No issues", "Issues for this project show here.")
             } else {
                 List(items) { i in
-                    row(glyph: "smallcircle.filled.circle", tint: i.state.lowercased() == "open" ? T3M.emerald : T3M.muted,
+                    row(glyph: "smallcircle.filled.circle", tint: i.state.lowercased() == "open" ? MStyle.emerald : MStyle.muted,
                         title: i.title, meta: "#\(i.number) · \(i.author)\(i.labels.isEmpty ? "" : " · " + i.labels.joined(separator: ", "))", diff: nil)
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
@@ -345,7 +343,7 @@ struct MobilePullRequestsTab: View {
                 emptyState(query.isEmpty ? "No matching pull requests" : "No results", "Pull requests from the selected environments' projects appear here.")
             } else {
                 List(items) { p in
-                    row(glyph: "arrow.triangle.pull", tint: p.isDraft ? T3M.muted : (p.state.lowercased() == "merged" ? T3.hex(0xC084FC) : T3M.emerald),
+                    row(glyph: "arrow.triangle.pull", tint: p.isDraft ? MStyle.muted : (p.state.lowercased() == "merged" ? FStyle.hex(0xC084FC) : MStyle.emerald),
                         title: p.title, meta: "#\(p.number) · \(p.author) · \(p.headRef)", diff: (p.additions, p.deletions))
                 }
                 .listStyle(.plain).scrollContentBackground(.hidden)
@@ -357,27 +355,27 @@ struct MobilePullRequestsTab: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: glyph).font(.scaled(14, weight: .semibold)).foregroundStyle(tint).frame(width: 20, height: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(meta).lineLimit(1)
                     if let d = diff {
-                        Text("+\(d.0)").foregroundStyle(T3M.emerald)
-                        Text("-\(d.1)").foregroundStyle(T3M.danger)
+                        Text("+\(d.0)").foregroundStyle(MStyle.emerald)
+                        Text("-\(d.1)").foregroundStyle(MStyle.danger)
                     }
                 }
-                .font(.scaled(13)).foregroundStyle(T3M.tertiary)
+                .font(.scaled(13)).foregroundStyle(MStyle.tertiary)
             }
         }
         .padding(.vertical, 6)
-        .listRowBackground(T3M.screen)
-        .listRowSeparatorTint(T3M.border)
+        .listRowBackground(MStyle.screen)
+        .listRowSeparatorTint(MStyle.border)
         .accessibilityElement(children: .combine)
     }
 
     private func emptyState(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 40).padding(.top, 70)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -403,12 +401,12 @@ struct MobileUsageTab: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(T3M.screen, for: .navigationBar)
+            .toolbarBackground(MStyle.screen, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Usage").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).fixedSize()
+                    Text("Usage").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).fixedSize()
                         .accessibilityAddTraits(.isHeader)
                 }
                 .withoutGlass()
@@ -444,23 +442,23 @@ struct MobileUsageTab: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.scaled(15)).foregroundStyle(T3M.muted)
+        Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 40)
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).foregroundStyle(T3M.muted)
+            Text(label).foregroundStyle(MStyle.muted)
             Spacer()
-            Text(value).monospacedDigit().foregroundStyle(T3M.fg)
+            Text(value).monospacedDigit().foregroundStyle(MStyle.fg)
         }
         .font(.scaled(15))
         .padding(.horizontal, 16).padding(.vertical, 13)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 }
 
-// MARK: - Onglet Settings (liste groupée T3)
+// MARK: - Onglet Settings (liste groupée)
 
 struct MobileSettingsTab: View {
     @Bindable var store: FondationStoreViewModel
@@ -534,13 +532,13 @@ struct MobileSettingsTab: View {
             .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("Settings").font(T3.heading(17, .semibold)).foregroundStyle(T3M.fg)
+                    Text("Settings").font(FStyle.heading(17, .semibold)).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                 }
                 // One sheet, one close button, top left (home redesign, 2026-12-19).
                 if !MobileScreensIPad.split(sizeClass) {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                        Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg) }
                             .accessibilityLabel("Close")
                             .accessibilityIdentifier("fd.settings.close")
                     }
@@ -624,7 +622,7 @@ struct MobileGlassSegments: View {
                 } label: {
                     Text(o)
                         .font(.scaled(15, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? T3M.fg : T3M.muted)
+                        .foregroundStyle(on ? MStyle.fg : MStyle.muted)
                         .frame(maxWidth: .infinity).frame(height: 40)
                         .contentShape(Capsule())
                         .background {
@@ -642,9 +640,9 @@ struct MobileGlassSegments: View {
     @ViewBuilder
     private func selectedPill(glass: Bool) -> some View {
         if #available(iOS 26.0, *), glass {
-            Capsule().fill(T3M.overlay.opacity(0.06)).glassEffect(.regular.interactive(), in: Capsule())
+            Capsule().fill(MStyle.overlay.opacity(0.06)).glassEffect(.regular.interactive(), in: Capsule())
         } else {
-            Capsule().fill(T3M.overlay.opacity(0.14))
+            Capsule().fill(MStyle.overlay.opacity(0.14))
         }
     }
 }
@@ -667,18 +665,18 @@ struct MobileSettingsSearch: ViewModifier {
 
     private var field: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(T3M.fg.opacity(0.7))
+            Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg.opacity(0.7))
                 .accessibilityHidden(true)
             TextField("Search settings", text: $query)
                 .font(.scaled(17))
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
                 .focused($focused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("fd.settings.search")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.scaled(17)).foregroundStyle(T3M.fg.opacity(0.6))
+                    Image(systemName: "xmark.circle.fill").font(.scaled(17)).foregroundStyle(MStyle.fg.opacity(0.6))
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)

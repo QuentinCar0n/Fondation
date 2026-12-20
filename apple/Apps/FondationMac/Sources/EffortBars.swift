@@ -16,7 +16,7 @@ struct ModelEffortBars: View {
         HStack(alignment: .bottom, spacing: 1.5) {
             ForEach(0..<ReasoningEffort.allCases.count, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(T3.fgMuted(scheme).opacity(i < on ? 0.9 : 0.25))
+                    .fill(FStyle.fgMuted(scheme).opacity(i < on ? 0.9 : 0.25))
                     .frame(width: 2.5, height: 4 + CGFloat(i) * 2)
             }
         }

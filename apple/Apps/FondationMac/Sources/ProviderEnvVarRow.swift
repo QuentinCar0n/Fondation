@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Ligne de variable d'environnement provider (T3) : NAME, « Sensitive, stored separately » / « Plain text », valeur, Remove.
+/// Ligne de variable d'environnement provider : NAME, « Sensitive, stored separately » / « Plain text », valeur, Remove.
 struct ProviderEnvVarRow: View {
     let instanceId: String
     @Binding var name: String
@@ -36,7 +36,7 @@ struct ProviderEnvVarRow: View {
     var body: some View {
         HStack(spacing: 8) {
             STextField(placeholder: "NAME", text: $name, width: 180, mono: true) { onSave() }
-            // Case T3 dédiée : cochée, la valeur est un secret rangé à part ; décochée, du texte en clair.
+            // Case dédiée : cochée, la valeur est un secret rangé à part ; décochée, du texte en clair.
             Toggle("Sensitive", isOn: Binding(get: { !isPlain }, set: { sensitive in
                 var s = plainNames
                 if sensitive { s.remove(name) } else { s.insert(name) }
@@ -55,14 +55,14 @@ struct ProviderEnvVarRow: View {
                 TextField("value", text: $value).textFieldStyle(.roundedBorder).onSubmit { onSave() }
                     .accessibilityLabel("\(name) value")
             } else {
-                // T3 SecretInput : la valeur enregistrée n'est pas réaffichée, une saisie la remplace.
+                // La valeur enregistrée n'est pas réaffichée, une saisie la remplace.
                 SecureField(value.isEmpty ? "Not set" : "Stored secret, enter a new value to replace", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { guard !draft.isEmpty else { return }; value = draft; draft = ""; onSave() }
                     .accessibilityLabel("\(name) value")
             }
             Button(action: onRemove) { Image(systemName: "trash") }
-                .buttonStyle(.plain).foregroundStyle(T3.removed)
+                .buttonStyle(.plain).foregroundStyle(FStyle.removed)
                 .accessibilityLabel("Remove \(name.isEmpty ? "variable" : name)")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)

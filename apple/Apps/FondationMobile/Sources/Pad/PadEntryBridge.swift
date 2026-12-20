@@ -41,7 +41,7 @@ struct PadEntryBridge: ViewModifier {
                 guard let id = n.object as? String else { return }
                 nav.route(.replaceTop(threadId: id, instant: n.userInfo?["instant"] as? Bool == true))
             }
-            // Fil inconnu du démon : T3 ThreadUnavailableScreen "Thread not found".
+            // Fil inconnu du démon : ThreadUnavailableScreen "Thread not found".
             .onReceive(NotificationCenter.default.publisher(for: .fondationThreadNotFound)) { n in
                 if let id = n.object as? String { nav.route(.threadNotFound(id)) }
             }
@@ -81,7 +81,7 @@ struct PadEntryBridge: ViewModifier {
             }
             .onOpenURL { url in
                 if MobileAppShortcuts.open(url) { return } // [ios-parity2] widgets et raccourcis de l'icône
-                // [w4] T3 prompt-links : brouillon prérempli depuis un lien (jamais envoyé seul).
+                // [w4] Prompt-links : brouillon prérempli depuis un lien (jamais envoyé seul).
                 if let r = W4PromptLinks.parse(url) {
                     Task {
                         await W4PromptLinks.open(r, store: store,

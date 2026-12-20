@@ -2,13 +2,13 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Settings > Scheduled tasks : éditeur desktop de T3 (ScheduledTasksSettings.tsx, ScheduledTaskEditorForm,
+// Settings > Scheduled tasks : éditeur desktop (ScheduledTasksSettings.tsx, ScheduledTaskEditorForm,
 // WebhookDeliveriesDialog). Les champs du protocole vont dans /api/schedules ; destination, espace de
 // travail, horaire fixe / ponctuel, webhook et script de garde dans le KV "schedule.<id>.options"
 // (module schedule_options de fondationd) ; la signature HMAC dans /api/schedules/{id}/webhook-signature ;
 // le journal des requêtes dans /api/schedules/{id}/deliveries (module webhook_deliveries).
 
-/// Options T3 d'une tâche, même forme JSON que `ScheduleOptions` côté Rust.
+/// Options d'une tâche, même forme JSON que `ScheduleOptions` côté Rust.
 struct MacScheduleOptions: Codable, Equatable {
     struct Filter: Codable, Equatable, Identifiable {
         var id = UUID().uuidString
@@ -79,7 +79,7 @@ struct MacScheduleOptions: Codable, Equatable {
     }
 }
 
-/// Libellés et calculs T3 (scheduledTasksSettings.logic.ts).
+/// Libellés et calculs (scheduledTasksSettings.logic.ts).
 @MainActor
 enum MacSchedule {
     static let weekdayOrder = [1, 2, 3, 4, 5, 6, 0]
@@ -87,7 +87,7 @@ enum MacSchedule {
     static let threadModes: [(String, String)] = [
         ("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session"),
     ]
-    /// Liste « Destination » : les modes de thread de T3, plus la boîte de réception d'un bot.
+    /// Liste « Destination » : les modes de thread, plus la boîte de réception d'un bot.
     static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let workspaces: [(String, String)] = [
         ("worktree", "Create a new worktree"), ("root", "Use the project checkout"), ("existing_worktree", "Use a specific checkout"),
@@ -106,7 +106,7 @@ enum MacSchedule {
         return d.formatted(date: .omitted, time: .shortened)
     }
 
-    /// T3 scheduleLabel.
+    /// scheduleLabel.
     static func label(_ t: ScheduledTask, _ o: MacScheduleOptions?) -> String {
         let mode = o?.mode ?? (t.cronExpr == "webhook" ? "webhook" : "interval")
         switch mode {
@@ -168,7 +168,7 @@ enum MacSchedule {
     }
 }
 
-/// Champ de formulaire T3 (`Field` : libellé, indice, contenu).
+/// Champ de formulaire (`Field` : libellé, indice, contenu).
 struct SchedField<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     let label: String
@@ -358,7 +358,7 @@ struct ScheduledTaskEditorSheet: View {
         })
     }
 
-    // T3 ScheduledTaskDestinationField.
+    // ScheduledTaskDestinationField.
     private var destination: some View {
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == projectId }
         let matches = threads.filter { threadQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(threadQuery) }
@@ -418,7 +418,7 @@ struct ScheduledTaskEditorSheet: View {
         }
     }
 
-    // T3 : bascule « Schedule type » puis le détail du mode choisi.
+    // Bascule « Schedule type » puis le détail du mode choisi.
     @ViewBuilder private var schedule: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let t = task, (o.mode == "interval"), t.intervalSecs > 0, t.intervalSecs < 60 {
@@ -491,7 +491,7 @@ struct ScheduledTaskEditorSheet: View {
 
     @ViewBuilder private var webhookBody: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // T3 WebhookEndpointField.
+            // WebhookEndpointField.
             if let t = live, task != nil {
                 HStack(spacing: 6) {
                     Text(MacSchedule.webhookURL(store, t)).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
@@ -609,7 +609,7 @@ struct ScheduledTaskEditorSheet: View {
         sigHeader = sig.header; sigEncoding = sig.encoding; sigPrefix = "sha256="; sigSecret = ""
     }
 
-    // T3 WebhookFiltersField.
+    // WebhookFiltersField.
     private var filters: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -673,7 +673,7 @@ struct ScheduledTaskEditorSheet: View {
         loaded = true
     }
 
-    /// Règles de T3 (ScheduledTaskEditorForm.save) dans le même ordre.
+    /// Règles (ScheduledTaskEditorForm.save) dans le même ordre.
     private func save() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines), text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !saving, store.isConnected, !taskMissing else { return }
@@ -783,7 +783,7 @@ struct WebhookDeliveryDetail: Decodable, Equatable {
     let renderedPrompt: String?
 }
 
-/// T3 WebhookDeliveriesDialog : requêtes récentes, puis le détail d'une requête.
+/// Requêtes récentes, puis le détail d'une requête.
 struct WebhookDeliveriesSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -803,7 +803,7 @@ struct WebhookDeliveriesSheet: View {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
     }
-    private func when(_ iso: String) -> String { Self.date(iso).map { T3.relative(Int64($0.timeIntervalSince1970 * 1000)) } ?? iso }
+    private func when(_ iso: String) -> String { Self.date(iso).map { FStyle.relative(Int64($0.timeIntervalSince1970 * 1000)) } ?? iso }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

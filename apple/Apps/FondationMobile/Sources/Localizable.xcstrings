@@ -4681,22 +4681,22 @@
         }
       }
     },
-    "Use the repository's t3.json, or initialize recursively.": {
+    "Use the repository's fondation.json, or initialize recursively.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilise le t3.json du dépôt, ou initialise de façon récursive."
+            "value": "Utilise le fondation.json du dépôt, ou initialise de façon récursive."
           }
         }
       }
     },
-    "Use the repository's t3.json, or the current checkout.": {
+    "Use the repository's fondation.json, or the current checkout.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utilise le t3.json du dépôt, ou le checkout actuel."
+            "value": "Utilise le fondation.json du dépôt, ou le checkout actuel."
           }
         }
       }

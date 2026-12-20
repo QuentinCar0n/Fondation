@@ -3,7 +3,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-// [threads-B2] Médias non image d'une réponse (T3 ThreadFeed.tsx 4040-4075, ThreadInlineFilePreview.tsx) :
+// [threads-B2] Médias non image d'une réponse :
 // - audio : carte « Open <nom> » (icône, nom, « Audio · <taille> » ou « Audio », chevron) puis lecteur en ligne :
 //   bouton « Play audio » / « Pause audio » / « Retry audio », barre de progression et
 //   « m:ss / m:ss », « Loading… » ou « Unavailable · tap play to retry » ;
@@ -22,7 +22,7 @@ enum MarkdownB2MediaKind {
     }
 }
 
-/// Lien texte d'un document (T3 `<Text accessibilityRole="link" accessibilityLabel="Open <name>">`).
+/// Lien texte d'un document.
 struct MarkdownFileMediaLink: View {
     let url: URL
     let alt: String
@@ -111,7 +111,7 @@ final class MarkdownAudioModel {
     }
 }
 
-/// Lecteur audio en ligne (T3 ThreadInlineFilePreview InlineAudio + FileCardHeader).
+/// Lecteur audio en ligne.
 struct MarkdownAudioPreview: View {
     let url: URL
     let alt: String

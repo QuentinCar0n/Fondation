@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Area ios-lists: T3 iOS host pressure.
+// Area ios-lists: iOS host pressure.
 // - HostPressurePill.tsx: "<machine> is low on memory" notice. [notices] Mobile-native form in
 //   MobileNoticeCenter.swift: compact glass pill at the top of the Chats list, a tap opens a sheet
 //   (explanation, heaviest agents with "Force stop", "Dismiss notice" Until it clears / 1 hour / Tomorrow
@@ -17,7 +17,7 @@ struct MobileHostPressureAgent: Decodable, Equatable, Identifiable {
     var cpu_cores: Double? = nil
     var id: String { thread_id ?? agent }
 
-    /// T3 hostPressureAgentUsage : mémoire, ou cœurs quand le démon classe par CPU.
+    /// Mémoire, ou cœurs quand le démon classe par CPU.
     func usage(rankedBy: String?) -> String {
         guard rankedBy == "cpu", let c = cpu_cores else { return MobileHostPressure.bytes(memory_bytes) }
         let n = c.formatted(.number.precision(.fractionLength(0...1)))
@@ -60,7 +60,7 @@ final class MobileHostPressure {
         if s != sample { sample = s }
     }
 
-    /// Severe kinds not hidden on this device, in T3 order.
+    /// Severe kinds not hidden on this device, order.
     func shownKinds(now: Date = Date()) -> [String] {
         guard let s = sample, now.timeIntervalSince1970 >= hiddenUntil else { return [] }
         return s.kinds.filter { !hiddenUntilClear.contains($0) }
@@ -143,14 +143,14 @@ struct MobileHostPressureAgentRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button { if let id = agent.thread_id { onOpenThread(id) } } label: {
-                Text(name).font(.scaled(13)).foregroundStyle(T3M.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                Text(name).font(.scaled(13)).foregroundStyle(MStyle.fg).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
             .disabled(agent.thread_id == nil)
-            Text(agent.usage(rankedBy: MobileHostPressure.shared.sample?.ranked_by)).font(.scaled(13)).monospacedDigit().foregroundStyle(T3M.muted)
+            Text(agent.usage(rankedBy: MobileHostPressure.shared.sample?.ranked_by)).font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
             if agent.thread_id != nil {
                 Button { confirm = true } label: {
-                    Text(stopping ? "Stopping..." : "Force stop").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.danger)
+                    Text(stopping ? "Stopping..." : "Force stop").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.danger)
                 }
                 .buttonStyle(.plain)
                 .disabled(stopping)
@@ -192,7 +192,7 @@ struct MobileThreadHostPressureIcon: View {
             let title = memory ? "Low on memory" : "Machine overloaded"
             let detail = "Using \(usage) while this machine is \(memory ? "low on memory" : "overloaded"). Stopping it helps the rest."
             Button { showNote = true } label: {
-                Image(systemName: "exclamationmark.triangle").font(.scaled(11)).foregroundStyle(T3M.warning)
+                Image(systemName: "exclamationmark.triangle").font(.scaled(11)).foregroundStyle(MStyle.warning)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(detail)

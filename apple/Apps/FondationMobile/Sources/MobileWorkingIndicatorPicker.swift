@@ -26,27 +26,27 @@ struct MobileWorkingIndicatorPicker: View {
         return Button { select(s) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text(s.title).font(.scaled(15, weight: sel ? .semibold : .regular)).foregroundStyle(T3M.fg)
+                    Text(s.title).font(.scaled(15, weight: sel ? .semibold : .regular)).foregroundStyle(MStyle.fg)
                     if s == .auto {
-                        Text(autoResolved.title).font(.scaled(11, weight: .medium)).foregroundStyle(T3M.muted)
+                        Text(autoResolved.title).font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
-                            .background(T3M.fg.opacity(0.08), in: Capsule())
+                            .background(MStyle.fg.opacity(0.08), in: Capsule())
                     }
                     Spacer(minLength: 0)
                     Image(systemName: sel ? "checkmark.circle.fill" : "circle")
                         .font(.scaled(18))
-                        .foregroundStyle(sel ? T3M.primary : T3M.chevron)
+                        .foregroundStyle(sel ? MStyle.primary : MStyle.chevron)
                 }
                 WorkingIndicatorPreview(style: s == .auto ? autoResolved : s,
-                                        palette: .init(fg: T3M.fg, muted: T3M.muted, tertiary: T3M.tertiary),
+                                        palette: .init(fg: MStyle.fg, muted: MStyle.muted, tertiary: MStyle.tertiary),
                                         fontSize: 13)
                     .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                     .clipped()
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(sel ? T3M.primary : T3M.fg.opacity(0.08), lineWidth: sel ? 2 : 1))
+                .stroke(sel ? MStyle.primary : MStyle.fg.opacity(0.08), lineWidth: sel ? 2 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

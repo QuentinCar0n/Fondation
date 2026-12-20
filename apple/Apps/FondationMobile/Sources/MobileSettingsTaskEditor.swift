@@ -2,13 +2,13 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// Éditeur de tâche planifiée, sur le modèle de T3 iOS (SettingsScheduledTasksRouteScreen.tsx,
+// Éditeur de tâche planifiée, sur le modèle iOS (SettingsScheduledTasksRouteScreen.tsx,
 // ScheduledTaskPickerScreens.tsx, ScheduledTaskPromptField.tsx). Les champs du protocole
 // (nom, prompt, projet, modèle, intervalle, webhook) vont dans /api/schedules ; le reste
 // (destination, espace de travail, horaire fixe, webhook, script de garde) dans le KV
 // "schedule.<id>.options", lu par le module schedule_options de fondationd.
 
-/// Options T3 d'une tâche, même forme JSON que ScheduleOptions côté Rust.
+/// Options d'une tâche, même forme JSON que ScheduleOptions côté Rust.
 struct MSTaskOptions: Codable, Equatable {
     struct Filter: Codable, Equatable, Identifiable {
         var id = UUID().uuidString
@@ -32,7 +32,7 @@ struct MSTaskOptions: Codable, Equatable {
     var coalesceKey = ""
     var coalesceWindowSecs: Int?
     var gateScript = ""
-    /// Contrôle de signature réglé sur le bureau ou le web (T3 schedule.signature). Gardé tel quel à l'enregistrement.
+    /// Contrôle de signature réglé sur le bureau ou le web. Gardé tel quel à l'enregistrement.
     struct Signature: Codable, Equatable { var header: String; var encoding: String; var prefix: String? }
     var signature: Signature?
     /// Boîte de réception d'un bot au lieu d'un thread (`{"kind":"bot","botId":...}`) ; nil : réglages de thread.
@@ -78,10 +78,10 @@ extension MSTaskOptions.Filter {
     }
 }
 
-/// Libellés T3 (THREAD_MODE_LABELS, WEBHOOK_FILTER_OPS, jours).
+/// Libellés (THREAD_MODE_LABELS, WEBHOOK_FILTER_OPS, jours).
 enum MSTaskText {
     static let threadModes: [(String, String)] = [("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session")]
-    /// « Runs go to » : les modes de thread de T3, plus la boîte de réception d'un bot.
+    /// « Runs go to » : les modes de thread, plus la boîte de réception d'un bot.
     static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let filterOps: [(String, String)] = [("equals", "equals"), ("notEquals", "does not equal"), ("in", "is one of"), ("startsWith", "starts with"), ("exists", "exists")]
     static let days: [Int] = [1, 2, 3, 4, 5, 6, 0]
@@ -134,9 +134,9 @@ struct MobileSettingsTaskEditor: View {
     @State private var confirmRotate = false
     @State private var rotating = false
     @State private var copied = false
-    /// Saisie brute de « Skip requests older than » : T3 parseMaxDeliveryAge la valide à l'enregistrement.
+    /// Saisie brute de « Skip requests older than » : parseMaxDeliveryAge la valide à l'enregistrement.
     @State private var maxAgeText = ""
-    /// T3 taskMissing : la tâche éditée n'est plus dans la liste de l'environnement.
+    /// La tâche éditée n'est plus dans la liste de l'environnement.
     @State private var taskMissing = false
     /// Bots de l'environnement (id, nom), lus sur /api/bots pour la destination « A bot ».
     /// nil : liste en cours de chargement.
@@ -156,12 +156,12 @@ struct MobileSettingsTaskEditor: View {
         return t.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "Untitled thread"
     }
 
-    /// T3 offersOnce : l'environnement annonce `oneTimeSchedules`, ou la tâche est déjà ponctuelle.
+    /// L'environnement annonce `oneTimeSchedules`, ou la tâche est déjà ponctuelle.
     private var offersOnce: Bool {
         store.shell?.environment.capabilities?.contains("oneTimeSchedules") == true || savedMode == "once"
     }
     @State private var savedMode: String?
-    /// T3 webhookDenial : la politique gérée interdit les tâches webhook.
+    /// La politique gérée interdit les tâches webhook.
     private var webhookDenial: String? { MSManagedPolicy.shared.denial("webhookTasks") }
     private var environmentUnavailable: Bool { !store.isConnected }
     private var newTaskBlocked: String? {
@@ -189,10 +189,10 @@ struct MobileSettingsTaskEditor: View {
     private var page: some View {
         MSPage(spacing: 21) {
             if taskMissing {
-                Text("This task no longer exists.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text("This task no longer exists.").font(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if environmentUnavailable {
-                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(T3M.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection { MSRowLayout(icon: "laptopcomputer", label: "Runs on", detail: msHostLabel(store)) }
             taskSection
@@ -210,7 +210,7 @@ struct MobileSettingsTaskEditor: View {
             msField("Name", text: $title, placeholder: "Check for issues")
             MSSeparator()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+                Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                 TextField("What should the agent do each time?", text: $prompt, axis: .vertical)
                     .lineLimit(4...12).accessibilityLabel("Prompt")
             }
@@ -280,7 +280,7 @@ struct MobileSettingsTaskEditor: View {
             msSelect("Run in", value: names[o.workspace] ?? "", options: options, selected: o.workspace) { o.workspace = $0 }
             if o.workspace == "worktree" {
                 MSSeparator()
-                // [ios-screens] T3 SettingsScheduledTaskBranch : écran de choix (MobileScreensTaskBranchPicker.swift).
+                // [ios-screens] Écran de choix (MobileScreensTaskBranchPicker.swift).
                 MSActionRow(label: "Base branch", value: branchValue,
                             disabled: projectId.isEmpty || saving) { pickingBranch = true }
             }
@@ -298,7 +298,7 @@ struct MobileSettingsTaskEditor: View {
             Text(label)
                 .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(T3M.primary, in: Capsule())
+                .background(MStyle.primary, in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(inactive)
@@ -421,7 +421,7 @@ struct MobileSettingsTaskEditor: View {
             if let denial = webhookDenial, enabled {
                 MSSeparator()
                 Text("\(denial) Switch the task to a timer, or turn it off, to save it.")
-                    .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             } else {
                 webhookRows
             }
@@ -430,10 +430,10 @@ struct MobileSettingsTaskEditor: View {
             msField("Minutes between runs", text: $intervalMinutes, placeholder: "60", keyboard: .decimalPad)
             if !((Double(intervalMinutes) ?? 0) >= 1) {
                 Text("Intervals must be at least 1 minute. Update this interval before saving.")
-                    .font(MSType.footnote).foregroundStyle(T3M.danger).padding(.horizontal, 16).padding(.bottom, 12)
+                    .font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, 16).padding(.bottom, 12)
             } else if let t = task, t.cronExpr != "webhook", savedMode == nil || savedMode == "interval", (1..<60).contains(t.intervalSecs) {
                 Text("This task previously ran more than once per minute. Saving requires an interval of at least 1 minute.")
-                    .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.bottom, 12)
+                    .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.bottom, 12)
             }
         }
         if o.mode != "webhook" {
@@ -444,7 +444,7 @@ struct MobileSettingsTaskEditor: View {
         HStack {
             Text("Enabled").font(MSType.body)
             Spacer()
-            Toggle("Task enabled", isOn: $enabled).labelsHidden().tint(T3M.primary).accessibilityLabel("Task enabled")
+            Toggle("Task enabled", isOn: $enabled).labelsHidden().tint(MStyle.primary).accessibilityLabel("Task enabled")
         }
         .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow)
     }
@@ -463,7 +463,7 @@ struct MobileSettingsTaskEditor: View {
         MSSeparator()
         VStack(alignment: .leading, spacing: 8) {
             if let t = liveTask {
-                // T3 webhookAddress : par le tunnel Fondation Connect (127.0.0.1), l'adresse locale ne sert pas
+                // Par le tunnel Fondation Connect (127.0.0.1), l'adresse locale ne sert pas
                 // à un appelant externe ; seul le chemin est montré, sans copie.
                 let copyable = store.baseURL.host != "127.0.0.1"
                 let url = copyable ? store.baseURL.appendingPathComponent("api/hooks/\(t.webhookToken)").absoluteString : "/api/hooks/\(t.webhookToken)"
@@ -474,8 +474,8 @@ struct MobileSettingsTaskEditor: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(copied ? "Copied" : copyable ? "Webhook URL" : "Webhook path").font(MSType.body).foregroundStyle(T3M.fg)
-                        Text(url).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(2).textSelection(.enabled)
+                        Text(copied ? "Copied" : copyable ? "Webhook URL" : "Webhook path").font(MSType.body).foregroundStyle(MStyle.fg)
+                        Text(url).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2).textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -488,7 +488,7 @@ struct MobileSettingsTaskEditor: View {
                     .font(.scaled(16, weight: .medium))
                     .frame(minHeight: 40)
             } else {
-                Text("Save the task to get its webhook URL.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text("Save the task to get its webhook URL.").font(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -497,9 +497,9 @@ struct MobileSettingsTaskEditor: View {
         ForEach(Array(o.filters.enumerated()), id: \.element.id) { i, f in
             MSSeparator()
             HStack {
-                Text("Filter \(i + 1)").font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text("Filter \(i + 1)").font(MSType.footnote).foregroundStyle(MStyle.muted)
                 Spacer()
-                Button { o.filters.removeAll { $0.id == f.id } } label: { Image(systemName: "trash").foregroundStyle(T3M.danger) }
+                Button { o.filters.removeAll { $0.id == f.id } } label: { Image(systemName: "trash").foregroundStyle(MStyle.danger) }
                     .buttonStyle(.plain).accessibilityLabel("Remove filter \(i + 1)")
             }
             .padding(.horizontal, 16).padding(.top, 12)
@@ -514,7 +514,7 @@ struct MobileSettingsTaskEditor: View {
         if o.filters.count < 8 {
             MSSeparator()
             Button { o.filters.append(.init()) } label: {
-                HStack { Text("Add filter").font(MSType.body).foregroundStyle(T3M.fg); Spacer(); Image(systemName: "plus").foregroundStyle(T3M.fg) }
+                HStack { Text("Add filter").font(MSType.body).foregroundStyle(MStyle.fg); Spacer(); Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                     .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
             }
             .buttonStyle(MSPressStyle())
@@ -529,7 +529,7 @@ struct MobileSettingsTaskEditor: View {
         if o.signature != nil {
             MSSeparator()
             Text("Signature check configured on desktop/web.")
-                .font(MSType.footnote).foregroundStyle(T3M.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
         }
     }
 
@@ -545,7 +545,7 @@ struct MobileSettingsTaskEditor: View {
 
     private func msField(_ label: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType = .default, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(MSType.footnoteMedium).foregroundStyle(T3M.muted)
+            Text(label).font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
             TextField(placeholder, text: text)
                 .font(mono ? .system(size: 15, design: .monospaced) : MSType.body)
                 .keyboardType(keyboard)
@@ -568,10 +568,10 @@ struct MobileSettingsTaskEditor: View {
 
     private func selectLabel(_ label: String, _ value: String) -> some View {
         HStack(spacing: 12) {
-            Text(label).font(MSType.body).foregroundStyle(T3M.fg)
+            Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
             Spacer(minLength: 8)
-            Text(value).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1)
-            Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+            Text(value).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+            Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
     }
@@ -583,10 +583,10 @@ struct MobileSettingsTaskEditor: View {
     private func timeRow(label: String, value: String, a11y: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Text(label).font(MSType.body).foregroundStyle(T3M.fg)
+                Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
                 Spacer()
-                Text(value).font(MSType.footnote).foregroundStyle(T3M.muted)
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.chevron)
+                Text(value).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
             .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
         }
@@ -631,7 +631,7 @@ struct MobileSettingsTaskEditor: View {
         botsFailed = list == nil
     }
 
-    /// T3 : la liste des tâches reste suivie pendant l'édition ; une tâche supprimée ailleurs ne peut plus être enregistrée.
+    /// La liste des tâches reste suivie pendant l'édition ; une tâche supprimée ailleurs ne peut plus être enregistrée.
     private func watchTask() async {
         guard let id = task?.id else { return }
         while !Task.isCancelled {
@@ -727,7 +727,7 @@ struct MobileSettingsTaskEditor: View {
 /// « Thread » (ScheduledTaskPickerScreens.tsx) : fils du projet, recherche en bas.
 struct MobileSettingsTaskThreadPicker: View {
     @Bindable var store: FondationStoreViewModel
-    /// nil : aucun formulaire de tâche ouvert (MissingTaskDraft de T3), atteint par le lien Debug
+    /// nil : aucun formulaire de tâche ouvert (MissingTaskDraft), atteint par le lien Debug
     /// fondation://debug/scheduled-task-picker (MobileSettingsTestHooks.swift).
     let projectId: String?
     let selected: String?
@@ -764,10 +764,10 @@ struct MobileSettingsTaskThreadPicker: View {
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(T3M.muted)
+                Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search threads", text: $query).accessibilityLabel("Search threads")
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T3M.muted) }
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
                         .accessibilityLabel("Clear thread search")
                 }
             }

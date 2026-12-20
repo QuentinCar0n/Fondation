@@ -43,11 +43,11 @@ struct TimelineMinimapPreviewCard: View {
         switch entry.kind {
         case .attention: FondationPalette.terracotta
         case .error: FondationPalette.diffRed
-        default: isSecondary ? T3.fgMuted(scheme) : T3.fg(scheme)
+        default: isSecondary ? FStyle.fgMuted(scheme) : FStyle.fg(scheme)
         }
     }
 
-    private var surface: Color { scheme == .dark ? T3.hex(0x161616) : T3.hex(0xFFFFFF) }
+    private var surface: Color { scheme == .dark ? FStyle.hex(0x161616) : FStyle.hex(0xFFFFFF) }
     private var stroke: Color { scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.10) }
 
     var body: some View {

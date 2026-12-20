@@ -2,9 +2,9 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Héritage des réglages par projet (T3 settingsLayout `SettingInheritance`) :
+// Héritage des réglages par projet :
 // - portée projet : « Overridden for this project » + remise à l'héritage, sinon « Inherited from the
-//   repository's t3.json » quand le t3.json du projet fixe la valeur, sinon « Inherited from environment » ;
+//   repository's fondation.json » quand le fichier du projet fixe la valeur, sinon « Inherited from environment » ;
 // - portée « All projects » : « Overridden by » + les projets qui surchargent, « Reset it » / « Reset all » ;
 // - préférences d'appareil vues depuis un projet : « Saved on this device. Select All projects to change it. »
 // Les surcharges sont les clés KV du démon `settings.project.<id>.<nom>` (auto_settle.rs, agent_browser.rs).
@@ -54,13 +54,25 @@ final class ProjectOverrideIndex {
     }
 }
 
-/// Valeur d'un champ du `t3.json` à la racine du projet (T3 `t3ProjectFile.ts`), nil si absent.
-enum ProjectT3File {
-    static func value(_ field: String, root: String?) -> Any? {
-        guard let root, let data = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent("t3.json")),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return obj[field]
+/// Fichier de configuration à la racine du projet : `fondation.json`, sinon le nom lu par les
+/// anciennes versions (même lecture que le démon, worktree_layout.rs).
+enum ProjectConfigFile {
+    static let name = "fondation.json"
+    static let legacyName = "t3.json"
+    static let names = [name, legacyName]
+
+    /// Contenu du premier fichier présent, nil sans fichier lisible.
+    static func object(root: String?) -> [String: Any]? {
+        guard let root else { return nil }
+        for n in names {
+            if let data = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent(n)),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return obj }
+        }
+        return nil
     }
+
+    /// Valeur d'un champ du fichier, nil si absent.
+    static func value(_ field: String, root: String?) -> Any? { object(root: root)?[field] }
 }
 
 /// Bouton d'héritage placé après le titre d'une ligne de réglage serveur.
@@ -70,8 +82,8 @@ struct SInheritance: View {
     let scopeProject: String
     /// Noms des réglages de la ligne (`autoSettleMerged`…).
     let names: [String]
-    /// Champ du t3.json qui peut fixer la valeur pour le dépôt (`worktreeSubmodules`).
-    var t3jsonField: String? = nil
+    /// Champ du fondation.json qui peut fixer la valeur pour le dépôt (`worktreeSubmodules`).
+    var projectFileField: String? = nil
     /// Appelé après une remise à l'héritage (la page relit ses valeurs).
     var onReset: () -> Void = {}
     @State private var index = ProjectOverrideIndex.shared
@@ -82,14 +94,14 @@ struct SInheritance: View {
     private var overriders: [Project] {
         projects.filter { p in names.contains { index.isOverridden($0, p.id) } }
     }
-    private var fromT3File: Bool {
-        guard let f = t3jsonField else { return false }
-        return ProjectT3File.value(f, root: SCheckoutScope.root(for: projects.first { $0.id == scopeProject })) != nil
+    private var fromProjectFile: Bool {
+        guard let f = projectFileField else { return false }
+        return ProjectConfigFile.value(f, root: SCheckoutScope.root(for: projects.first { $0.id == scopeProject })) != nil
     }
 
     private var summary: String {
         if overridden { return "Overridden for this project" }
-        if fromT3File { return "Inherited from the repository's t3.json" }
+        if fromProjectFile { return "Inherited from the repository's fondation.json" }
         return "Inherited from environment"
     }
 
@@ -100,7 +112,7 @@ struct SInheritance: View {
             } else {
                 Button { open.toggle() } label: {
                     LucideIcon(name: "layers", size: 12)
-                        .foregroundStyle(overridden ? T3SettingsView.accent : SettingsColors.muted(scheme))
+                        .foregroundStyle(overridden ? SettingsRootView.accent : SettingsColors.muted(scheme))
                         .frame(width: 18, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -147,7 +159,7 @@ struct SInheritance: View {
                 LucideIcon(name: "git-branch", size: 11)
                 Text("\(overriders.count)").font(SFont.ui(11, .medium))
             }
-            .foregroundStyle(T3SettingsView.accent)
+            .foregroundStyle(SettingsRootView.accent)
             .padding(.horizontal, 5).frame(height: 18)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

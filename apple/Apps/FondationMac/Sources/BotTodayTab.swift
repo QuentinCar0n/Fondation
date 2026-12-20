@@ -36,7 +36,7 @@ struct BotTodayTab: View {
                 } else {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Loading today…").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        Text("Loading today…").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
                 }
@@ -107,9 +107,9 @@ struct BotTodayTab: View {
         HStack(alignment: .top, spacing: 14) {
             TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Let \(bot.name) speak first").font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                Text("Let \(bot.name) speak first").font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                 Text("A proactive bot checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you. Everything else stays a quiet check.")
-                    .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     TodayButton("Turn on proactive", primary: true, busy: enabling) { enable() }
@@ -203,15 +203,15 @@ struct BotTodayTab: View {
                     ForEach(Array(u.schedules.enumerated()), id: \.element.id) { i, s in
                         HStack(spacing: 10) {
                             Image(systemName: "calendar.badge.clock").symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(T3.textMuted(scheme)).frame(width: 18)
-                            Text(s.title).font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                                .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 18)
+                            Text(s.title).font(.system(size: 12.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             Spacer()
                             if let at = s.nextRunAt {
-                                Text(BotProactiveText.clock(at)).font(.system(size: 12).monospacedDigit()).foregroundStyle(T3.textMuted(scheme))
+                                Text(BotProactiveText.clock(at)).font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
                             }
                         }
                         .padding(.horizontal, 14).frame(height: 36)
-                        if i < u.schedules.count - 1 { Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.leading, 42) }
+                        if i < u.schedules.count - 1 { Rectangle().fill(FStyle.divider(scheme)).frame(height: 1).padding(.leading, 42) }
                     }
                 }
                 .todayCard(scheme)
@@ -237,8 +237,8 @@ private struct NeedsYouCard: View {
         HStack(alignment: .center, spacing: 12) {
             TodayTile(symbol: tile.symbol, tint: tile.tint)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme)).lineLimit(2)
-                detail.font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(3)
+                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(2)
+                detail.font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,7 +303,7 @@ private struct NeedsYouCard: View {
                     Button("Tomorrow morning (09:00)") { snooze(l, nil) }
                     Button("Next week") { snooze(l, Date().addingTimeInterval(7 * 86400)) }
                 } label: {
-                    Text("Snooze").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text("Snooze").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                 } primaryAction: { snooze(l, nil) }
                     .menuStyle(.button).buttonStyle(TodayButtonStyle(primary: false))
                     .menuIndicator(.hidden).fixedSize()
@@ -393,8 +393,8 @@ private struct StatTile: View {
                 Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).symbolRenderingMode(.hierarchical)
                 Text(label).font(.system(size: 11.5)).lineLimit(1)
             }
-            .foregroundStyle(T3.textMuted(scheme))
-            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(T3.fg(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
+            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .contentTransition(.numericText())
         }
@@ -412,13 +412,13 @@ private struct TodayEmptyRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(T3.textMuted(scheme))
-            Text(text).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(FStyle.textMuted(scheme))
+            Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
             Spacer()
         }
         .padding(.horizontal, 14).frame(height: 44)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(T3.divider(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .strokeBorder(FStyle.divider(scheme), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 }
 
@@ -430,9 +430,9 @@ private struct TodayEmpty: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 28)).symbolRenderingMode(.hierarchical).foregroundStyle(T3.textMuted(scheme))
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(T3.fg(scheme))
-            Text(detail).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)).multilineTextAlignment(.center)
+            Image(systemName: symbol).font(.system(size: 28)).symbolRenderingMode(.hierarchical).foregroundStyle(FStyle.textMuted(scheme))
+            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+            Text(detail).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.top, 56)
     }
@@ -516,7 +516,7 @@ struct ProactiveMessageBadge: View {
     var body: some View {
         Text("On its own")
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(T3.textMuted(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
             .padding(.bottom, -8)
             .accessibilityLabel("Written by the bot on its own initiative")
             .help("The bot wrote this on its own, during a check")

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// T3 DatabaseStorageNotice.tsx (Settings > Maintenance, tous projets) : section « Reclaim database space »
+// DatabaseStorageNotice.tsx (Settings > Maintenance, tous projets) : section « Reclaim database space »
 // quand la base d'un environnement garde au moins 1 GiB de pages libres (shouldRecommendDatabaseCompaction),
 // une ligne par environnement (libellé, commande de compactage, « <n> GiB », appui = copie de la commande),
 // puis « Dismiss » qui masque la recommandation de ces environnements (dismissedDatabaseStorageNotices).
@@ -69,7 +69,7 @@ struct MSDatabaseStorageNotice: View {
                   let s = try? JSONDecoder().decode(MSDatabaseStorageStatus.self, from: d), s.recommended else { continue }
             out.append((id, label, s))
         }
-        // T3 trie par octets récupérables décroissants (state/server.ts databaseCompactionRecommendations).
+        // Trie par octets récupérables décroissants (state/server.ts databaseCompactionRecommendations).
         rows = out.sorted { $0.status.reclaimableBytes > $1.status.reclaimableBytes }
     }
 }

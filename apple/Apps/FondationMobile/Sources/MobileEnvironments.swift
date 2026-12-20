@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Environments screen, T3 iOS parity (area ios-lists).
+// Environments screen, iOS parity (area ios-lists).
 // Sources: features/connection/ConnectionsRouteScreen.tsx, LocalEnvironmentList.tsx, ConnectionEnvironmentRow.tsx,
 // ConnectionsNewRouteScreen.tsx, settings/SettingsEnvironmentsRouteScreen.tsx (Pinned / Other environments).
 // Fondation keeps one live daemon connection: turning an environment on switches the app to it.
@@ -21,7 +21,7 @@ final class MobileEnvironmentStore {
     static let shared = MobileEnvironmentStore()
     private let key = "fondation.mobile.environments"
     private(set) var saved: [MobileSavedEnvironment] = []
-    /// Catalogue local illisible ou non enregistré (T3 catalog-store), affiché en tête d'Environments.
+    /// Catalogue local illisible ou non enregistré, affiché en tête d'Environments.
     private(set) var catalogError: String?
 
     private init() {
@@ -108,7 +108,7 @@ struct MobileEnvironmentsScreen: View {
                 // Bureau à distance de l'hôte connecté (MobileRemoteDesktop.swift), quand il est activé.
                 MobileRemoteDesktopEntry(store: store)
                 if let err = envs.catalogError {
-                    Text(err).font(.scaled(13)).foregroundStyle(T3M.danger).padding(.horizontal, 7)
+                    Text(err).font(.scaled(13)).foregroundStyle(MStyle.danger).padding(.horizontal, 7)
                 }
                 if !pinned.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
@@ -137,22 +137,22 @@ struct MobileEnvironmentsScreen: View {
             .padding(.top, 12)
             .padding(.bottom, 36)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Computers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if AccountStore.shared.isSignedIn {
-                // T3 SettingsEnvironmentsRouteScreen : machines Fondation Connect relues à la demande.
+                // Machines Fondation Connect relues à la demande.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { Task { await AccountStore.shared.reload() } } label: { Image(systemName: "arrow.clockwise") }
-                        .tint(T3M.fg)
+                        .tint(MStyle.fg)
                         .disabled(AccountStore.shared.busy)
                         .accessibilityLabel("Refresh cloud environments")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }
-                    .tint(T3M.fg)
+                    .tint(MStyle.fg)
                     .accessibilityLabel("Add computer")
             }
         }
@@ -177,7 +177,7 @@ struct MobileEnvironmentsScreen: View {
     private func heading(_ title: String) -> some View {
         Text(title)
             .font(MSType.footnoteMedium)
-            .foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
             .padding(.horizontal, MSMetrics.hig.textInset)
     }
 
@@ -186,18 +186,18 @@ struct MobileEnvironmentsScreen: View {
         if items.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.scaled(20)).foregroundStyle(T3M.muted)
+                    .font(.scaled(20)).foregroundStyle(MStyle.muted)
                     .frame(width: 48, height: 48)
-                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text("Connect your Mac to start coding from here.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 Button("Add computer") { adding = true }
                     .fAccentProminentButton(glass: false)
                     .padding(.top, 4)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 32).padding(.horizontal, 24)
-            .background(T3M.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+            .background(MStyle.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         } else {
             VStack(spacing: 0) {
                 ForEach(items) { env in
@@ -223,7 +223,7 @@ struct MobileEnvironmentsScreen: View {
                         onRemove: { removing = env })
                 }
             }
-            .background(T3M.groupedCard)
+            .background(MStyle.groupedCard)
             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         }
     }
@@ -256,7 +256,7 @@ struct MobileEnvironmentRow: View {
     private var subtitle: String {
         let host = URL(string: env.url).flatMap { u in u.host.map { h in u.port.map { "\(h):\($0)" } ?? h } } ?? env.url
         let via = host.hasPrefix("127.0.0.1") || host.hasPrefix("localhost") ? "Fondation Connect" : host
-        // T3 platform.ts : un environnement du relais sans session ne peut pas se connecter.
+        // Platform.ts : un environnement du relais sans session ne peut pas se connecter.
         if relayManaged && !AccountStore.shared.isSignedIn { return "Sign in to Fondation Connect to connect this environment." }
         return "\(status) · \(via)"
     }
@@ -265,18 +265,18 @@ struct MobileEnvironmentRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onToggle) {
                 HStack(spacing: 12) {
-                    Circle().fill(active && connected ? T3M.emerald : active ? T3M.warning : T3M.tertiary)
+                    Circle().fill(active && connected ? MStyle.emerald : active ? MStyle.warning : MStyle.tertiary)
                         .frame(width: 7, height: 7)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                            if env.pinned { Image(systemName: "pin.fill").font(.scaled(10)).foregroundStyle(T3M.muted) }
+                            Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                            if env.pinned { Image(systemName: "pin.fill").font(.scaled(10)).foregroundStyle(MStyle.muted) }
                         }
-                        Text(subtitle).font(.scaled(13)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(subtitle).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
                         MobileScreensEnvironmentStatus(env: env, active: active, connected: connected) // [ios-screens] diagnostic
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down").font(.scaled(12, weight: .medium)).foregroundStyle(T3M.tertiary)
+                    Image(systemName: "chevron.down").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.tertiary)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
                 .contentShape(Rectangle())
@@ -300,16 +300,16 @@ struct MobileEnvironmentRow: View {
                         MobileScreensConnectionDiagnosisDetails(host: env.label, diagnosis: .make(host: env.label, result: r, offline: false))
                     }
                     if relayManaged {
-                        // T3 ConnectionEnvironmentRow : l'adresse locale du tunnel n'est pas modifiable.
+                        // L'adresse locale du tunnel n'est pas modifiable.
                         Text("Managed by Fondation Connect.")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
                     } else {
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("192.168.1.100:7433", text: $url)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                             .font(.scaled(15))
                             .padding(.horizontal, 12).frame(height: 42)
-                            .background(T3M.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
+                            .background(MStyle.fg.opacity(0.05), in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
                             .accessibilityLabel("URL")
                     }
                     }
@@ -319,7 +319,7 @@ struct MobileEnvironmentRow: View {
                             // [ios-screens] ConnectionEnvironmentRow.tsx:111 : Dialog.alert "Could not update environment".
                             urlError = onSave(url) ? nil : "The environment could not be updated."
                         }
-                        .font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        .font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                         .disabled(url == env.url)
                         .opacity(url == env.url ? 0.4 : 1)
                         .alert("Could not update environment", isPresented: Binding(get: { urlError != nil }, set: { if !$0 { urlError = nil } })) {
@@ -327,15 +327,15 @@ struct MobileEnvironmentRow: View {
                         } message: { Text(urlError ?? "") }
                         }
                         if active {
-                            Button("Reconnect", action: onReconnect).font(.scaled(15)).foregroundStyle(T3M.muted)
+                            Button("Reconnect", action: onReconnect).font(.scaled(15)).foregroundStyle(MStyle.muted)
                                 .accessibilityLabel("Reconnect environment")
                         } else {
-                            Button("Use") { onEnable(true) }.font(.scaled(15)).foregroundStyle(T3M.muted)
+                            Button("Use") { onEnable(true) }.font(.scaled(15)).foregroundStyle(MStyle.muted)
                                 .accessibilityLabel("Enable \(env.label)")
                         }
-                        Button(env.pinned ? "Unpin" : "Pin", action: onPin).font(.scaled(15)).foregroundStyle(T3M.muted)
+                        Button(env.pinned ? "Unpin" : "Pin", action: onPin).font(.scaled(15)).foregroundStyle(MStyle.muted)
                         Spacer()
-                        Button("Remove", role: .destructive, action: onRemove).font(.scaled(15)).foregroundStyle(T3M.danger)
+                        Button("Remove", role: .destructive, action: onRemove).font(.scaled(15)).foregroundStyle(MStyle.danger)
                             .accessibilityLabel("Remove environment")
                     }
                     .buttonStyle(.plain)
@@ -353,7 +353,7 @@ struct MobileEnvironmentRow: View {
 
 struct MobileAddEnvironmentSheet: View {
     @Bindable var store: FondationStoreViewModel
-    /// Machine liée depuis l'environnement courant (T3 « Connect to <env> ») : adresse préremplie.
+    /// Machine liée depuis l'environnement courant : adresse préremplie.
     var linkedLabel: String? = nil
     var linkedAddress: String? = nil
     @Environment(\.dismiss) private var dismiss
@@ -362,7 +362,7 @@ struct MobileAddEnvironmentSheet: View {
     @State private var scanning = false
     @State private var error: String?
     @State private var invalidQR = false // [ios-screens] ConnectionsNewRouteScreen.tsx:191 alerte Invalid QR code
-    /// T3 « Connecting » : le bouton attend la première connexion avant de fermer la feuille.
+    /// « Connecting » : le bouton attend la première connexion avant de fermer la feuille.
     @State private var connecting = false
     @State private var signingIn = false // [w4]
 
@@ -372,57 +372,57 @@ struct MobileAddEnvironmentSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Button { scanning = true } label: {
                         VStack(spacing: 10) {
-                            Image(systemName: "qrcode.viewfinder").font(.scaled(34)).foregroundStyle(T3M.fg)
-                            Text("Tap to scan").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                            Image(systemName: "qrcode.viewfinder").font(.scaled(34)).foregroundStyle(MStyle.fg)
+                            Text("Tap to scan").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                             Text("On desktop, open Sharing & access or run fondationd pair.")
-                                .font(.scaled(13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                                .font(.scaled(13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity, minHeight: 200)
-                        .background(T3M.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+                        .background(MStyle.card, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Scan QR code")
 
-                    Text("Or enter the address and code").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text("Or enter the address and code").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Address").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted)
+                        Text("Address").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
                         field("192.168.1.100:7433", text: $address, label: "Address")
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Code").font(.scaled(13, weight: .semibold)).foregroundStyle(T3M.muted)
+                        Text("Code").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
                         field("Pairing code", text: $code, label: "Pairing code")
                     }
                     Text(linkedLabel.map { "Create a pairing code on \($0), in its Settings → Sharing & access or with `fondationd pair`, and enter it here." }
                          ?? "For machines on your local network or tailnet. The machine keeps its own provider credentials.")
-                        .font(.scaled(13)).foregroundStyle(T3M.muted)
-                    if let error { Text(error).font(.scaled(13)).foregroundStyle(T3M.danger).accessibilityIdentifier("fd.pair.error") } // E2E contract
-                    // [w4] T3 ConnectionsNewRouteScreen : sans compte, « Sign in to Fondation Connect » et sa promesse.
+                        .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    if let error { Text(error).font(.scaled(13)).foregroundStyle(MStyle.danger).accessibilityIdentifier("fd.pair.error") } // E2E contract
+                    // [w4] Sans compte, « Sign in to Fondation Connect » et sa promesse.
                     if !AccountStore.shared.isSignedIn {
                         VStack(spacing: 8) {
                             Button { signingIn = true } label: {
-                                Text("Sign in to \(W4Connect.product)").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.onPrimary)
+                                Text("Sign in to \(W4Connect.product)").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
                                     .frame(maxWidth: .infinity, minHeight: 48)
-                                    .background(T3M.primary, in: Capsule())
+                                    .background(MStyle.primary, in: Capsule())
                             }
                             .buttonStyle(.plain)
                             Text("Connect to all your computers automatically.")
-                                .font(.scaled(13)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                                .font(.scaled(13)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                                 .frame(maxWidth: .infinity)
                         }
                         .padding(.top, 6)
                         .sheet(isPresented: $signingIn) { NavigationStack { MobileAccountScreen(store: store) } }
                     }
-                    // T3 ConnectionsNewRouteScreen : machines du compte, sans adresse ni code.
+                    // Machines du compte, sans adresse ni code.
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Or use the managed relay").font(.scaled(13, weight: .medium)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+                        Text("Or use the managed relay").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted).padding(.horizontal, 4)
                         MobileAccountEnvironmentsSection(store: store)
                     }
                     .padding(.top, 6)
                 }
                 .padding(20)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(linkedLabel.map { "Connect to \($0)" } ?? "Add computer")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { if address.isEmpty, let a = linkedAddress { address = a } }
@@ -463,8 +463,8 @@ struct MobileAddEnvironmentSheet: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .font(.scaled(15))
             .padding(.horizontal, 12).frame(height: 44)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3M.border))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(MStyle.border))
             .accessibilityLabel(label)
     }
 

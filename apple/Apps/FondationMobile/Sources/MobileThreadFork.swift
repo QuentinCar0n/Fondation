@@ -1,7 +1,7 @@
 import FondationKit
 import Foundation
 
-// T3 iOS ThreadFeed.tsx, bouton "Fork from this response" :
+// iOS ThreadFeed.tsx, bouton "Fork from this response" :
 // - titre du nouveau fil "<titre source> fork" ;
 // - échec de la commande : alerte "Could not confirm fork" / "Reconnect and check the thread list before trying again." ;
 // - fil créé mais absent du shell de ce client : alerte "Fork created" / "Its thread data did not reach this client.
@@ -12,7 +12,7 @@ import Foundation
 enum MobileThreadFork {
     static func title(source: String) -> String { "\(source) fork" }
 
-    /// Renvoie l'id du fork prêt à ouvrir, ou nil après avoir montré l'alerte T3.
+    /// Renvoie l'id du fork prêt à ouvrir, ou nil après avoir montré l'alerte.
     static func fork(store: FondationStoreViewModel, item: TurnItem) async -> String? {
         let newId = "thr_\(UUID().uuidString.prefix(8).lowercased())"
         let source = store.shell?.activeThreads.first { $0.id == item.threadId }?.title
@@ -33,7 +33,7 @@ enum MobileThreadFork {
             MobileThreadPRLinks.alert("Could not confirm fork", "Reconnect and check the thread list before trying again.")
             return nil
         }
-        // T3 waitForThreadShell : quelques relectures du shell avant de conclure.
+        // Quelques relectures du shell avant de conclure.
         // FONDATION_FORK_SHELL_MISS=1 (preuves) : ce client ne voit jamais le fork dans son shell.
         let miss = (ProcessInfo.processInfo.environment["FONDATION_FORK_SHELL_MISS"]
             ?? UserDefaults.standard.string(forKey: "FONDATION_FORK_SHELL_MISS")) == "1"

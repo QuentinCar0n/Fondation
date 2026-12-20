@@ -1,9 +1,9 @@
 import SwiftUI
 
-// [threads-B2] Cartes de demande (T3 PendingApprovalCard.tsx, PendingUserInputCard.tsx) :
-// - portée de la connexion (T3 `canOperateThread`) : sans orchestration:operate, les boutons sont grisés et la
+// [threads-B2] Cartes de demande :
+// - portée de la connexion : sans orchestration:operate, les boutons sont grisés et la
 //   carte dit « This connection cannot respond to approvals. » / « This connection cannot submit answers. » ;
-// - texte d'approbation trop long (T3 approvalTextParts, 100 000 caractères) : début, phrase
+// - texte d'approbation trop long : début, phrase
 //   « … N characters in the middle are not shown. The text ends with: » puis la fin (4 000 caractères).
 
 private struct TimelineCanOperateThreadKey: EnvironmentKey {
@@ -11,7 +11,7 @@ private struct TimelineCanOperateThreadKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// T3 useEnvironmentScope(AuthOrchestrationOperateScope) : la connexion peut agir sur le fil.
+    /// useEnvironmentScope(AuthOrchestrationOperateScope) : la connexion peut agir sur le fil.
     var timelineCanOperateThread: Bool {
         get { self[TimelineCanOperateThreadKey.self] }
         set { self[TimelineCanOperateThreadKey.self] = newValue }
@@ -31,7 +31,7 @@ public enum ApprovalTextCut {
         return (head, tail, n - length)
     }
 
-    /// T3 : plural one/other puis « The text ends with: ».
+    /// Plural one/other puis « The text ends with: ».
     public static func notice(hidden: Int) -> String {
         let count = hidden.formatted(.number)
         return hidden == 1
@@ -69,7 +69,7 @@ private struct TimelineCanReadHostFilesKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// T3 useEnvironmentScope(AuthFilesystemReadScope) : la connexion peut lire les fichiers de la machine.
+    /// useEnvironmentScope(AuthFilesystemReadScope) : la connexion peut lire les fichiers de la machine.
     var timelineCanReadHostFiles: Bool {
         get { self[TimelineCanReadHostFilesKey.self] }
         set { self[TimelineCanReadHostFilesKey.self] = newValue }
@@ -81,7 +81,7 @@ private struct TimelineCommandOutputErrorKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// T3 thread-command-output : erreur de chargement de la sortie d'une commande (par commandId).
+    /// Thread-command-output : erreur de chargement de la sortie d'une commande (par commandId).
     var timelineCommandOutputError: @MainActor (String) -> String? {
         get { self[TimelineCommandOutputErrorKey.self] }
         set { self[TimelineCommandOutputErrorKey.self] = newValue }

@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B1] T3 iOS ThreadComposer.tsx pieces that Fondation's composer lacked:
+// [threads-B1] iOS ThreadComposer.tsx pieces that Fondation's composer lacked:
 // - compaction before send (compactBeforeSend): after a long pause on a big history, a control
 //   with the token count; label "Next send compacts <n> tokens of history first" (hint "Keeps the
 //   full history") or "Next send keeps all <n> tokens of history" (hint "Compacts first"). The
@@ -20,7 +20,7 @@ import SwiftUI
 @MainActor @Observable
 final class MobileThreadB1ComposerState {
     static let shared = MobileThreadB1ComposerState()
-    /// Threads whose next send keeps the full history (T3 fullHistoryThreadKeysAtom).
+    /// Threads whose next send keeps the full history.
     var keepFullHistory: Set<String> = []
     var suggestion: [String: String] = [:]
     var tooLargePaste = false
@@ -61,7 +61,7 @@ final class MobileThreadB1ComposerState {
         keepFullHistory.remove(threadId)
     }
 
-    /// T3 formatTokens: 1234 -> "1.2k", 48000 -> "48k".
+    /// 1234 -> "1.2k", 48000 -> "48k".
     static func formatTokens(_ n: Int) -> String {
         if n >= 1_000_000 { return String(format: n % 1_000_000 == 0 ? "%.0fM" : "%.1fM", Double(n) / 1_000_000) }
         if n >= 10_000 { return "\(n / 1000)k" }
@@ -69,7 +69,7 @@ final class MobileThreadB1ComposerState {
         return "\(n)"
     }
 
-    /// T3 isModelSelectionUnavailable: the thread's provider is gone or no longer lists its model.
+    /// The thread's provider is gone or no longer lists its model.
     static func modelUnavailable(_ store: FondationStoreViewModel, thread: ThreadSummary?) -> Bool {
         guard store.isConnected, let t = thread, !store.providers.isEmpty else { return false }
         let pid = t.providerInstanceId
@@ -84,7 +84,7 @@ final class MobileThreadB1ComposerState {
         suggestion[threadId] = s?.text
     }
 
-    /// T3 pastedTextDisposition: a big paste becomes an attachment when it can be attached.
+    /// A big paste becomes an attachment when it can be attached.
     enum PasteOutcome { case inline, attach(String), tooLarge }
     static func classifyPaste(inserted: String, resultingCount: Int, attachmentCount: Int) -> PasteOutcome {
         let bytes = inserted.utf8.count
@@ -95,7 +95,7 @@ final class MobileThreadB1ComposerState {
         return exceeds ? .tooLarge : .inline
     }
 
-    /// T3 nextPastedTextFileName.
+    /// nextPastedTextFileName.
     static func pastedFileName(existing: [String]) -> String {
         let names = Set(existing.map { $0.lowercased() })
         if !names.contains("pasted-text.txt") { return "pasted-text.txt" }
@@ -151,7 +151,7 @@ struct MobileThreadB1OperateDenied: View {
             Color.clear.frame(height: 0) // keeps the view alive so the task below runs
             if store.isConnected && !scopes.canOperateThread {
                 Text("This connection cannot control this task. You can still edit your draft.")
-                    .font(.scaled(12)).foregroundStyle(T3M.muted)
+                    .font(.scaled(12)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 8).padding(.horizontal, 4)
             }

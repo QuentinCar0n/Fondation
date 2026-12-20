@@ -53,7 +53,7 @@ struct MobileAppearanceSettings: View {
                                         darkSelected: AccentPalette.canonicalID(themeDark) == t.id) {
                                 theme = t.id; themeLight = t.id; themeDark = t.id
                             }
-                            // T3 themeHalves: one palette for light, another for dark (AccentStore).
+                            // One palette for light, another for dark (AccentStore).
                             .contextMenu {
                                 Button("Use for light mode only", systemImage: "sun.max") { themeLight = t.id }
                                 Button("Use for dark mode only", systemImage: "moon") { themeDark = t.id }
@@ -65,7 +65,7 @@ struct MobileAppearanceSettings: View {
             MSSection("Text", footer: "Size of the agent's replies in threads.") {
                 Text("The quick brown fox jumps over the lazy dog.")
                     .font(.scaled(16 * MobilePref.replyScale(baseFontSize: baseFontSize)))
-                    .foregroundStyle(T3M.fg)
+                    .foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 14)
                     .accessibilityElement(children: .combine)
@@ -134,28 +134,28 @@ struct MSThemeCard: View {
                 AccentPalettePreview(light: palette.light, dark: palette.dark)
                     .frame(height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(T3M.overlay.opacity(0.08), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(MStyle.overlay.opacity(0.08), lineWidth: 1))
                 HStack(spacing: 6) {
-                    Circle().fill(T3.hex(palette.light)).frame(width: 10, height: 10)
-                    Circle().fill(T3.hex(palette.dark)).frame(width: 10, height: 10)
-                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Circle().fill(FStyle.hex(palette.light)).frame(width: 10, height: 10)
+                    Circle().fill(FStyle.hex(palette.dark)).frame(width: 10, height: 10)
+                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                     if selected || lightSelected || darkSelected, lightSelected != darkSelected {
-                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(T3M.muted)
+                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 0)
                     if selected || lightSelected || darkSelected {
                         Image(systemName: "checkmark.circle.fill").font(.scaled(16, weight: .semibold))
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(T3.hex(AccentMath.bestOn(palette.dark)), T3.hex(palette.dark))
+                            .foregroundStyle(FStyle.hex(AccentMath.bestOn(palette.dark)), FStyle.hex(palette.dark))
                     }
                 }
                 .padding(.horizontal, 4)
             }
             .padding(8)
-            .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
+            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous)
-                    .strokeBorder(selected ? T3.hex(palette.dark) : T3M.border, lineWidth: selected ? 2 : 1)
+                    .strokeBorder(selected ? FStyle.hex(palette.dark) : MStyle.border, lineWidth: selected ? 2 : 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
         }
@@ -166,7 +166,7 @@ struct MSThemeCard: View {
     }
 }
 
-/// SliderRow T3 : icône, libellé, valeur, puis curseur entre deux symboles de taille.
+/// SliderRow : icône, libellé, valeur, puis curseur entre deux symboles de taille.
 struct MSSliderRow: View {
     let icon: String
     let label: String
@@ -180,12 +180,12 @@ struct MSSliderRow: View {
                 Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 Text(label).font(MSType.body)
                 Spacer()
-                Text(valueLabel).font(MSType.footnote).foregroundStyle(T3M.muted).monospacedDigit()
+                Text(valueLabel).font(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit()
             }
             HStack(spacing: 10) {
-                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(T3M.muted)
+                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(MStyle.muted)
                 Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
-                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(T3M.muted)
+                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
@@ -215,7 +215,7 @@ struct MSMenuRow: View {
     }
 }
 
-/// Aperçu Terminal / Code de T3 (TerminalAppearancePreview, CodeAppearancePreview).
+/// Aperçu Terminal / Code (TerminalAppearancePreview, CodeAppearancePreview).
 struct MSCodePreview: View {
     let lines: [String]
     let size: Double
@@ -224,8 +224,8 @@ struct MSCodePreview: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                 HStack(spacing: 12) {
-                    if numbered { Text("\(i + 1)").foregroundStyle(T3M.tertiary).frame(width: 18, alignment: .trailing) }
-                    Text(l).foregroundStyle(T3M.fg).lineLimit(1)
+                    if numbered { Text("\(i + 1)").foregroundStyle(MStyle.tertiary).frame(width: 18, alignment: .trailing) }
+                    Text(l).foregroundStyle(MStyle.fg).lineLimit(1)
                 }
             }
         }

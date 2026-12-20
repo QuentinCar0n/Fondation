@@ -1,8 +1,8 @@
 import Foundation
 
-/// Règles de texte T3 partagées par le fil et la sidebar (Mac et iOS), testées dans `ThreadCopyRulesTests`.
+/// Règles de texte partagées par le fil et la sidebar (Mac et iOS), testées dans `ThreadCopyRulesTests`.
 
-/// T3 `getThreadErrorBannerMessage` : un JSON `{"error":{"message":"…"}}` se résume à son message.
+/// `getThreadErrorBannerMessage` : un JSON `{"error":{"message":"…"}}` se résume à son message.
 public enum ThreadErrorMessage {
     public static func collapsed(_ error: String) -> String {
         guard let data = error.data(using: .utf8),
@@ -14,13 +14,13 @@ public enum ThreadErrorMessage {
         return message
     }
 
-    /// T3 `ExpandableText.canExpand` : texte court différent, plus de 180 caractères, ou plusieurs lignes.
+    /// `ExpandableText.canExpand` : texte court différent, plus de 180 caractères, ou plusieurs lignes.
     public static func canExpand(text: String, collapsed: String) -> Bool {
         collapsed != text || text.count > 180 || text.contains("\n")
     }
 }
 
-/// Aperçu d'un brouillon de la sidebar (T3 `SidebarDraftBlock`) : première ligne du texte, sinon
+/// Aperçu d'un brouillon de la sidebar : première ligne du texte, sinon
 /// « N attachment(s) ». L'étiquette d'accessibilité de la carte est « <aperçu>, Unsent draft ».
 public enum DraftPreview {
     public static func text(prompt: String, attachmentCount: Int) -> String {

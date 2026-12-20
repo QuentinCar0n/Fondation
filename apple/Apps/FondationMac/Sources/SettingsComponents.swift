@@ -2,19 +2,19 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Briques visuelles T3 partagées par toutes les pages Settings.
+// Briques visuelles partagées par toutes les pages Settings.
 
 enum SettingsColors {
     // Fenêtre Réglages : fond neutre unique, filets fins, contrôles remplis (pas de cadre).
     // Les remplissages sont des voiles du texte principal : ils restent justes sur un thème (Claude, Codex).
-    static func strong(_ s: ColorScheme) -> Color { T3.themed(s, \.fg) ?? (s == .dark ? T3.hex(0xECECEC) : T3.hex(0x1A1A1A)) }
-    static func muted(_ s: ColorScheme) -> Color { T3.themed(s, \.fgMuted) ?? (s == .dark ? T3.hex(0x9E9E9E) : T3.hex(0x6B6B6B)) }
+    static func strong(_ s: ColorScheme) -> Color { FStyle.themed(s, \.fg) ?? (s == .dark ? FStyle.hex(0xECECEC) : FStyle.hex(0x1A1A1A)) }
+    static func muted(_ s: ColorScheme) -> Color { FStyle.themed(s, \.fgMuted) ?? (s == .dark ? FStyle.hex(0x9E9E9E) : FStyle.hex(0x6B6B6B)) }
     static func navMuted(_ s: ColorScheme) -> Color { muted(s).opacity(0.85) }
     static func navIcon(_ s: ColorScheme) -> Color { strong(s).opacity(0.85) }
     /// Fond du contenu et de la barre de titre.
-    static func window(_ s: ColorScheme) -> Color { T3.themed(s, \.canvas) ?? (s == .dark ? T3.hex(0x1D1D1D) : T3.hex(0xFFFFFF)) }
+    static func window(_ s: ColorScheme) -> Color { FStyle.themed(s, \.canvas) ?? (s == .dark ? FStyle.hex(0x1D1D1D) : FStyle.hex(0xFFFFFF)) }
     /// Fond de la barre latérale (un cran sous le contenu).
-    static func sidebar(_ s: ColorScheme) -> Color { T3.themed(s, \.sidebar) ?? (s == .dark ? T3.hex(0x181818) : T3.hex(0xF7F7F7)) }
+    static func sidebar(_ s: ColorScheme) -> Color { FStyle.themed(s, \.sidebar) ?? (s == .dark ? FStyle.hex(0x181818) : FStyle.hex(0xF7F7F7)) }
     /// Filet sous la barre de titre et entre barre latérale et contenu.
     static func hairline(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.09) }
     /// Filet entre deux lignes d'une section.
@@ -26,31 +26,31 @@ enum SettingsColors {
     static func fillStrong(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.14 : 0.075) }
     static func fillStrongHover(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.19 : 0.11) }
     /// Segment choisi : plus clair que la piste en sombre, blanc en clair.
-    static func segmentSelected(_ s: ColorScheme) -> Color { s == .dark ? strong(s).opacity(0.22) : T3.hex(0xFFFFFF) }
+    static func segmentSelected(_ s: ColorScheme) -> Color { s == .dark ? strong(s).opacity(0.22) : FStyle.hex(0xFFFFFF) }
     /// Pilule de la page choisie dans la barre latérale.
     static func navPill(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.12 : 0.075) }
     static func navHover(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.05 : 0.04) }
     /// Surlignage d'une correspondance de recherche.
-    static func highlight(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xC9A227, 0.42) : T3.hex(0xFFD84D, 0.55) }
-    static func card(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x232323) : T3.hex(0xFAFAFA)) }
+    static func highlight(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xC9A227, 0.42) : FStyle.hex(0xFFD84D, 0.55) }
+    static func card(_ s: ColorScheme) -> Color { FStyle.themed(s, \.cardBg) ?? (s == .dark ? FStyle.hex(0x232323) : FStyle.hex(0xFAFAFA)) }
     static func cardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.1) }
     static func divider(_ s: ColorScheme) -> Color { rowDivider(s) }
     static func headerDivider(_ s: ColorScheme) -> Color { hairline(s) }
     static func navBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.075 : 0.08) }
     static func panelBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.12) }
     static func navBg(_ s: ColorScheme) -> Color { sidebar(s) }
-    static func field(_ s: ColorScheme) -> Color { T3.themed(s, \.composerBg) ?? (s == .dark ? T3.hex(0x262626) : T3.hex(0xF2F2F2)) }
+    static func field(_ s: ColorScheme) -> Color { FStyle.themed(s, \.composerBg) ?? (s == .dark ? FStyle.hex(0x262626) : FStyle.hex(0xF2F2F2)) }
     static func fieldBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.1 : 0.12) }
     static func fieldBorderTop(_ s: ColorScheme) -> Color { fieldBorder(s) }
     static func navSelected(_ s: ColorScheme) -> Color { navPill(s) }
     /// Cartes de thème et de mode.
-    static func themeCard(_ s: ColorScheme) -> Color { T3.themed(s, \.cardBg) ?? (s == .dark ? T3.hex(0x242424) : T3.hex(0xF7F7F7)) }
+    static func themeCard(_ s: ColorScheme) -> Color { FStyle.themed(s, \.cardBg) ?? (s == .dark ? FStyle.hex(0x242424) : FStyle.hex(0xF7F7F7)) }
     static func themeCardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.09 : 0.1) }
     static func kbd(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.06) }
     /// Interrupteurs, curseurs et boutons principaux : bleu des réglages, ou accent du thème
     /// Claude / Codex quand l'un d'eux est actif. Couleur dynamique AppKit (apparence dessinée).
     static var switchOn: Color {
-        _ = T3.theme
+        _ = FStyle.theme
         return Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.accent ?? (dark ? 0x2B71D6 : 0x2A6FDB)
@@ -59,11 +59,11 @@ enum SettingsColors {
         })
     }
     static func switchOff(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.2 : 0.14) }
-    static func switchThumbOff(_ s: ColorScheme) -> Color { T3.hex(0xFFFFFF) }
+    static func switchThumbOff(_ s: ColorScheme) -> Color { FStyle.hex(0xFFFFFF) }
     /// Pastille d'un interrupteur activé : couleur « sur accent » du thème, pour rester visible
     /// quand l'accent est clair (Codex sombre : accent blanc, pastille quasi noire).
     static var switchThumbOn: Color {
-        _ = T3.theme
+        _ = FStyle.theme
         return Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.onAccent ?? 0xFFFFFF
@@ -80,7 +80,7 @@ extension View {
     }
 }
 
-// ── Icônes Lucide (tracés 24×24 copiés de T3, trait 2, extrémités rondes) ──
+// ── Icônes Lucide (tracés 24×24 copiés, trait 2, extrémités rondes) ──
 
 enum Lucide {
     static let svg: [String: String] = [
@@ -538,7 +538,7 @@ extension SSection where Accessory == EmptyView {
     }
 }
 
-/// Bouton icône T3 (`variant=ghost`, carré, bordure transparente).
+/// Bouton icône (`variant=ghost`, carré, bordure transparente).
 struct SIconButton: View {
     @Environment(\.colorScheme) private var scheme
     let icon: String
@@ -556,7 +556,7 @@ struct SIconButton: View {
     }
 }
 
-/// Polices SF à graisse continue : le rendu Chrome de T3 (antialiased, sans épaississement)
+/// Polices SF à graisse continue : le rendu Chrome (antialiased, sans épaississement)
 /// paraît plus léger que AppKit à graisse égale ; on compense d'un cran fractionnaire.
 enum SFont {
     static let lighten: CGFloat = 0.1
@@ -575,7 +575,7 @@ enum SFont {
     }
 }
 
-/// Texte T3 avec interligne CSS exact (`line-height` en points).
+/// Texte avec interligne CSS exact (`line-height` en points).
 struct SText: View {
     let text: String
     var size: CGFloat
@@ -608,7 +608,7 @@ struct SRow<Trailing: View>: View {
         self.trailing = trailing
     }
 
-    /// Élément placé juste après le titre (version, bouton info...), comme `gap-1.5` dans T3.
+    /// Élément placé juste après le titre (version, bouton info...), comme `gap-1.5`.
     func titleExtra<V: View>(@ViewBuilder _ v: () -> V) -> SRow {
         var c = self
         c.titleExtra = AnyView(v())
@@ -818,7 +818,7 @@ struct SDropdownLabel: View {
     }
 }
 
-/// Bouton de sélection compact T3 (icône + valeur, sans chevron, largeur au contenu).
+/// Bouton de sélection compact (icône + valeur, sans chevron, largeur au contenu).
 struct SCompactLabel<Icon: View>: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
@@ -835,7 +835,7 @@ struct SCompactLabel<Icon: View>: View {
     }
 }
 
-/// Champ d'heure T3 (`input type=time`, 126 px) : "06:00 PM" + icône horloge.
+/// Champ d'heure (`input type=time`, 126 px) : "06:00 PM" + icône horloge.
 struct STimeField: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var minutes: Int
@@ -876,7 +876,7 @@ struct SPicker: View {
     var label: String = ""
     var icon: String? = nil
     var dots: [Color] = []
-    /// Ligne d'aide sous le libellé d'un choix (menus T3 à deux lignes : « Supervised / Ask before… »).
+    /// Ligne d'aide sous le libellé d'un choix (menus à deux lignes : « Supervised / Ask before… »).
     var details: [String: String] = [:]
     /// nil : segmenté automatiquement dans une ligne quand le choix est court ; false : toujours un menu.
     var segmented: Bool? = nil
@@ -1176,9 +1176,9 @@ struct SStepper: View {
     var range: ClosedRange<Int>
     var step = 1
     var label = ""
-    /// Unité affichée après le champ (T3 : "seconds") ; nomme aussi le champ "<label> in <unit>".
+    /// Unité affichée après le champ ; nomme aussi le champ "<label> in <unit>".
     var unit = ""
-    /// Boutons nommés « Decrease » / « Increase » seuls (T3 NumberField des options de snooze).
+    /// Boutons nommés « Decrease » / « Increase » seuls.
     var bareButtonLabels = false
 
     var body: some View {
@@ -1239,7 +1239,7 @@ struct SConfirmSmall: View {
     }
 }
 
-/// Volet défilant interne (détail d'un fournisseur) avec pouce arrondi blanc 36 %, comme T3.
+/// Volet défilant interne (détail d'un fournisseur) avec pouce arrondi blanc 36 %.
 struct SPaneScroll<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @ViewBuilder var content: () -> Content
@@ -1274,7 +1274,7 @@ private struct SPaneScrollThumb: View {
     }
 }
 
-/// Curseur T3 : piste 6 px (blanc 12 %), remplissage bleu, pouce 16 px anneau bleu 2 px et centre noir.
+/// Curseur : piste 6 px (blanc 12 %), remplissage bleu, pouce 16 px anneau bleu 2 px et centre noir.
 struct SSlider: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var value: Double
@@ -1288,7 +1288,7 @@ struct SSlider: View {
             let f = CGFloat((value - range.lowerBound) / (range.upperBound - range.lowerBound))
             let x = 8 + travel * min(1, max(0, f))
             ZStack(alignment: .leading) {
-                Capsule().fill(scheme == .dark ? T3.hex(0x272727) : T3.hex(0xE4E4E7)).frame(height: 6)
+                Capsule().fill(scheme == .dark ? FStyle.hex(0x272727) : FStyle.hex(0xE4E4E7)).frame(height: 6)
                 Capsule().fill(SettingsColors.switchOn).frame(width: x, height: 6)
                 Circle().fill(scheme == .dark ? Color.black : Color.white)
                     .overlay(Circle().strokeBorder(SettingsColors.switchOn, lineWidth: 2))
@@ -1318,7 +1318,7 @@ struct SSlider: View {
     }
 }
 
-/// Expose l'état de survol (actions révélées au survol, comme `group-hover` dans T3).
+/// Expose l'état de survol (actions révélées au survol, comme `group-hover`).
 struct SHover<Content: View>: View {
     @State private var hovering = false
     @ViewBuilder var content: (Bool) -> Content
@@ -1361,7 +1361,7 @@ struct SAdvanced<Content: View>: View {
                     Text("Advanced").font(.system(size: 13, weight: .medium))
                     Spacer()
                 }
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .contentShape(Rectangle())
@@ -1381,7 +1381,7 @@ struct SAdvanced<Content: View>: View {
     }
 }
 
-/// Barre de portée T3 : "Applying settings for [projet ▾] across [environnement ▾]".
+/// Barre de portée : "Applying settings for [projet ▾] across [environnement ▾]".
 struct SScopeBar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sScopeBarHidden) private var hidden
@@ -1431,7 +1431,7 @@ struct SScopeBar: View {
     }
 }
 
-/// Puce de sélection T3 (bouton cadré 28 px + chevron).
+/// Puce de sélection (bouton cadré 28 px + chevron).
 struct SScopeChip: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
@@ -1473,7 +1473,7 @@ struct SStringList: View {
     @Binding var json: String
     var placeholder: String
     var addLabel = "Add"
-    /// Libellé AX du champ (T3 : « Add a word or phrase to the <label> »).
+    /// Libellé AX du champ.
     var fieldLabel = ""
 
     @State private var draft = ""
@@ -1562,7 +1562,7 @@ struct SConfirmButton: View {
 
 struct SStatusDot: View {
     let ok: Bool
-    var body: some View { Circle().fill(ok ? T3.added : T3.removed).frame(width: 7, height: 7) }
+    var body: some View { Circle().fill(ok ? FStyle.added : FStyle.removed).frame(width: 7, height: 7) }
 }
 
 struct SMuted: View {
@@ -1575,13 +1575,13 @@ struct SMuted: View {
     }
     var body: some View {
         Text(text).font(mono ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
-            .foregroundStyle(T3.textMuted(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
     }
 }
 
-/// Zone de texte multiligne T3 (textarea, bordure de champ).
+/// Zone de texte multiligne (textarea, bordure de champ).
 struct STextArea: View {
     @Environment(\.colorScheme) private var scheme
     let placeholder: String
@@ -1620,7 +1620,7 @@ struct SModelPicker: View {
     }
 }
 
-/// Champ numérique T3 (`NumberField size=sm w-20`) : borné 240...3840, validé à Entrée ou perte de focus.
+/// Champ numérique (`NumberField size=sm w-20`) : borné 240...3840, validé à Entrée ou perte de focus.
 struct SStepperField: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var value: Int
@@ -1649,7 +1649,7 @@ struct SStepperField: View {
     }
 }
 
-/// Icône ↺ de T3 (`SettingResetButton`) à côté d'un titre de ligne, visible seulement quand la valeur
+/// Icône ↺ (`SettingResetButton`) à côté d'un titre de ligne, visible seulement quand la valeur
 /// diffère du défaut ; un clic remet le défaut.
 struct SResetIcon: View {
     @Environment(\.colorScheme) private var scheme

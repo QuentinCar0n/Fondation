@@ -33,20 +33,20 @@ public struct SurfaceDescriptor: Hashable, Identifiable, Sendable, CustomStringC
     public let title: String
     /// Letter of the ⌥⌘ shortcut and of the "+" launcher key (Mac).
     public let shortcutLetter: String?
-    /// Name of the T3 (lucide) icon, `T3IconName.rawValue` on the Mac.
-    public let t3Icon: String
+    /// Name of the (lucide) icon, `FIconName.rawValue` on the Mac.
+    public let fIcon: String
     public let sfSymbol: String
     /// nil = core.
     public let extensionId: String?
     public let platforms: Set<UIPlatform>
     public let order: Int
 
-    public init(id: String, title: String, shortcutLetter: String? = nil, t3Icon: String = "", sfSymbol: String,
+    public init(id: String, title: String, shortcutLetter: String? = nil, fIcon: String = "", sfSymbol: String,
                 extensionId: String? = nil, platforms: Set<UIPlatform>, order: Int) {
         self.id = id
         self.title = title
         self.shortcutLetter = shortcutLetter
-        self.t3Icon = t3Icon
+        self.fIcon = fIcon
         self.sfSymbol = sfSymbol
         self.extensionId = extensionId
         self.platforms = platforms

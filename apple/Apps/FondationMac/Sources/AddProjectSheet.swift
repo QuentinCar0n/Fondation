@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Flux "Add project" de T3 : menu Sources (New project, Local folder, Git URL, GitHub repository).
+// Flux "Add project" : menu Sources (New project, Local folder, Git URL, GitHub repository).
 // Création, clone et enregistrement passent par fondationd (/api/sources/*).
 
 enum AddProjectSource: String, CaseIterable, Identifiable {
@@ -28,7 +28,7 @@ enum AddProjectSource: String, CaseIterable, Identifiable {
     }
 
     /// Sources offered in the current interface mode. Simple: Choose folder, Clone from GitHub
-    /// (docs/ui-simplification/PLAN.md 2.5). Advanced: all four, as in T3.
+    /// (docs/ui-simplification/PLAN.md 2.5). Advanced: all four.
     static var shown: [AddProjectSource] { UIMode.isAdvanced ? allCases : [.localFolder, .github] }
 
     /// Title in the current mode (simple mode uses plain verbs).
@@ -117,7 +117,7 @@ enum AddProjectDefaults {
     }
 }
 
-/// Palette "Add project" de T3 : champ en tête, groupe "Sources", lignes icône + titre + sous-titre,
+/// Palette "Add project" : champ en tête, groupe "Sources", lignes icône + titre + sous-titre,
 /// barre de raccourcis en pied. Les sources Git / GitHub / New project passent par une étape "où créer".
 struct AddProjectSheet: View {
     @Environment(\.colorScheme) private var scheme
@@ -126,7 +126,7 @@ struct AddProjectSheet: View {
     var initialSource: AddProjectSource?
     var onAdded: (AddedProject) -> Void = { _ in }
     var onClose: () -> Void = {}
-    /// T3 : palette en mode choix de dossier ("Choose a workspace folder" / "Use folder"), sans ajouter de projet.
+    /// Palette en mode choix de dossier ("Choose a workspace folder" / "Use folder"), sans ajouter de projet.
     var onUseFolder: ((String) -> Void)? = nil
 
     @State private var source: AddProjectSource?
@@ -154,7 +154,7 @@ struct AddProjectSheet: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 9)
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(T3.stop).textSelection(.enabled)
+                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).textSelection(.enabled)
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
             footer
@@ -187,7 +187,7 @@ struct AddProjectSheet: View {
     }
 
     private var actionChip: String? {
-        // T3 CommandPalette : Create (nouveau dépôt), Create & Clone / Clone selon que la destination existe,
+        // Create (nouveau dépôt), Create & Clone / Clone selon que la destination existe,
         // Create & Add / Add pour un dossier local, Lookup pour un chemin owner/repo tapé.
         if choosingDestination {
             if source == .newProject { return "Create" }
@@ -252,7 +252,7 @@ struct AddProjectSheet: View {
             }
         }
         .padding(.leading, 8).padding(.trailing, 2)
-        // ⌘↵ valide le chemin tapé même quand une ligne de dossier est survolée (T3 "⌘ Enter").
+        // ⌘↵ valide le chemin tapé même quand une ligne de dossier est survolée.
         .background(Button("") { Task { await advance() } }.keyboardShortcut(.return, modifiers: .command).opacity(0))
         .frame(height: 36)
     }
@@ -306,7 +306,7 @@ struct AddProjectSheet: View {
         }
     }
 
-    /// Dossier local T3 : champ chemin avec autocomplétion, groupe "Directories" (dont ".." hors du dossier personnel).
+    /// Dossier local : champ chemin avec autocomplétion, groupe "Directories" (dont ".." hors du dossier personnel).
     @ViewBuilder private var localFolderBody: some View {
         let listing = PaletteDirectories.list(query.isEmpty ? AddProjectDefaults.browserStart : query)
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -400,7 +400,7 @@ struct AddProjectSheet: View {
                 PaletteKbd(symbol: "arrow.down")
                 footLabel("Navigate")
             }
-            // T3 : "Select" sur la liste des sources, l'action du dépôt (Lookup / Continue), rien quand la puce porte déjà Enter.
+            // "Select" sur la liste des sources, l'action du dépôt (Lookup / Continue), rien quand la puce porte déjà Enter.
             if source == nil || (source == .github && !choosingDestination && actionChip != nil) || ((source == .gitURL || source == .newProject) && !choosingDestination && actionChip != nil) {
                 HStack(spacing: 4) { PaletteKbd(text: "Enter"); footLabel(source == nil ? "Select" : (actionChip ?? "Continue")) }
             }
@@ -408,7 +408,7 @@ struct AddProjectSheet: View {
             HStack(spacing: 4) { PaletteKbd(text: "Esc"); footLabel("Close") }
             Spacer()
             if source == .localFolder || choosingDestination {
-                // T3 "Open in <Finder>" : sélecteur de dossier natif ouvert sur le chemin tapé.
+                // "Open in <Finder>" : sélecteur de dossier natif ouvert sur le chemin tapé.
                 Button {
                     let start = expand(choosingDestination ? destination : query)
                     if let p = AddProjectDefaults.pickFolder(startingAt: pathExists(start) ? start : parent, prompt: choosingDestination ? "Choose" : "Add project") {
@@ -567,7 +567,7 @@ struct AddProjectSheet: View {
                 if !pathExists(path) { try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true) }
                 added = try await store.addLocalFolder(path: path)
             case .gitURL, .github:
-                // T3 : le clone tourne en arrière-plan, suivi par des toasts (CloneToasts) ; la feuille se ferme.
+                // Le clone tourne en arrière-plan, suivi par des toasts (CloneToasts) ; la feuille se ferme.
                 let url = source == .github ? (selectedRepo ?? "") : query.trimmingCharacters(in: .whitespaces)
                 parent = destParent
                 CloneToasts.start(store: store, url: url, parent: destParent, name: destName == derivedName(url) ? nil : destName,
@@ -585,19 +585,19 @@ struct AddProjectSheet: View {
     }
 }
 
-// ── Éléments de palette (mesurés sur la palette T3) ──
+// ── Éléments de palette (mesurés sur la palette) ──
 
 enum PaletteColor {
-    static func panel(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x010101) : T3.hex(0xFFFFFF) }
-    static func panelBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.08) : T3.border(s) }
+    static func panel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x010101) : FStyle.hex(0xFFFFFF) }
+    static func panelBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.08) : FStyle.border(s) }
     static func strong(_ s: ColorScheme) -> Color { OnbColor.strong(s) }
     static func muted(_ s: ColorScheme) -> Color { OnbColor.muted(s) }
-    static func subtitle(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1, 0.7) : T3.textDim(s) }
-    static func rowHover(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.09) : T3.hex(0x000000, 0.05) }
-    static func kbd(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.08) : T3.hex(0x000000, 0.06) }
-    static func chipBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.11) : T3.composerBorder(s) }
-    static func footer(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.025) : T3.hex(0x000000, 0.02) }
-    static func footerBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5, 0.07) : T3.divider(s) }
+    static func subtitle(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A1, 0.7) : FStyle.textDim(s) }
+    static func rowHover(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5, 0.09) : FStyle.hex(0x000000, 0.05) }
+    static func kbd(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5, 0.08) : FStyle.hex(0x000000, 0.06) }
+    static func chipBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.11) : FStyle.composerBorder(s) }
+    static func footer(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5, 0.025) : FStyle.hex(0x000000, 0.02) }
+    static func footerBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5, 0.07) : FStyle.divider(s) }
 }
 
 struct PaletteRow: View {

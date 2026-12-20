@@ -2,7 +2,7 @@ import FondationKit
 import Network
 import SwiftUI
 
-// Browser panel pieces (T3 ThreadRouteView / ThreadPreviewMiniPlayer / collapsible):
+// Browser panel pieces:
 // - "Forward localhost:<port>" for a page of a daemon on another machine: a local listener on the same
 //   port relays to that machine ("Forwarded to localhost:<port> on this machine. Click to stop.");
 //   on the daemon's own computer: "This environment runs on this computer, so localhost:<port> already
@@ -22,7 +22,7 @@ final class LocalPortForwards {
 
     func isForwarding(_ port: Int) -> Bool { active[port] != nil }
 
-    /// Starts the relay; returns T3's error text when it cannot.
+    /// Starts the relay; returns the error text when it cannot.
     func start(port: Int, host: String) async -> String? {
         guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return Self.unavailable(port) }
         // The remote server must answer first, or the forward would only hand out refused connections.
@@ -127,7 +127,7 @@ struct LocalhostForwardButton: View {
             Button { toggle(port) } label: {
                 Image(systemName: on ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
                     .font(.system(size: 13))
-                    .foregroundStyle(on ? Color.accentColor : T3.textMuted(scheme))
+                    .foregroundStyle(on ? Color.accentColor : FStyle.textMuted(scheme))
                     .frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -170,7 +170,7 @@ struct CloseAgentBrowsersButton: View {
         if !tabs.isEmpty {
             Button { asking = true } label: {
                 Image(systemName: "xmark.rectangle").font(.system(size: 13))
-                    .foregroundStyle(T3.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
+                    .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(tabs.count == 1 ? "Close agent browser" : "Close \(tabs.count) agent browsers")
@@ -202,9 +202,9 @@ struct ReconnectingPreviewOverlay: View {
     var body: some View {
         if let c = remote.client, c.frame != nil, c.status != .streaming {
             Text("Reconnecting preview…")
-                .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(T3.canvas(scheme).opacity(0.85))
+                .background(FStyle.canvas(scheme).opacity(0.85))
                 .allowsHitTesting(false)
                 .accessibilityAddTraits(.updatesFrequently)
         }

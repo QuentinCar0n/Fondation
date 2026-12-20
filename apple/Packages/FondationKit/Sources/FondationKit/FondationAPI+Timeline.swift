@@ -1,8 +1,8 @@
 import Foundation
 
-// Actions de la timeline façon T3 : "Edit from here", "Fork from this response".
+// Actions de la timeline : "Edit from here", "Fork from this response".
 
-/// Choix du dialogue "Edit from here?" de T3.
+/// Choix du dialogue "Edit from here?".
 public enum EditFromHereMode: Sendable, Equatable {
     /// "Revert files too" : restaure les fichiers au checkpoint qui précède le message.
     case revertFiles
@@ -67,7 +67,7 @@ public struct EditFromHereResult: Decodable, Sendable, Equatable {
 
 @MainActor
 public extension FondationStoreViewModel {
-    /// "Edit from here" (T3) : la conversation revient avant ce message (le message et tout ce
+    /// "Edit from here" : la conversation revient avant ce message (le message et tout ce
     /// qui suit disparaissent de la timeline), les fichiers sont restaurés au checkpoint
     /// précédent si `mode == .revertFiles`. Le texte est à remettre dans le composer par l'appelant.
     /// Renvoie `nil` si le serveur refuse (tour en cours : 409, ordinal invalide : 422).

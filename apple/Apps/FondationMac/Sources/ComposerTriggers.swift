@@ -4,15 +4,15 @@ import Observation
 import QuickLook
 import SwiftUI
 
-// Menus et comportements du composer T3 (ChatComposer, ComposerCommandMenu, QueuedRunsControl,
+// Menus et comportements du composer (ChatComposer, ComposerCommandMenu, QueuedRunsControl,
 // ComposerStashBadge, ComposerAttachmentStrip). Logique pure + vues ; le câblage est dans FondationMacApp.swift.
 //
 // 1. ComposerTrigger*      : déclencheurs `@` fichiers, `/` commandes, `$` skills, `#` pull requests.
 // 2. QueuedMessage*        : file des follow-ups pendant un tour (Queue ou Steer).
 // 3. StashStore/StashBadge : ⌘S met le prompt de côté, tiroir Restore / Delete.
 // 4. AttachmentStrip       : vignettes d'images et lignes de fichiers, Preview (QuickLook) et Remove.
-// 5. ComposerAttachedDrawer: tiroir T3 accroché au-dessus du composer (menu, stash) et file au-dessus.
-// 6. Icônes                : lucide (trait) et icônes de fichiers de T3 (pierre, remplies).
+// 5. ComposerAttachedDrawer: tiroir accroché au-dessus du composer (menu, stash) et file au-dessus.
+// 6. Icônes : lucide (trait) et icônes de fichiers (pierre, remplies).
 //
 // Variables de debug (captures de parité) :
 //   FONDATION_COMPOSER_TEXT="@"            préremplit le composer (ouvre le menu du déclencheur)
@@ -54,10 +54,10 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
     case command = "/"
     case skill = "$"
     case pullRequest = "#"
-    /// "```" en début de ligne : choix du langage du bloc de code (T3 : "Search languages").
+    /// "```" en début de ligne : choix du langage du bloc de code.
     case codeLanguage = "`"
 
-    /// Titre du menu, repris de T3 (libellé d'accessibilité de la liste).
+    /// Titre du menu, repris (libellé d'accessibilité de la liste).
     var menuTitle: String {
         switch self {
         case .mention: return "Files and folders"
@@ -68,7 +68,7 @@ enum ComposerTriggerKind: Character, CaseIterable, Sendable {
         }
     }
 
-    /// Texte de liste vide (T3 : ComposerCommandMenu, emptyStateText).
+    /// Texte de liste vide.
     var emptyText: String {
         switch self {
         case .mention: return "No matching files or folders."
@@ -108,7 +108,7 @@ struct ComposerTrigger: Equatable, Sendable {
     /// Détecte le déclencheur dont le jeton se termine au curseur (fin du texte par défaut :
     /// le TextField SwiftUI n'expose pas la sélection).
     ///
-    /// Règles T3 : le jeton commence en début de texte ou après un blanc ; `/` seulement en début
+    /// Règles : le jeton commence en début de texte ou après un blanc ; `/` seulement en début
     /// de ligne (pas de faux positif sur un chemin) ; aucun blanc dans la requête.
     static func detect(in text: String, cursor: String.Index? = nil) -> ComposerTrigger? {
         let end = cursor ?? text.endIndex
@@ -135,7 +135,7 @@ struct ComposerTrigger: Equatable, Sendable {
     }
 }
 
-/// Commandes `/` natives de T3 (+ /compact, /fork, /settle déjà gérées par l'app).
+/// Commandes `/` natives (+ /compact, /fork, /settle déjà gérées par l'app).
 enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
     case model, side, btw, clear, compact, fork, settle
 
@@ -169,7 +169,7 @@ enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Source d'un skill (badge T3 : icône + "Personal Skill", "Project Skill"…).
+/// Source d'un skill (badge : icône + "Personal Skill", "Project Skill"…).
 enum SkillSourceKind: String, Sendable, Hashable {
     case app, repo, project, personal, system, other
 
@@ -192,7 +192,7 @@ enum SkillSourceKind: String, Sendable, Hashable {
         if i > 0, items[i - 1].badge == b { return nil }
         return b.label
     }
-    /// Icône lucide de T3 (sw : blocks, folder, user-round, settings, package).
+    /// Icône lucide (sw : blocks, folder, user-round, settings, package).
     var icon: String {
         switch self {
         case .app: return "blocks"
@@ -207,7 +207,7 @@ enum SkillSourceKind: String, Sendable, Hashable {
 /// Icône de tête d'une ligne de menu.
 enum ComposerItemGlyph: Hashable, Sendable {
     case none
-    /// Icône de fichier T3 (jeton pierre : markdown, rust…) ou dossier.
+    /// Icône de fichier (jeton pierre : markdown, rust…) ou dossier.
     case file(String)
     case folder
     /// État de pull request (open, draft, closed, merged).
@@ -227,7 +227,7 @@ struct ComposerTriggerItem: Identifiable, Hashable, Sendable {
     let kind: ComposerTriggerKind
     /// Libellé principal (12 px medium).
     let title: String
-    /// Préfixe secondaire du libellé (T3 : "/skill:" dans le menu `/`).
+    /// Préfixe secondaire du libellé.
     var titlePrefix: String?
     /// Description ou dossier parent (12 px secondaire).
     var subtitle: String?
@@ -248,7 +248,7 @@ struct ComposerTriggerSources: Sendable {
 }
 
 enum ComposerTriggerPrefs {
-    /// Montrer les skills dans le menu `/` (réglage T3 "skills shown if setting is on").
+    /// Montrer les skills dans le menu `/` (réglage "skills shown if setting is on").
     static let showSkillsInSlashMenu = "pref.chat.showSkillsInSlashMenu"
 }
 
@@ -315,7 +315,7 @@ enum ComposerTriggerLogic {
                     instructionsPath: s.path
                 ), s.name)
             }
-            // T3 : sans requête, les skills sont regroupés par source (App, Personal, Project, Provider, Repo, System).
+            // Sans requête, les skills sont regroupés par source (App, Personal, Project, Provider, Repo, System).
             if q.isEmpty {
                 // Plafond par groupe : 500 skills personnels ne masquent pas les skills du projet.
                 var perGroup: [String: Int] = [:]
@@ -397,7 +397,7 @@ enum ComposerTriggerLogic {
         }
     }
 
-    /// Langages proposés par le sélecteur de bloc de code (identifiants Shiki de T3).
+    /// Langages proposés par le sélecteur de bloc de code (identifiants Shiki).
     static let codeLanguages: [(id: String, title: String)] = [
         ("text", "Plain text"), ("bash", "Bash"), ("c", "C"), ("cpp", "C++"), ("csharp", "C#"),
         ("css", "CSS"), ("diff", "Diff"), ("dockerfile", "Dockerfile"), ("go", "Go"), ("html", "HTML"),
@@ -609,23 +609,23 @@ final class ComposerTriggerController {
     }
 }
 
-/// Couleurs du tiroir accroché au composer (T3 : chat-composer-attached-surface, mesures 1871 x 1113).
+/// Couleurs du tiroir accroché au composer.
 enum ComposerDrawerStyle {
     /// Fond verre : surface-raised à 80 % (#101010 mesuré sur noir).
-    static func surface(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x101010) : T3.hex(0xFFFFFF, 0.92) }
+    static func surface(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x101010) : FStyle.hex(0xFFFFFF, 0.92) }
     /// Contour : blanc 5 % (sombre), noir 8 % (clair).
     static func outline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.08) }
     /// Ligne active : accent blanc 4 %.
     static func highlight(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.04) }
-    static func text(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A) }
-    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x636363) }
+    static func text(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x0A0A0A) }
+    static func secondary(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A1) : FStyle.hex(0x636363) }
     /// Retrait latéral du tiroir par rapport au composer (`--chat-composer-drawer-inset`).
     static let inset: CGFloat = 21
     /// Partie glissée sous le composer (`--chat-composer-attachment-overlap` = 1rem + 1px).
     static let overlap: CGFloat = 17
 }
 
-/// Fond du tiroir : coins hauts 16, contour fondu en bas, ombre portée T3.
+/// Fond du tiroir : coins hauts 16, contour fondu en bas, ombre portée.
 struct ComposerDrawerSurface: View {
     @Environment(\.colorScheme) private var scheme
     var topRadius: CGFloat = 16
@@ -643,7 +643,7 @@ struct ComposerDrawerSurface: View {
     }
 }
 
-/// Liste filtrée du déclencheur (ComposerCommandMenu de T3), à poser dans le tiroir accroché au composer.
+/// Liste filtrée du déclencheur (ComposerCommandMenu), à poser dans le tiroir accroché au composer.
 struct ComposerTriggerMenu: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var controller: ComposerTriggerController
@@ -705,7 +705,7 @@ struct ComposerTriggerMenu: View {
     private func rowHeight(_ k: ComposerTriggerKind) -> CGFloat { k == .skill ? 30 : 28 }
 }
 
-/// Ligne T3 : icône 16, libellé 12 medium (45 % max), description 12 secondaire, badge de source.
+/// Ligne : icône 16, libellé 12 medium (45 % max), description 12 secondaire, badge de source.
 private struct ComposerTriggerRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: ComposerTriggerItem
@@ -809,7 +809,7 @@ struct SkillSourceBadge: View {
     }
 }
 
-/// États de pull request de T3 (icône + teinte : emerald, zinc, red, violet).
+/// États de pull request (icône + teinte : emerald, zinc, red, violet).
 struct PullRequestStateStyle {
     let icon: String
     let label: String
@@ -825,9 +825,9 @@ struct PullRequestStateStyle {
         }
     }
 
-    func color(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(dark, 0.9) : T3.hex(light) }
+    func color(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(dark, 0.9) : FStyle.hex(light) }
 
-    /// Infobulle T3 d'une pull request : "PR #12 - Open", "PR #12 - Draft", "PR #12 - Closed", "PR #12 - Merged".
+    /// Infobulle d'une pull request : "PR #12 - Open", "PR #12 - Draft", "PR #12 - Closed", "PR #12 - Merged".
     func tooltipLead(number: String) -> String {
         switch label {
         case "Draft": "PR #\(number) - Draft"
@@ -918,9 +918,9 @@ final class QueuedMessagesStore {
     private(set) var queues: [String: [QueuedMessage]] = [:]
     /// Message en cours d'édition dans le composer ("Editing in the composer" / "Cancel").
     private(set) var editing: QueuedMessage?
-    /// T3 `isHeld` : file en pause après un arrêt, un échec ou une limite d'usage.
+    /// `isHeld` : file en pause après un arrêt, un échec ou une limite d'usage.
     private(set) var held: Set<String> = []
-    /// Dernière erreur de "Resume queue" (T3 "Could not resume queue").
+    /// Dernière erreur de "Resume queue".
     var resumeError: String?
 
     @ObservationIgnored private weak var store: FondationStoreViewModel?
@@ -1079,7 +1079,7 @@ final class QueuedMessagesStore {
     }
 }
 
-/// File visible au-dessus du composer (QueuedRunsControl de T3) : bulles en pointillés alignées à droite,
+/// File visible au-dessus du composer (QueuedRunsControl) : bulles en pointillés alignées à droite,
 /// "Send now" (⌃↵ sur la tête), Edit (⌥↑ sur la dernière), Remove ; au-delà de 3, deux visibles + "Show all".
 struct QueuedMessagesView: View {
     @Environment(\.colorScheme) private var scheme
@@ -1167,7 +1167,7 @@ private struct QueuedMessageRow: View {
     let onRemove: () -> Void
     @State private var hover = false
 
-    /// T3 QueuedRunsControl : une commande slash (hors /goal) ne s'injecte pas dans le tour en cours,
+    /// Une commande slash (hors /goal) ne s'injecte pas dans le tour en cours,
     /// elle passe en tête de file.
     private var movesCommandFirst: Bool {
         let t = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1282,7 +1282,7 @@ private struct TrailingFraction: ViewModifier {
     func body(content: Content) -> some View { TrailingFractionLayout(fraction: fraction) { content } }
 }
 
-/// Bouton `ghost-muted` taille xs de T3 (hauteur 24, rayon 8, survol foreground 5 %).
+/// Bouton `ghost-muted` taille xs (hauteur 24, rayon 8, survol foreground 5 %).
 private struct QueueGhostButtonStyle: ButtonStyle {
     var iconOnly = false
     func makeBody(configuration: Configuration) -> some View {
@@ -1308,7 +1308,7 @@ private struct QueueGhostBody: View {
     }
 }
 
-/// Touche clavier (Kbd de T3) : 11 px, fond foreground 6 %.
+/// Touche clavier (Kbd) : 11 px, fond foreground 6 %.
 private struct QueueKbd: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
@@ -1336,7 +1336,7 @@ struct StashedPrompt: Codable, Identifiable, Hashable, Sendable {
 @Observable
 final class StashStore {
     private(set) var items: [StashedPrompt] = []
-    /// Tiroir du stash ouvert (T3 : menuOpen, partagé entre le badge et le raccourci).
+    /// Tiroir du stash ouvert.
     var menuOpen = ComposerDebug.env["FONDATION_OPEN_MENU"] == "stash"
     /// Incrémenté à chaque stash : pulsation du compteur (animate-stash-pulse-count).
     private(set) var pulseKey = 0
@@ -1395,7 +1395,7 @@ final class StashStore {
         if let data = try? JSONEncoder().encode(items) { defaults.set(data, forKey: key) }
     }
 
-    /// Horodatage relatif court de T3 ("just now", "5m ago", "2h ago", "3d ago").
+    /// Horodatage relatif court ("just now", "5m ago", "2h ago", "3d ago").
     static func relative(_ date: Date, now: Date = Date()) -> String {
         let s = Int(now.timeIntervalSince(date))
         if s < 60 { return "just now" }
@@ -1431,7 +1431,7 @@ struct StashBadge: View {
     }
 }
 
-/// Ligne bannière "[bookmark] Stash  n" (ComposerBannerRow inline de T3) : 24 px, rayon 12.
+/// Ligne bannière "[bookmark] Stash n" (ComposerBannerRow inline) : 24 px, rayon 12.
 private struct StashTabButton: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var stash: StashStore
@@ -1588,7 +1588,7 @@ private struct AttachmentThumb: View {
     }
 }
 
-/// Pièces jointes du composer (T3) : images et vidéos en vignettes 64 px avec ×, autres fichiers en lignes
+/// Pièces jointes du composer : images et vidéos en vignettes 64 px avec ×, autres fichiers en lignes
 /// [icône] nom (Preview) · taille · ×.
 struct AttachmentStrip: View {
     @Environment(\.colorScheme) private var scheme
@@ -1597,7 +1597,7 @@ struct AttachmentStrip: View {
     let onRemove: (AssetRef) -> Void
     @State private var previewURL: URL?
     @State private var demo = ComposerDebug.attachments
-    /// T3 : au-delà de `mediaCap` vignettes, un bouton "+N" ("Show N more image attachments") déplie le reste.
+    /// Au-delà de `mediaCap` vignettes, un bouton "+N" ("Show N more image attachments") déplie le reste.
     @State private var showAllMedia = false
     static let mediaCap = 6
 
@@ -1674,7 +1674,7 @@ private struct AttachmentFileRow: View {
     let onRemove: () -> Void
     @State private var hover = false
     @State private var closeHover = false
-    /// T3 : brouillon restauré dont le fichier n'est plus lisible, la ligne dit "Attach again".
+    /// Brouillon restauré dont le fichier n'est plus lisible, la ligne dit "Attach again".
     private var unavailable: Bool {
         guard let p = ComposerDebug.localPath(attachment) else { return false }
         return !FileManager.default.fileExists(atPath: p)
@@ -1730,7 +1730,7 @@ final class ComposerDrawerRegistry {
     var installed = false
 }
 
-/// Tiroir T3 au-dessus du composer : menu du déclencheur (prioritaire) ou stash (onglet replié à droite,
+/// Tiroir au-dessus du composer : menu du déclencheur (prioritaire) ou stash (onglet replié à droite,
 /// liste pleine largeur dépliée), plus la file des messages au-dessus. Glissé de 17 px sous le composer.
 struct ComposerAttachedDrawer: View {
     @Environment(\.colorScheme) private var scheme
@@ -1744,7 +1744,7 @@ struct ComposerAttachedDrawer: View {
     let onSendQueued: (QueuedMessage) -> Void
     @Bindable var stash: StashStore
     let onRestore: (StashedPrompt) -> Void
-    /// Question en attente (T3 : tiroir au-dessus du composer, sous la file).
+    /// Question en attente.
     var pendingQuestion: ComposerPendingQuestionPanel? = nil
 
     /// Menu de déclencheur ou liste du stash ouverte : dessinés par-dessus la timeline.
@@ -1791,7 +1791,7 @@ struct ComposerAttachedDrawer: View {
 }
 
 extension View {
-    /// Pose le tiroir T3 au-dessus de ce composer (à appliquer hors du `clipShape` du composer).
+    /// Pose le tiroir au-dessus de ce composer (à appliquer hors du `clipShape` du composer).
     /// Le tiroir est dessiné derrière : ses 17 px du bas passent sous le bord haut du composer.
     func composerAttachedDrawer(_ drawer: ComposerAttachedDrawer) -> some View {
         modifier(ComposerDrawerHost(drawer: drawer))
@@ -1804,7 +1804,7 @@ private struct ComposerDrawerHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// Comme dans T3, la file et l'onglet "Stash n" font partie du flux au-dessus du composer : la
+/// Comme, la file et l'onglet "Stash n" font partie du flux au-dessus du composer : la
 /// place est réservée, et les bannières du thread (Wake now, Un-settle…) passent au-dessus au lieu
 /// d'être recouvertes. Le menu d'un déclencheur et la liste du stash ouverte restent en surimpression.
 private struct ComposerDrawerHost: ViewModifier {

@@ -4,18 +4,18 @@ import SwiftUI
 import UIKit
 
 // Vague 4E de parité iOS (docs-spec/parity/ios.tsv) : réglages et comportements qui manquaient.
-// - Labs : avertissement « Labs features are not stable » avant la première ouverture (T3 SettingsLabsRouteScreen,
+// - Labs : avertissement « Labs features are not stable » avant la première ouverture (SettingsLabsRouteScreen,
 //   préférence labsWarningAccepted).
 // - Thread rows : « Swipe actions » (Full swipe, Second button, Reset swipe actions), lus par la liste des fils
-//   (T3 SettingsThreadRowsRouteScreen, threadSwipes).
-// - Chat : « Opening threads » > « Open threads at your last message » (T3 openThreadsAtLastUserMessage), lu par
+//.
+// - Chat : « Opening threads » > « Open threads at your last message », lu par
 //   le fil à son ouverture.
-// - Voice : « Raw audio » (T3 rawAudioEnabled) : le micro du composer joint un enregistrement au lieu de le
+// - Voice : « Raw audio » : le micro du composer joint un enregistrement au lieu de le
 //   transcrire quand le modèle accepte l'audio.
 
 // MARK: - Labs
 
-/// T3 SettingsLabsRouteScreen, premier passage : trois points d'avertissement, puis « I understand ».
+/// SettingsLabsRouteScreen, premier passage : trois points d'avertissement, puis « I understand ».
 struct W4LabsWarning: View {
     let onAccept: () -> Void
 
@@ -24,10 +24,10 @@ struct W4LabsWarning: View {
             ScrollView {
                 VStack(spacing: 36) {
                     VStack(spacing: 20) {
-                        Image(systemName: "flask").font(.system(size: 44)).foregroundStyle(T3M.warning)
+                        Image(systemName: "flask").font(.system(size: 44)).foregroundStyle(MStyle.warning)
                             .accessibilityHidden(true)
                         Text("Labs features are not stable")
-                            .font(.system(size: 24, weight: .bold)).foregroundStyle(T3M.fg)
+                            .font(.system(size: 24, weight: .bold)).foregroundStyle(MStyle.fg)
                             .multilineTextAlignment(.center)
                             .accessibilityAddTraits(.isHeader)
                     }
@@ -42,21 +42,21 @@ struct W4LabsWarning: View {
             Button(action: onAccept) {
                 Text("I understand").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(T3M.primary, in: Capsule())
+                    .background(MStyle.primary, in: Capsule())
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
     }
 
     private func point(_ icon: String, _ title: String, _ body: String) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(T3M.fg).frame(width: 28)
+            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(MStyle.fg).frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(T3M.fg)
-                Text(body).font(.system(size: 15)).foregroundStyle(T3M.muted).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(body).font(.system(size: 15)).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
@@ -65,7 +65,7 @@ struct W4LabsWarning: View {
 
 // MARK: - Swipe actions
 
-/// T3 THREAD_SWIPE_ACTIONS : actions possibles des deux boutons de balayage d'un fil actif.
+/// Actions possibles des deux boutons de balayage d'un fil actif.
 enum W4ThreadSwipe: String, CaseIterable, Identifiable {
     case settle, pin
     case copyThread = "copy-thread"
@@ -78,7 +78,7 @@ enum W4ThreadSwipe: String, CaseIterable, Identifiable {
     static let defaultFull: W4ThreadSwipe = .settle
     static let defaultSecondary: W4ThreadSwipe = .snooze
 
-    /// Nom dans les réglages (T3 swipeLabels).
+    /// Nom dans les réglages.
     var label: String {
         switch self {
         case .settle: "Settle"
@@ -93,7 +93,7 @@ enum W4ThreadSwipe: String, CaseIterable, Identifiable {
         W4ThreadSwipe(rawValue: UserDefaults.standard.string(forKey: fullKey) ?? "") ?? defaultFull
     }
 
-    /// Le second bouton ne répète jamais le premier (T3 changeThreadSwipe).
+    /// Le second bouton ne répète jamais le premier.
     static var secondary: W4ThreadSwipe {
         let s = W4ThreadSwipe(rawValue: UserDefaults.standard.string(forKey: secondaryKey) ?? "") ?? defaultSecondary
         if s != full { return s }
@@ -101,7 +101,7 @@ enum W4ThreadSwipe: String, CaseIterable, Identifiable {
     }
 }
 
-/// Section « Swipe actions » de Thread rows (T3 SettingsThreadRowsRouteScreen).
+/// Section « Swipe actions » de Thread rows.
 struct W4SwipeActionsSection: View {
     @AppStorage(W4ThreadSwipe.fullKey) private var fullRaw = W4ThreadSwipe.defaultFull.rawValue
     @AppStorage(W4ThreadSwipe.secondaryKey) private var secondaryRaw = W4ThreadSwipe.defaultSecondary.rawValue
@@ -154,7 +154,7 @@ struct W4SwipeActionsSection: View {
 
 // MARK: - Opening threads
 
-/// T3 openThreadsAtLastUserMessage : à l'ouverture, le dernier message de l'utilisateur en haut de l'écran.
+/// À l'ouverture, le dernier message de l'utilisateur en haut de l'écran.
 enum W4OpenThreads {
     static let key = "fondation.mobile.openThreadsAtLastUserMessage"
     static var atLastUserMessage: Bool { UserDefaults.standard.bool(forKey: key) }
@@ -172,12 +172,12 @@ enum W4OpenThreads {
 
 // MARK: - Raw audio
 
-/// T3 rawAudio.ts / ComposerDictationControl : enregistrement joint au message au lieu d'une transcription.
+/// rawAudio.ts / ComposerDictationControl : enregistrement joint au message au lieu d'une transcription.
 @MainActor
 @Observable
 final class W4RawAudio {
     static let shared = W4RawAudio()
-    /// Réglage Voice > Raw audio : vide tant que rien n'a été choisi (T3 rawAudioEnabled undefined).
+    /// Réglage Voice > Raw audio : vide tant que rien n'a été choisi.
     static let key = "fondation.mobile.rawAudio"
     /// Nom des enregistrements joints : la bande du composer les montre comme « Audio ».
     static let filePrefix = "Voice message"
@@ -208,7 +208,7 @@ final class W4RawAudio {
         mime.hasPrefix("audio/") && filename.hasPrefix(filePrefix)
     }
 
-    /// Nom montré dans la bande du composer et la file : « Audio » pour un enregistrement (T3 voiceMessageDuration).
+    /// Nom montré dans la bande du composer et la file : « Audio » pour un enregistrement.
     static func displayName(filename: String, mime: String) -> String {
         isVoiceMessage(filename: filename, mime: mime) ? "Audio" : filename
     }
@@ -259,7 +259,7 @@ final class W4RawAudio {
         guard let url = fileURL else { return }
         fileURL = nil
         defer { try? FileManager.default.removeItem(at: url) }
-        // T3 rawAudio.ts : refus quand le message a déjà toutes ses pièces jointes.
+        // rawAudio.ts : refus quand le message a déjà toutes ses pièces jointes.
         if existingCount >= AttachmentLimits.maxCount {
             error = "You can attach up to \(AttachmentLimits.maxCount) attachments per message."
             return
@@ -271,7 +271,7 @@ final class W4RawAudio {
     }
 }
 
-/// Section « Raw audio » de Settings > Voice (T3 SettingsVoiceRouteScreen).
+/// Section « Raw audio » de Settings > Voice.
 struct W4RawAudioSection: View {
     @AppStorage(W4RawAudio.key) private var raw = ""
 
@@ -297,13 +297,13 @@ struct W4RawAudioMicButton: View {
                     TimelineView(.periodic(from: start, by: 1)) { ctx in
                         let s = max(0, Int(ctx.date.timeIntervalSince(start)))
                         HStack(spacing: 4) {
-                            Image(systemName: "stop.fill").font(.system(size: 11)).foregroundStyle(T3.stop)
+                            Image(systemName: "stop.fill").font(.system(size: 11)).foregroundStyle(FStyle.stop)
                             Text("\(s / 60):\(String(format: "%02d", s % 60))").font(.system(size: 12).monospacedDigit())
-                                .foregroundStyle(T3M.fg)
+                                .foregroundStyle(MStyle.fg)
                         }
                     }
                 } else {
-                    Image(systemName: "waveform").font(.system(size: 15, weight: .medium)).foregroundStyle(T3M.muted)
+                    Image(systemName: "waveform").font(.system(size: 15, weight: .medium)).foregroundStyle(MStyle.muted)
                 }
             }
             .frame(minWidth: 32, minHeight: 32)

@@ -1,9 +1,9 @@
 import SwiftUI
 import FondationKit
 
-// Briques des réglages iOS, copiées des composants de l'app iOS de T3 :
+// Briques des réglages iOS, copiées des composants de l'app iOS :
 // ListSection.tsx, ListRowLayout.tsx, ListChoiceRow.tsx, ListToggleRow.tsx, SettingsRow.tsx.
-// Mesures T3 : typography.ts (body 16/23, footnote 14/19, label 13/17), designTokens.ts (carte 24 pt),
+// Mesures : typography.ts (body 16/23, footnote 14/19, label 13/17), designTokens.ts (carte 24 pt),
 // pages en ScrollView "gap-3 px-5 pt-4". Pas de List : chaque ligne a une structure fixe, donc pas
 // d'auto-dimensionnement de cellules UICollectionView au défilement (coût vu au profil, ios/perf.md).
 
@@ -66,12 +66,12 @@ extension EnvironmentValues {
 
 extension View {
     /// Fond d'un élément posé dans une carte de réglages (champ, aperçu), concentrique avec elle.
-    func msInnerField(_ fill: Color = T3M.card) -> some View {
+    func msInnerField(_ fill: Color = MStyle.card) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))
     }
 
     /// Carte seule (hors MSSection) : fond groupé et rayon concentrique des réglages.
-    func msCard(_ fill: Color = T3M.groupedCard) -> some View {
+    func msCard(_ fill: Color = MStyle.groupedCard) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
     }
 }
@@ -90,9 +90,9 @@ struct MSPage<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
-        .background((pageFill ?? T3M.screen).ignoresSafeArea())
-        .tint(T3M.primary)
-        .foregroundStyle(T3M.fg)
+        .background((pageFill ?? MStyle.screen).ignoresSafeArea())
+        .tint(MStyle.primary)
+        .foregroundStyle(MStyle.fg)
     }
 }
 
@@ -117,7 +117,7 @@ struct MSNote: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(loc: text).font(MSType.footnote).foregroundStyle(T3M.muted)
+        Text(loc: text).font(MSType.footnote).foregroundStyle(MStyle.muted)
             .lineSpacing(19 - 16.7)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, m.textInset)
@@ -165,11 +165,11 @@ struct MSSection<Content: View, Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardFill ?? T3M.groupedCard)
+                .background(cardFill ?? MStyle.groupedCard)
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let footer {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(loc: footer).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(loc: footer).font(MSType.footnote).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     // Section sans titre : le bouton (i) suit le pied.
                     if title == nil, let info { MSInfoButton(title: footer, text: info) }
@@ -187,14 +187,14 @@ struct MSInfoButton: View {
     @State private var shown = false
     var body: some View {
         Button { shown = true } label: {
-            Image(systemName: "info.circle").font(.scaled(13)).foregroundStyle(T3M.muted)
+            Image(systemName: "info.circle").font(.scaled(13)).foregroundStyle(MStyle.muted)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.vertical, -8)
         .accessibilityLabel("About \(title)")
         .popover(isPresented: $shown) {
-            Text(loc: text).font(MSType.footnote).foregroundStyle(T3M.fg)
+            Text(loc: text).font(MSType.footnote).foregroundStyle(MStyle.fg)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(idealWidth: 300, alignment: .leading)
                 .padding(16)
@@ -210,7 +210,7 @@ struct MSSeparator: View {
     var icon = false
     @Environment(\.msMetrics) private var m
     var body: some View {
-        Rectangle().fill(T3M.fg.opacity(0.08)).frame(height: 0.5)
+        Rectangle().fill(MStyle.fg.opacity(0.08)).frame(height: 0.5)
             .padding(.leading, inset ?? (icon ? m.rowIconTextInset : m.hPad))
             .padding(.trailing, m.separatorTrailing)
     }
@@ -244,23 +244,23 @@ struct MSRowLayout<Accessory: View>: View {
                         Image(systemName: icon).font(.scaled(17, weight: .regular))
                     }
                 }
-                .foregroundStyle(danger ? T3M.danger : T3M.fg)
+                .foregroundStyle(danger ? MStyle.danger : MStyle.fg)
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             }
-            // Hauteurs de ligne T3 : body 16/23, footnote 14/19.
+            // Hauteurs de ligne : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
-                Text(loc: label).font(MSType.body).foregroundStyle(danger ? T3M.danger : T3M.fg)
+                Text(loc: label).font(MSType.body).foregroundStyle(danger ? MStyle.danger : MStyle.fg)
                     .lineSpacing(MSType.bodyLineSpacing).padding(.vertical, 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let description {
-                    Text(loc: description).font(MSType.footnote).foregroundStyle(T3M.muted)
+                    Text(loc: description).font(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineSpacing(2.3).padding(.vertical, 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let detail {
-                Text(loc: detail).font(MSType.footnote).foregroundStyle(T3M.muted)
+                Text(loc: detail).font(MSType.footnote).foregroundStyle(MStyle.muted)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .trailing)
             }
@@ -281,7 +281,7 @@ extension MSRowLayout where Accessory == EmptyView {
 
 struct MSChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
+        Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
     }
 }
 
@@ -304,7 +304,7 @@ struct MSChoice: View {
                 MSRowLayout(label: label, description: description, disabled: disabled) {
                     ZStack {
                         if selected {
-                            Image(systemName: "checkmark").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.primary)
+                            Image(systemName: "checkmark").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.primary)
                         }
                     }
                     .frame(width: 24, height: 24)
@@ -365,7 +365,7 @@ struct MSSwitch: View {
                 Toggle(label, isOn: $isOn)
                     .toggleStyle(.switch)
                     .labelsHidden()
-                    .tint(T3M.primary)
+                    .tint(MStyle.primary)
                     .disabled(disabled)
                     .accessibilityLabel(label)
                     .accessibilityValue(subtitle ?? "")
@@ -435,7 +435,7 @@ struct MSActionRow: View {
     }
 }
 
-/// Bouton texte bleu T3 (Button tone="text").
+/// Bouton texte bleu (Button tone="text").
 struct MSTextButton: View {
     let label: String
     var disabled = false
@@ -443,7 +443,7 @@ struct MSTextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(loc: label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.primary)
+            Text(loc: label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
                 .padding(.horizontal, 20)
                 .contentShape(Rectangle())
@@ -454,7 +454,7 @@ struct MSTextButton: View {
     }
 }
 
-/// Retour visuel d'appui des RowPressable de T3 (fond bg-subtle-strong).
+/// Retour visuel d'appui des RowPressable (fond bg-subtle-strong).
 struct MSPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -493,7 +493,7 @@ struct MSFilterMenu: View {
     @State private var filter = MSFilter.shared
     @State private var prefs = MSServerPrefs()
 
-    /// T3 SettingsEnvironmentFilterHeader : un projet archivé se lit « <projet> · Archived ».
+    /// Un projet archivé se lit « <projet> · Archived ».
     private func projectTitle(_ p: Project) -> String {
         prefs.values["project.\(p.id).archived"] == true ? "\(p.name) · Archived" : p.name
     }
@@ -514,7 +514,7 @@ struct MSFilterMenu: View {
             } label: { Text(projects.first { $0.id == filter.projectId }.map(projectTitle) ?? "All projects") }
         } label: {
             Image(systemName: filter.projectId == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                .foregroundStyle(T3M.fg)
+                .foregroundStyle(MStyle.fg)
         }
         .accessibilityLabel("Filter settings environments and projects")
         .task(id: projects.map(\.id)) {
@@ -523,7 +523,7 @@ struct MSFilterMenu: View {
     }
 }
 
-/// Entrée de menu avec coche (state "on" des menus natifs de T3).
+/// Entrée de menu avec coche (state "on" des menus natifs).
 struct MSMenuCheck: View {
     let title: String
     let on: Bool
@@ -647,7 +647,7 @@ final class MSServerPrefs {
 
 // MARK: - Liste Settings (SettingsRouteScreen.tsx, SettingsList)
 
-/// Liste de l'onglet Settings : sections T3 (gap-4 px-5 pt-4), lignes SettingsRow de hauteur fixe 56 pt.
+/// Liste de l'onglet Settings : sections (gap-4 px-5 pt-4), lignes SettingsRow de hauteur fixe 56 pt.
 /// Pas de List : aucune mesure de cellule au défilement, l'arbre est construit une fois.
 struct MSIndexList: View {
     @Bindable var store: FondationStoreViewModel
@@ -693,7 +693,7 @@ struct MSIndexList: View {
                 if shown.isEmpty {
                     VStack(spacing: 6) {
                         Text("No results").font(.scaled(18, weight: .semibold))
-                        Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(T3M.muted)
+                        Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
                 }
@@ -706,7 +706,7 @@ struct MSIndexList: View {
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
     }
 }
 
@@ -720,10 +720,10 @@ struct MSIndexRow: View, Equatable {
                 Text(item.title).font(MSType.body)
                 Spacer(minLength: 8)
                 // Page qui demande un environnement connecté : reste ouvrable (elle dit pourquoi elle est vide).
-                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(T3M.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.chevron)
+                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1) }
+                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .padding(.horizontal, MSMetrics.hig.hPad)
             .frame(height: MSMetrics.iconRow)
             .contentShape(Rectangle())

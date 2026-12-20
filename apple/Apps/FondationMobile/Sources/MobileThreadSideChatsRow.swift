@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// T3 ThreadSideChatsRow.tsx: the thread's side chats above the composer. Each chip opens the side chat
+/// ThreadSideChatsRow.tsx: the thread's side chats above the composer. Each chip opens the side chat
 /// as a normal thread ("Open side chat <title>", ", needs approval" / ", needs input" with a dot); a long
 /// press (or the VoiceOver action) offers "Delete side chat", confirmed like a thread delete.
 struct MobileThreadSideChatsRow: View {

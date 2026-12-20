@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// [threads-A] Liste des fils, éléments de thread-list-v2-items.tsx et ThreadArrangementSheet.tsx (T3 mobile) :
+// [threads-A] Liste des fils, éléments de thread-list-v2-items.tsx et ThreadArrangementSheet.tsx :
 // - feuille « Arrange threads » (glisser pour réordonner, épingler ou régler, Move up / Move down),
 // - dossiers de projet du mode « Boring sidebar (group by project) » avec « New thread in <projet> »,
 // - pastille d'issue liée (« Open issue #7 »), menus Organize et « Auto-settle behavior ».
 
-// MARK: - Ordre manuel (T3 pinOrderKey / activeOrderKey)
+// MARK: - Ordre manuel
 
 enum MobileThreadArrange {
     enum Section: String { case pinned, active, snoozed, settled }
@@ -30,7 +30,7 @@ enum MobileThreadArrange {
         })
     }
 
-    /// T3 planner(step) : Move up / Move down dans Pinned seulement (Active est trié automatiquement
+    /// Planner(step) : Move up / Move down dans Pinned seulement (Active est trié automatiquement
     /// quand l'étagère Working est active, `activeAutoSorted`).
     static func step(_ id: String, up: Bool, in order: [String]) -> [String]? {
         guard let i = order.firstIndex(of: id) else { return nil }
@@ -41,7 +41,7 @@ enum MobileThreadArrange {
         return next
     }
 
-    /// T3 threadDragAction : libellé d'un déplacement entre sections.
+    /// Libellé d'un déplacement entre sections.
     static func dragAction(from source: Section, to destination: Section) -> String? {
         if destination == .snoozed { return nil }
         if destination == .settled { return source == .settled ? nil : "Settle" }
@@ -52,7 +52,7 @@ enum MobileThreadArrange {
         return "Unsnooze"
     }
 
-    /// T3 moveThread : applique un déplacement (section, place dans Pinned).
+    /// Applique un déplacement (section, place dans Pinned).
     @MainActor
     static func move(store: FondationStoreViewModel, thread: ThreadSummary, from source: Section,
                      to destination: Section, pinnedOrder: [String]? = nil) async -> Bool {
@@ -80,7 +80,7 @@ enum MobileThreadArrange {
     }
 }
 
-// MARK: - Issues liées (T3 thread.issues, badge « Open issue <clé> »)
+// MARK: - Issues liées
 
 @MainActor
 @Observable
@@ -90,7 +90,7 @@ final class MobileThreadIssueLinks {
         let thread_id: String
         let url: String
         let number: UInt64?
-        /// T3 displayKey : « #7 » pour un dépôt GitHub, sinon la fin de l'adresse.
+        /// « #7 » pour un dépôt GitHub, sinon la fin de l'adresse.
         var displayKey: String {
             if let number { return "#\(number)" }
             return url.split(separator: "/").last.map(String.init) ?? url
@@ -109,7 +109,7 @@ final class MobileThreadIssueLinks {
         if out != byThread { byThread = out }
     }
 
-    /// T3 issueBadgeLabel.
+    /// issueBadgeLabel.
     static func label(_ links: [Link]) -> String? {
         if links.count == 1, let first = links.first { return "Open issue \(first.displayKey)" }
         if links.count > 1 { return "\(links.count) linked issues" }
@@ -117,7 +117,7 @@ final class MobileThreadIssueLinks {
     }
 }
 
-/// Feuille d'une issue ouverte depuis la pastille d'une ligne (T3 StackActions.push("Issue")).
+/// Feuille d'une issue ouverte depuis la pastille d'une ligne.
 struct MobileThreadAIssueTarget: Identifiable {
     let projectId: String
     let projectName: String
@@ -143,7 +143,7 @@ struct MobileThreadAIssueChip: View {
             Image(systemName: "smallcircle.filled.circle").font(.scaled(12))
             Text(links.count == 1 ? (links.first?.displayKey ?? "") : "\(links.count)").font(.scaled(14).monospacedDigit())
         }
-        .foregroundStyle(T3M.emerald)
+        .foregroundStyle(MStyle.emerald)
         .padding(.vertical, 6).padding(.horizontal, 4)
         .contentShape(Rectangle())
         .highPriorityGesture(TapGesture().onEnded { onOpen() })
@@ -153,9 +153,9 @@ struct MobileThreadAIssueChip: View {
     }
 }
 
-// MARK: - Menus de ligne (T3 organize, auto-settle)
+// MARK: - Menus de ligne
 
-/// More > Organize (T3 organizeBase + reorderMenuItems) : Move to project…, Turn into project,
+/// More > Organize : Move to project…, Turn into project,
 /// Arrange threads…, Move up, Move down.
 struct MobileThreadAOrganizeMenu: View {
     let thread: ThreadSummary
@@ -190,14 +190,14 @@ struct MobileThreadAOrganizeMenu: View {
         } label: { Label("Organize", systemImage: "square.stack") }
     }
 
-    /// T3 canTurnThreadIntoProject : le fil a son propre dossier, qui n'est pas déjà un projet.
+    /// Le fil a son propre dossier, qui n'est pas déjà un projet.
     static func canTurn(_ t: ThreadSummary, shell: ShellSnapshot?) -> Bool {
         guard let wt = t.worktreePath, !wt.isEmpty else { return false }
         return !(shell?.projects.contains { $0.rootPath == wt } ?? false)
     }
 }
 
-/// T3 autoSettleMenuItems : « Auto-settle behavior » ▸ Follow settings / Never.
+/// « Auto-settle behavior » ▸ Follow settings / Never.
 struct MobileThreadAAutoSettleMenu: View {
     let thread: ThreadSummary
     let onSet: (Bool) -> Void
@@ -216,7 +216,7 @@ struct MobileThreadAAutoSettleMenu: View {
 }
 
 enum MobileThreadATurnIntoProject {
-    /// T3 turnThreadIntoProject : POST /api/shell/threads/{id}/turn-into-project ; message du démon en cas d'échec.
+    /// POST /api/shell/threads/{id}/turn-into-project ; message du démon en cas d'échec.
     @MainActor
     static func run(store: FondationStoreViewModel, threadId: String) async -> String? {
         var req = URLRequest(url: store.baseURL.appendingPathComponent("api/shell/threads/\(threadId)/turn-into-project"))
@@ -251,19 +251,19 @@ enum MobileThreadAFolders {
         }
     }
 
-    /// T3 resolveProjectFolderDot : attention > failed > unread (Done) > working.
+    /// Attention > failed > unread (Done) > working.
     static func dot(_ rows: [MobileListRowData]) -> (label: String, color: Color)? {
         var failed = false, done = false, working = false
         for r in rows {
             let t = r.thread
-            if t.pendingApprovals > 0 || t.runState.isAwaitingInput || t.runState.isPausedLimit { return ("needs you", T3M.warning) }
+            if t.pendingApprovals > 0 || t.runState.isAwaitingInput || t.runState.isPausedLimit { return ("needs you", MStyle.warning) }
             if t.runState.kind == "failed" || t.runState.kind == "error" { failed = true }
             else if r.status?.label == "Done" { done = true }
             else if t.runState.isWorking { working = true }
         }
-        if failed { return ("failed", T3M.danger) }
-        if done { return ("done", T3M.emerald) }
-        if working { return ("working", T3M.sky) }
+        if failed { return ("failed", MStyle.danger) }
+        if done { return ("done", MStyle.emerald) }
+        if working { return ("working", MStyle.sky) }
         return nil
     }
 }
@@ -301,11 +301,11 @@ struct MobileThreadAFolderHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 8) {
                     MobileScreensProjectIcon(projectId: project.id, name: project.name, size: 20)
-                    Text(project.name).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(project.name).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     if collapsed && hiddenCount > 0 {
-                        Text("\(hiddenCount)").font(.scaled(12).monospacedDigit()).foregroundStyle(T3M.muted)
+                        Text("\(hiddenCount)").font(.scaled(12).monospacedDigit()).foregroundStyle(MStyle.muted)
                     }
                 }
                 .frame(minHeight: 40)
@@ -316,7 +316,7 @@ struct MobileThreadAFolderHeader: View {
             .accessibilityLabel(dot.map { "\(project.name), \($0.label)" } ?? project.name)
             .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
             Button(action: onNewThread) {
-                Image(systemName: "plus").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Image(systemName: "plus").font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(width: 32, height: 40)
                     .contentShape(Rectangle())
             }
@@ -336,9 +336,9 @@ struct MobileThreadAFolderMoreRow: View {
         let label = hiddenCount > 0 ? "Show \(hiddenCount) more" : "Show less"
         Button(action: onPress) {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.down").font(.scaled(13)).foregroundStyle(T3M.muted)
+                Image(systemName: "chevron.down").font(.scaled(13)).foregroundStyle(MStyle.muted)
                     .rotationEffect(.degrees(hiddenCount == 0 ? 180 : 0))
-                Text(label).font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text(label).font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
             .frame(minHeight: 36)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -446,7 +446,7 @@ struct MobileThreadArrangementSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Text("Drag to reorder, pin, or settle. Changes save when you drop.")
-                .font(.scaled(14)).foregroundStyle(T3M.muted)
+                .font(.scaled(14)).foregroundStyle(MStyle.muted)
                 .padding(.horizontal, 20).padding(.bottom, 12)
             ScrollView {
                 ZStack(alignment: .topLeading) {
@@ -465,7 +465,7 @@ struct MobileThreadArrangementSheet: View {
             }
             .scrollDisabled(drag != nil)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .mobileColorScheme()
         .alert("Could not move thread", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
@@ -475,13 +475,13 @@ struct MobileThreadArrangementSheet: View {
 
     private var header: some View {
         HStack {
-            Text("Arrange threads").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+            Text("Arrange threads").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button(action: onClose) {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .frame(width: 36, height: 36)
-                    .background(T3M.card, in: Circle())
+                    .background(MStyle.card, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close arrange threads")
@@ -505,35 +505,35 @@ struct MobileThreadArrangementSheet: View {
                 if row.section == .snoozed { expandedSnoozed.toggle() }
                 if row.section == .settled { expandedSettled.toggle() }
             } label: {
-                Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.muted)
+                Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(row.section == .pinned || row.section == .active)
             .padding(.horizontal, 20)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border.opacity(0.6)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border.opacity(0.6)).frame(height: 1) }
         case .more:
             let hidden = settledCount - min(settledVisible, sections.settled.count)
             Button { Task { await showMore() } } label: {
                 Text(olderLoading ? "Loading" : olderFailed ? "Could not load older threads. Retry"
                      : "Show more (\(hidden) settled hidden)")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(olderLoading)
             .padding(.horizontal, 20)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border.opacity(0.6)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border.opacity(0.6)).frame(height: 1) }
         case .thread(let t):
             HStack(spacing: 8) {
-                Text(t.title).font(.scaled(16)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(t.title).font(.scaled(16)).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 handle(t, row: row, rows: rows)
             }
             .padding(.leading, 20).padding(.trailing, 8)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3M.border.opacity(0.6)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border.opacity(0.6)).frame(height: 1) }
         }
     }
 
@@ -548,7 +548,7 @@ struct MobileThreadArrangementSheet: View {
             guard dest != row.section, let label = MobileThreadArrange.dragAction(from: row.section, to: dest) else { return nil }
             return (dest, label)
         }
-        Image(systemName: "line.3.horizontal").font(.scaled(20)).foregroundStyle(T3M.muted)
+        Image(systemName: "line.3.horizontal").font(.scaled(20)).foregroundStyle(MStyle.muted)
             .frame(width: 48, height: 48)
             .contentShape(Rectangle())
             .opacity(busy ? 0.3 : 1)
@@ -575,16 +575,16 @@ struct MobileThreadArrangementSheet: View {
 
     private func preview(_ d: Drag) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(d.thread.title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg)
+            Text(d.thread.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
                 .lineLimit(d.destination != nil ? 1 : 2)
             if let dest = d.destination, let label = MobileThreadArrange.dragAction(from: d.source, to: dest.section) {
-                Text(label).font(.scaled(12)).foregroundStyle(T3M.muted)
+                Text(label).font(.scaled(12)).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight, alignment: .leading)
-        .background(T3M.screen, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(T3M.border, lineWidth: 1))
+        .background(MStyle.screen, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(MStyle.border, lineWidth: 1))
         .padding(.horizontal, 20)
         .offset(y: max(0, d.y - rowHeight / 2))
         .allowsHitTesting(false)
@@ -600,7 +600,7 @@ struct MobileThreadArrangementSheet: View {
         return target.offset + (target.thread == nil || dest.after ? target.height : 0)
     }
 
-    /// T3 threadDragGapOffset : les lignes entre la source et le point d'insertion se décalent.
+    /// Les lignes entre la source et le point d'insertion se décalent.
     private func gapShift(_ row: Row, rows: [Row]) -> CGFloat {
         guard let d = drag, let ins = insertionOffset(d, rows: rows) else { return 0 }
         let src = d.sourceOffset
@@ -670,7 +670,7 @@ struct MobileThreadArrangementSheet: View {
 
     // MARK: Fils réglés plus anciens (olderSettledShelf)
 
-    /// T3 useOlderSettledShelfGrowth : à l'ouverture, charge ce qui manque pour remplir la page visible.
+    /// À l'ouverture, charge ce qui manque pour remplir la page visible.
     private func growOlder() async {
         let listed = sections.settled.count
         if listed < settledVisible && listed < settledCount && !olderFailed { _ = await loadOlder() }
@@ -690,7 +690,7 @@ struct MobileThreadArrangementSheet: View {
         return true
     }
 
-    /// T3 showMoreOlderSettled : charge la page suivante si besoin, puis montre 25 fils de plus.
+    /// Charge la page suivante si besoin, puis montre 25 fils de plus.
     private func showMore() async {
         let listed = sections.settled.count
         if settledVisible + Self.settledPage > listed && listed < settledCount {

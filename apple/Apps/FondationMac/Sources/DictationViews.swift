@@ -8,7 +8,7 @@ import SwiftUI
 /// Bouton micro du composer branché sur `DictationController`.
 /// Clic : bascule (un second clic valide). Maintenu : parler tant que le bouton reste enfoncé.
 /// ⌘⇧D bascule, Esc annule. Pendant l'écoute : onde du micro et croix « Cancel dictation ».
-/// Clic droit : langue (Auto / Français / English). En cas d'erreur, pill T3 :
+/// Clic droit : langue (Auto / Français / English). En cas d'erreur, pill :
 /// Dismiss, libellé court, puis "Record again" / "Retry" (Retry transcription) / "Settings" (Open voice settings).
 struct DictationMicButton: View {
     @Environment(\.colorScheme) private var scheme
@@ -34,7 +34,7 @@ struct DictationMicButton: View {
             HStack(spacing: 0) {
                 if active {
                     Button { controller.discard() } label: {
-                        T3Icon(name: .x, size: 11, color: T3.fgMuted(scheme))
+                        FIcon(name: .x, size: 11, color: FStyle.fgMuted(scheme))
                             .frame(width: 22, height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -47,7 +47,7 @@ struct DictationMicButton: View {
             .padding(.leading, active ? 3 : 0)
             .background {
                 if active {
-                    DictationPillBackground(state: state, levels: { controller.levels }, tint: T3.accent(scheme))
+                    DictationPillBackground(state: state, levels: { controller.levels }, tint: FStyle.accent(scheme))
                         .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
                 }
             }
@@ -61,11 +61,11 @@ struct DictationMicButton: View {
         if state == .idle {
             Image(systemName: "mic")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(hover ? T3.fg(scheme) : T3.fgMuted(scheme))
+                .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         } else {
             // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran.
-            DictationVoiceGlyph(state: state, levels: { controller.levels }, tint: T3.accent(scheme),
+            DictationVoiceGlyph(state: state, levels: { controller.levels }, tint: FStyle.accent(scheme),
                                 bars: 7, barWidth: 2.5, spacing: 2.5, maxHeight: 16)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
         }
@@ -80,7 +80,7 @@ struct DictationMicButton: View {
         } label: {
             ZStack { micFace }
             .frame(width: controller.voiceState == .idle ? 28 : 44, height: 28)
-            .background(controller.voiceState == .idle && hover ? T3.fg(scheme).opacity(0.06) : .clear)
+            .background(controller.voiceState == .idle && hover ? FStyle.fg(scheme).opacity(0.06) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
             .onHover { hover = $0 }
@@ -131,7 +131,7 @@ struct DictationMicButton: View {
             : code == "transcription-failed" ? ("Retry transcription", "Retry") : ("Record again", "Record again")
         return HStack(spacing: 6) {
             Button { controller.dismissError() } label: {
-                T3Icon(name: .x, size: 12, color: T3.removed)
+                FIcon(name: .x, size: 12, color: FStyle.removed)
                     .frame(width: 22, height: 22)
                     .contentShape(Circle())
             }
@@ -143,7 +143,7 @@ struct DictationMicButton: View {
                 Text(DictationController.shortLabel(code)).lineLimit(1)
             }
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(T3.removed)
+            .foregroundStyle(FStyle.removed)
             .help(controller.errorMessage ?? "Voice input failed")
             .accessibilityElement(children: .combine)
             .accessibilityLabel(controller.errorMessage ?? "Voice input failed")
@@ -159,10 +159,10 @@ struct DictationMicButton: View {
             } label: {
                 Text(action.text)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .overlay(Capsule().strokeBorder(T3.newComposerBorder(scheme), lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(FStyle.newComposerBorder(scheme), lineWidth: 1))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -170,8 +170,8 @@ struct DictationMicButton: View {
         }
         .padding(2)
         .frame(height: 28)
-        .background(Capsule().fill(T3.removed.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(T3.removed.opacity(0.24), lineWidth: 1))
+        .background(Capsule().fill(FStyle.removed.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(FStyle.removed.opacity(0.24), lineWidth: 1))
         .onExitCommand { controller.dismissError() }
     }
 }

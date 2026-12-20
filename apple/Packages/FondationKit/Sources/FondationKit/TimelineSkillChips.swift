@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Puce de skill dans un message utilisateur (T3 ChatMarkdown `Hd`) : `$nom` d'un skill connu devient
+// Puce de skill dans un message utilisateur : `$nom` d'un skill connu devient
 // une puce ; un clic ouvre la fiche "Skill <nom>" (nom, description, "View instructions").
 
 /// Catalogue des skills par projet, chargé une fois par session d'affichage.
@@ -20,7 +20,7 @@ final class SkillMentionCatalog {
 enum SkillMentionText {
     static let scheme = "fondation-skill"
 
-    /// Plages `$nom` dont le nom est un skill connu (comme T3 : seuls les skills du catalogue).
+    /// Plages `$nom` dont le nom est un skill connu.
     static func ranges(in text: String, skills: Set<String>) -> [(Range<String.Index>, String)] {
         guard !skills.isEmpty, text.contains("$") else { return [] }
         var out: [(Range<String.Index>, String)] = []
@@ -40,7 +40,7 @@ enum SkillMentionText {
 }
 
 /// Texte d'un message utilisateur : `Text` sélectionnable, ou flux de mots et de puces de skill
-/// (bouton T3 "Skill <nom>. Show details" qui ouvre la fiche au-dessus de la puce).
+/// (bouton "Skill <nom>. Show details" qui ouvre la fiche au-dessus de la puce).
 struct SkillMentionMessageText: View {
     let text: String
     let skills: [ComposerCatalogEntry]
@@ -112,7 +112,7 @@ struct SkillMentionMessageText: View {
     }
 }
 
-/// Puce T3 de skill : icône, nom ; clic : fiche en popover (côté haut).
+/// Puce de skill : icône, nom ; clic : fiche en popover (côté haut).
 struct SkillMentionChip: View {
     let skill: ComposerCatalogEntry?
     let name: String
@@ -180,7 +180,7 @@ struct MentionFlowLayout: Layout {
     }
 }
 
-/// Fiche T3 d'un skill : nom, description (ou "No description is available for this skill."), "View instructions".
+/// Fiche d'un skill : nom, description (ou "No description is available for this skill."), "View instructions".
 struct SkillMentionCard: View {
     let skill: ComposerCatalogEntry?
     let name: String

@@ -121,16 +121,16 @@ private struct BotWorkspaceContent: View {
             HStack(alignment: .center, spacing: 10) {
                 Circle().fill(BotVMLook.tint(vm, scheme)).frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.fg(scheme))
+                    Text(vm.statusText).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                    Text(BotVMLook.specLine(vm)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer(minLength: 12)
                 if vm.allowsActions { actions(vm) }
             }
             .accessibilityElement(children: .contain)
             if let p = vm.progress, vm.state == .downloading || vm.state == .installing {
-                ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(T3.fg(scheme).opacity(0.7))
+                ProgressView(value: min(max(p, 0), 1)).progressViewStyle(.linear).tint(FStyle.fg(scheme).opacity(0.7))
                     .accessibilityLabel("Install progress")
             }
             if vm.guestOutdated {
@@ -258,7 +258,7 @@ private struct BotWorkspaceContent: View {
     }
 
     private func muted(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+        Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -293,7 +293,7 @@ struct BotWorkspaceSegments: View {
             segment("Virtual machine", selected: inVM, enabled: vmEnabled) { onPick(true) }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(T3.fg(scheme).opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FStyle.fg(scheme).opacity(0.06)))
         .disabled(busy)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Works in")
@@ -303,11 +303,11 @@ struct BotWorkspaceSegments: View {
         Button(action: { if !selected { action() } }) {
             Text(title)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(selected ? T3.fg(scheme) : T3.textMuted(scheme))
+                .foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(selected ? T3.fg(scheme).opacity(0.12) : .clear))
+                    .fill(selected ? FStyle.fg(scheme).opacity(0.12) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -330,12 +330,12 @@ struct BotVMNotice: View {
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(FondationPalette.amber.opacity(0.14)))
                 .accessibilityHidden(true)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(T3.fg(scheme))
+            Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.fg(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.fg(scheme).opacity(0.045)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.045)))
     }
 }
 
@@ -346,7 +346,7 @@ enum BotVMLook {
         case .running: vm.guestConnected ? FondationPalette.doneGreen : FondationPalette.amber
         case .downloading, .installing, .starting, .stopping: FondationPalette.amber
         case .failed: FondationPalette.diffRed
-        case .created, .stopped, .unknown: T3.textMuted(scheme)
+        case .created, .stopped, .unknown: FStyle.textMuted(scheme)
         }
     }
 

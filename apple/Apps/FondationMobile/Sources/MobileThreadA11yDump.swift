@@ -2,7 +2,7 @@ import UIKit
 
 /// Test hook for proof runs: with `-FONDATION_A11Y_HINT_DUMP 1`, writes the label and hint of every
 /// accessibility element on screen to `Documents/a11y-hints.txt` every 2 s. UI test tools read labels and
-/// values but not hints (`accessibilityHint`), which T3 parity rows such as the "Worked for" fold need.
+/// values but not hints (`accessibilityHint`), which rows such as the "Worked for" fold need.
 @MainActor
 enum MobileThreadA11yDump {
     /// `all`: every accessibility element (label, traits, hint), not only the ones with a hint.

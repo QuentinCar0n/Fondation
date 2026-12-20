@@ -3,15 +3,15 @@ import os
 import SwiftUI
 import UIKit
 
-/// Colours of the iOS app (T3 mobile, generated-uniwind-themes.css), light and dark.
+/// Colours of the iOS app, light and dark.
 /// Each token is a dynamic colour: it resolves against the trait collection of the view that draws it,
 /// so the Color scheme setting (System, Light, Dark; `MobilePref.colorScheme`) applies everywhere a
 /// token is used. Themes (FondationThemeStore: Claude, Codex) replace the surfaces, the text and the
 /// accent in each scheme; every read subscribes the view to the theme (Observation).
-enum T3M {
+enum MStyle {
     private static func pal(_ s: ColorScheme) -> ThemePalette? { FondationThemeStore.shared.palette(s) }
 
-    /// A theme token, or the T3 value of each scheme when the theme is T3.
+    /// A theme token, or the value of each scheme when the theme is.
     private static func tok(_ kp: KeyPath<ThemePalette, UInt32>, _ a: Double = 1, light: UInt32, dark: UInt32) -> Color {
         MobileDynamicColor.color(light: pal(.light).map { $0[keyPath: kp] } ?? light,
                                  dark: pal(.dark).map { $0[keyPath: kp] } ?? dark, alpha: a)
@@ -35,30 +35,30 @@ enum T3M {
     static var chevron: Color { tok(\.fgMuted, 0.42, light: 0x6E6E6E, dark: 0x818181) }
     /// Accent (FondationKit accent palette, or the Claude / Codex accent): buttons, switches, links,
     /// selection, badges.
-    static var primary: Color { MobileDynamicColor.color(light: T3.accentHex(.light), dark: T3.accentHex(.dark)) }
+    static var primary: Color { MobileDynamicColor.color(light: FStyle.accentHex(.light), dark: FStyle.accentHex(.dark)) }
     /// Glyph or text on `primary` (send arrow), white or ink depending on contrast.
     static var onPrimary: Color {
-        let l = pal(.light)?.onAccent ?? AccentMath.bestOn(T3.accentHex(.light))
-        let d = pal(.dark)?.onAccent ?? AccentMath.bestOn(T3.accentHex(.dark))
+        let l = pal(.light)?.onAccent ?? AccentMath.bestOn(FStyle.accentHex(.light))
+        let d = pal(.dark)?.onAccent ?? AccentMath.bestOn(FStyle.accentHex(.dark))
         return MobileDynamicColor.color(light: l, dark: d)
     }
     /// Light accent-tinted fill (selection, active chips).
     static var primarySoft: Color {
-        MobileDynamicColor.color(light: AccentMath.mix(0xFFFFFF, T3.accentHex(.light), 0.12),
-                                 dark: AccentMath.mix(0x161618, T3.accentHex(.dark), 0.22))
+        MobileDynamicColor.color(light: AccentMath.mix(0xFFFFFF, FStyle.accentHex(.light), 0.12),
+                                 dark: AccentMath.mix(0x161618, FStyle.accentHex(.dark), 0.22))
     }
     /// Faint fill or stroke drawn over a surface (chips, pressed rows, hairlines): white on dark,
     /// black on light. Use `overlay.opacity(x)` where the dark-only code had `Color.white.opacity(x)`.
     static var overlay: Color { MobileDynamicColor.color(light: 0x000000, dark: 0xFFFFFF) }
     /// Ink of the opposite scheme: text on a `fg` fill (inverted pills).
     static var inverseFg: Color { MobileDynamicColor.color(light: 0xFFFFFF, dark: 0x0A0A0A) }
-    /// Raised chip or small card on the screen (T3 dark #1F1F1F).
+    /// Raised chip or small card on the screen.
     static var chip: Color { MobileDynamicColor.color(light: 0xEEEEEF, dark: 0x1F1F1F) }
-    /// Stronger chip, secondary button fill (T3 dark #2A2A2A).
+    /// Stronger chip, secondary button fill.
     static var chipStrong: Color { MobileDynamicColor.color(light: 0xE4E4E6, dark: 0x2A2A2A) }
-    /// Stroke of a control, disabled send button (T3 dark #3A3A3A).
+    /// Stroke of a control, disabled send button.
     static var control: Color { MobileDynamicColor.color(light: 0xD4D4D8, dark: 0x3A3A3A) }
-    /// Floating panel (command palette, popovers; T3 dark #161616).
+    /// Floating panel (command palette, popovers; #161616 in dark).
     static var popover: Color { MobileDynamicColor.color(light: 0xFFFFFF, dark: 0x161616) }
     /// Fill of the Stop button behind its red glyph.
     static var dangerSoft: Color { MobileDynamicColor.color(light: 0xFDE8E8, dark: 0x301214) }

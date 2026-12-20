@@ -1,10 +1,10 @@
 import FondationKit
 import SwiftUI
 
-// Labs (T3 LabsSettingsPanel) : « Two-line folder rows » sous « Boring sidebar ».
+// Labs : « Two-line folder rows » sous « Boring sidebar ».
 
 enum LabsW3 {
-    /// Préférence d'appareil (T3 `boringSidebarMultilineRows`, devicePreference).
+    /// Préférence d'appareil.
     static let boringMultilineKey = "pref.labs.boringSidebarMultilineRows"
 }
 

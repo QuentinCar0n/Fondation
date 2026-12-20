@@ -69,7 +69,7 @@ struct MacConnectorRow: View {
                 Text(kind.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer(minLength: 8)
                 Text(status.label).font(SFont.ui(13, status.isAction ? .medium : .regular))
-                    .foregroundStyle(status.isAction ? T3.accent(scheme) : SettingsColors.muted(scheme))
+                    .foregroundStyle(status.isAction ? FStyle.accent(scheme) : SettingsColors.muted(scheme))
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(SettingsColors.muted(scheme).opacity(0.6))
             }
@@ -318,7 +318,7 @@ struct MacConnectorDetail: View {
                     }
                     .disabled(newName.isEmpty || newValue.isEmpty)
                 }
-                if let vaultError { Text(vaultError).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+                if let vaultError { Text(vaultError).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
             }
         }
         reads
@@ -347,7 +347,7 @@ struct MacPasswordSourceRow: View {
             MacPasswordSourceIcon(id: source.id, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(source.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(source.line).font(SFont.ui(12)).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : T3.accent(scheme))
+                Text(source.line).font(SFont.ui(12)).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
             }
             Spacer(minLength: 8)
             SSwitch(isOn: Binding(get: { source.enabled }, set: { v in Task { await service.setPasswordSourceEnabled(source.id, v) } }), label: "Let agents use \(source.title)")
@@ -468,7 +468,7 @@ struct MacPasswordSourceDetail: View {
                         }
                     }
                 }
-                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)).padding(.horizontal, 16) }
+                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)).padding(.horizontal, 16) }
             } else {
                 SSection("Status") { SRow("Loading…") }
             }

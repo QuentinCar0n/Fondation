@@ -77,7 +77,7 @@ extension FondationStoreViewModel {
         }
     }
 
-    /// Action T3 `controls.act({type, ...})` traduite en simctl par le démon. Renvoie l'erreur éventuelle.
+    /// Action `controls.act({type,...})` traduite en simctl par le démon. Renvoie l'erreur éventuelle.
     @discardableResult
     public func deviceAction(_ id: String, _ action: [String: Any]) async -> String? {
         let r = await devicePOST("api/devices/\(id)/action", body: action)
@@ -86,7 +86,7 @@ extension FondationStoreViewModel {
         return r
     }
 
-    /// "Save screenshot" : PNG dans ~/Downloads (macOS) ou Documents (iOS), nommé comme T3.
+    /// "Save screenshot" : PNG dans ~/Downloads (macOS) ou Documents (iOS), nommé.
     public func saveDeviceScreenshot(_ id: String, name: String) async -> URL? {
         guard let png = await fetchDeviceScreenshot(id) else { return nil }
         let safe = String(name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })

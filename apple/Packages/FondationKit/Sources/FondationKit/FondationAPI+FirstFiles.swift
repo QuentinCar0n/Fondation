@@ -1,6 +1,6 @@
 import Foundation
 
-/// Go to file sans requête (T3 : « Showing the first {count} files. Search to find the rest. »).
+/// Go to file sans requête.
 public struct FirstFilesPage: Codable, Sendable, Equatable {
     public let files: [FileEntry]
     public let total: Int

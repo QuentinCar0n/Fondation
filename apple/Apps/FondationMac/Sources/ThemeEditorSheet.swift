@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import FondationKit
 
-/// Éditeur de thème de T3 (ThemeEditorPanel) : Theme name, Appearance, Colors (Two colors, rest derived),
+/// Éditeur de thème (ThemeEditorPanel) : Theme name, Appearance, Colors (Two colors, rest derived),
 /// Advanced (Use advanced theme colors, Filter colors), CSS (Custom CSS, Clear CSS), Inspect.
 /// Create theme / Edit theme, ⌘⌥⇧T depuis Appearance.
 struct ThemeEditorSheet: View {
@@ -15,11 +15,11 @@ struct ThemeEditorSheet: View {
 
     @State private var name = ""
     @State private var appearance = "dark"
-    @State private var accent = Color(T3.hex(0x5D63E6))
-    @State private var background = Color(T3.hex(0x161616))
+    @State private var accent = Color(FStyle.hex(0x5D63E6))
+    @State private var background = Color(FStyle.hex(0x161616))
     @State private var advanced = false
-    @State private var foreground = Color(T3.hex(0xEDEDED))
-    @State private var border = Color(T3.hex(0x2A2A2A))
+    @State private var foreground = Color(FStyle.hex(0xEDEDED))
+    @State private var border = Color(FStyle.hex(0x2A2A2A))
     @State private var colorFilter = ""
     @State private var css = ""
     @State private var minimized = false
@@ -87,7 +87,7 @@ struct ThemeEditorSheet: View {
                 }
                 .frame(maxHeight: 520)
                 if let error {
-                    Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                    Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 HStack {
                     SButton(inspecting ? "Cancel inspecting app colors" : "Inspect") { inspect() }
@@ -149,7 +149,7 @@ struct ThemeEditorSheet: View {
         }
     }
 
-    /// « Inspect app colors » : échantillonneur natif (NSColorSampler), équivalent de la pipette de T3.
+    /// « Inspect app colors » : échantillonneur natif (NSColorSampler), équivalent de la pipette.
     private func inspect() {
         guard !inspecting else { inspecting = false; return }
         inspecting = true
@@ -167,10 +167,10 @@ struct ThemeEditorSheet: View {
         guard let t = editing else { return }
         name = t.name
         appearance = t.appearance ?? "dark"
-        accent = Color(T3.hex(t.accent))
-        if let b = t.background { background = Color(T3.hex(b)) }
-        if let f = t.foreground { foreground = Color(T3.hex(f)) }
-        if let b = t.border { border = Color(T3.hex(b)) }
+        accent = Color(FStyle.hex(t.accent))
+        if let b = t.background { background = Color(FStyle.hex(b)) }
+        if let f = t.foreground { foreground = Color(FStyle.hex(f)) }
+        if let b = t.border { border = Color(FStyle.hex(b)) }
         advanced = t.foreground != nil || t.border != nil
         css = t.customCSS ?? ""
     }

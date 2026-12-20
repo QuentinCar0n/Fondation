@@ -64,7 +64,7 @@ struct MobileBotSheet: View {
         NavigationStack(path: $path) {
             Group {
                 if let bot { root(bot) } else {
-                    Text("This bot no longer exists").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Text("This bot no longer exists").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -100,13 +100,13 @@ struct MobileBotSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         TextField("Name", text: $name)
                             .font(.scaled(19, weight: .bold))
-                            .foregroundStyle(T3M.fg)
+                            .foregroundStyle(MStyle.fg)
                             .focused($naming)
                             .submitLabel(.done)
                             .onSubmit { naming = false }
                             .accessibilityLabel("Name")
                             .accessibilityHint("Edit to rename the bot")
-                        Text(engineLabel(bot)).font(.scaled(12.5)).foregroundStyle(T3M.muted).lineLimit(1)
+                        Text(engineLabel(bot)).font(.scaled(12.5)).foregroundStyle(MStyle.muted).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -244,10 +244,10 @@ struct MobileBotSheetRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if let glyph { BotSettingsGlyph(glyph) }
-                Text(label).font(.scaled(15)).foregroundStyle(T3M.fg)
+                Text(label).font(.scaled(15)).foregroundStyle(MStyle.fg)
                 Spacer(minLength: 8)
-                if let value { Text(value).font(.scaled(14)).foregroundStyle(T3M.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.chevron)
+                if let value { Text(value).font(.scaled(14)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.chevron)
             }
             .padding(.horizontal, 14)
             .frame(minHeight: glyph == nil ? 46 : 50)
@@ -257,7 +257,7 @@ struct MobileBotSheetRow: View {
         .overlay(alignment: .top) {
             // The hairline starts at the text, after the icon, as in the system's settings.
             if separated {
-                Rectangle().fill(T3M.borderSubtle).frame(height: 0.5)
+                Rectangle().fill(MStyle.borderSubtle).frame(height: 0.5)
                     .padding(.leading, glyph == nil ? 14 : 14 + glyphSide + 12)
             }
         }

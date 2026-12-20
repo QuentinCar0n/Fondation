@@ -1,11 +1,11 @@
 import FondationKit
 import SwiftUI
 
-// [ios-threads] T3 `LinkedThreadSheet` (apps/mobile/src/features/threads/LinkedThreadSheet.tsx) : un fil d'un
+// [ios-threads] `LinkedThreadSheet` (apps/mobile/src/features/threads/LinkedThreadSheet.tsx) : un fil d'un
 // environnement lié, lu à travers le démon courant (GET /api/peers/{env}/threads/{id}, peer_threads.rs).
 // - titre du fil, sinon "Thread on <label>" ; "Reading from <label>…" pendant la lecture ;
 // - "Load earlier" (+ "Could not load earlier turns. Try again.") ; "Nothing in this thread yet." ;
-// - carte d'échec (titres T3 `linkedThreadFailure`) + "Try again", "Showing what was read before." si déjà lu ;
+// - carte d'échec (titres `linkedThreadFailure`) + "Try again", "Showing what was read before." si déjà lu ;
 // - barre de composer en lecture seule : "Read-only", "On <label> via <via>" (+ " · Working"), "Connect to interact",
 //   "Connecting to <label>...", "<label> is not reachable from this device".
 
@@ -117,7 +117,7 @@ struct MobileLinkedThreadView: View {
                     .disabled(loadingEarlier)
                     if earlierFailed {
                         Text("Could not load earlier turns. Try again.")
-                            .font(.caption).foregroundStyle(T3M.danger)
+                            .font(.caption).foregroundStyle(MStyle.danger)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -131,7 +131,7 @@ struct MobileLinkedThreadView: View {
         }
     }
 
-    /// T3 ne dessine que les lignes de lecture (messages, activités).
+    /// Ne dessine que les lignes de lecture (messages, activités).
     static func isReadingRow(_ item: TurnItem) -> Bool {
         switch item.kind.type {
         case "user_message", "assistant_message": return !(item.kind.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -161,7 +161,7 @@ struct MobileLinkedThreadView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Self.summary(item))
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(item.kind.status == "failed" ? T3M.danger : Color.secondary)
+                        .foregroundStyle(item.kind.status == "failed" ? MStyle.danger : Color.secondary)
                         .lineLimit(open ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if open, let body = Self.detail(item) {
@@ -213,11 +213,11 @@ struct MobileLinkedThreadView: View {
                     .padding(.top, 6)
             }
         }
-        .foregroundStyle(T3M.danger)
+        .foregroundStyle(MStyle.danger)
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(T3M.danger.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(T3M.danger.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(MStyle.danger.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(MStyle.danger.opacity(0.35)))
     }
 
     private var composer: some View {
@@ -231,10 +231,10 @@ struct MobileLinkedThreadView: View {
                     Text("Join a network it is on, such as its Tailscale network, and try again. You can keep reading here.")
                         .font(.subheadline)
                 }
-                .foregroundStyle(T3M.danger)
+                .foregroundStyle(MStyle.danger)
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 16).fill(T3M.danger.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: 16).fill(MStyle.danger.opacity(0.1)))
                 .accessibilityElement(children: .combine)
             case .idle:
                 EmptyView()
@@ -326,7 +326,7 @@ struct MobileLinkedThreadView: View {
         }
     }
 
-    /// T3 `useConnectLinkedEnvironment` : joint la machine depuis l'appareil ; sinon "not reachable".
+    /// `useConnectLinkedEnvironment` : joint la machine depuis l'appareil ; sinon "not reachable".
     private func connectToPeer() async {
         connect = .connecting
         guard let endpoint = peer?.endpoint, let base = URL(string: endpoint),

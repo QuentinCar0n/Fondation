@@ -19,7 +19,7 @@ struct AccentPaletteCard<MenuContent: View>: View {
 
     private var selected: Bool { usedLight || usedDark }
     /// Accent de l'apparence courante, pour l'anneau de sélection.
-    private var ring: Color { T3.hex(scheme == .dark ? dark : light) }
+    private var ring: Color { FStyle.hex(scheme == .dark ? dark : light) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -55,7 +55,7 @@ struct AccentPaletteCard<MenuContent: View>: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(T3.hex(AccentMath.bestOn(scheme == .dark ? dark : light)), ring)
+                        .foregroundStyle(FStyle.hex(AccentMath.bestOn(scheme == .dark ? dark : light)), ring)
                         .accessibilityHidden(true)
                 }
                 Menu { menu() } label: {
@@ -95,7 +95,7 @@ struct AccentPaletteCard<MenuContent: View>: View {
     }
 
     private func swatch(_ c: UInt32) -> some View {
-        Circle().fill(T3.hex(c)).frame(width: 10, height: 10)
+        Circle().fill(FStyle.hex(c)).frame(width: 10, height: 10)
             .overlay(Circle().strokeBorder(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.1), lineWidth: 0.5))
     }
 }

@@ -24,7 +24,7 @@ enum MobileThreadRowShows {
 @MainActor
 enum MobileThreadRowLanes {
     /// Fills the Thread rows items of one row and the lines it draws. `environment` is the machine
-    /// name, shown only when this device knows several machines (T3: one environment shows none).
+    /// name, shown only when this device knows several machines.
     static func fill(_ data: inout MobileListRowData, environment: String?, subagents: Int,
                      layout: ThreadRowLayout, sameHeight: Bool) {
         let t = data.thread
@@ -79,10 +79,10 @@ struct MobileRowLaneItem: View {
         case "provider":
             HStack(spacing: 4) {
                 MobileInstanceLogo(instanceId: t.providerInstanceId, size: size + 2).opacity(0.75)
-                if providerStyle == "icon-name" { MobileInstanceName(instanceId: t.providerInstanceId).font(.scaled(size)).foregroundStyle(T3M.muted).lineLimit(1) }
+                if providerStyle == "icon-name" { MobileInstanceName(instanceId: t.providerInstanceId).font(.scaled(size)).foregroundStyle(MStyle.muted).lineLimit(1) }
             }
         case "projectName":
-            if let n = data.projectName, t.projectId != Project.noProjectId { Text(n).font(.scaled(size)).foregroundStyle(T3M.muted).lineLimit(1) }
+            if let n = data.projectName, t.projectId != Project.noProjectId { Text(n).font(.scaled(size)).foregroundStyle(MStyle.muted).lineLimit(1) }
         case "branch":
             if let b = data.branch { label(b, data.worktree ? "folder" : "arrow.triangle.branch").truncationMode(.middle) }
         case "subagents":
@@ -101,7 +101,7 @@ struct MobileRowLaneItem: View {
             Image(systemName: symbol).font(.scaled(size - 2))
             Text(text).font(.scaled(size)).lineLimit(1)
         }
-        .foregroundStyle(T3M.muted)
+        .foregroundStyle(MStyle.muted)
     }
 }
 
@@ -112,7 +112,7 @@ struct MobileInstanceName: View {
     var body: some View { Text(marks[instanceId]?.name ?? instanceId) }
 }
 
-/// Pull request number of a row; a tap opens the pull request (T3 useOpenThreadPullRequests).
+/// Pull request number of a row; a tap opens the pull request.
 struct MobileRowPullRequestChip: View {
     let number: UInt64
     let state: String?
@@ -124,7 +124,7 @@ struct MobileRowPullRequestChip: View {
             MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: size - 2, height: size - 2)
             Text("\(number)").font(.scaled(size).monospacedDigit())
         }
-        .foregroundStyle(state == "merged" ? T3M.indigo : state == "closed" ? T3M.danger : T3M.emerald)
+        .foregroundStyle(state == "merged" ? MStyle.indigo : state == "closed" ? MStyle.danger : MStyle.emerald)
         .padding(.vertical, 8).padding(.horizontal, 4)
         .contentShape(Rectangle())
         // The tap wins over the row's.

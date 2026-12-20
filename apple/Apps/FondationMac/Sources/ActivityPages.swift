@@ -3,18 +3,18 @@ import Charts
 import FondationKit
 import SwiftUI
 
-// Pages plein écran de T3 : /pull-requests, /issues, /usage.
+// Pages plein écran : /pull-requests, /issues, /usage.
 // Données agrégées par fondationd (gh pour PR/issues, base locale + journaux d'agents pour l'usage).
-// Rendu calqué sur le DOM de T3 (tailles mesurées à 1871x1113) : barre de recherche + boutons
+// Rendu fixe (tailles mesurées à 1871x1113) : barre de recherche + boutons
 // Sort / Filters / Views centrés dans une colonne de 1104 pt, menus déroulants maison.
 
-// ── Palette T3 (valeurs calculées depuis les oklab du thème sombre) ──
+// ── Palette (valeurs calculées depuis les oklab du thème sombre) ──
 
 enum AU {
     /// oklab(0.97 0 0) : texte principal.
-    static func fg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.hex(0x0A0A0A) }
+    static func fg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.hex(0x0A0A0A) }
     /// oklab(0.708 0 0) : texte et icônes atténués.
-    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.hex(0x636363) }
+    static func muted(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A1) : FStyle.hex(0x636363) }
     /// Fond des boutons et champs : blanc 3,5 %.
     static func controlBg(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.0352) : Color.black.opacity(0.02) }
     /// Bordure des boutons : blanc 11 %.
@@ -22,9 +22,9 @@ enum AU {
     /// Bordures fines (cartes, séparateurs de menu) : blanc 8 %.
     static func hairline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08) }
     /// bg-card.
-    static func card(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0x111111) : T3.hex(0xFFFFFF) }
+    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFFFFFF) }
     /// oklch(0.571 0.21 264) : bleu primaire / anneau de focus.
-    static let blue = T3.hex(0x2D61E8)
+    static let blue = FStyle.hex(0x2D61E8)
     static let maxColumn: CGFloat = 1104
 }
 
@@ -258,7 +258,7 @@ struct AUIcon: View {
 
 // ── Contrôles ──
 
-/// Bouton secondaire T3 (bordure blanc 11 %, fond blanc 3,5 %, liseré clair en haut).
+/// Bouton secondaire (bordure blanc 11 %, fond blanc 3,5 %, liseré clair en haut).
 struct AUControlChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var radius: CGFloat = 8
@@ -266,7 +266,7 @@ struct AUControlChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background(shape.fill(hover ? T3.fg(scheme).opacity(0.07) : AU.controlBg(scheme)))
+            .background(shape.fill(hover ? FStyle.fg(scheme).opacity(0.07) : AU.controlBg(scheme)))
             .overlay(shape.strokeBorder(AU.controlBorder(scheme), lineWidth: 1))
             .overlay(
                 shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.06 : 0), lineWidth: 1)
@@ -276,13 +276,13 @@ struct AUControlChrome: ViewModifier {
     }
 }
 
-/// Champ de recherche T3 : 34 pt, icône loupe, anneau bleu au focus.
+/// Champ de recherche : 34 pt, icône loupe, anneau bleu au focus.
 struct AUSearchField: View {
     @Environment(\.colorScheme) private var scheme
     let placeholder: String
     @Binding var text: String
     var autofocus = true
-    /// 34 pt (T3) ; 28 pt dans la barre unique des pages Issues / Pull requests.
+    /// 34 pt ; 28 pt dans la barre unique des pages Issues / Pull requests.
     var height: CGFloat = 34
     var fontSize: CGFloat = 14
     @FocusState private var focused: Bool
@@ -328,7 +328,7 @@ struct AUSearchField: View {
 }
 
 /// Écart (négatif ou positif) pour arrondir la largeur d'un texte au point entier le plus proche,
-/// comme le fait la mise en page du navigateur de T3 (SwiftUI arrondit toujours vers le haut).
+/// comme le fait la mise en page du navigateur (SwiftUI arrondit toujours vers le haut).
 func auWidthCorrection(_ s: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
     let w = (s as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width
     let scale = NSScreen.main?.backingScaleFactor ?? 2
@@ -353,7 +353,7 @@ extension View {
     }
 }
 
-// ── Menus déroulants (DropdownMenu de T3 : fond #111 84 %, bordure 10 %, lignes de 28 pt) ──
+// ── Menus déroulants (DropdownMenu : fond #111 84 %, bordure 10 %, lignes de 28 pt) ──
 
 struct AUMenuItem: Identifiable {
     var id: String
@@ -432,8 +432,8 @@ struct AUMenuPanelChrome: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         content
             .padding(5)
-            .background(shape.fill(scheme == .dark ? T3.hex(0x111111, 0.836) : Color.white.opacity(0.95)))
-            .overlay(shape.strokeBorder(scheme == .dark ? T3.hex(0xF5F5F5, 0.1) : Color.black.opacity(0.1), lineWidth: 1))
+            .background(shape.fill(scheme == .dark ? FStyle.hex(0x111111, 0.836) : Color.white.opacity(0.95)))
+            .overlay(shape.strokeBorder(scheme == .dark ? FStyle.hex(0xF5F5F5, 0.1) : Color.black.opacity(0.1), lineWidth: 1))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
     }
@@ -548,7 +548,7 @@ func auChoice(_ title: String, options: [(String, String)], glyphs: [String: AUG
 
 // ── Mise en page commune des pages liste ──
 
-/// État vide de T3 : visuel, titre 20 semibold, texte 14 atténué (384 pt max), action optionnelle.
+/// État vide : visuel, titre 20 semibold, texte 14 atténué (384 pt max), action optionnelle.
 struct AUEmptyState<Visual: View>: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -556,7 +556,7 @@ struct AUEmptyState<Visual: View>: View {
     var visualGap: CGFloat = 24
     var actionTitle: String?
     var action: (() -> Void)?
-    /// Bouton secondaire à gauche (T3 : "Clear search" avant "Check again").
+    /// Bouton secondaire à gauche.
     var secondaryTitle: String? = nil
     var secondaryAction: (() -> Void)? = nil
     @ViewBuilder var visual: () -> Visual
@@ -602,7 +602,7 @@ struct AUEmptyState<Visual: View>: View {
     }
 }
 
-/// Illustration "aucune PR" de T3 (viewBox 120x72 rendue en 128x80).
+/// Illustration "aucune PR" (viewBox 120x72 rendue en 128x80).
 struct AUPullRequestIllustration: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -624,7 +624,7 @@ struct AUPullRequestIllustration: View {
     }
 }
 
-/// Pile de trois cartes (EmptyMedia variant="icon" de T3) avec une icône lucide au centre.
+/// Pile de trois cartes (EmptyMedia variant="icon") avec une icône lucide au centre.
 struct AUStackedIcon: View {
     @Environment(\.colorScheme) private var scheme
     let glyph: AUGlyph
@@ -661,7 +661,7 @@ struct AUStackedIcon: View {
 
 // ── Briques conservées (utilisées aussi par les pages détail et Welcome) ──
 
-/// Menu natif au style T3 (icône + libellé + chevron), pour les pages détail.
+/// Menu natif (icône + libellé + chevron), pour les pages détail.
 struct ActivityMenu<Items: View>: View {
     let icon: String
     let title: String
@@ -734,7 +734,7 @@ struct ActivityEmptyState: View {
 func activityRelative(_ iso: String) -> String {
     let f = ISO8601DateFormatter()
     guard let d = f.date(from: iso) else { return "" }
-    return T3.relative(Int64(d.timeIntervalSince1970 * 1000))
+    return FStyle.relative(Int64(d.timeIntervalSince1970 * 1000))
 }
 
 func activityDate(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso) ?? .distantPast }
@@ -794,7 +794,7 @@ struct AUSaveViewAlert: ViewModifier {
     }
 }
 
-/// Recherche texte de T3 : mots libres + jeton `label:xxx`.
+/// Recherche texte : mots libres + jeton `label:xxx`.
 struct AUQuery {
     var words: [String] = []
     var labels: [String] = []
@@ -835,7 +835,7 @@ struct PullRequestsPage: View {
     @State private var pending: ForgeConfirmation?
     @State private var busyRow: String?
     @State private var banner: (String, Bool)?
-    /// Balayage "drag across rows to close several" (T3 closeSweep) : ligne d'origine, lignes balayées, cadres.
+    /// Balayage "drag across rows to close several" : ligne d'origine, lignes balayées, cadres.
     @State private var sweepOrigin: String?
     @State private var sweepKeys: [String] = []
     @State private var rowFrames: [String: CGRect] = [:]
@@ -943,7 +943,7 @@ struct PullRequestsPage: View {
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(T3.canvas(scheme))
+                .background(FStyle.canvas(scheme))
                 .auMenuHost(open: $openMenu, menus: menus)
                 .modifier(AUSaveViewAlert(isPresented: $askViewName, raw: $viewsRaw, current: currentView))
                 .onAppear { openMenu = auDebugMenu() }
@@ -987,7 +987,7 @@ struct PullRequestsPage: View {
         case .ready: ("Mark #\(n) ready for review?", "Reviewers will be notified.", "Ready for review", false, .prReady, "#\(n) is ready for review")
         case .reopen: ("Reopen #\(n)?", "The pull request is reopened on GitHub.", "Reopen", false, .prReopen, "Reopened #\(n)")
         }
-        // Garde de fusion (T3) : la tête est lue à l'ouverture de l'alerte et la fusion la porte.
+        // Garde de fusion : la tête est lue à l'ouverture de l'alerte et la fusion la porte.
         let method = mergeMethod
         Task {
             var head: String?
@@ -1124,7 +1124,7 @@ struct PullRequestsPage: View {
     private var authors: [String] { Array(Set((result?.items ?? []).map(\.pr.author))).sorted() }
     private var prLabels: [String] { Array(Set((result?.items ?? []).flatMap(\.labels))).sorted() }
 
-    /// Involvement T3 : "reviewing" = revue demandée au login gh, "authored" = PR ouverte par lui.
+    /// Involvement : "reviewing" = revue demandée au login gh, "authored" = PR ouverte par lui.
     static func involvementMatches(_ v: String, _ p: AggregatedPullRequest, viewer: String?) -> Bool {
         switch v {
         case "reviewing": return viewer.map { p.reviewRequests.contains($0) } ?? false
@@ -1148,7 +1148,7 @@ struct PullRequestsPage: View {
             // Vrai premier chargement (rien en cache pour cette liste) : squelette.
             ActivitySkeletonList()
         } else if items.isEmpty && !trimmed.isEmpty {
-            // T3 : "Nothing matches “q”" + Clear search / Check again.
+            // "Nothing matches “q”" + Clear search / Check again.
             AUEmptyState(title: "Nothing matches “\(trimmed)”",
                          message: "The hosts were searched for it. Try fewer words, or search by number, author or branch.",
                          actionTitle: "Check again", action: { reload() },
@@ -1233,7 +1233,7 @@ struct PullRequestsPage: View {
                 open(p)
                 return .handled
             }
-            // T3 "Pull request scope" : portée compacte dans le titre une fois la liste défilée.
+            // "Pull request scope" : portée compacte dans le titre une fois la liste défilée.
             .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y > 24 } action: { _, v in
                 PullRequestScopeState.shared.compact = v
             }
@@ -1251,7 +1251,7 @@ struct PullRequestsPage: View {
         return .handled
     }
 
-    /// T3 : appui sur Close puis glisser sur les lignes voisines ; au relâché, toutes les lignes balayées sont fermées.
+    /// Appui sur Close puis glisser sur les lignes voisines ; au relâché, toutes les lignes balayées sont fermées.
     private func closeSweep(from origin: AggregatedPullRequest, at location: CGPoint?) {
         guard let location else {
             let batch = items.filter { sweepKeys.contains($0.id) }
@@ -1348,7 +1348,7 @@ struct ActivityDetailHeader: View {
     var body: some View {
         HStack(spacing: 10) {
             slots.leading
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 0)
             slots.trailing
         }
@@ -1413,9 +1413,9 @@ struct PullRequestActivityRow: View {
 
     @ViewBuilder private var checksChip: some View {
         switch item.checks {
-        case "passing": ActivityStateChip(glyph: .check, title: "Checks", tint: T3.done).help("Checks passing")
-        case "failing": ActivityStateChip(glyph: .x, title: "Failing", tint: T3.removed).help("Checks failing")
-        case "pending": ActivityStateChip(glyph: .clock, title: "Pending", tint: T3.hex(0xE3B341)).help("Checks running")
+        case "passing": ActivityStateChip(glyph: .check, title: "Checks", tint: FStyle.done).help("Checks passing")
+        case "failing": ActivityStateChip(glyph: .x, title: "Failing", tint: FStyle.removed).help("Checks failing")
+        case "pending": ActivityStateChip(glyph: .clock, title: "Pending", tint: FStyle.hex(0xE3B341)).help("Checks running")
         default: EmptyView()
         }
     }
@@ -1423,9 +1423,9 @@ struct PullRequestActivityRow: View {
     @ViewBuilder private var reviewChip: some View {
         if !item.pr.isDraft {
             switch item.pr.reviewDecision ?? "" {
-            case "APPROVED": ActivityStateChip(glyph: .circleCheck, title: "Approved", tint: T3.done)
-            case "CHANGES_REQUESTED": ActivityStateChip(glyph: .circleX, title: "Changes", tint: T3.removed).help("Changes requested")
-            case "REVIEW_REQUIRED": ActivityStateChip(glyph: .user, title: "Review", tint: T3.hex(0xE3B341)).help("Review required")
+            case "APPROVED": ActivityStateChip(glyph: .circleCheck, title: "Approved", tint: FStyle.done)
+            case "CHANGES_REQUESTED": ActivityStateChip(glyph: .circleX, title: "Changes", tint: FStyle.removed).help("Changes requested")
+            case "REVIEW_REQUIRED": ActivityStateChip(glyph: .user, title: "Review", tint: FStyle.hex(0xE3B341)).help("Review required")
             default: EmptyView()
             }
         }
@@ -1433,8 +1433,8 @@ struct PullRequestActivityRow: View {
 
     private var diffStat: some View {
         HStack(spacing: 4) {
-            Text("+\(item.pr.additions)").foregroundStyle(T3.diffAdded.opacity(0.85))
-            Text("−\(item.pr.deletions)").foregroundStyle(T3.diffRemoved.opacity(0.85))
+            Text("+\(item.pr.additions)").foregroundStyle(FStyle.diffAdded.opacity(0.85))
+            Text("−\(item.pr.deletions)").foregroundStyle(FStyle.diffRemoved.opacity(0.85))
         }
         .font(.system(size: 11, design: .monospaced))
         .fixedSize()
@@ -1512,7 +1512,7 @@ struct IssuesPage: View {
     @State private var query = ProcessInfo.processInfo.environment["FONDATION_ACTIVITY_QUERY"] ?? ""
     @State private var openMenu: String?
     @State private var askViewName = false
-    /// Projets masqués (T3 hideProjects), séparés par des virgules.
+    /// Projets masqués, séparés par des virgules.
     @AppStorage("activity.issues.hidden") private var hiddenRaw = ""
     @AppStorage("activity.issues.sort") private var sort = "updated"
     @AppStorage("activity.issues.state") private var state = "open"
@@ -1545,7 +1545,7 @@ struct IssuesPage: View {
     }
 
     private var hiddenProjects: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
-    /// T3 "Every project is hidden" : tous les projets du workspace sont masqués.
+    /// "Every project is hidden" : tous les projets du workspace sont masqués.
     private var everyProjectHidden: Bool {
         let ids = (store.shell?.projects ?? []).map(\.id)
         return !ids.isEmpty && ids.allSatisfy { hiddenProjects.contains($0) }
@@ -1558,7 +1558,7 @@ struct IssuesPage: View {
     private var authors: [String] { Array(Set((result?.items ?? []).map(\.issue.author))).sorted() }
     static let involvementLabels = ["all": "All", "assigned": "Assigned to me", "authored": "Opened by me", "mentioned": "Mentioning me"]
 
-    /// Involvement T3 des issues : assignée au login gh, ouverte par lui, ou le mentionne.
+    /// Involvement des issues : assignée au login gh, ouverte par lui, ou le mentionne.
     static func involvementMatches(_ v: String, _ i: AggregatedIssue, viewer: String?) -> Bool {
         switch v {
         case "assigned": return viewer.map { i.assignees.contains($0) } ?? false
@@ -1624,7 +1624,7 @@ struct IssuesPage: View {
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(T3.canvas(scheme))
+        .background(FStyle.canvas(scheme))
         .auMenuHost(open: $openMenu, menus: menus)
         .onAppear { openMenu = auDebugMenu() }
         .modifier(AUSaveViewAlert(isPresented: $askViewName, raw: $viewsRaw, current: {
@@ -1989,7 +1989,7 @@ struct AUGhostIconButton: View {
         Button(action: action) {
             AUIcon(glyph: glyph, size: size, color: AU.muted(scheme))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? T3.fg(scheme).opacity(0.06) : .clear))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? FStyle.fg(scheme).opacity(0.06) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -2069,7 +2069,7 @@ struct UsagePage: View {
     var body: some View {
         GeometryReader { g in
             let f = g.frame(in: .global)
-            // Modale de T3 : 1280 x 960 max, centrée sur la fenêtre (pas sur la zone de contenu).
+            // Modale : 1280 x 960 max, centrée sur la fenêtre (pas sur la zone de contenu).
             let winW = f.maxX, winH = f.maxY
             let w = max(320, min(1280, winW - 80))
             let h = max(240, min(960, winH - 80))
@@ -2103,7 +2103,7 @@ struct UsagePage: View {
             bodyContent.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(1)
-        .background(shape.fill(T3.canvas(scheme)))
+        .background(shape.fill(FStyle.canvas(scheme)))
         .clipShape(shape)
         .overlay(shape.strokeBorder(AU.hairline(scheme), lineWidth: 1))
     }
@@ -2191,7 +2191,7 @@ struct UsagePage: View {
     /// Tab on screen: the stored one in advanced mode, Limits in simple mode.
     private var shownTab: String { advancedUI ? tab : "limits" }
 
-    /// Raccourcis T3 : c / t / l (onglet), ⌘⇧1..4 (période).
+    /// Raccourcis : c / t / l (onglet), ⌘⇧1..4 (période).
     @ViewBuilder private var shortcuts: some View {
         if advancedUI { shortcutKeys }
     }
@@ -2327,7 +2327,7 @@ struct UsagePage: View {
         }
     }
 
-    /// "Show agent usage?" (UsageAgentConsent de T3).
+    /// "Show agent usage?" (UsageAgentConsent).
     private var consentCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Show agent usage?").font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
@@ -2338,7 +2338,7 @@ struct UsagePage: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 3)
             HStack(spacing: 12) {
-                Image(systemName: "asterisk").font(.system(size: 15, weight: .bold)).foregroundStyle(T3.hex(0xD97757))
+                Image(systemName: "asterisk").font(.system(size: 15, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
                     .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Claude Code").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
@@ -2351,7 +2351,7 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? T3.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 20)
             HStack(spacing: 12) {
@@ -2367,7 +2367,7 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? T3.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 8)
             HStack(spacing: 8) {
@@ -2433,7 +2433,7 @@ struct UsagePage: View {
         return f.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
     }
 
-    /// En-tête de T3 : total à gauche (montant, sessions, part par provider), graphique à droite.
+    /// En-tête : total à gauche (montant, sessions, part par provider), graphique à droite.
     private func hero(_ r: UsageReport) -> some View {
         let ms = models(r).filter(isAgentLog)
         let cost = ms.reduce(0) { $0 + $1.costUsd }
@@ -2463,7 +2463,7 @@ struct UsagePage: View {
                             HStack(spacing: 6) {
                                 Circle().fill(UsageProviders.color(src, scheme)).frame(width: 8, height: 8)
                                 if src == "claude" {
-                                    Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(T3.hex(0xD97757))
+                                    Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
                                 }
                                 Text(UsageProviders.label(src)).font(.system(size: 14)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 8)
@@ -2512,7 +2512,7 @@ struct UsagePage: View {
         }
     }
 
-    /// "Totals" de T3.
+    /// "Totals".
     private func totalsSection(_ r: UsageReport) -> some View {
         let ms = models(r).filter(isAgentLog)
         let cacheRead = ms.reduce(UInt64(0)) { $0 + $1.cacheReadTokens }
@@ -2536,7 +2536,7 @@ struct UsagePage: View {
         }
     }
 
-    /// "Cost by type" (coût) ou "Tokens by type" (tokens), comme T3.
+    /// "Cost by type" (coût) ou "Tokens by type" (tokens).
     @ViewBuilder private func typeBars(_ r: UsageReport) -> some View {
         let ms = models(r).filter(isAgentLog)
         if ms.contains(where: { $0.totalTokens > 0 }) {
@@ -2696,7 +2696,7 @@ struct UsagePage: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
-    /// Notation compacte de T3 (3 chiffres significatifs) : 522K, 2.01B, 40.4B.
+    /// Notation compacte (3 chiffres significatifs) : 522K, 2.01B, 40.4B.
     static func compact(_ n: UInt64) -> String {
         let d = Double(n)
         func sig(_ v: Double, _ unit: String) -> String {
@@ -2711,7 +2711,7 @@ struct UsagePage: View {
         return "\(n)"
     }
 
-    /// Montant de T3 : "$15,668.94".
+    /// Montant : "$15,668.94".
     static func usd(_ v: Double) -> String {
         let f = NumberFormatter()
         f.numberStyle = .currency
@@ -2766,19 +2766,19 @@ struct UsagePage: View {
     }
 }
 
-/// Carte T3 (bg-card #070707 à 40 %, bordure blanc 4,8 %, rayon 12).
+/// Carte (bg-card #070707 à 40 %, bordure blanc 4,8 %, rayon 12).
 struct AUCardChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         content
-            .background(shape.fill(scheme == .dark ? T3.hex(0x070707) : Color.white))
+            .background(shape.fill(scheme == .dark ? FStyle.hex(0x070707) : Color.white))
             .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.08), lineWidth: 1))
             .clipShape(shape)
     }
 }
 
-/// Interrupteur T3 (30x18, piste bleue, pastille noire de 14).
+/// Interrupteur (30x18, piste bleue, pastille noire de 14).
 struct AUSwitch: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var isOn: Bool
@@ -2845,7 +2845,7 @@ struct AUListFooter: View {
 }
 
 
-/// Ouverture directe d'un détail PR / issue depuis la carte ou le panneau Linked items (T3 : lien vers /pull-requests/<n>).
+/// Ouverture directe d'un détail PR / issue depuis la carte ou le panneau Linked items.
 @MainActor
 enum ActivityRoute {
     enum Kind { case pullRequest, issue }
@@ -2872,7 +2872,7 @@ enum ActivityRoute {
 }
 
 // MARK: - Workflows (Labs)
-// Page /workflows de T3 (_chat.workflows) : sélecteur Environment, vues Runs / Questions / Definitions,
+// Page /workflows (_chat.workflows) : sélecteur Environment, vues Runs / Questions / Definitions,
 // fil des runs (Cancel run, Stop, Resume, Open run, transcript "What the run did"), boîte des questions
 // (Filter questions, Workflow, Kind of question, Order, Hide skipped, Reason), éditeur de définitions
 // (New file, File name, Save, Delete, Load the file and drop my changes, Copy path).
@@ -2887,7 +2887,7 @@ struct WfEventDTO: Codable, Hashable { let at_ms: Int64; let text: String }
 struct WfQuestionDTO: Codable, Hashable {
     let step: Int; let title: String; let kind: String; let choices: [String]
     let answer: String?; let reason: String?; let skipped: Bool
-    /// Retirée par un autre client ou par le moteur (T3 "Closed elsewhere").
+    /// Retirée par un autre client ou par le moteur.
     var withdrawn_by: String? = nil
     /// Fil de l'agent qui pose la question (élément lié, touche L).
     var thread_id: String? = nil
@@ -2896,7 +2896,7 @@ struct WfBeatDTO: Codable, Hashable { let name: String; let status: String; let 
 struct WfRunDTO: Codable, Hashable, Identifiable {
     let id: String; let workflow: String; let file: String; let status: String; let step: Int
     let started_ms: Int64; let updated_ms: Int64; let transcript: [WfEventDTO]; let questions: [WfQuestionDTO]
-    /// Pause (T3 `paused`) : raison, version retirée, pauses d'affilée, reprise automatique (`resumesAt`).
+    /// Pause : raison, version retirée, pauses d'affilée, reprise automatique (`resumesAt`).
     var detail: String? = nil; var unregistered: Bool? = nil; var pauses: Int? = nil; var resumes_at_ms: Int64? = nil
     var beats: [WfBeatDTO]? = nil
     /// Issue ou pull request dont parle le run.
@@ -2925,7 +2925,7 @@ struct WorkflowsClient {
     }
     func save(_ file: String, _ content: String) async -> String {
         guard let (d, c) = await req("api/labs/workflows/definitions/\(file)", "PUT", ["content": content]) else { return "Could not save" }
-        // T3 : un refus du serveur ne change rien (« Not saved. Nothing changed on the server. »).
+        // Un refus du serveur ne change rien (« Not saved. Nothing changed on the server. »).
         if c != 200 { return "Not saved. Nothing changed on the server. " + (String(data: d, encoding: .utf8) ?? "") }
         let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
         return (o?["status"] as? String) ?? "Saved"
@@ -2973,12 +2973,12 @@ struct WorkflowsPage: View {
     @FocusState private var reasonFocus: String?
     @State private var confirmDelete = false
     @State private var copied = false
-    /// Première lecture des runs pas encore revenue (T3 "Loading workflow runs").
+    /// Première lecture des runs pas encore revenue.
     @State private var runsLoaded = false
     @State private var showKeys = false
-    /// T3 : "Needs you" (runs qui attendent) ou "All runs".
+    /// "Needs you" (runs qui attendent) ou "All runs".
     @AppStorage("activity.workflows.scope") private var runScope = "all"
-    /// Run ouvert sur sa propre page (T3 "Open on its own page" / "Back to the list").
+    /// Run ouvert sur sa propre page.
     @State private var focusedRun: String?
     /// Run lu depuis une question (touche o) : "Back to question" y ramène.
     @State private var returnToQuestion = false
@@ -2987,7 +2987,7 @@ struct WorkflowsPage: View {
     /// Lien d'un fil d'agent qui ne mène à aucun run listé.
     @State private var linkProblem: String?
 
-    /// Nom du fichier à supprimer, pour la confirmation T3.
+    /// Nom du fichier à supprimer, pour la confirmation.
     private var pickedName: String { pickedFile ?? "" }
     /// Environnement lié choisi mais injoignable.
     private var peerOffline: Bool { environment != "local" && loadError }
@@ -3069,7 +3069,7 @@ struct WorkflowsPage: View {
             Text("Workflows").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
                 .accessibilityLabel("Workflows breadcrumb")
             Spacer()
-            // T3 (_chat.workflows) : le sélecteur "Environment" n'apparaît qu'avec plus d'un serveur.
+            // Le sélecteur "Environment" n'apparaît qu'avec plus d'un serveur.
             if !store.peers.isEmpty || ProcessInfo.processInfo.environment["FONDATION_WF_ENV_SELECT"] == "1" {
                 ActivityMenu(icon: "desktopcomputer", title: environmentLabel) {
                     Section("Environment") {
@@ -3164,7 +3164,7 @@ struct WorkflowsPage: View {
             }
             filterBar("Filter runs", $runFilter, kinds: false)
             if list?.files.contains(where: { $0.error != nil }) == true {
-                // T3 : un fichier invalide n'arrête pas les runs de sa dernière version valide.
+                // Un fichier invalide n'arrête pas les runs de sa dernière version valide.
                 (Text("A workflow file has a problem.").fontWeight(.medium) + Text(" The last version that did keeps running."))
                     .font(.system(size: 12.5)).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.bottom, 8)
@@ -3180,7 +3180,7 @@ struct WorkflowsPage: View {
             } else if runs.isEmpty {
                 ActivityEmptyState(icon: "flowchart", title: "No workflow runs yet", message: "Start one from Definitions.")
             } else if let fid = focusedRun, let r = runs.first(where: { $0.id == fid }) {
-                // T3 : un run sur sa propre page, "Back to the list" revient à la liste.
+                // Un run sur sa propre page, "Back to the list" revient à la liste.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         Button { focusedRun = nil } label: { Image(systemName: "arrow.left") }
@@ -3227,12 +3227,12 @@ struct WorkflowsPage: View {
                 Text(statusLabel(r.status)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                     .accessibilityLabel("Status \(statusLabel(r.status))")
                 Spacer()
-                Text(T3.relative(r.started_ms)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(FStyle.relative(r.started_ms)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                 if r.status == "running" || r.status == "waiting" {
                     Button("Stop") { act(r, "stop") }
                 }
                 if r.status == "stopped" { Button("Resume") { act(r, "resume") } }
-                // T3 : un run en pause n'est pas fini, on peut encore l'annuler (ce qui coupe la reprise).
+                // Un run en pause n'est pas fini, on peut encore l'annuler (ce qui coupe la reprise).
                 if !["cancelled", "completed"].contains(r.status) { Button("Cancel run") { act(r, "cancel") } }
                 if !standalone {
                     Button(open ? "Back to the runs" : "Open run") { openRun = open ? nil : r.id }
@@ -3253,7 +3253,7 @@ struct WorkflowsPage: View {
                     Text("What the run did").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
                     ForEach(Array(r.transcript.enumerated()), id: \.offset) { _, e in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(T3.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
+                            Text(FStyle.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
                             Text(e.text).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
                         }
                     }
@@ -3302,7 +3302,7 @@ struct WorkflowsPage: View {
                         Text(pairs.isEmpty && !questionFilter.isEmpty ? "No question matches the filter." : "Nothing waits on you.")
                             .foregroundStyle(AU.muted(scheme))
                     }
-                    // T3 : la question ouverte a été répondue ou retirée ailleurs pendant la lecture de son élément lié.
+                    // La question ouverte a été répondue ou retirée ailleurs pendant la lecture de son élément lié.
                     if let li = linkedItem, !waiting.contains(where: { "\($0.0.id)#\($0.1.step)" == li }) {
                         HStack(spacing: 8) {
                             Text("This run no longer lists it.").font(.system(size: 12.5)).foregroundStyle(.orange)
@@ -3336,7 +3336,7 @@ struct WorkflowsPage: View {
         .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil } }
     }
 
-    /// Légende des touches de l'inbox (T3 "Keyboard shortcuts").
+    /// Légende des touches de l'inbox.
     private var inboxKeysLegend: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Keyboard shortcuts").font(.system(size: 13, weight: .semibold)).foregroundStyle(AU.fg(scheme))
@@ -3351,7 +3351,7 @@ struct WorkflowsPage: View {
         .padding(14)
     }
 
-    /// T3 : dans l'inbox, 1-9 répond à la première question en attente, r place le curseur dans sa raison.
+    /// Dans l'inbox, 1-9 répond à la première question en attente, r place le curseur dans sa raison.
     /// Ignoré avec un modificateur, ou quand un champ texte a le focus.
     private func installInboxKeys() {
         guard keyMonitor == nil else { return }
@@ -3413,7 +3413,7 @@ struct WorkflowsPage: View {
                 }
                 .accessibilityLabel("New file")
                 if loadError {
-                    // T3 WorkflowsEmpty : « Could not read the workflow files ».
+                    // « Could not read the workflow files ».
                     Text("Could not read the workflow files").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
                 } else if files.isEmpty { Text("Loading the workflow files…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
                 ForEach(files) { f in
@@ -3469,7 +3469,7 @@ struct WorkflowsPage: View {
                     Text("\(environmentLabel) is not connected. What you write here stays, and saves once it is back.")
                         .font(.system(size: 12)).foregroundStyle(.orange)
                 }
-                // T3 : statut de l'éditeur (« Unsaved changes » tant que le brouillon diffère du fichier).
+                // Statut de l'éditeur (« Unsaved changes » tant que le brouillon diffère du fichier).
                 if draftIsDirty(current) {
                     Text("Unsaved changes").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
                 }
@@ -3478,7 +3478,7 @@ struct WorkflowsPage: View {
                 }
                 if copied { Text("Copied").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
                 if list == nil && !loadError {
-                    // T3 : éditeur pas encore prêt tant que les fichiers ne sont pas lus.
+                    // Éditeur pas encore prêt tant que les fichiers ne sont pas lus.
                     Text("Loading the editor…").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
                         .padding(.vertical, 6).accessibilityAddTraits(.updatesFrequently)
                 }
@@ -3502,7 +3502,7 @@ struct WorkflowsPage: View {
         return !fileName.trimmingCharacters(in: .whitespaces).isEmpty && !draft.isEmpty
     }
 
-    /// T3 WorkflowDefinitionEditor (useBlocker) : quitter un brouillon modifié demande d'abord.
+    /// WorkflowDefinitionEditor (useBlocker) : quitter un brouillon modifié demande d'abord.
     private func leaveDraftIfConfirmed(_ files: [WfFileDTO]) -> Bool {
         guard draftIsDirty(files.first { $0.file == pickedFile }) else { return true }
         let alert = NSAlert()
@@ -3530,19 +3530,19 @@ struct PRRowFramesKey: PreferenceKey {
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
 }
 
-// MARK: - Carte de pause d'un run (T3 desktop : "Why it paused", "Paused at <step>")
-// Sous-titre T3 : "<n>th try · <il y a> · tries again by itself in <durée>" ; sinon
+// MARK: - Carte de pause d'un run
+// Sous-titre : "<n>th try · <il y a> · tries again by itself in <durée>" ; sinon
 // "about to try again by itself", "waits for you to resume it", ou
 // "cannot go on until its workflow version is registered again".
 
 enum WorkflowPauseText {
-    /// T3 `jf` : "1st try", "2nd try", "3rd try", "4th try", "11th try", "21st try".
+    /// `jf` : "1st try", "2nd try", "3rd try", "4th try", "11th try", "21st try".
     static func ordinalTry(_ n: Int) -> String {
         let tens = n % 100, ones = n % 10
         let suffix = (11...13).contains(tens) ? "th" : ones == 1 ? "st" : ones == 2 ? "nd" : ones == 3 ? "rd" : "th"
         return "\(n)\(suffix) try"
     }
-    /// Compte à rebours T3 : "4m", "1h 20m", "2d 3h" ; moins d'une minute compte pour une.
+    /// Compte à rebours : "4m", "1h 20m", "2d 3h" ; moins d'une minute compte pour une.
     static func countdown(_ ms: Int64) -> String {
         let r = max(0, ms)
         let days = r / 86_400_000, hours = (r % 86_400_000) / 3_600_000, minutes = (r % 3_600_000) / 60_000
@@ -3602,7 +3602,7 @@ struct WorkflowPauseCard: View {
     private func sub(now: Int64) -> String {
         let attempts = failed?.attempts ?? 0
         let lead = attempts > 0 ? "\(WorkflowPauseText.ordinalTry(attempts)) · " : ""
-        return lead + T3.relative(run.updated_ms) + " · "
+        return lead + FStyle.relative(run.updated_ms) + " · "
             + WorkflowPauseText.when(retired: run.unregistered == true, resumesAt: run.resumes_at_ms, now: now)
     }
 }

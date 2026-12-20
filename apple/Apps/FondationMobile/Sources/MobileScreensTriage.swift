@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import FondationKit
 
-// [ios-screens] Triage (T3 features/triage/useStartTriage.ts, usePrepareTriage.ts, triageTarget.ts).
+// [ios-screens] Triage.
 // Le démon annonce `triage` dans environment.capabilities ; la palette montre "Triage an issue · On <machine>".
 // Lancement : projet "No project" (POST /api/shell/no-project), session (POST /api/triage/prepare), puis
 // brouillon de fil sans projet avec le texte qui lie triage-playbook.md. Un échec ouvre l'alerte

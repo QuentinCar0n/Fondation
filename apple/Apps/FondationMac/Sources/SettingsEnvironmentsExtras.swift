@@ -2,13 +2,13 @@ import SwiftUI
 import AppKit
 import FondationKit
 
-/// Réglages locaux d'un environnement (T3 : nom de machine, glyphe, épingle), enregistrés sur cet appareil.
+/// Réglages locaux d'un environnement, enregistrés sur cet appareil.
 enum EnvPrefs {
     static func name(_ envId: String) -> String { "pref.env.\(envId).name" }
     static func icon(_ envId: String) -> String { "pref.env.\(envId).icon" }
     static func pinned(_ envId: String) -> String { "pref.env.\(envId).pinned" }
 
-    /// Glyphes T3 « Environment icon » (machine glyph : laptop, desktop, mac mini, studio, server, cloud, vm).
+    /// Glyphes « Environment icon » (machine glyph : laptop, desktop, mac mini, studio, server, cloud, vm).
     static let icons: [(id: String, label: String, lucide: String)] = [
         ("laptop", "Laptop", "laptop"), ("desktop", "Desktop", "monitor"), ("mini", "Mac mini", "hard-drive"),
         ("studio", "Studio", "cpu"), ("server", "Server", "server"), ("cloud", "Cloud", "cloud"), ("vm", "Virtual machine", "layers"),
@@ -25,7 +25,7 @@ enum EnvPrefs {
     }
 }
 
-/// Menu T3 « More actions for this machine » : Pin, Icon, Rename….
+/// Menu « More actions for this machine » : Pin, Icon, Rename….
 struct ThisMachineMenu: View {
     @Environment(\.colorScheme) private var scheme
     let envId: String
@@ -81,7 +81,7 @@ struct ThisMachineMenu: View {
     }
 }
 
-/// Sélecteur T3 « Environment icon » affiché en ligne de réglage.
+/// Sélecteur « Environment icon » affiché en ligne de réglage.
 struct EnvironmentIconPicker: View {
     let envId: String
     @AppStorage private var iconId: String
@@ -97,9 +97,9 @@ struct EnvironmentIconPicker: View {
     }
 }
 
-// MARK: - Sharing & access : lignes T3 supplémentaires
+// MARK: - Sharing & access : lignes supplémentaires
 
-/// Lignes T3 de Sharing & access : Showing access for, Environment icon, Reach this machine via,
+/// Lignes de Sharing & access : Showing access for, Environment icon, Reach this machine via,
 /// Tailscale HTTPS (switch + port), Local environment (switch + confirmation de redémarrage), Routes.
 struct SharingAccessRows: View {
     @Environment(\.colorScheme) private var scheme
@@ -235,7 +235,7 @@ struct SharingAccessRows: View {
 
 // MARK: - Create link (Authorized clients)
 
-/// Feuille T3 « Create link » : Client label, permissions (Read only…), puis Share / Copy link / Copy code / Show code / QR.
+/// Feuille « Create link » : Client label, permissions (Read only…), puis Share / Copy link / Copy code / Show code / QR.
 struct CreateLinkSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -315,7 +315,7 @@ struct CreateLinkSheet: View {
         .task { if ProcessInfo.processInfo.environment["FONDATION_CREATELINK_AUTO"] == "1" { label = "iPad"; create() } }
     }
 
-    /// « Read only » exclut les droits d'écriture, comme la liste T3.
+    /// « Read only » exclut les droits d'écriture, comme la liste.
     private func toggle(_ id: String, _ on: Bool) {
         if on {
             if id == "read-only" { picked = ["read-only"] } else { picked.remove("read-only"); picked.insert(id) }
@@ -333,7 +333,7 @@ struct CreateLinkSheet: View {
 }
 
 extension SettingsShell {
-    /// Relance l'application (T3 « Restart and turn off / on »).
+    /// Relance l'application.
     static func relaunchApp() {
         let path = Bundle.main.bundlePath
         let task = Process()
@@ -346,7 +346,7 @@ extension SettingsShell {
 
 // MARK: - Environments : environnements enregistrés
 
-/// T3 « Saved environments » : par environnement Pin / Unpin, Switch on / off, More (Rename…, Hide routes,
+/// « Saved environments » : par environnement Pin / Unpin, Switch on / off, More (Rename…, Hide routes,
 /// Copy MCP URL, Copy trace ID, Remove from this device…), et la liste de ses routes.
 struct SavedEnvironmentsSection: View {
     @Environment(\.colorScheme) private var scheme
@@ -407,7 +407,7 @@ struct SavedEnvironmentsSection: View {
         let on = d.object(forKey: "pref.env.\(e.id).enabled") as? Bool ?? true
         let name = EnvPrefs.displayName(e.id, fallback: e.name)
         let status = !on ? "Off" : e.status == "connected" ? "Connected" : e.status == "paired" ? "Standby" : "Offline"
-        let dot = !on ? SettingsColors.muted(scheme).opacity(0.5) : e.status == "connected" ? T3.added : e.status == "paired" ? FondationPalette.amber : SettingsColors.muted(scheme)
+        let dot = !on ? SettingsColors.muted(scheme).opacity(0.5) : e.status == "connected" ? FStyle.added : e.status == "paired" ? FondationPalette.amber : SettingsColors.muted(scheme)
         return HStack(spacing: 10) {
             Circle().fill(dot).frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 1) {
@@ -448,7 +448,7 @@ struct SavedEnvironmentsSection: View {
 
 // MARK: - Add environment
 
-/// Feuille T3 « Add environment » : Remote link (Host + Pairing code, ou lien d'appairage) / SSH (hôte ou alias, Username, Port).
+/// Feuille « Add environment » : Remote link (Host + Pairing code, ou lien d'appairage) / SSH (hôte ou alias, Username, Port).
 struct AddEnvironmentSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -473,7 +473,7 @@ struct AddEnvironmentSheet: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 240)
             if mode == "link" { linkForm } else { sshForm }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171)) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onDone() }

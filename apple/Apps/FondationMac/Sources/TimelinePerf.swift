@@ -195,7 +195,7 @@ extension TimelineBlock {
     }
 }
 
-/// Follow-the-end of the SwiftUI timeline (default path), like T3 (rule: `TimelineFollowRule`).
+/// Follow-the-end of the SwiftUI timeline (default path) (rule: `TimelineFollowRule`).
 ///
 /// Before, the scroll view's bottom size anchor was always on. With a reply streaming, a reader who
 /// scrolled up got a blank timeline with "Scroll to end", "Scroll to end" did not stay at the end, and

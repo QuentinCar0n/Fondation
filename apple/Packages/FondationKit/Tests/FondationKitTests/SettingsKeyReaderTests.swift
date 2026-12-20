@@ -6,7 +6,7 @@ import Testing
 /// that writes a key nothing reads fails here (UI audit 2026-12-17, item 7: about 110 placebo rows).
 ///
 /// A reader is any Swift file of the Mac app, the iOS app or FondationKit, other than the settings
-/// pages (`Settings*.swift`, `W4Settings*.swift`, `T3SettingsView.swift`), that names `Pref.<name>`,
+/// pages (`Settings*.swift`, `W4Settings*.swift`, `SettingsRootView.swift`), that names `Pref.<name>`,
 /// the raw key string, or for a key shared with FondationKit `SharedPrefs.<name>` or one of its
 /// `SharedPrefs` helpers. `SettingsPrefs.swift` counts, except its own declarations (it holds
 /// helpers such as `SnoozeOption.load()`).
@@ -125,7 +125,7 @@ struct SettingsKeyReaderTests {
         guard url.path.contains("/Apps/FondationMac/") else { return false }
         let name = url.lastPathComponent
         if name == "SettingsPrefs.swift" { return false }
-        return name == "T3SettingsView.swift" || name.hasPrefix("Settings") || name.hasPrefix("W4Settings")
+        return name == "SettingsRootView.swift" || name.hasPrefix("Settings") || name.hasPrefix("W4Settings")
     }
 
     /// Text of every file that can hold a reader.

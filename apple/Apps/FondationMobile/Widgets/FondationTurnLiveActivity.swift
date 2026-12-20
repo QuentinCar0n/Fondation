@@ -4,7 +4,7 @@ import FondationWidgetCore
 import SwiftUI
 import WidgetKit
 
-// Live Activity of a running turn (T3 "Live Activities", design review [IOS-4]). Started and
+// Live Activity of a running turn. Started and
 // updated by the app while it is connected to the machine (MSTurnActivity); with push to mobile,
 // the machine also moves it while the app is closed. Stop while the turn works; Allow and Not now
 // while it waits for an approval the app bound to this activity (TurnApprovalIntent).

@@ -1,6 +1,6 @@
 import Foundation
 
-// Écrans PR de T3 iOS : liste et détail au format des contrats T3 (`/api/mobile/...`, module
+// Écrans PR iOS : liste et détail au format des contrats (`/api/mobile/...`, module
 // `mobile_pr.rs`), plus les fils de revue, réactions et métadonnées de commentaires (`pr_code.rs`)
 // que le Mac lit déjà. Les écritures passent par `performForgeAction` (confirmées dans l'UI).
 
@@ -19,7 +19,7 @@ public struct MobilePRStackMembership: Codable, Sendable, Equatable, Hashable {
     public let base: String
 }
 
-/// `PullRequestListEntry` de T3.
+/// `PullRequestListEntry`.
 public struct MobilePullRequest: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var id: String { "\(projectId)#\(number)" }
     public let projectId: String
@@ -78,7 +78,7 @@ public struct MobilePullRequestList: Codable, Sendable, Equatable {
     }
 }
 
-/// `PullRequestCheck` de T3.
+/// `PullRequestCheck`.
 public struct MobilePRCheck: Codable, Sendable, Equatable, Hashable {
     public let name: String
     /// pending | action-required | success | failure | skipped | neutral | cancelled
@@ -101,7 +101,7 @@ public struct MobilePRStack: Codable, Sendable, Equatable, Hashable {
     public let layers: [MobilePRStackLayer]
 }
 
-/// `PullRequestDetail` de T3 : le détail Mac (`PullRequestFullDetail`) plus les champs T3.
+/// `PullRequestDetail` : le détail Mac (`PullRequestFullDetail`) plus les champs.
 public struct MobilePullRequestDetail: Decodable, Sendable, Equatable {
     public let base: PullRequestFullDetail
     public let projectId: String
@@ -124,7 +124,7 @@ public struct MobilePullRequestDetail: Decodable, Sendable, Equatable {
 
     enum Keys: String, CodingKey {
         case host, repository, mergeability, stack, viewer, visibility
-        case projectId = "project_id", checks = "t3_checks", headSha = "head_sha"
+        case projectId = "project_id", checks = "mobile_checks", legacyChecks = "t3_checks", headSha = "head_sha"
         case maintainerCanModify = "maintainer_can_modify", autoMergeEnabled = "auto_merge_enabled"
         case autoMergeMethod = "auto_merge_method", mergeQueuePosition = "merge_queue_position"
         case workflowApprovalsRequired = "workflow_approvals_required", labelColors = "label_colors"
@@ -138,7 +138,8 @@ public struct MobilePullRequestDetail: Decodable, Sendable, Equatable {
         host = try c.decode(String.self, forKey: .host)
         repository = try c.decode(String.self, forKey: .repository)
         mergeability = try c.decode(String.self, forKey: .mergeability)
-        checks = try c.decode([MobilePRCheck].self, forKey: .checks)
+        checks = try c.decodeIfPresent([MobilePRCheck].self, forKey: .checks)
+            ?? c.decode([MobilePRCheck].self, forKey: .legacyChecks)
         stack = try c.decodeIfPresent(MobilePRStack.self, forKey: .stack)
         viewer = try c.decodeIfPresent(String.self, forKey: .viewer)
         visibility = try c.decodeIfPresent(String.self, forKey: .visibility)
@@ -152,7 +153,7 @@ public struct MobilePullRequestDetail: Decodable, Sendable, Equatable {
         stackError = try c.decodeIfPresent(String.self, forKey: .stackError)
     }
 
-    /// open | closed | merged (T3).
+    /// open | closed | merged.
     public var state: String {
         switch base.state.uppercased() { case "MERGED": "merged"; case "CLOSED": "closed"; default: "open" }
     }
@@ -194,7 +195,7 @@ public struct MobileCommentMeta: Codable, Sendable, Equatable, Hashable {
 public struct MobilePRCommentMeta: Codable, Sendable, Equatable {
     public let viewer: String?
     public let comments: [MobileCommentMeta]
-    /// Reactions on the pull request description, by T3 name (`thumbs-up`...). Nil from an older daemon.
+    /// Reactions on the pull request description, by name (`thumbs-up`...). Nil from an older daemon.
     public let reactions: [String: Int]?
 }
 
@@ -240,7 +241,7 @@ extension FondationStoreViewModel {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// Liste T3 : `state` = open | closed | merged | all.
+    /// Liste : `state` = open | closed | merged | all.
     public func fetchMobilePullRequests(state: String = "open", limit: Int = 30) async throws -> MobilePullRequestList {
         try await mobilePRRequest("api/mobile/pull-requests", query: [.init(name: "state", value: state), .init(name: "limit", value: String(limit))])
     }
@@ -296,7 +297,7 @@ extension FondationStoreViewModel {
         try await mobilePRRequest("api/activity/projects/\(projectId)/prs/\(number)/comment-meta")
     }
 
-    /// Réaction T3 (`thumbs-up`, `heart`…) sur un commentaire de conversation.
+    /// Réaction (`thumbs-up`, `heart`…) sur un commentaire de conversation.
     public func mobileReact(projectId: String, commentId: UInt64, reaction: String) async throws {
         let _: [String: Bool] = try await mobilePRRequest(
             "api/activity/projects/\(projectId)/comments/\(commentId)/reactions", method: "POST",

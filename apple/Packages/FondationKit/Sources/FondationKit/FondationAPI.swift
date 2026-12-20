@@ -14,7 +14,7 @@ import AppKit
 @MainActor
 public final class FondationStoreViewModel {
     public var baseURL: URL
-    /// [threads-B] Reason of the last refused create_thread (T3 ThreadCreationFailedCard), nil after a success.
+    /// [threads-B] Reason of the last refused create_thread, nil after a success.
     public var createThreadFailure: String?
     /// [threads-A] Reason of the last send_turn the daemon refused (managed policy maxRuntimeMode), nil after a success.
     public var sendTurnFailure: String?
@@ -23,7 +23,7 @@ public final class FondationStoreViewModel {
     public var actionFailure: ActionFailure?
     @ObservationIgnored var actionFailureEnvelope: [String: Any]?
     /// A message this app sent (turn or steer), per send: the Mac timeline sticks to its end again then,
-    /// like T3, even when the reader had scrolled up.
+    /// even when the reader had scrolled up.
     public struct LocalSend: Equatable, Sendable {
         public let threadId: String
         public let count: Int
@@ -67,7 +67,7 @@ public final class FondationStoreViewModel {
     /// Active threads paged past the shell's cap (FondationAPI+ActiveThreads.swift).
     @ObservationIgnored var activePaging = ActivePagingState()
     public var currentDiffs: [DiffFile] = []
-    /// T3 DiffPanel : « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
+    /// « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
     public var diffLoadFailed = false
     public var viewedFiles: Set<String> = []
@@ -88,9 +88,9 @@ public final class FondationStoreViewModel {
     public var peers: [PeerLink] = []
     public var diagnostics: DiagnosticsReport?
     public var devices: [DeviceInfo] = []
-    /// Appareil affiché en mini-fenêtre flottante dans le chat (vue "Open" de T3).
+    /// Appareil affiché en mini-fenêtre flottante dans le chat (vue "Open").
     public var floatingDeviceId: String?
-    /// Appareil ouvert dans le panneau Device (vue écran + rail de contrôles de T3).
+    /// Appareil ouvert dans le panneau Device (vue écran + rail de contrôles).
     public var openDeviceId: String?
     /// Avertissement de découverte ("Device discovery on This machine reported a warning.").
     public var deviceDiscoveryWarning: String?
@@ -132,7 +132,7 @@ public final class FondationStoreViewModel {
     @ObservationIgnored private var commandOutputFlush: Task<Void, Never>?
     /// Streaming deltas waiting for their batch (PERF3, WireFrameInbox.swift).
     @ObservationIgnored let frameCoalescer = WireFrameCoalescer()
-    /// T3 thread-command-output : message d'échec du chargement de la sortie, par commande.
+    /// Thread-command-output : message d'échec du chargement de la sortie, par commande.
     public var commandOutputErrors: [String: String] = [:]
 
     // Connection state
@@ -150,14 +150,14 @@ public final class FondationStoreViewModel {
     /// The code the Mac shows while it asks to approve this device ("Require approval for new devices").
     public internal(set) var pairingApprovalCode: String?
     /// Vrai tant que `shell` vient du cache disque (pas encore confirmé par le démon) ou que le
-    /// démon ne répond plus : l'interface doit alors montrer l'état T3 (bandeau, Retry now,
+    /// démon ne répond plus : l'interface doit alors montrer l'état (bandeau, Retry now,
     /// Environment unavailable) et non cet état comme s'il était joignable.
     public var shellIsStale: Bool = false
     /// URL du démon dont vient `shell` (le cache est lié à l'environnement actif).
     public private(set) var shellSourceURL: URL?
     /// Au moins une tentative de connexion a abouti ou échoué depuis le lancement ou le dernier changement d'environnement.
     public var hasAttemptedConnection = false
-    /// Tentatives échouées consécutives (T3 : "Retrying · attempt N").
+    /// Tentatives échouées consécutives.
     public var failedAttempts = 0
 
     /// Time from the last lost event stream to a confirmed reconnect, in ms (diagnostics).
@@ -991,7 +991,7 @@ public final class FondationStoreViewModel {
         }
     }
 
-    /// Options du panneau Diff (portée T3, cible de comparaison, espaces ignorés).
+    /// Options du panneau Diff (portée, cible de comparaison, espaces ignorés).
     /// `diffScope` : "changes" | "uncommitted" | "turn" | "commits". `diffBase` : "auto" ou une ref.
     public var diffScope: String = "changes"
     public var diffBase: String = "auto"
@@ -1116,7 +1116,7 @@ public final class FondationStoreViewModel {
             "is_side_chat": isSideChat
         ] as [String: Any]])
         lastCreateThreadStatus = status
-        // [threads-B] T3 ThreadCreationFailedCard: a refused create_thread keeps its reason (daemon text,
+        // [threads-B] A refused create_thread keeps its reason (daemon text,
         // else "An error occurred.") and the thread is not opened.
         if !(200..<300).contains(status) {
             let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1281,7 +1281,7 @@ public final class FondationStoreViewModel {
         await refreshSettledThreads()
     }
 
-    /// [threads-A] Arrange threads (T3 `thread.move`) : rangs manuels d'une section ("pinned" / "active").
+    /// [threads-A] Arrange threads : rangs manuels d'une section ("pinned" / "active").
     /// Renvoie false si le démon refuse (la feuille garde l'ordre précédent).
     @discardableResult
     public func reorderThreads(section: String, threadIds: [String]) async -> Bool {
@@ -1292,7 +1292,7 @@ public final class FondationStoreViewModel {
         return (200..<300).contains(status)
     }
 
-    /// [threads-A] T3 « Auto-settle behavior » : `disabled` = Never, false = Follow settings.
+    /// [threads-A] « Auto-settle behavior » : `disabled` = Never, false = Follow settings.
     public func setThreadAutoSettle(_ threadId: String, disabled: Bool) async {
         await postDispatch(failure: "Couldn't update the chat", ["type": "set_thread_auto_settle", "thread_id": threadId, "disabled": disabled])
         await refreshShell()
@@ -1331,7 +1331,7 @@ public final class FondationStoreViewModel {
         await loadThread(threadId, includeDiff: false, select: false)
     }
 
-    /// T3 checkpoint revert: files back to the checkpoint (git index untouched), timeline cut
+    /// Checkpoint revert: files back to the checkpoint (git index untouched), timeline cut
     /// after it, counters updated, provider session rewound. The daemon answers once done.
     public func rollbackCheckpoint(threadId: String, checkpointId: String) async {
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/checkpoints/\(checkpointId)/revert", body: [:])
@@ -1386,7 +1386,7 @@ public final class FondationStoreViewModel {
 
     public func respondUserInput(threadId: String? = nil, requestId: String, answer: String) async {
         guard let tid = threadId ?? selectedThreadId else { return }
-        // [wave19] T3 attachmentsByQuestionId : les fichiers joints à la réponse (vides pour « Dismiss »).
+        // [wave19] Les fichiers joints à la réponse (vides pour « Dismiss »).
         let files = QuestionAnswerAttachments.shared.take(requestId)
         var cmd: [String: Any] = [
             "type": "respond_user_input",
@@ -1826,7 +1826,7 @@ public final class FondationStoreViewModel {
         return nil
     }
 
-    /// [ios-screens] Envoi d'une pièce jointe avec progression (T3 ComposerAttachmentStrip "Uploading <>, <>%").
+    /// [ios-screens] Envoi d'une pièce jointe avec progression.
     /// `progress` reçoit la part envoyée (0...1) ; nil en cas d'échec.
     public func uploadAttachment(filename: String, mime: String, data: Data,
                                  progress: @escaping @Sendable (Double) -> Void) async -> AssetRef? {

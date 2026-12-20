@@ -1,4 +1,4 @@
-// Boutons de droite du composer iOS, copiés de l'app native T3 :
+// Boutons de droite du composer iOS, copiés de l'app native :
 // ComposerDictationControl.tsx (micro), ComposerToolbar.tsx ComposerActionButton + SendActionButton
 // de ThreadComposer.tsx (Send / Queue / Steer now, Stop agent).
 import SwiftUI
@@ -30,7 +30,7 @@ struct MobileDictationButton: View {
         HStack(spacing: 0) {
             if active {
                 Button { dictation.cancel() } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(T3M.muted)
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(MStyle.muted)
                         .frame(width: 28, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -43,7 +43,7 @@ struct MobileDictationButton: View {
         .padding(.leading, active ? 4 : 0)
         .background {
             if active {
-                DictationPillBackground(state: state, levels: { dictation.levels }, tint: T3.accent(scheme))
+                DictationPillBackground(state: state, levels: { dictation.levels }, tint: FStyle.accent(scheme))
                     .padding(.vertical, 4)
                     .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
             }
@@ -55,11 +55,11 @@ struct MobileDictationButton: View {
         let state = dictation.voiceState
         return ZStack {
             if state == .idle {
-                Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(T3M.muted)
+                Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(MStyle.muted)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             } else {
                 // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran (ProMotion compris).
-                DictationVoiceGlyph(state: state, levels: { dictation.levels }, tint: T3.accent(scheme),
+                DictationVoiceGlyph(state: state, levels: { dictation.levels }, tint: FStyle.accent(scheme),
                                     bars: 7, barWidth: 3, spacing: 2.5, maxHeight: 18)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -108,7 +108,7 @@ struct MobileDictationButton: View {
             }
         } label: {
             Text(language == "auto" ? "Auto" : language.uppercased())
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(T3M.muted)
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(MStyle.muted)
                 .frame(minWidth: 26, minHeight: 40).contentShape(Rectangle())
         }
         .onChange(of: language) { _, v in dictation.session.setLanguage(DictationLanguage(rawValue: v) ?? .auto) }
@@ -135,11 +135,11 @@ struct MobileDictationWaveform: View {
     }
 }
 
-/// Suite d'un tour en cours : file d'attente ou réorientation (T3 FOLLOW_UP_ACTION_*).
+/// Suite d'un tour en cours : file d'attente ou réorientation.
 enum MobileFollowUp: String {
     case queue, steer
     var title: String { self == .queue ? "Queue" : "Steer now" }
-    /// Libellé du bouton d'envoi (T3 composerSendPresentation `ACTION_LABEL`) : "Queue" ou "Steer".
+    /// Libellé du bouton d'envoi : "Queue" ou "Steer".
     var sendLabel: String { self == .queue ? "Queue" : "Steer" }
     var subtitle: String { self == .queue ? "Run after the current turn" : "Interrupt what the agent is doing" }
     var icon: String { self == .queue ? "list.number" : "arrow.turn.left.up" }
@@ -155,26 +155,26 @@ struct MobileComposerActionButton: View {
     let followUp: MobileFollowUp
     let onSend: (MobileFollowUp?) -> Void
     let onStop: () -> Void
-    /// [ios-threads] T3 ThreadComposer: `accessibilityLabel={sendBlockedReason ?? sendLabel}`.
+    /// [ios-threads] `accessibilityLabel={sendBlockedReason ?? sendLabel}`.
     var blockedReason: String? = nil
     /// Simple mode (PLAN 2.3): no Queue / Steer menu; a send during a turn follows the Follow-up setting.
     @UIModeSetting private var uiMode
 
     var body: some View {
         if working, let blockedReason, blockedReason == "Saving…" {
-            // [threads-B1] T3 ThreadComposer: a queued edit being saved keeps a disabled send button labelled "Saving…".
-            circle(icon: "arrow.up", fill: T3M.control, tint: T3M.muted)
+            // [threads-B1] A queued edit being saved keeps a disabled send button labelled "Saving…".
+            circle(icon: "arrow.up", fill: MStyle.control, tint: MStyle.muted)
                 .accessibilityElement().accessibilityLabel(blockedReason).accessibilityAddTraits(.isButton)
         } else if working && !canSend {
             Button(action: onStop) {
-                circle(icon: "stop.fill", fill: T3M.dangerSoft, tint: T3M.danger)
+                circle(icon: "stop.fill", fill: MStyle.dangerSoft, tint: MStyle.danger)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel("Stop agent")
             .accessibilityIdentifier("fd.composer.stop") // E2E contract
         } else if working && uiMode == .simple {
             Button { onSend(nil) } label: {
-                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
+                circle(icon: followUp.icon, fill: MStyle.primary, tint: MStyle.onPrimary)
             }
             .buttonStyle(MobileOpacityPress())
             .accessibilityLabel(blockedReason ?? followUp.sendLabel)
@@ -194,7 +194,7 @@ struct MobileComposerActionButton: View {
                     }
                 }
             } label: {
-                circle(icon: followUp.icon, fill: T3M.primary, tint: T3M.onPrimary)
+                circle(icon: followUp.icon, fill: MStyle.primary, tint: MStyle.onPrimary)
             } primaryAction: {
                 onSend(nil)
             }
@@ -204,8 +204,8 @@ struct MobileComposerActionButton: View {
         } else {
             Button { onSend(nil) } label: {
                 // Accent quand l'envoi est possible ; sinon disque neutre et flèche atténuée (état désactivé net).
-                circle(icon: "arrow.up", fill: canSend ? T3M.primary : T3M.fg.opacity(0.08),
-                       tint: canSend ? T3M.onPrimary : T3M.muted.opacity(0.55))
+                circle(icon: "arrow.up", fill: canSend ? MStyle.primary : MStyle.fg.opacity(0.08),
+                       tint: canSend ? MStyle.onPrimary : MStyle.muted.opacity(0.55))
             }
             .buttonStyle(MobileOpacityPress())
             .disabled(!canSend)
@@ -232,17 +232,17 @@ struct MobileOpacityPress: ButtonStyle {
     }
 }
 
-/// ControlPill "Scroll to end" de T3, version calme : disque 32 en verre, touche 44, au bord droit.
+/// ControlPill "Scroll to end", version calme : disque 32 en verre, touche 44, au bord droit.
 struct MobileScrollToEndButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.down")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(T3M.fg.opacity(0.8))
+                .foregroundStyle(MStyle.fg.opacity(0.8))
                 .frame(width: 32, height: 32)
                 .background(.regularMaterial, in: Circle())
-                .overlay(Circle().stroke(T3M.border.opacity(0.6), lineWidth: 0.5))
+                .overlay(Circle().stroke(MStyle.border.opacity(0.6), lineWidth: 0.5))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

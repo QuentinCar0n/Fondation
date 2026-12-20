@@ -8,7 +8,7 @@ import AppKit
 import UIKit
 #endif
 
-// ── 1. Diff (calqué sur le panneau Diff de T3) ──
+// ── 1. Diff (calqué sur le panneau Diff) ──
 
 /// Bouton icône des barres de panneau : cible 28 × 28, glyphe 13, survol et état actif sur la même pastille.
 struct PanelIconButton: View {
@@ -21,9 +21,9 @@ struct PanelIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13))
-                .foregroundStyle(active || hovered ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                .foregroundStyle(active || hovered ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                 .frame(width: 28, height: 28)
-                .background(active ? T3.pill(scheme) : hovered ? T3.textStrong(scheme).opacity(scheme == .dark ? 0.06 : 0.05) : .clear)
+                .background(active ? FStyle.pill(scheme) : hovered ? FStyle.textStrong(scheme).opacity(scheme == .dark ? 0.06 : 0.05) : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(Rectangle())
         }
@@ -36,7 +36,7 @@ struct PanelIconButton: View {
 struct PanelToolbarSeparator: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Rectangle().fill(T3.textMuted(scheme).opacity(0.25)).frame(width: 1, height: 16).padding(.horizontal, 4)
+        Rectangle().fill(FStyle.textMuted(scheme).opacity(0.25)).frame(width: 1, height: 16).padding(.horizontal, 4)
     }
 }
 
@@ -50,7 +50,7 @@ struct DropdownLabel: View {
                 .lineLimit(1).truncationMode(.tail)
             Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .semibold))
         }
-        .foregroundStyle(strong ? T3.textStrong(scheme) : T3.textMuted(scheme))
+        .foregroundStyle(strong ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
     }
 }
 
@@ -59,8 +59,8 @@ struct DiffStat: View {
     let removed: UInt32
     var body: some View {
         HStack(spacing: 8) {
-            Text("+\(added)").foregroundStyle(T3.diffAdded)
-            Text("-\(removed)").foregroundStyle(T3.diffRemoved)
+            Text("+\(added)").foregroundStyle(FStyle.diffAdded)
+            Text("-\(removed)").foregroundStyle(FStyle.diffRemoved)
         }
         .font(.system(size: 11.5, design: .monospaced))
     }
@@ -81,9 +81,9 @@ public struct DiffInspectorView: View {
     @State private var commentTarget: String?
     @State private var lineComment = ""
     @FocusState private var lineCommentFocused: Bool
-    /// Commentaires de ligne posés (annotations T3 avec "Delete comment"), par clé de ligne.
+    /// Commentaires de ligne posés (annotations avec "Delete comment"), par clé de ligne.
     @State private var lineComments: [String: [(text: String, block: String)]] = [:]
-    /// Arbre de fichiers du diff (T3 : Show file tree / Hide file tree).
+    /// Arbre de fichiers du diff.
     @State private var showTree = UserDefaults.standard.bool(forKey: "pref.diff.showFileTree")
     @State private var collapsedDirs: Set<String> = []
     /// Dépôt affiché : nil = All repositories.
@@ -154,7 +154,7 @@ public struct DiffInspectorView: View {
             .onChange(of: store.diffIgnoreWhitespace) { _, _ in refresh() }
             .task(id: store.selectedThreadId) { refresh() }
             .onChange(of: store.currentDiffs.map(\.path)) { _, paths in
-                // T3 : fichiers dépliés par défaut (réglage Default diff file state).
+                // Fichiers dépliés par défaut (réglage Default diff file state).
                 if SharedPrefs.diffFilesExpanded() { expanded.formUnion(paths) }
             }
             .onAppear {
@@ -168,7 +168,7 @@ public struct DiffInspectorView: View {
                         .font(.system(size: 12.5, weight: .medium))
                     Text("BLAKE3 \(hook.digest.prefix(16))…")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                     HStack {
                         Button("Approve and push") { Task { await store.approvePushHooksAndRetry() } }
                         Button("Cancel") { store.pendingHookApproval = nil }
@@ -177,7 +177,7 @@ public struct DiffInspectorView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(T3.pill(scheme))
+                .background(FStyle.pill(scheme))
             }
 
             // Merge ou rebase en cours dans le worktree du fil : accès à la résolution des conflits.
@@ -187,7 +187,7 @@ public struct DiffInspectorView: View {
             if showTree && !visibleDiffs.isEmpty {
                 fileTree
                     .frame(width: 190)
-                Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
             }
             ScrollViewReader { proxy in
             ScrollView {
@@ -196,40 +196,40 @@ public struct DiffInspectorView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "eye.slash").font(.system(size: 10.5))
                             Spacer()
-                            // T3 : « Show N hidden test file(s) » réaffiche les fichiers de test.
+                            // « Show N hidden test file(s) » réaffiche les fichiers de test.
                             Button(hiddenTestCount == 1 ? "Show 1 hidden test file" : "Show \(hiddenTestCount) hidden test files") {
                                 hideTests = false
                                 UserDefaults.standard.set(false, forKey: "pref.diff.hideTestFiles")
                             }
-                            .buttonStyle(.plain).foregroundStyle(T3.text(scheme))
+                            .buttonStyle(.plain).foregroundStyle(FStyle.text(scheme))
                         }
-                        .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 12).frame(height: 28)
                     }
                     if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoading {
-                        // T3 DiffPanelLoadingState, libellé selon la portée.
+                        // DiffPanelLoadingState, libellé selon la portée.
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(store.diffScope == "turn" ? "Loading checkpoint diff..." : store.diffScope == "commits" ? "Loading commits..." : "Loading diff…")
                         }
-                        .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoadFailed {
                         VStack(spacing: 8) {
-                            Text("Could not load the diff.").foregroundStyle(T3.textMuted(scheme))
+                            Text("Could not load the diff.").foregroundStyle(FStyle.textMuted(scheme))
                             Button("Retry loading diff") { refresh() }.buttonStyle(.borderless) // .link est macOS seulement
                         }
                         .font(.system(size: 13)).frame(maxWidth: .infinity).padding(.top, 40)
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffScope == "turn"
                                 && store.currentPage?.items.contains(where: { $0.kind.type == "checkpoint" }) == false {
-                        // T3 : aucun point de contrôle de fin de tour encore.
+                        // Aucun point de contrôle de fin de tour encore.
                         Text("No completed turns yet.")
-                            .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 {
                         Text(store.diffScope == "turn" ? "No changes in the latest turn" : "No changes")
                             .font(.system(size: 13))
-                            .foregroundStyle(T3.textMuted(scheme))
+                            .foregroundStyle(FStyle.textMuted(scheme))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 40)
                     }
@@ -305,7 +305,7 @@ public struct DiffInspectorView: View {
             if repo && store.activeProject != nil { repositoryMenu }
             scopeMenu
             if base {
-                Text("vs").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme)).fixedSize()
+                Text("vs").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize()
                 baseMenu
             }
             Spacer(minLength: 8)
@@ -450,7 +450,7 @@ public struct DiffInspectorView: View {
             }
         } label: {
             Image(systemName: compact ? "ellipsis" : "slider.horizontal.3").font(.system(size: 13))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
@@ -459,7 +459,7 @@ public struct DiffInspectorView: View {
         .accessibilityLabel(compact ? "More diff actions" : "Diff options")
     }
 
-    // MARK: Dépôt (T3 : "Repository: <name>", All repositories / Project folder)
+    // MARK: Dépôt
 
     private var projectFolderTitle: String { store.activeProject?.name ?? "Project folder" }
 
@@ -481,7 +481,7 @@ public struct DiffInspectorView: View {
             .accessibilityLabel("Repository: \(title)")
     }
 
-    // MARK: Arbre de fichiers (T3 : Collapse all folders / Expand all folders)
+    // MARK: Arbre de fichiers
 
     private struct TreeRow: Identifiable {
         let id: String
@@ -523,8 +523,8 @@ public struct DiffInspectorView: View {
         let anyOpen = collapsedDirs.count < allDirs.count
         return VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("Files").font(.system(size: 11.5, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
-                Text("\(visibleDiffs.count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(T3.textDim(scheme))
+                Text("Files").font(.system(size: 11.5, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("\(visibleDiffs.count)").font(.system(size: 11)).monospacedDigit().foregroundStyle(FStyle.textDim(scheme))
                 Spacer()
                 if !allDirs.isEmpty {
                     PanelIconButton(symbol: anyOpen ? "chevron.down.chevron.up" : "chevron.up.chevron.down") {
@@ -550,13 +550,13 @@ public struct DiffInspectorView: View {
                             HStack(spacing: 5) {
                                 if row.isDir {
                                     Image(systemName: collapsedDirs.contains(String(row.id.dropFirst(2))) ? "chevron.right" : "chevron.down")
-                                        .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(T3.textDim(scheme)).frame(width: 10)
-                                    Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                                        .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(FStyle.textDim(scheme)).frame(width: 10)
+                                    Image(systemName: "folder").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                                 } else if let f = row.file {
                                     Color.clear.frame(width: 10)
                                     statusIcon(f.status).scaleEffect(0.85)
                                 }
-                                Text(row.name).font(.system(size: 12)).foregroundStyle(T3.text(scheme))
+                                Text(row.name).font(.system(size: 12)).foregroundStyle(FStyle.text(scheme))
                                     .lineLimit(1).truncationMode(.middle)
                                 Spacer(minLength: 0)
                             }
@@ -573,10 +573,10 @@ public struct DiffInspectorView: View {
 
     private func statusIcon(_ status: String) -> some View {
         let (sym, color): (String, Color) = switch status {
-        case "added", "untracked", "A", "?": ("plus.square", T3.added)
-        case "deleted", "D": ("minus.square", T3.removed)
-        case "renamed", "R": ("arrow.right.square", T3.working)
-        default: ("circle.square", T3.hex(0xE0A14A))
+        case "added", "untracked", "A", "?": ("plus.square", FStyle.added)
+        case "deleted", "D": ("minus.square", FStyle.removed)
+        case "renamed", "R": ("arrow.right.square", FStyle.working)
+        default: ("circle.square", FStyle.hex(0xE0A14A))
         }
         return Image(systemName: sym).font(.system(size: 13)).foregroundStyle(color)
     }
@@ -590,12 +590,12 @@ public struct DiffInspectorView: View {
                 HStack(spacing: 8) {
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 12)
                     statusIcon(file.status)
                     Text(file.path)
                         .font(.system(size: 13))
-                        .foregroundStyle(T3.text(scheme))
+                        .foregroundStyle(FStyle.text(scheme))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 6)
@@ -608,13 +608,13 @@ public struct DiffInspectorView: View {
             .accessibilityLabel("\(open ? "Collapse diff" : "Expand diff"), \(file.path)")
             .e2eMarker("fd.diff.file", value: file.path) // E2E bench, scripts/e2e-user/CONTRACT.md
             Button { fondationCopyToPasteboard(file.path) } label: {
-                Image(systemName: "doc.on.doc").font(.system(size: 10)).foregroundStyle(T3.textDim(scheme))
+                Image(systemName: "doc.on.doc").font(.system(size: 10)).foregroundStyle(FStyle.textDim(scheme))
                     .frame(width: 20, height: 20).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Copy file path")
             if store.viewedFiles.contains(file.path) {
-                Image(systemName: "eye").font(.system(size: 10)).foregroundStyle(T3.textDim(scheme))
+                Image(systemName: "eye").font(.system(size: 10)).foregroundStyle(FStyle.textDim(scheme))
             }
             DiffStat(added: file.added, removed: file.removed)
         }
@@ -641,7 +641,7 @@ public struct DiffInspectorView: View {
         let right: DiffLine?
     }
 
-    /// Apparie les blocs supprimés/ajoutés consécutifs, comme les vues split de T3/GitHub.
+    /// Apparie les blocs supprimés/ajoutés consécutifs, comme les vues split/GitHub.
     private func splitRows(_ lines: [DiffLine]) -> [SplitRow] {
         var out: [SplitRow] = []
         var dels: [DiffLine] = []
@@ -666,15 +666,15 @@ public struct DiffInspectorView: View {
 
     private func lineBackground(_ kind: String?) -> Color {
         switch kind {
-        case "add": T3.diffAdded.opacity(0.12)
-        case "del": T3.diffRemoved.opacity(0.12)
+        case "add": FStyle.diffAdded.opacity(0.12)
+        case "del": FStyle.diffRemoved.opacity(0.12)
         default: .clear
         }
     }
 
     private func codeText(_ s: String) -> some View {
         Text(s.isEmpty ? " " : s)
-            .foregroundStyle(T3.text(scheme))
+            .foregroundStyle(FStyle.text(scheme))
             .lineLimit(wrap ? nil : 1)
             .truncationMode(.tail)
     }
@@ -694,7 +694,7 @@ public struct DiffInspectorView: View {
         let side = line.kind == "del" ? " (deleted)" : ""
         let loc = n.map { "\(file.path):\($0)" } ?? file.path
         let quoted = line.content.isEmpty ? "" : "\n```\n\(line.content)\n```"
-        // T3 : le commentaire reste en annotation sous la ligne et part avec le prochain message.
+        // Le commentaire reste en annotation sous la ligne et part avec le prochain message.
         let block = "Comment on `\(loc)`\(side):\(quoted)\n\(text)"
         if let key = commentTarget { lineComments[key, default: []].append((text: text, block: block)) }
         NotificationCenter.default.post(name: .fondationAddToChat, object: block)
@@ -709,17 +709,17 @@ public struct DiffInspectorView: View {
         NotificationCenter.default.post(name: .fondationRemoveFromChat, object: note.block)
     }
 
-    /// Annotation T3 d'un commentaire posé : texte et bouton "Delete comment".
+    /// Annotation d'un commentaire posé : texte et bouton "Delete comment".
     @ViewBuilder
     private func commentAnnotations(_ key: String) -> some View {
         if let list = lineComments[key] {
             ForEach(Array(list.map(\.text).enumerated()), id: \.offset) { i, text in
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "text.bubble").font(.system(size: 11)).foregroundStyle(T3.working)
-                    Text(text).font(.system(size: 12.5)).foregroundStyle(T3.text(scheme))
+                    Image(systemName: "text.bubble").font(.system(size: 11)).foregroundStyle(FStyle.working)
+                    Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { deleteLineComment(key: key, index: i) } label: {
-                        Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(T3.textMuted(scheme))
+                        Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(FStyle.textMuted(scheme))
                             .frame(width: 20, height: 20).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -727,8 +727,8 @@ public struct DiffInspectorView: View {
                     .accessibilityLabel("Delete comment")
                 }
                 .padding(8)
-                .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.border(scheme), lineWidth: 1))
+                .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.border(scheme), lineWidth: 1))
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Comment: \(text)")
@@ -751,19 +751,19 @@ public struct DiffInspectorView: View {
             HStack(spacing: 8) {
                 Spacer()
                 Button("Cancel") { commentTarget = nil; lineComment = "" }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 Button { sendLineComment(file: file, line: line) } label: {
                     Text("Comment").font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
                         .padding(.horizontal, 10).frame(height: 24)
-                        .background(T3.working, in: RoundedRectangle(cornerRadius: 6))
+                        .background(FStyle.working, in: RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
                 .disabled(lineComment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(10)
-        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.border(scheme), lineWidth: 1))
+        .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.border(scheme), lineWidth: 1))
         .padding(.horizontal, 10).padding(.vertical, 6)
     }
 
@@ -771,7 +771,7 @@ public struct DiffInspectorView: View {
     private func commentGutter(_ key: String) -> some View {
         Button { startComment(key) } label: {
             Image(systemName: "plus.bubble").font(.system(size: 9))
-                .foregroundStyle(commentTarget == key ? T3.working : T3.textDim(scheme).opacity(0.55))
+                .foregroundStyle(commentTarget == key ? FStyle.working : FStyle.textDim(scheme).opacity(0.55))
                 .frame(width: 16, height: 18).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -783,13 +783,13 @@ public struct DiffInspectorView: View {
             commentGutter(key)
             Text(line.oldLine.map(String.init) ?? "")
                 .frame(width: 34, alignment: .trailing)
-                .foregroundStyle(T3.textDim(scheme))
+                .foregroundStyle(FStyle.textDim(scheme))
             Text(line.newLine.map(String.init) ?? "")
                 .frame(width: 34, alignment: .trailing)
-                .foregroundStyle(T3.textDim(scheme))
+                .foregroundStyle(FStyle.textDim(scheme))
             Text(line.kind == "add" ? "+" : (line.kind == "del" ? "-" : " "))
                 .frame(width: 18)
-                .foregroundStyle(line.kind == "add" ? T3.diffAdded : (line.kind == "del" ? T3.diffRemoved : T3.textDim(scheme)))
+                .foregroundStyle(line.kind == "add" ? FStyle.diffAdded : (line.kind == "del" ? FStyle.diffRemoved : FStyle.textDim(scheme)))
             codeText(line.content)
             Spacer(minLength: 0)
         }
@@ -807,13 +807,13 @@ public struct DiffInspectorView: View {
             if line != nil { commentGutter(key) } else { Color.clear.frame(width: 16) }
             Text(line.flatMap { old ? $0.oldLine : $0.newLine }.map(String.init) ?? "")
                 .frame(width: 34, alignment: .trailing)
-                .foregroundStyle(T3.textDim(scheme))
+                .foregroundStyle(FStyle.textDim(scheme))
                 .padding(.trailing, 6)
             if let line { codeText(line.content) }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 20, alignment: .topLeading)
-        .background(line == nil ? T3.pill(scheme).opacity(0.35) : lineBackground(line?.kind))
+        .background(line == nil ? FStyle.pill(scheme).opacity(0.35) : lineBackground(line?.kind))
         .contextMenu {
             if let line {
                 Button("Add a comment…") { startComment(key) }
@@ -825,7 +825,7 @@ public struct DiffInspectorView: View {
     private func splitLine(_ row: SplitRow, key: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
             splitHalf(row.left, old: true, key: key + "#L")
-            Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+            Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
             splitHalf(row.right, old: false, key: key + "#R")
         }
         .font(appFonts.code(11.5))
@@ -838,10 +838,10 @@ public struct DiffInspectorView: View {
             ForEach(Array(file.hunks.enumerated()), id: \.offset) { hi, hunk in
                 Text(hunk.header)
                     .font(appFonts.code(11))
-                    .foregroundStyle(T3.textDim(scheme))
+                    .foregroundStyle(FStyle.textDim(scheme))
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                    .background(T3.working.opacity(0.08))
+                    .background(FStyle.working.opacity(0.08))
                 if split {
                     ForEach(Array(splitRows(hunk.lines).enumerated()), id: \.offset) { li, row in
                         let key = "\(file.path)#\(hi)#\(li)"
@@ -881,13 +881,13 @@ public struct DiffInspectorView: View {
     }
 }
 
-// ── 2. Files (arbre dépliable façon T3) ──
+// ── 2. Files (arbre dépliable) ──
 
 /// Notification publiée quand une surface veut ajouter du texte au composer
 /// sans callback fourni (objet : `String`). L'app peut l'écouter pour remplir le brouillon.
 public extension Notification.Name {
     static let fondationAddToChat = Notification.Name("fondation.surface.addToChat")
-    /// Retire du composer un texte ajouté plus tôt (T3 : "Delete comment" d'une annotation de diff).
+    /// Retire du composer un texte ajouté plus tôt.
     static let fondationRemoveFromChat = Notification.Name("fondation.surface.removeFromChat")
 }
 
@@ -898,7 +898,7 @@ enum FileHostActions {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: absolute)])
     }
 
-    /// "Save file" de T3 : panneau d'enregistrement, puis copie du fichier à l'endroit choisi.
+    /// "Save file" : panneau d'enregistrement, puis copie du fichier à l'endroit choisi.
     static func save(_ absolute: String) {
         let src = URL(fileURLWithPath: absolute)
         let panel = NSSavePanel()
@@ -909,7 +909,7 @@ enum FileHostActions {
         try? FileManager.default.copyItem(at: src, to: dest)
     }
 
-    /// "Download" de T3 : copie le fichier dans ~/Downloads (nom unique "x 2.ext"), puis le montre dans le Finder.
+    /// "Download" : copie le fichier dans ~/Downloads (nom unique "x 2.ext"), puis le montre dans le Finder.
     static func download(_ absolute: String) {
         let src = URL(fileURLWithPath: absolute)
         guard let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
@@ -972,7 +972,7 @@ public struct FilesExplorerView: View {
     // Aperçu
     @State private var wrap = UserDefaults.standard.bool(forKey: "pref.files.wrap")
     @State private var renderMarkdown = true
-    /// Bascules source / rendu de T3 pour Mermaid, HTML et CSV ; arbre à côté de l'aperçu ("Show/Hide file explorer").
+    /// Bascules source / rendu pour Mermaid, HTML et CSV ; arbre à côté de l'aperçu ("Show/Hide file explorer").
     @State private var renderRich = true
     @State private var explorerBeside = false
     @State private var showFind = false
@@ -984,7 +984,7 @@ public struct FilesExplorerView: View {
     @State private var imageFit = true
     @State private var pinchBase: CGFloat = 1
     @State private var copied = false
-    /// Fichier demandé dont la lecture n'a pas encore répondu (T3 "Checking file access...").
+    /// Fichier demandé dont la lecture n'a pas encore répondu.
     @State private var reading: String?
     @State private var fileToast: String?
     @FocusState private var findFocused: Bool
@@ -998,7 +998,7 @@ public struct FilesExplorerView: View {
     private struct Row: Identifiable {
         let entry: FileEntry
         let depth: Int
-        /// Ligne d'état T3 sous un dossier ouvert : « Loading folder… » ou « This folder is empty. ».
+        /// Ligne d'état sous un dossier ouvert : « Loading folder… » ou « This folder is empty. ».
         var note: String? = nil
         var id: String { entry.path + (note.map { "#" + $0 } ?? "") }
     }
@@ -1094,7 +1094,7 @@ public struct FilesExplorerView: View {
         }
     }
 
-    /// Copie vérifiée : T3 "Failed to copy path" / "Failed to copy mention".
+    /// Copie vérifiée : "Failed to copy path" / "Failed to copy mention".
     private func copyChecked(_ text: String, failure: String) {
         if !fondationCopyPathChecked(text) { showFileToast(failure) }
     }
@@ -1127,7 +1127,7 @@ public struct FilesExplorerView: View {
     public var body: some View {
         VStack(spacing: 0) {
             searchBar
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             if let file = store.selectedFileContent {
                 if explorerBeside {
                     HStack(spacing: 0) {
@@ -1135,7 +1135,7 @@ public struct FilesExplorerView: View {
                             LazyVStack(alignment: .leading, spacing: 0) { ForEach(rows) { row in treeRow(row) } }.padding(.vertical, 4)
                         }
                         .frame(width: 180)
-                        Rectangle().fill(T3.divider(scheme)).frame(width: 1)
+                        Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
                         filePreview(file).frame(minWidth: 0, maxWidth: .infinity).clipped()
                     }
                     .frame(minWidth: 0, maxWidth: .infinity)
@@ -1149,12 +1149,12 @@ public struct FilesExplorerView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { row in treeRow(row) }
                         if rows.isEmpty && children[""] != nil {
-                            Text("This folder is empty.").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            Text("This folder is empty.").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.top, 40)
                         } else if children[""] == nil && pid != nil {
-                            // T3 FilePreviewPanel : « Loading files… » tant que la racine n'est pas lue.
+                            // « Loading files… » tant que la racine n'est pas lue.
                             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading files…") }
-                                .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                                .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.top, 40)
                         }
                     }
@@ -1165,17 +1165,17 @@ public struct FilesExplorerView: View {
         .overlay(alignment: .bottom) {
             if let fileToast {
                 Text(fileToast)
-                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(T3.composerBg(scheme), in: Capsule())
-                    .overlay(Capsule().stroke(T3.border(scheme), lineWidth: 1))
+                    .background(FStyle.composerBg(scheme), in: Capsule())
+                    .overlay(Capsule().stroke(FStyle.border(scheme), lineWidth: 1))
                     .padding(.bottom, 14)
                     .transition(.opacity)
             } else if reading != nil && store.selectedFileContent?.path != reading {
                 HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Checking file access...") }
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(T3.composerBg(scheme), in: Capsule())
+                    .background(FStyle.composerBg(scheme), in: Capsule())
                     .padding(.bottom, 14)
             }
         }
@@ -1197,7 +1197,7 @@ public struct FilesExplorerView: View {
 
     private var searchBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
             TextField("Search \(store.activeProject?.name ?? "workspace") files", text: $query)
                 .textFieldStyle(.plain)
                 .accessibilityLabel("Search \(store.activeProject?.name ?? "workspace") files")
@@ -1237,10 +1237,10 @@ public struct FilesExplorerView: View {
                         HStack(spacing: 6) {
                             let (sym, color) = fileIcon(hit.name)
                             Image(systemName: sym).font(.system(size: 11)).foregroundStyle(color).frame(width: 14)
-                            Text(hit.name).font(.system(size: 13)).foregroundStyle(T3.text(scheme)).lineLimit(1)
+                            Text(hit.name).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                             let dir = (hit.path as NSString).deletingLastPathComponent
                             if !dir.isEmpty {
-                                Text(dir).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                                Text(dir).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                                     .lineLimit(1).truncationMode(.head)
                             }
                             Spacer(minLength: 0)
@@ -1253,27 +1253,27 @@ public struct FilesExplorerView: View {
                     .contextMenu { rowMenu(hit) }
                 }
                 if !searching && nameHits.isEmpty {
-                    Text("No files match \u{201C}\(query)\u{201D}").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    Text("No files match \u{201C}\(query)\u{201D}").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.vertical, 16)
                 }
                 Button {
                     if let pid { contentSearched = true; Task { await store.searchProjectContents(projectId: pid, query: query) } }
                 } label: {
                     Label("Search in file contents", systemImage: "text.magnifyingglass")
-                        .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 16).frame(height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 if contentSearched {
                     if store.fileSearchHits.isEmpty {
-                        Text("No matches in file contents").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        Text("No matches in file contents").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 16).padding(.vertical, 4)
                     }
                     if store.fileSearchHits.count >= 40 {
                         // Le démon plafonne la recherche de contenu à 40 résultats.
                         Text("More matches available. Refine your search.")
-                            .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                            .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 16).padding(.vertical, 4)
                     }
                     ForEach(store.fileSearchHits) { hit in
@@ -1283,8 +1283,8 @@ public struct FilesExplorerView: View {
                             showFind = true
                         } label: {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("\(hit.path):\(hit.lineNumber)").font(.system(size: 12.5)).foregroundStyle(T3.text(scheme))
-                                Text(hit.lineText).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                                Text("\(hit.path):\(hit.lineNumber)").font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme))
+                                Text(hit.lineText).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                             }
                             .padding(.horizontal, 16).padding(.vertical, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1302,13 +1302,13 @@ public struct FilesExplorerView: View {
 
     private func fileIcon(_ name: String) -> (String, Color) {
         let lower = name.lowercased()
-        if lower.hasSuffix(".md") { return ("arrow.down.doc", T3.added) }
-        if lower == ".gitignore" || lower == ".gitattributes" { return ("diamond.fill", T3.hex(0xE0623B)) }
-        if lower.hasSuffix(".swift") { return ("swift", T3.hex(0xF05138)) }
-        if lower.hasSuffix(".rs") { return ("gearshape", T3.hex(0xDEA584)) }
-        if lower.hasSuffix(".json") || lower.hasSuffix(".toml") || lower.hasSuffix(".yml") || lower.hasSuffix(".yaml") { return ("curlybraces", T3.hex(0xCBCB41)) }
-        if Self.isImage(lower) || lower.hasSuffix(".svg") { return ("photo", T3.hex(0xA074C4)) }
-        return ("doc", T3.textMuted(scheme))
+        if lower.hasSuffix(".md") { return ("arrow.down.doc", FStyle.added) }
+        if lower == ".gitignore" || lower == ".gitattributes" { return ("diamond.fill", FStyle.hex(0xE0623B)) }
+        if lower.hasSuffix(".swift") { return ("swift", FStyle.hex(0xF05138)) }
+        if lower.hasSuffix(".rs") { return ("gearshape", FStyle.hex(0xDEA584)) }
+        if lower.hasSuffix(".json") || lower.hasSuffix(".toml") || lower.hasSuffix(".yml") || lower.hasSuffix(".yaml") { return ("curlybraces", FStyle.hex(0xCBCB41)) }
+        if Self.isImage(lower) || lower.hasSuffix(".svg") { return ("photo", FStyle.hex(0xA074C4)) }
+        return ("doc", FStyle.textMuted(scheme))
     }
 
     static func isPDF(_ path: String) -> Bool { BuiltinPreviewers.isPDF(path) }
@@ -1326,7 +1326,7 @@ public struct FilesExplorerView: View {
         }
     }
 
-    /// Libellés exacts de T3 (source / rendu).
+    /// Libellés exacts (source / rendu).
     static func richLabels(_ k: RichKind) -> (source: String, rendered: String) {
         switch k {
         case .mermaid: return ("Show Mermaid source", "Show rendered diagram")
@@ -1339,7 +1339,7 @@ public struct FilesExplorerView: View {
     private func richPreview(_ kind: RichKind, _ text: String) -> some View {
         switch kind {
         case .mermaid:
-            ScrollView { MermaidCodeBlock(code: text, fontSize: 13, textColor: T3.textStrong(scheme)).padding(16) }
+            ScrollView { MermaidCodeBlock(code: text, fontSize: 13, textColor: FStyle.textStrong(scheme)).padding(16) }
         case .html:
             InlineHTMLView(html: text).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .csv:
@@ -1351,9 +1351,9 @@ public struct FilesExplorerView: View {
                         GridRow {
                             ForEach(Array(r.enumerated()), id: \.offset) { _, c in
                                 Text(c).font(.system(size: 12, weight: i == 0 ? .semibold : .regular))
-                                    .foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                    .foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                     .padding(.horizontal, 8).frame(minWidth: 60, minHeight: 24, alignment: .leading)
-                                    .overlay(Rectangle().stroke(T3.divider(scheme), lineWidth: 0.5))
+                                    .overlay(Rectangle().stroke(FStyle.divider(scheme), lineWidth: 0.5))
                             }
                         }
                     }
@@ -1366,7 +1366,7 @@ public struct FilesExplorerView: View {
 
     static func isMarkdown(_ path: String) -> Bool { BuiltinPreviewers.isMarkdown(path) }
 
-    /// Menu de ligne T3 : Open preview, Copy path, Copy mention, Add to chat, Reveal, Open with.
+    /// Menu de ligne : Open preview, Copy path, Copy mention, Add to chat, Reveal, Open with.
     @ViewBuilder
     private func rowMenu(_ e: FileEntry) -> some View {
         if !e.isDir {
@@ -1410,7 +1410,7 @@ public struct FilesExplorerView: View {
     @ViewBuilder
     private func treeRow(_ row: Row) -> some View {
         if let note = row.note {
-            Text(note).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+            Text(note).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.leading, 16 + CGFloat(row.depth) * 16 + 18).frame(height: 24)
         } else {
             entryRow(row)
@@ -1436,7 +1436,7 @@ public struct FilesExplorerView: View {
                 if e.isDir {
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 14)
                 } else {
                     let (sym, color) = fileIcon(e.name)
@@ -1444,14 +1444,14 @@ public struct FilesExplorerView: View {
                 }
                 Text(e.name)
                     .font(.system(size: 13))
-                    .foregroundStyle(hidden && e.isDir ? T3.textMuted(scheme) : T3.text(scheme))
+                    .foregroundStyle(hidden && e.isDir ? FStyle.textMuted(scheme) : FStyle.text(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 16 + CGFloat(row.depth) * 16)
             .padding(.trailing, 12)
             .frame(height: 24)
-            .background(selected ? T3.pill(scheme) : .clear)
+            .background(selected ? FStyle.pill(scheme) : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1478,15 +1478,15 @@ public struct FilesExplorerView: View {
         return HStack(spacing: 3) {
             ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                 if i > 0 {
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(T3.textDim(scheme))
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(FStyle.textDim(scheme))
                 }
                 if i == parts.count - 1 {
-                    Text(part).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                    Text(part).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 } else {
                     Button(part) { browse(to: parts[...i].joined(separator: "/")) }
                         .buttonStyle(.plain)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(1)
                         .help("Browse folder")
                 }
@@ -1502,7 +1502,7 @@ public struct FilesExplorerView: View {
             HStack(spacing: 6) {
                 Button { explorerBeside.toggle() } label: {
                     Image(systemName: "sidebar.left").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(explorerBeside ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                        .foregroundStyle(explorerBeside ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                         .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1512,7 +1512,7 @@ public struct FilesExplorerView: View {
                 Spacer(minLength: 4)
                 if isEditing, let pid {
                     Button("Cancel") { isEditing = false }
-                        .buttonStyle(.plain).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        .buttonStyle(.plain).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     Button("Save") {
                         Task {
                             await store.saveFile(projectId: pid, path: file.path, content: editedText)
@@ -1581,7 +1581,7 @@ public struct FilesExplorerView: View {
                         Button("Refresh") { openPreview(file.path) }
                         hostMenu(file.path, isDir: false)
                     } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        Image(systemName: "ellipsis").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                             .frame(width: 26, height: 26).contentShape(Rectangle())
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -1596,7 +1596,7 @@ public struct FilesExplorerView: View {
                     .keyboardShortcut("f", modifiers: .command)
                     .opacity(0).allowsHitTesting(false)
             }
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             if showFind && !file.isBinary && !(isMD && renderMarkdown) { findBar }
             // The previewer registry picks the view (FilePreviewer.swift); the built-ins are drawn here.
             let ref = FileRef(path: file.path, isBinary: file.isBinary, sizeBytes: Int64(file.sizeBytes))
@@ -1614,14 +1614,14 @@ public struct FilesExplorerView: View {
                 custom
             } else if file.isBinary {
                 VStack(spacing: 6) {
-                    Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: "doc").font(.system(size: 20)).foregroundStyle(FStyle.textMuted(scheme))
                     if imageLoading {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("No preview for this file").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                        Text("No preview for this file").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     Text("Binary file (\(ByteCountFormatter.string(fromByteCount: Int64(file.sizeBytes), countStyle: .file)))")
-                        .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if isEditing {
@@ -1644,7 +1644,7 @@ public struct FilesExplorerView: View {
     private var findBar: some View {
         let matches = findMatches
         return HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
             TextField("Find in file", text: $findText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
@@ -1657,7 +1657,7 @@ public struct FilesExplorerView: View {
                 .onChange(of: findText) { _, _ in findIndex = 0 }
             if !findText.isEmpty {
                 Text(matches.isEmpty ? "No results" : "\(min(findIndex, matches.count - 1) + 1) of \(matches.count)")
-                    .font(.system(size: 11.5)).foregroundStyle(matches.isEmpty ? T3.removed : T3.textMuted(scheme))
+                    .font(.system(size: 11.5)).foregroundStyle(matches.isEmpty ? FStyle.removed : FStyle.textMuted(scheme))
             }
             PanelIconButton(symbol: "chevron.up") {
                 if !matches.isEmpty { findIndex = (findIndex - 1 + matches.count) % matches.count }
@@ -1671,7 +1671,7 @@ public struct FilesExplorerView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(FStyle.divider(scheme)).frame(height: 1) }
     }
 
     /// Surligne les occurrences de la recherche dans une ligne.
@@ -1681,13 +1681,13 @@ public struct FilesExplorerView: View {
         var search = a.startIndex
         while search < a.endIndex,
               let r = a[search...].range(of: findText, options: .caseInsensitive) {
-            a[r].backgroundColor = T3.working.opacity(0.35)
+            a[r].backgroundColor = FStyle.working.opacity(0.35)
             search = r.upperBound
         }
         return a
     }
 
-    /// Colonnes affichées par ligne (T3 LargeTextViewer) ; Source et Save gardent tout.
+    /// Colonnes affichées par ligne ; Source et Save gardent tout.
     static let maxColumns = 1024
 
     private func sourceView(_ file: FileContent) -> some View {
@@ -1700,7 +1700,7 @@ public struct FilesExplorerView: View {
         let gutter = CGFloat(max(3, String(lines.count).count)) * 8 + 10
         return VStack(spacing: 0) {
             if file.sizeBytes == 0 {
-                Text("0 bytes").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                Text("0 bytes").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.top, 8)
             } else if clipped || lines.count >= 1000 {
                 HStack(spacing: 8) {
@@ -1708,9 +1708,9 @@ public struct FilesExplorerView: View {
                     Spacer(minLength: 0)
                     if lines.count >= 1000 { Text("\(lines.count.formatted()) rows").monospacedDigit() }
                 }
-                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.horizontal, 12).padding(.vertical, 5)
-                .overlay(alignment: .bottom) { Rectangle().fill(T3.divider(scheme)).frame(height: 1) }
+                .overlay(alignment: .bottom) { Rectangle().fill(FStyle.divider(scheme)).frame(height: 1) }
             }
             sourceLines(lines, current: current, matchSet: matchSet, gutter: gutter)
         }
@@ -1723,16 +1723,16 @@ public struct FilesExplorerView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                         HStack(alignment: .top, spacing: 12) {
-                            Text("\(i + 1)").foregroundStyle(T3.textDim(scheme)).frame(width: gutter, alignment: .trailing)
+                            Text("\(i + 1)").foregroundStyle(FStyle.textDim(scheme)).frame(width: gutter, alignment: .trailing)
                             Text(matchSet.contains(i) ? highlighted(l) : AttributedString(l.isEmpty ? " " : l))
-                                .foregroundStyle(T3.text(scheme))
+                                .foregroundStyle(FStyle.text(scheme))
                                 .lineLimit(wrap ? nil : 1)
                                 .fixedSize(horizontal: !wrap, vertical: true)
                             if wrap { Spacer(minLength: 0) }
                         }
                         .font(.system(size: 12, design: .monospaced))
                         .frame(minHeight: 19, alignment: .leading)
-                        .background(current == i ? T3.working.opacity(0.12) : .clear)
+                        .background(current == i ? FStyle.working.opacity(0.12) : .clear)
                         .id(i)
                     }
                 }
@@ -1777,11 +1777,11 @@ public struct FilesExplorerView: View {
             HStack(spacing: 2) {
                 if px != .zero {
                     Text("\(Int(px.width))×\(Int(px.height)) · \(ByteCountFormatter.string(fromByteCount: Int64(file.sizeBytes), countStyle: .file))")
-                        .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer()
                 Text(imageFit ? "Fit" : "\(Int(imageZoom * 100))%")
-                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(minWidth: 40)
                 PanelIconButton(symbol: "minus.magnifyingglass") { zoom(by: 1 / 1.25) }.help("Zoom out")
                 PanelIconButton(symbol: "plus.magnifyingglass") { zoom(by: 1.25) }.help("Zoom in")
@@ -1792,7 +1792,7 @@ public struct FilesExplorerView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             if let img = platformImage {
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
@@ -1825,7 +1825,7 @@ public struct FilesExplorerView: View {
             } else {
                 // Octets absents : le fichier n'a pas été lu ; présents mais illisibles : image invalide.
                 Text(imageData == nil ? "Unable to load workspace image." : "Unable to load image.")
-                    .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -1867,12 +1867,12 @@ public struct LiveTerminalView: View {
     @State private var terminals: [String] = []
     @State private var active: String?
     @State private var splitVertical = false
-    /// "Jump to latest" (menu du terminal de T3) : incrémenté pour faire défiler en bas.
+    /// "Jump to latest" (menu du terminal) : incrémenté pour faire défiler en bas.
     @State private var jumpTick = 0
     @State private var didInit = false
     /// Terminal dont tout le contenu est sélectionné (Select all).
     @State private var selectedAll: String?
-    /// T3 "Find in terminal" : terminal dont la barre de recherche est ouverte, et texte cherché.
+    /// "Find in terminal" : terminal dont la barre de recherche est ouverte, et texte cherché.
     @State private var findIn: String?
     @State private var findText = ""
     /// Grille envoyée au PTY de chaque terminal (suit la taille de son panneau).
@@ -1910,11 +1910,11 @@ public struct LiveTerminalView: View {
         VStack(spacing: 12) {
             Text("No terminal sessions for this thread yet.")
                 .font(.system(size: 13))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
             Button { newTerminal() } label: {
-                Text("New Terminal (⌘T)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                Text("New Terminal (⌘T)").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
                     .padding(.horizontal, 8).frame(height: 24)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.border(scheme), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.border(scheme), lineWidth: 1))
             }
             .buttonStyle(.plain)
             .keyboardShortcut("t", modifiers: .command)
@@ -1923,11 +1923,11 @@ public struct LiveTerminalView: View {
     }
 
     private var singlePane: some View {
-        let border: Color = T3.border(scheme).opacity(0.8)
+        let border: Color = FStyle.border(scheme).opacity(0.8)
         return ZStack(alignment: .topTrailing) {
             pane(terminals[0])
             actionCluster
-                .background(T3.canvas(scheme), in: RoundedRectangle(cornerRadius: 6))
+                .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 1))
                 .padding(8)
         }
@@ -1948,12 +1948,12 @@ public struct LiveTerminalView: View {
     }
 
     private func paneBorder(_ id: String) -> Color {
-        active == id ? T3.border(scheme) : T3.border(scheme).opacity(0.7)
+        active == id ? FStyle.border(scheme) : FStyle.border(scheme).opacity(0.7)
     }
 
     private func commands<V: View>(_ content: V) -> some View {
         content
-            .background(T3.canvas(scheme), ignoresSafeAreaEdges: [])
+            .background(FStyle.canvas(scheme), ignoresSafeAreaEdges: [])
             .background {
                 // Previous / Next terminal (⇧⌘[ ⇧⌘]).
                 Group {
@@ -1962,7 +1962,7 @@ public struct LiveTerminalView: View {
                 }
                 .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
-            // T3 "Terminal: New" (⌘N quand le terminal a le focus), routé par le routeur de raccourcis du shell.
+            // "Terminal: New" (⌘N quand le terminal a le focus), routé par le routeur de raccourcis du shell.
             .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNew)) { _ in newTerminal() }
             // "Run in terminal" d'un bloc de code d'une réponse : la commande part dans le terminal actif.
             .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalRun)) { note in runFromNote(note) }
@@ -1985,7 +1985,7 @@ public struct LiveTerminalView: View {
             .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalClose)) { _ in if let a = active { close(a) } }
             .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalNext)) { _ in cycle(1) }
             .onReceive(NotificationCenter.default.publisher(for: .fondationTerminalPrevious)) { _ in cycle(-1) }
-            // Clause T3 `terminalFocus` lue par le routeur de raccourcis du shell.
+            // Clause `terminalFocus` lue par le routeur de raccourcis du shell.
             .onChange(of: focused) { _, f in TerminalFocus.active = f != nil }
             .onDisappear { TerminalFocus.active = false }
             .task(id: baseId) {
@@ -1995,15 +1995,15 @@ public struct LiveTerminalView: View {
             }
     }
 
-    // Grappe flottante T3 : scinder horizontalement, verticalement, nouveau, fermer.
+    // Grappe flottante : scinder horizontalement, verticalement, nouveau, fermer.
     private var actionCluster: some View {
         HStack(spacing: 0) {
             clusterButton("rectangle.split.2x1", help: terminals.count < Self.maxPerGroup ? "Split Terminal Horizontally (⌘D)" : "Split Terminal Horizontally (max \(Self.maxPerGroup) per group)", key: "d", enabled: terminals.count < Self.maxPerGroup) { splitVertical = false; newTerminal() }
-            Rectangle().fill(T3.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
+            Rectangle().fill(FStyle.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
             clusterButton("rectangle.split.1x2", help: "Split Terminal Vertically (⇧⌘D)", key: "d", modifiers: [.command, .shift], enabled: terminals.count < Self.maxPerGroup) { splitVertical = true; newTerminal() }
-            Rectangle().fill(T3.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
+            Rectangle().fill(FStyle.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
             clusterButton("plus", help: "New Terminal (⌘T)", key: "t") { newTerminal() }
-            Rectangle().fill(T3.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
+            Rectangle().fill(FStyle.border(scheme).opacity(0.8)).frame(width: 1, height: 16)
             clusterButton("trash", help: "Close Terminal (⌘W)", key: "w", enabled: active != nil) { if let a = active { close(a) } }
         }
     }
@@ -2011,7 +2011,7 @@ public struct LiveTerminalView: View {
     private func clusterButton(_ symbol: String, help: String, key: KeyEquivalent, modifiers: EventModifiers = .command, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12))
-                .foregroundStyle(T3.text(scheme).opacity(0.9))
+                .foregroundStyle(FStyle.text(scheme).opacity(0.9))
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
@@ -2030,8 +2030,8 @@ public struct LiveTerminalView: View {
                 actionCluster
             }
             .frame(height: 22)
-            Rectangle().fill(T3.border(scheme).opacity(0.7)).frame(height: 1)
-            // Libellé de disposition du groupe, comme T3 : Single / Side by side / Stacked.
+            Rectangle().fill(FStyle.border(scheme).opacity(0.7)).frame(height: 1)
+            // Libellé de disposition du groupe : Single / Side by side / Stacked.
             HStack(spacing: 6) {
                 Image(systemName: terminals.count > 1 ? (splitVertical ? "rectangle.split.1x2" : "rectangle.split.2x1") : "rectangle")
                     .font(.system(size: 10))
@@ -2039,7 +2039,7 @@ public struct LiveTerminalView: View {
                     .font(.system(size: 11)).lineLimit(1)
                 Spacer()
             }
-            .foregroundStyle(T3.textMuted(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
             .padding(.horizontal, 10).padding(.top, 6)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(terminals.enumerated()), id: \.element) { i, id in
@@ -2049,10 +2049,10 @@ public struct LiveTerminalView: View {
                             Text(i == 0 ? "Terminal" : "Terminal \(i + 1)").font(.system(size: 12)).lineLimit(1)
                             Spacer()
                         }
-                        .foregroundStyle(active == id ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                        .foregroundStyle(active == id ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                         .padding(.leading, 6)
                         .frame(height: 24)
-                        .background(active == id ? T3.pill(scheme) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .background(active == id ? FStyle.pill(scheme) : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2069,7 +2069,7 @@ public struct LiveTerminalView: View {
         }
         .frame(width: 144)
         .background(Color.white.opacity(0.03))
-        .overlay(Rectangle().stroke(T3.border(scheme).opacity(0.7), lineWidth: 1))
+        .overlay(Rectangle().stroke(FStyle.border(scheme).opacity(0.7), lineWidth: 1))
     }
 
     private func pane(_ id: String) -> some View {
@@ -2080,7 +2080,7 @@ public struct LiveTerminalView: View {
         return VStack(spacing: 0) {
         if findIn == id {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                 TextField("Find in terminal", text: $findText)
                     .textFieldStyle(.plain).font(.system(size: 12))
                     .accessibilityLabel("Find in terminal")
@@ -2089,13 +2089,13 @@ public struct LiveTerminalView: View {
                     .onExitCommand { findIn = nil; findText = "" }
 #endif
                 Text(needle.isEmpty ? "" : (matches.isEmpty ? "No results" : "\(matches.count) matches"))
-                    .font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
                 Button { findIn = nil; findText = "" } label: { Image(systemName: "xmark").font(.system(size: 10)) }
-                    .buttonStyle(.plain).foregroundStyle(T3.textMuted(scheme))
+                    .buttonStyle(.plain).foregroundStyle(FStyle.textMuted(scheme))
                     .help("Close find").accessibilityLabel("Close find")
             }
             .padding(.horizontal, 8).frame(height: 28)
-            .background(T3.pill(scheme).opacity(0.6))
+            .background(FStyle.pill(scheme).opacity(0.6))
         }
         ScrollViewReader { proxy in
             ScrollView([.vertical]) {
@@ -2103,11 +2103,11 @@ public struct LiveTerminalView: View {
                     ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
                         Text(styledLine(line, cursorCol: (focused == id && Int(snap?.cursorRow ?? 0) == row) ? Int(snap?.cursorCol ?? 0) : nil))
                             .font(appFonts.terminalFont)
-                            .foregroundStyle(T3.text(scheme))
+                            .foregroundStyle(FStyle.text(scheme))
                             .textSelection(.enabled)
                             .environment(\.openURL, OpenURLAction { Self.openTerminalLink($0) })
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(selectedAll == id ? T3.working.opacity(0.22) : (matches.contains(row) ? Color.yellow.opacity(0.22) : .clear))
+                            .background(selectedAll == id ? FStyle.working.opacity(0.22) : (matches.contains(row) ? Color.yellow.opacity(0.22) : .clear))
                             .id(row)
                     }
                 }
@@ -2158,15 +2158,15 @@ public struct LiveTerminalView: View {
         let padded = chars + Array(repeating: " ", count: max(0, col + 1 - chars.count))
         var before = AttributedString(String(padded[..<col]))
         var cursor = AttributedString(String(padded[col]))
-        cursor.backgroundColor = T3.text(scheme)
-        cursor.foregroundColor = T3.canvas(scheme)
+        cursor.backgroundColor = FStyle.text(scheme)
+        cursor.foregroundColor = FStyle.canvas(scheme)
         let after = AttributedString(String(padded[(col + 1)...]))
         before.append(cursor)
         before.append(after)
         return before
     }
 
-    /// Liens cliquables dans la sortie du terminal (T3 ouvre les URL au clic).
+    /// Liens cliquables dans la sortie du terminal.
     static func linkified(_ line: String) -> AttributedString {
         var out = AttributedString(line)
         guard line.contains("://"),
@@ -2236,7 +2236,7 @@ public struct LiveTerminalView: View {
         terminals.append(id)
         active = id
         focused = id
-        // T3 : le terminal prend le focus à l'ouverture (⌘J) ; la vue n'est focusable qu'une fois affichée.
+        // Le terminal prend le focus à l'ouverture (⌘J) ; la vue n'est focusable qu'une fois affichée.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if active == id { focused = id } }
         let cwd = store.activeProject?.rootPath ?? FileManager.default.currentDirectoryPath
         Task {
@@ -2254,7 +2254,7 @@ public struct LiveTerminalView: View {
         }
     }
 
-    /// "Open links in" de T3 (Settings > Browser) : navigateur de Fondation ou navigateur par défaut ;
+    /// "Open links in" (Settings > Browser) : navigateur de Fondation ou navigateur par défaut ;
     /// ⌘ enfoncé ouvre toujours dans le navigateur par défaut.
     static func openTerminalLink(_ url: URL) -> OpenURLAction.Result {
         let pref = ProcessInfo.processInfo.environment["FONDATION_LINKS_IN"]
@@ -2548,15 +2548,15 @@ public struct PullRequestsSurfaceView: View {
     }
 
     private func emptyState(_ s: String) -> some View {
-        Text(s).font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+        Text(s).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity).padding(.top, 40)
     }
 
     private func stateIcon(_ pr: PullRequestSummary) -> (String, Color) {
         switch pr.state.uppercased() {
-        case "MERGED": ("arrow.triangle.merge", T3.hex(0xA074C4))
-        case "CLOSED": ("xmark.circle", T3.removed)
-        default: (pr.isDraft ? "circle.dashed" : "arrow.triangle.pull", T3.added)
+        case "MERGED": ("arrow.triangle.merge", FStyle.hex(0xA074C4))
+        case "CLOSED": ("xmark.circle", FStyle.removed)
+        default: (pr.isDraft ? "circle.dashed" : "arrow.triangle.pull", FStyle.added)
         }
     }
 
@@ -2587,7 +2587,7 @@ public struct PullRequestsSurfaceView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !allLinked.isEmpty {
-                        Text("Pull requests").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                        Text("Pull requests").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 4)
                     }
                     ForEach(allLinked) { pr in
@@ -2598,27 +2598,27 @@ public struct PullRequestsSurfaceView: View {
                                 Image(systemName: sym).font(.system(size: 13)).foregroundStyle(color).padding(.top, 2)
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
-                                        Text("#\(pr.number)").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-                                        Text(pr.title).font(.system(size: 13.5)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                        Text("#\(pr.number)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                        Text(pr.title).font(.system(size: 13.5)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                         Spacer(minLength: 4)
                                         if hasUpdate(pr) {
-                                            Text("Updated").font(.system(size: 10.5, weight: .medium)).foregroundStyle(T3.working)
+                                            Text("Updated").font(.system(size: 10.5, weight: .medium)).foregroundStyle(FStyle.working)
                                                 .padding(.horizontal, 6).frame(height: 16)
-                                                .background(T3.working.opacity(0.14), in: Capsule())
+                                                .background(FStyle.working.opacity(0.14), in: Capsule())
                                         } else if isWatched(pr) {
-                                            Image(systemName: "eye").font(.system(size: 10.5)).foregroundStyle(T3.textMuted(scheme))
+                                            Image(systemName: "eye").font(.system(size: 10.5)).foregroundStyle(FStyle.textMuted(scheme))
                                                 .help("Watching for changes")
                                         }
                                         if pr.reviewDecision?.uppercased() == "APPROVED" {
-                                            Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(T3.added)
+                                            Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(FStyle.added)
                                         }
                                         DiffStat(added: pr.additions, removed: pr.deletions)
                                     }
                                     HStack(spacing: 6) {
-                                        Text(pr.author).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-                                        Text("\(pr.headRef) → \(pr.baseRef)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1)
+                                        Text(pr.author).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                        Text("\(pr.headRef) → \(pr.baseRef)").font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                                         Spacer()
-                                        Text(pr.updatedAt.prefix(10)).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                                        Text(pr.updatedAt.prefix(10)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                                     }
                                 }
                             }
@@ -2646,30 +2646,30 @@ public struct PullRequestsSurfaceView: View {
                         }
                     }
                     if !shownIssues.isEmpty {
-                        Text("Issues").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                        Text("Issues").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
                         ForEach(shownIssues) { issue in
                             Button { Self.openDetail("issue", issue.number) } label: {
                                 HStack(alignment: .top, spacing: 10) {
                                     Image(systemName: issue.state.uppercased() == "OPEN" ? "smallcircle.filled.circle" : "checkmark.circle")
                                         .font(.system(size: 13))
-                                        .foregroundStyle(issue.state.uppercased() == "OPEN" ? T3.added : T3.hex(0xA074C4))
+                                        .foregroundStyle(issue.state.uppercased() == "OPEN" ? FStyle.added : FStyle.hex(0xA074C4))
                                         .padding(.top, 2)
                                     VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
-                                            Text("#\(issue.number)").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-                                            Text(issue.title).font(.system(size: 13.5)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                                            Text("#\(issue.number)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                            Text(issue.title).font(.system(size: 13.5)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                                             Spacer(minLength: 4)
                                         }
                                         HStack(spacing: 6) {
-                                            Text(issue.author).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                                            Text(issue.author).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                                             ForEach(issue.labels.prefix(3), id: \.self) { l in
-                                                Text(l).font(.system(size: 11)).foregroundStyle(T3.text(scheme))
+                                                Text(l).font(.system(size: 11)).foregroundStyle(FStyle.text(scheme))
                                                     .padding(.horizontal, 6).frame(height: 16)
-                                                    .background(T3.pill(scheme), in: Capsule())
+                                                    .background(FStyle.pill(scheme), in: Capsule())
                                             }
                                             Spacer()
-                                            Text(issue.updatedAt.prefix(10)).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                                            Text(issue.updatedAt.prefix(10)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                                         }
                                     }
                                 }
@@ -2695,18 +2695,18 @@ public struct PullRequestsSurfaceView: View {
                 }
                 .padding(.top, 6)
             }
-            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
             HStack {
                 Text("\(allLinked.filter { $0.state.uppercased() == "OPEN" }.count) open · \(allLinked.count) linked")
-                    .font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 if !dismissed.isEmpty {
                     Button("\(dismissed.count) dismissed · Restore") { restoreDismissed() }
-                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                         .help("Show dismissed pull requests again")
                 }
                 Spacer()
                 Button { linkError = nil; showLinkPR = true } label: {
-                    Label("Link pull request", systemImage: "plus").font(.system(size: 12.5)).foregroundStyle(T3.text(scheme))
+                    Label("Link pull request", systemImage: "plus").font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2727,8 +2727,8 @@ public struct PullRequestsSurfaceView: View {
                 HStack {
                     Button { open(pr.url) } label: {
                         HStack(spacing: 4) {
-                            Text(repoName(pr.url) + " #\(pr.number)").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
-                            Image(systemName: "arrow.up.right.square").font(.system(size: 10)).foregroundStyle(T3.textMuted(scheme))
+                            Text(repoName(pr.url) + " #\(pr.number)").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                            Image(systemName: "arrow.up.right.square").font(.system(size: 10)).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         .contentShape(Rectangle())
                     }
@@ -2750,16 +2750,16 @@ public struct PullRequestsSurfaceView: View {
                                 Button("Watch for changes") { setWatched(pr, true) }
                             }
                         } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     }
                 }
                 .padding(.bottom, 8)
-                Text(pr.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(T3.textStrong(scheme)).lineLimit(1)
+                Text(pr.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(pr.author).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.text(scheme))
-                    Text("· updated \(pr.updatedAt.prefix(10))").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    Text(pr.author).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                    Text("· updated \(pr.updatedAt.prefix(10))").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     Button {
                         fondationCopyToPasteboard("gh pr checkout \(pr.number)")
@@ -2770,7 +2770,7 @@ public struct PullRequestsSurfaceView: View {
                             Text(copiedCheckout ? "Copied" : "gh pr checkout \(pr.number)").font(.system(size: 12, design: .monospaced))
                             Image(systemName: copiedCheckout ? "checkmark" : "doc.on.doc").font(.system(size: 10))
                         }
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -2778,37 +2778,37 @@ public struct PullRequestsSurfaceView: View {
                 }
                 .padding(.top, 10)
                 HStack(spacing: 6) {
-                    Text("\(pr.baseRef) ← \(pr.headRef)").font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                    Text("\(pr.baseRef) ← \(pr.headRef)").font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     DiffStat(added: pr.additions, removed: pr.deletions)
                 }
                 .padding(.top, 14)
                 .padding(.bottom, 14)
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.horizontal, -16)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1).padding(.horizontal, -16)
                 HStack(spacing: 2) {
                     ForEach(["Summary", "Timeline", "Code"], id: \.self) { t in
                         Button { tab = t } label: {
-                            Text(t).font(.system(size: 13.5)).foregroundStyle(tab == t ? T3.textStrong(scheme) : T3.textMuted(scheme))
+                            Text(t).font(.system(size: 13.5)).foregroundStyle(tab == t ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                                 .padding(.horizontal, 12).frame(height: 28)
-                                .background(tab == t ? T3.pill(scheme) : .clear)
+                                .background(tab == t ? FStyle.pill(scheme) : .clear)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
                     }
                     Spacer()
                     if allPass {
-                        Label("All checks passed", systemImage: "checkmark.circle").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        Label("All checks passed", systemImage: "checkmark.circle").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     }
                 }
                 .padding(.vertical, 10)
-                Rectangle().fill(T3.divider(scheme)).frame(height: 1).padding(.horizontal, -16)
+                Rectangle().fill(FStyle.divider(scheme)).frame(height: 1).padding(.horizontal, -16)
 
                 switch tab {
                 case "Timeline":
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(d.comments) { c in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(c.author).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.text(scheme))
+                                Text(c.author).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
                                 MarkdownView(c.body, fontSize: 13)
                             }
                         }
@@ -2816,11 +2816,11 @@ public struct PullRequestsSurfaceView: View {
                             Button { if let u = c.detailsUrl { open(u) } } label: {
                                 HStack {
                                     Image(systemName: (c.conclusion ?? "").uppercased() == "SUCCESS" ? "checkmark.circle" : "clock")
-                                        .foregroundStyle((c.conclusion ?? "").uppercased() == "SUCCESS" ? T3.added : T3.textMuted(scheme))
-                                    Text(c.name).font(.system(size: 13)).foregroundStyle(T3.text(scheme))
+                                        .foregroundStyle((c.conclusion ?? "").uppercased() == "SUCCESS" ? FStyle.added : FStyle.textMuted(scheme))
+                                    Text(c.name).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
                                     Spacer()
                                     if c.detailsUrl != nil {
-                                        Image(systemName: "arrow.up.right.square").font(.system(size: 10)).foregroundStyle(T3.textMuted(scheme))
+                                        Image(systemName: "arrow.up.right.square").font(.system(size: 10)).foregroundStyle(FStyle.textMuted(scheme))
                                     }
                                 }
                                 .contentShape(Rectangle())
@@ -2829,17 +2829,17 @@ public struct PullRequestsSurfaceView: View {
                             .disabled(c.detailsUrl == nil)
                         }
                         if d.comments.isEmpty && d.checks.isEmpty {
-                            Text("No activity yet").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            Text("No activity yet").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         }
                     }
                     .padding(.top, 14)
                 case "Code":
                     VStack(alignment: .leading, spacing: 10) {
                         Text("\(pr.additions + pr.deletions) changed lines (+\(pr.additions) -\(pr.deletions))")
-                            .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                            .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         Button { open(pr.url + "/files") } label: {
                             Label("View files changed on GitHub", systemImage: "arrow.up.right.square").font(.system(size: 13))
-                                .foregroundStyle(T3.text(scheme))
+                                .foregroundStyle(FStyle.text(scheme))
                         }
                         .buttonStyle(.plain)
                     }
@@ -2862,7 +2862,7 @@ public struct PullRequestsSurfaceView: View {
                         MarkdownView(d.body.isEmpty ? "_No description._" : d.body, fontSize: 14)
                     }
                     .font(.system(size: 13))
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.top, 14)
                 }
             }
@@ -2886,9 +2886,9 @@ public struct PullRequestsSurfaceView: View {
 public extension Notification.Name {
     /// Objet : Bool (true pour couper le son de la page du navigateur).
     static let fondationBrowserMute = Notification.Name("fondation.browser.mute")
-    /// Objet : URL. "Open file in preview browser" de T3 : ouvre l'onglet Browser sur cette URL.
+    /// Objet : URL. "Open file in preview browser" : ouvre l'onglet Browser sur cette URL.
     static let fondationOpenInPreviewBrowser = Notification.Name("fondation.browser.open")
-    /// Objet : String, commande T3 du navigateur d'aperçu (preview.refresh, preview.focusUrl, preview.zoomIn,
+    /// Objet : String, commande du navigateur d'aperçu (preview.refresh, preview.focusUrl, preview.zoomIn,
     /// preview.zoomOut, preview.resetZoom, preview.find). Publiée par le routeur de raccourcis (when previewFocus).
     static let fondationPreviewCommand = Notification.Name("fondation.browser.command")
 }
@@ -3037,7 +3037,7 @@ enum BrowserPiPPanel {
 
     static func close() { panel?.close() }
 
-    /// T3 "Pop into separate window" : la fenêtre flottante devient une fenêtre normale.
+    /// "Pop into separate window" : la fenêtre flottante devient une fenêtre normale.
     static func popOut() {
         guard let p = panel else { return }
         p.level = .normal
@@ -3050,7 +3050,7 @@ enum BrowserPiPPanel {
     static var popped = false
 }
 
-/// Mini lecteur T3 (ThreadPreviewMiniPlayer) : aperçu flottant avec, au survol,
+/// Mini lecteur (ThreadPreviewMiniPlayer) : aperçu flottant avec, au survol,
 /// Open in right panel, Pop into separate window et Close floating preview.
 struct BrowserMiniPlayer: View {
     let url: URL
@@ -3166,20 +3166,20 @@ public struct BrowserPreviewView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var lockAspect = false
     @State private var controller = BrowserController()
-    /// T3 "Take control" / "Release control" : le clavier va à la page ou revient à l'app (Shift+Escape pour sortir).
+    /// "Take control" / "Release control" : le clavier va à la page ou revient à l'app (Shift+Escape pour sortir).
     @State private var pageHasKeyboard = false
     @State private var showFind = false
     @State private var findText = ""
     @State private var findMissed = false
     @State private var toast: String?
-    /// Toast de capture T3 : "Screenshot saved" avec Attach to chat, Copy path, Show in Finder.
+    /// Toast de capture : "Screenshot saved" avec Attach to chat, Copy path, Show in Finder.
     @State private var captureSaved: URL?
     @State private var capturePathCopied = false
-    /// T3 "Start recording" / "Stop recording" et toast "Recording saved".
+    /// "Start recording" / "Stop recording" et toast "Recording saved".
     @State private var recorder = BrowserRecorder()
     @State private var recording = false
     @State private var recordingSaved: URL?
-    /// Coin bas-gauche : redimensionner la vue (T3 "Resize browser viewport from bottom-left corner").
+    /// Coin bas-gauche : redimensionner la vue.
     @State private var resizeStart: CGSize?
     @State private var zoom: CGFloat = BrowserDefaults.zoom()
     @State private var recents: [BrowserRecent] = BrowserRecent.load()
@@ -3212,7 +3212,7 @@ public struct BrowserPreviewView: View {
     public var body: some View {
         VStack(spacing: 0) {
             addressBar
-            Rectangle().fill(T3.border(scheme).opacity(0.6)).frame(height: 1)
+            Rectangle().fill(FStyle.border(scheme).opacity(0.6)).frame(height: 1)
             if showFind { findBar }
             if showDeviceToolbar { deviceToolbar }
             if let url = current {
@@ -3242,17 +3242,17 @@ public struct BrowserPreviewView: View {
             } else if let toast {
                 Text(toast)
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(FStyle.textStrong(scheme))
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(T3.composerBg(scheme), in: Capsule())
-                    .overlay(Capsule().stroke(T3.border(scheme), lineWidth: 1))
+                    .background(FStyle.composerBg(scheme), in: Capsule())
+                    .overlay(Capsule().stroke(FStyle.border(scheme), lineWidth: 1))
                     .padding(.bottom, 14)
                     .transition(.opacity)
             }
         }
-        .background(T3.canvas(scheme), ignoresSafeAreaEdges: [])
+        .background(FStyle.canvas(scheme), ignoresSafeAreaEdges: [])
         .background {
-            // Raccourcis T3 : ⌘= ⌘- ⌘0 (zoom), ⌘L (URL), ⌘R (rafraîchir). Sur Mac ils passent par le routeur
+            // Raccourcis : ⌘= ⌘- ⌘0 (zoom), ⌘L (URL), ⌘R (rafraîchir). Sur Mac ils passent par le routeur
             // de raccourcis (clause when previewFocus) et `fondationPreviewCommand` ; boutons cachés sur iOS.
             #if os(iOS)
             Group {
@@ -3271,7 +3271,7 @@ public struct BrowserPreviewView: View {
             if let cmd = n.object as? String { runPreviewCommand(cmd) }
         }
         .onChange(of: index) { _, _ in applyZoom() }
-        // "Mute tab" / "Unmute tab" du menu d'onglet de T3 : coupe le son des médias de la page.
+        // "Mute tab" / "Unmute tab" du menu d'onglet : coupe le son des médias de la page.
         .onReceive(NotificationCenter.default.publisher(for: .fondationOpenInPreviewBrowser)) { n in
             guard let u = n.object as? URL else { return }
             BrowserPendingURL.value = nil
@@ -3329,7 +3329,7 @@ public struct BrowserPreviewView: View {
                 TextField("Search or enter URL", text: $urlInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
-                    .foregroundStyle(urlFocused ? T3.textStrong(scheme) : T3.text(scheme).opacity(0.85))
+                    .foregroundStyle(urlFocused ? FStyle.textStrong(scheme) : FStyle.text(scheme).opacity(0.85))
                     .focused($urlFocused)
                     .accessibilityLabel("Search or enter URL")
                     .onSubmit { navigate() }
@@ -3343,13 +3343,13 @@ public struct BrowserPreviewView: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
-            .background(urlFocused ? T3.pill(scheme).opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(urlFocused ? FStyle.pill(scheme).opacity(0.6) : .clear, in: RoundedRectangle(cornerRadius: 7))
             if zoom != 1 {
                 Button { setZoom(1) } label: {
                     Text("\(Int((zoom * 100).rounded()))%").font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(T3.textMuted(scheme))
+                        .foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 5).frame(height: 20)
-                        .background(T3.pill(scheme), in: RoundedRectangle(cornerRadius: 5))
+                        .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 5))
                 }
                 .buttonStyle(.plain)
                 .help("Reset zoom (⌘0)")
@@ -3395,7 +3395,7 @@ public struct BrowserPreviewView: View {
                 Button("Clear cache") { Task { await clearData(cookies: false) } }
             } label: {
                 Image(systemName: "ellipsis").rotationEffect(.degrees(90))
-                    .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 24, height: 24)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -3409,9 +3409,9 @@ public struct BrowserPreviewView: View {
     private func barButton(_ symbol: String, help: String, enabled: Bool = true, active: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13))
-                .foregroundStyle(active ? T3.working : T3.textMuted(scheme))
+                .foregroundStyle(active ? FStyle.working : FStyle.textMuted(scheme))
                 .frame(width: 24, height: 24)
-                .background(active ? T3.pill(scheme) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(active ? FStyle.pill(scheme) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3425,7 +3425,7 @@ public struct BrowserPreviewView: View {
 
     private var findBar: some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
             TextField("Find on page", text: $findText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
@@ -3439,7 +3439,7 @@ public struct BrowserPreviewView: View {
                 #endif
                 .onChange(of: findText) { _, _ in findMissed = false }
             if findMissed {
-                Text("Not found").font(.system(size: 11.5)).foregroundStyle(T3.removed)
+                Text("Not found").font(.system(size: 11.5)).foregroundStyle(FStyle.removed)
             }
             barButton("chevron.up", help: "Previous match", enabled: !findText.isEmpty) { Task { await find(backwards: true) } }
             barButton("chevron.down", help: "Next match", enabled: !findText.isEmpty) { Task { await find(backwards: false) } }
@@ -3447,7 +3447,7 @@ public struct BrowserPreviewView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 32)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3.border(scheme).opacity(0.7)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme).opacity(0.7)).frame(height: 1) }
     }
 
     private func closeFind() {
@@ -3456,7 +3456,7 @@ public struct BrowserPreviewView: View {
         findMissed = false
     }
 
-    /// T3 : la recherche a besoin d'une page chargée ("Find on page isn't available for this page").
+    /// La recherche a besoin d'une page chargée ("Find on page isn't available for this page").
     private func openFind() {
         guard current != nil, controller.webView != nil, loadError == nil else {
             showToast("Find on page isn't available for this page")
@@ -3490,7 +3490,7 @@ public struct BrowserPreviewView: View {
                 )
             AnnotationStrokes(strokes: strokes)
             HStack(spacing: 2) {
-                Text("Draw on the preview").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 6)
+                Text("Draw on the preview").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 6)
                 barButton("arrow.uturn.backward", help: "Undo stroke", enabled: strokes.contains { !$0.isEmpty }) {
                     while strokes.last?.isEmpty == true { strokes.removeLast() }
                     if !strokes.isEmpty { strokes.removeLast() }
@@ -3500,8 +3500,8 @@ public struct BrowserPreviewView: View {
                 barButton("checkmark", help: "Done") { annotate = false; strokes = [] }
             }
             .padding(4)
-            .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(T3.border(scheme), lineWidth: 1))
+            .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.border(scheme), lineWidth: 1))
             .padding(.top, 8)
         }
     }
@@ -3541,15 +3541,15 @@ public struct BrowserPreviewView: View {
     private func captureToast(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(T3.added)
-                Text("Screenshot saved").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(FStyle.added)
+                Text("Screenshot saved").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
                 Spacer(minLength: 8)
                 Button { withAnimation { captureSaved = nil } } label: {
-                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .buttonStyle(.plain).accessibilityLabel("Dismiss")
             }
-            Text(url.lastPathComponent).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
+            Text(url.lastPathComponent).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
             HStack(spacing: 6) {
                 Button("Attach to chat") {
                     NotificationCenter.default.post(name: .fondationAddToChat, object: url.path)
@@ -3568,8 +3568,8 @@ public struct BrowserPreviewView: View {
         }
         .padding(12)
         .frame(width: 300)
-        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(T3.border(scheme), lineWidth: 1))
+        .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(FStyle.border(scheme), lineWidth: 1))
         .padding(.bottom, 14)
         .transition(.opacity)
     }
@@ -3657,15 +3657,15 @@ public struct BrowserPreviewView: View {
     private func recordingToast(_ url: URL) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(T3.added)
-                Text("Recording saved").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(FStyle.added)
+                Text("Recording saved").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
                 Spacer(minLength: 8)
                 Button { withAnimation { recordingSaved = nil } } label: {
-                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .buttonStyle(.plain).accessibilityLabel("Dismiss")
             }
-            Text(url.lastPathComponent).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
+            Text(url.lastPathComponent).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
             HStack(spacing: 6) {
                 Button("Attach to chat") {
                     NotificationCenter.default.post(name: .fondationAddToChat, object: url.path)
@@ -3684,8 +3684,8 @@ public struct BrowserPreviewView: View {
         }
         .padding(12)
         .frame(width: 300)
-        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(T3.border(scheme), lineWidth: 1))
+        .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(FStyle.border(scheme), lineWidth: 1))
         .padding(.bottom, 14)
         .transition(.opacity)
     }
@@ -3694,7 +3694,7 @@ public struct BrowserPreviewView: View {
     private var resizeHandle: some View {
         Image(systemName: "arrow.down.left.and.arrow.up.right")
             .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(T3.textMuted(scheme))
+            .foregroundStyle(FStyle.textMuted(scheme))
             .frame(width: 18, height: 18)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
             .padding(4)
@@ -3764,15 +3764,15 @@ public struct BrowserPreviewView: View {
                 }
             } label: {
                 HStack {
-                    Text(preset).font(.system(size: 12.5)).foregroundStyle(T3.text(scheme))
+                    Text(preset).font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme))
                     Spacer()
-                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: "chevron.down").font(.system(size: 9)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .padding(.horizontal, 8).frame(width: 144, height: 26)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             dimensionField(Int(size.width), help: "Width") { setDimension(width: $0) }
-            Text("×").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+            Text("×").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
             dimensionField(Int(size.height), help: "Height") { setDimension(height: $0) }
             barButton("link", help: lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio", active: lockAspect) {
                 lockAspect.toggle()
@@ -3794,32 +3794,32 @@ public struct BrowserPreviewView: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 38)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3.border(scheme).opacity(0.7)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme).opacity(0.7)).frame(height: 1) }
     }
 
     private func dimensionField(_ v: Int, help: String, onCommit: @escaping (Int) -> Void) -> some View {
         DimensionField(value: v, onCommit: onCommit)
             .font(.system(size: 12.5))
-            .foregroundStyle(T3.textStrong(scheme))
+            .foregroundStyle(FStyle.textStrong(scheme))
             .padding(.horizontal, 8)
             .frame(width: 56, height: 26, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(T3.border(scheme), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.border(scheme), lineWidth: 1))
             .help(help)
     }
 
-    /// Page injoignable (T3 : "This site can’t be reached", Reload, Open in browser, Details).
+    /// Page injoignable.
     private func unreachableView(url: URL, error: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 20)).foregroundStyle(T3.textMuted(scheme))
-            Text("This site can’t be reached").font(.system(size: 18, weight: .semibold)).foregroundStyle(T3.textStrong(scheme))
-            Text("\(url.host ?? url.absoluteString) did not answer.").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 20)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("This site can’t be reached").font(.system(size: 18, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("\(url.host ?? url.absoluteString) did not answer.").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
             VStack(alignment: .leading, spacing: 3) {
-                Text("Try:").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
-                Text("•  Checking the connection").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
-                Text("•  Checking the proxy and the firewall").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                Text("Try:").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("•  Checking the connection").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("•  Checking the proxy and the firewall").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
             }
             if showErrorDetails {
-                Text(error).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.textMuted(scheme)).textSelection(.enabled)
+                Text(error).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).textSelection(.enabled)
             }
             HStack(spacing: 8) {
                 Button("Reload") { loadError = nil; reloadToken = UUID() }.fAccentProminentButton(glass: false)
@@ -3830,24 +3830,24 @@ public struct BrowserPreviewView: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(T3.canvas(scheme))
+        .background(FStyle.canvas(scheme))
     }
 
     private var localServersSection: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Image(systemName: "server.rack").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
-                Text("Local servers").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                Image(systemName: "server.rack").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Local servers").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(.horizontal, 8).padding(.bottom, 4)
             ForEach(localServers) { srv in
                 Button { urlInput = srv.url; navigate() } label: {
                     HStack(spacing: 8) {
-                        Circle().fill(T3.added).frame(width: 6, height: 6).frame(width: 16)
-                        Text(srv.name).font(.system(size: 13)).foregroundStyle(T3.text(scheme)).lineLimit(1)
-                        Text("localhost:" + String(srv.port)).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                        Circle().fill(FStyle.added).frame(width: 6, height: 6).frame(width: 16)
+                        Text(srv.name).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                        Text("localhost:" + String(srv.port)).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                         Spacer(minLength: 0)
-                        Text("Listening").font(.system(size: 11)).foregroundStyle(T3.textDim(scheme))
+                        Text("Listening").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
                     }
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .contentShape(Rectangle())
@@ -3856,7 +3856,7 @@ public struct BrowserPreviewView: View {
                 .accessibilityLabel(srv.label)
             }
             Text("Select a live local server to open it in this browser tab.")
-                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).padding(.horizontal, 8).padding(.top, 4)
+                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 8).padding(.top, 4)
         }
     }
 
@@ -3865,10 +3865,10 @@ public struct BrowserPreviewView: View {
         Group {
         if recents.isEmpty && localServers.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: "globe").font(.system(size: 18)).foregroundStyle(T3.textMuted(scheme))
-                Text("No preview yet").font(.system(size: 14, weight: .medium)).foregroundStyle(T3.textStrong(scheme))
+                Image(systemName: "globe").font(.system(size: 18)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("No preview yet").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
                 Text("Type a URL above, or run a dev script. Local servers this thread starts will show up here automatically.")
-                    .font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
             }
@@ -3878,10 +3878,10 @@ public struct BrowserPreviewView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if !recents.isEmpty {
                     HStack {
-                        Text("Recently used").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                        Text("Recently used").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                         Spacer()
                         Button("Clear") { BrowserRecent.clear(); recents = [] }
-                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                             .help("Clear history")
                     }
                     .padding(.horizontal, 8).padding(.bottom, 4)
@@ -3907,11 +3907,11 @@ public struct BrowserPreviewView: View {
                 navigate()
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: r.isLocal ? "server.rack" : "globe").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: r.isLocal ? "server.rack" : "globe").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(r.title.isEmpty ? r.displayHost : r.title).font(.system(size: 13)).foregroundStyle(T3.text(scheme)).lineLimit(1)
-                        Text(r.url).font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
+                        Text(r.title.isEmpty ? r.displayHost : r.title).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                        Text(r.url).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 0)
                 }
@@ -3919,7 +3919,7 @@ public struct BrowserPreviewView: View {
             }
             .buttonStyle(.plain)
             Button { recents = BrowserRecent.remove(r.url) } label: {
-                Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(T3.textDim(scheme))
+                Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(FStyle.textDim(scheme))
                     .frame(width: 20, height: 20).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -4065,7 +4065,7 @@ public struct SideChatView: View {
     @Bindable public var store: FondationStoreViewModel
     public var onClose: () -> Void
     public var onAddToChat: ((String) -> Void)?
-    /// "Open in main view" de T3 : ouvre le side chat comme fil principal.
+    /// "Open in main view" : ouvre le side chat comme fil principal.
     public var onOpenInMainView: ((ThreadSummary) -> Void)?
     @State private var sidePrompt = ""
     @State private var confirmDelete = false
@@ -4089,14 +4089,14 @@ public struct SideChatView: View {
             HStack(spacing: 4) {
                 Text(sideThread?.title ?? "Side chat")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.textStrong(scheme))
+                    .foregroundStyle(FStyle.textStrong(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button {
                     if let t = sideThread { onAddToChat?("@side-chat:\(t.id) ") }
                 } label: {
                     Text("Add to chat").font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(T3.text(scheme))
+                        .foregroundStyle(FStyle.text(scheme))
                         .padding(.horizontal, 8).frame(height: 24)
                         .contentShape(Rectangle())
                 }
@@ -4117,19 +4117,19 @@ public struct SideChatView: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(height: 36)
-            Rectangle().fill(T3.border(scheme)).frame(height: 1)
+            Rectangle().fill(FStyle.border(scheme)).frame(height: 1)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if let parent = store.selectedThread {
                         HStack(spacing: 8) {
-                            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                             Label("Context from \(parent.title)", systemImage: "bubble.left.and.bubble.right")
                                 .font(.system(size: 12))
-                                .foregroundStyle(T3.textMuted(scheme))
+                                .foregroundStyle(FStyle.textMuted(scheme))
                                 .lineLimit(1)
                                 .fixedSize()
-                            Rectangle().fill(T3.divider(scheme)).frame(height: 1)
+                            Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
                         }
                     }
                     ForEach(store.sideChatPage?.items ?? []) { item in
@@ -4147,7 +4147,7 @@ public struct SideChatView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
         }
-        .background(T3.canvas(scheme), ignoresSafeAreaEdges: [])
+        .background(FStyle.canvas(scheme), ignoresSafeAreaEdges: [])
         .task(id: store.selectedThreadId) {
             // Au relancement (ou en changeant de thread), recharge le side chat rattaché au thread courant.
             if let parent = store.selectedThreadId { await store.restoreSideChat(parentThreadId: parent) }
@@ -4174,7 +4174,7 @@ public struct SideChatView: View {
     private func headerIcon(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12))
-                .foregroundStyle(T3.textMuted(scheme))
+                .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -4187,7 +4187,7 @@ public struct SideChatView: View {
             TextField("Ask anything. @ files, $ skills, / commands", text: $sidePrompt, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
-                .foregroundStyle(T3.textStrong(scheme))
+                .foregroundStyle(FStyle.textStrong(scheme))
                 .lineLimit(1...6)
                 .onSubmit { send() }
             if !attachments.isEmpty {
@@ -4203,16 +4203,16 @@ public struct SideChatView: View {
                                 .buttonStyle(.plain)
                                 .help("Remove attachment")
                             }
-                            .foregroundStyle(T3.text(scheme))
+                            .foregroundStyle(FStyle.text(scheme))
                             .padding(.horizontal, 7).frame(height: 22)
-                            .background(T3.pill(scheme), in: Capsule())
+                            .background(FStyle.pill(scheme), in: Capsule())
                         }
                     }
                 }
             }
             HStack {
                 Button { pickingFile = true } label: {
-                    Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    Image(systemName: "paperclip").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -4222,17 +4222,17 @@ public struct SideChatView: View {
                 Spacer()
                 Button { send() } label: {
                     Image(systemName: "arrow.up").font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(T3.textStrong(scheme))
+                        .foregroundStyle(FStyle.textStrong(scheme))
                         .frame(width: 28, height: 28)
-                        .background(T3.pill(scheme), in: Circle())
+                        .background(FStyle.pill(scheme), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled(sidePrompt.trimmingCharacters(in: .whitespaces).isEmpty && attachments.isEmpty)
             }
         }
         .padding(12)
-        .background(T3.composerBg(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(T3.composerBorder(scheme), lineWidth: 1))
+        .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
     }
 
     /// Callbacks des items du side chat, adressés au thread du side chat (pas au thread principal).

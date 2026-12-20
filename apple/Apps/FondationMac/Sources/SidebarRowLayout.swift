@@ -2,9 +2,9 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Mise en page des cartes de thread de la sidebar, copie du modèle T3 (`jL`, `ML`, `PL`, `LL`, `YL`) :
+/// Mise en page des cartes de thread de la sidebar, copie du modèle (`jL`, `ML`, `PL`, `LL`, `YL`) :
 /// jetons placés sur les lignes Top / Middle / Bottom / Hidden, formes (Icon only / Icon and name,
-/// One line / Wrap to two lines), espaceurs, hauteur fixe (`keep`) ou ajustée. Enregistré au format T3
+/// One line / Wrap to two lines), espaceurs, hauteur fixe (`keep`) ou ajustée. Enregistré au format
 /// (`top`, `middle`, `bottom`, `hidden`, `keep`, jetons `id` ou `id:forme`) dans `pref.appearance.sidebarRowLayout`.
 struct SidebarRowLayout: Codable, Equatable {
     var top: [String]
@@ -17,14 +17,14 @@ struct SidebarRowLayout: Codable, Equatable {
     static let lines = ["top", "middle", "bottom", "hidden"]
     static let lineNames = ["top": "Top", "middle": "Middle", "bottom": "Bottom", "hidden": "Hidden"]
 
-    /// Jetons T3 (`jL`) et libellés exacts.
+    /// Jetons (`jL`) et libellés exacts.
     static let tokens: [(id: String, label: String)] = [
         ("title", "Thread title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
         ("environment", "Environment"), ("branch", "Branch and worktree"), ("terminals", "Running terminals"),
         ("pullRequest", "Pull request"), ("issues", "Linked issues"), ("agents", "Provider"),
         ("subagents", "Running subagents"), ("time", "Time and status"), ("spacer", "Spacer"),
     ]
-    /// Formes T3 (`ML`) : la première est la forme par défaut.
+    /// Formes (`ML`) : la première est la forme par défaut.
     static let forms: [String: [String]] = ["environment": ["wide", "compact"], "branch": ["wide", "compact"], "title": ["truncate", "wrap"]]
     static func formLabel(_ f: String) -> String {
         switch f {
@@ -58,8 +58,8 @@ struct SidebarRowLayout: Codable, Equatable {
         return allowed.first
     }
 
-    /// Lecture tolérante (`LL` de T3) : jetons inconnus ignorés, doublons retirés, le titre jamais caché,
-    /// jetons manquants remis à leur ligne par défaut. Ancien format Fondation ([[String]]) : défaut T3.
+    /// Lecture tolérante (`LL`) : jetons inconnus ignorés, doublons retirés, le titre jamais caché,
+    /// jetons manquants remis à leur ligne par défaut. Ancien format Fondation ([[String]]) : défaut.
     static func decode(_ json: String) -> SidebarRowLayout {
         guard let data = json.data(using: .utf8), let raw = try? JSONDecoder().decode(Partial.self, from: data) else { return standard }
         let given = lines.contains { (raw[$0] ?? []).isEmpty == false }
@@ -112,7 +112,7 @@ struct SidebarRowLayout: Codable, Equatable {
         return nil
     }
 
-    /// `GL` de T3 : déplace un jeton (le titre ne se cache pas ; un espaceur caché disparaît).
+    /// `GL` : déplace un jeton (le titre ne se cache pas ; un espaceur caché disparaît).
     mutating func move(_ key: String, to line: String, index: Int? = nil) {
         guard let (from, i) = locate(key) else {
             if key == "spacer-new", line != "hidden" { self[line: line].insert("spacer", at: min(index ?? self[line: line].count, self[line: line].count)) }
@@ -126,7 +126,7 @@ struct SidebarRowLayout: Codable, Equatable {
         self[line: line].insert(token, at: at)
     }
 
-    /// `KL` de T3 : change la forme d'un jeton.
+    /// `KL` : change la forme d'un jeton.
     mutating func setForm(_ id: String, _ form: String) {
         for l in Self.lines {
             self[line: l] = self[line: l].map { Self.id($0) == id && (Self.forms[id] ?? []).contains(form) ? "\(id):\(form)" : $0 }
@@ -150,7 +150,7 @@ struct SidebarCardContent {
     var time: AnyView
 }
 
-/// Rendu des lignes d'une carte selon la mise en page (`YL` de T3 : sans hauteur fixe, une ligne
+/// Rendu des lignes d'une carte selon la mise en page (`YL` : sans hauteur fixe, une ligne
 /// Middle / Bottom sans contenu disparaît et son logo de provider rejoint la ligne du titre).
 struct SidebarCardLines: View {
     @Environment(\.colorScheme) private var scheme
@@ -204,7 +204,7 @@ struct SidebarCardLines: View {
 
     @ViewBuilder
     private func tokenView(_ token: String, afterProjectName: Bool) -> some View {
-        let muted = T3.textMuted(scheme)
+        let muted = FStyle.textMuted(scheme)
         switch SidebarRowLayout.id(token) {
         case "projectIcon": content.projectIcon
         case "projectName": Text(content.projectName).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
@@ -216,7 +216,7 @@ struct SidebarCardLines: View {
                     Text("· \(env)").font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
                 } else {
                     HStack(spacing: 6) {
-                        T3Icon(name: .laptop, size: 12, color: muted)
+                        FIcon(name: .laptop, size: 12, color: muted)
                         if SidebarRowLayout.form(token) != "compact" { Text(env).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
                     }
                     .help(env)
@@ -225,7 +225,7 @@ struct SidebarCardLines: View {
         case "branch":
             if let b = content.branch, !b.isEmpty {
                 HStack(spacing: 4) {
-                    T3Icon(name: .branch, size: 11, color: muted)
+                    FIcon(name: .branch, size: 11, color: muted)
                     if SidebarRowLayout.form(token) != "compact" { Text(b).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
                 }
                 .help(b)
@@ -234,7 +234,7 @@ struct SidebarCardLines: View {
             if content.terminals > 0 { counter(.squareTerminal, content.terminals, "Running terminals") }
         case "pullRequest":
             if let pr = content.pullRequest {
-                HStack(spacing: 3) { T3Icon(name: .gitPullRequest, size: 11, color: muted); Text(pr).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).fixedSize() }
+                HStack(spacing: 3) { FIcon(name: .gitPullRequest, size: 11, color: muted); Text(pr).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).fixedSize() }
             }
         case "issues":
             if content.issues > 0 { counter(.issues, content.issues, "Linked issues") }
@@ -248,10 +248,10 @@ struct SidebarCardLines: View {
         }
     }
 
-    private func counter(_ icon: T3IconName, _ n: Int, _ help: String) -> some View {
+    private func counter(_ icon: FIconName, _ n: Int, _ help: String) -> some View {
         HStack(spacing: 3) {
-            T3Icon(name: icon, size: 11, color: T3.textMuted(scheme))
-            Text("\(n)").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+            FIcon(name: icon, size: 11, color: FStyle.textMuted(scheme))
+            Text("\(n)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
         }
         .help(help)
     }

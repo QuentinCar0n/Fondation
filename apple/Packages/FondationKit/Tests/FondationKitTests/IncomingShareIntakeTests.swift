@@ -3,7 +3,7 @@ import Testing
 @testable import FondationKit
 
 struct IncomingShareIntakeTests {
-    @Test func sharedItemsKeepOrderAndWarnInT3Words() {
+    @Test func sharedItemsKeepOrderAndWarnInPlainWords() {
         let items: [IncomingShareIntake.Item] = [
             .init(name: "a.png", mime: "image/png", bytes: 100),
             .init(name: "lost.pdf", mime: "application/pdf", bytes: nil),
@@ -60,7 +60,7 @@ struct SearchMatchTextTests {
 }
 
 struct RepositoryRowStatusTests {
-    @Test func t3RowDescriptions() {
+    @Test func rowDescriptions() {
         #expect(RepositoryRowStatus.description(nil) == "Checking status")
         #expect(RepositoryRowStatus.description(.init(isRepository: false, branch: nil, changedFiles: 0, insertions: 0, deletions: 0)) == "Not a Git repository")
         #expect(RepositoryRowStatus.description(.init(isRepository: true, branch: "main", changedFiles: 0, insertions: 0, deletions: 0)) == "main · Clean")

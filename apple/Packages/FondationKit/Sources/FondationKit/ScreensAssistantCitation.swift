@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-// [ios-screens] T3 packages/shared/src/assistantCitations.ts + native/SelectableMarkdownText.tsx :
+// [ios-screens] Packages/shared/src/assistantCitations.ts + native/SelectableMarkdownText.tsx :
 // une citation d'une réponse part dans le message comme lien
 // `[Assistant quote](fondation-citation://v1/<env>/<fil>/<message>?text=…&start=…&end=…&prefix=…&suffix=…&comment=…)`.
 // Le démon remplace le lien par le texte cité pour le fournisseur (screens_extras.rs). Dans le fil, le

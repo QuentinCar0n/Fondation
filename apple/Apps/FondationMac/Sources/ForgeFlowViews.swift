@@ -39,5 +39,5 @@ struct ForgeFlowLayout: Layout {
     }
 }
 
-/// Diff d'un fichier (repliable), empilé ou côte à côte, avec le menu de ligne T3
+/// Diff d'un fichier (repliable), empilé ou côte à côte, avec le menu de ligne
 /// (Add to review, Add to agent, Fix in a thread, Copy line).

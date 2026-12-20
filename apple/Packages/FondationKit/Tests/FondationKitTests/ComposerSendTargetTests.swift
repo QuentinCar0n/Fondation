@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import FondationKit
 
-/// Le composer garde le provider du thread (comme T3) : un thread `replay` ne part jamais vers
+/// Le composer garde le provider du thread : un thread `replay` ne part jamais vers
 /// `claude-default` sans choix explicite d'un modèle Claude disponible.
 struct ComposerSendTargetTests {
     private func providers(_ json: String) throws -> [ProviderInstanceStatus] {

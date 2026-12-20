@@ -45,7 +45,7 @@ struct ProviderAccountRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 SText(text: "Account", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
-                Circle().fill(signedIn ? T3.hex(0x00C950) : SettingsColors.muted(scheme).opacity(0.6)).frame(width: 6, height: 6)
+                Circle().fill(signedIn ? FStyle.hex(0x00C950) : SettingsColors.muted(scheme).opacity(0.6)).frame(width: 6, height: 6)
                     .accessibilityHidden(true)
                 Text(verbatim: statusText)
                     .font(SFont.ui(13))

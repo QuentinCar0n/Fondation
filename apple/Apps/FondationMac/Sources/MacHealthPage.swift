@@ -14,17 +14,17 @@ struct SidebarHealthNavRow: View {
                 Image(systemName: "heart.text.square")
                     .font(.system(size: 14, weight: .regular))
                     .frame(width: 16, height: 16)
-                    .foregroundStyle(active ? T3.fg(scheme) : T3.fgMuted(scheme))
+                    .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Text("Health")
                     .font(.system(size: 14, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? T3.fg(scheme) : T3.fgMuted(scheme))
+                    .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8)
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(T3.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
+                    .fill(FStyle.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
             )
             .contentShape(Rectangle())
         }

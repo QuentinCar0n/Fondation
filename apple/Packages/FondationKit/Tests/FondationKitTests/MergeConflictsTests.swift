@@ -32,7 +32,7 @@ import Testing
     #expect(d.segments[1] == .conflict(index: 0, ours: "M\n", base: "2\n", theirs: "F\n"))
 }
 
-@Test func pullSummaryTextsMatchT3() throws {
+@Test func pullSummaryTextsAreStable() throws {
     func s(_ json: String) throws -> GitPullSummary { try JSONDecoder().decode(GitPullSummary.self, from: Data(json.utf8)) }
     #expect(try s(#"{"status":"pulled","ref_name":"main","upstream_ref":"origin/main"}"#).description == "Updated main from origin/main")
     #expect(try s(#"{"status":"pulled","ref_name":"main","upstream_ref":null}"#).description == "Updated main from upstream")

@@ -7,8 +7,8 @@ import SwiftUI
 // luminosité et chroma ajustées) :
 // - clair : L ≈ 0.50 à 0.53, contraste ≥ 5:1 sur blanc et sur la sidebar #F7F7F7, texte blanc dessus ;
 // - sombre : L ≈ 0.74 à 0.90, contraste ≥ 8:1 sur #0A0A0A, texte quasi noir dessus.
-// Les jetons `T3.accent`, `T3.onAccent`, `T3.accentSoft`, `T3.focusRing`, `T3M.primary` et
-// `SettingsColors.switchOn` lisent tous `AccentStore.shared` (thème T3). Claude et Codex gardent
+// Les jetons `FStyle.accent`, `FStyle.onAccent`, `FStyle.accentSoft`, `FStyle.focusRing`, `MStyle.primary` et
+// `SettingsColors.switchOn` lisent tous `AccentStore.shared` (thème). Claude et Codex gardent
 // leur accent signature.
 
 public struct AccentPalette: Identifiable, Hashable, Sendable {
@@ -43,9 +43,13 @@ public struct AccentPalette: Identifiable, Hashable, Sendable {
     /// Anciens identifiants (Mac `pref.appearance.theme`, iOS `fondation.mobile.theme`) vers la
     /// palette la plus proche. Les valeurs déjà enregistrées restent valides sans migration.
     public static let aliases: [String: String] = [
-        "t3code": "indigo", "fondation": "indigo",
-        "t3chat": "rose", "chat": "rose",
+        "fondation": "indigo", "chat": "rose",
         "grove": "sage", "ocean": "tide", "ember": "clay", "iris": "amethyst",
+    ].merging(legacyThemeAliases) { current, _ in current }
+
+    /// Identifiants enregistrés par les toutes premières versions, lus comme leur palette actuelle.
+    public static let legacyThemeAliases: [String: String] = [
+        "t3code": "indigo", "t3chat": "rose",
     ]
 
     /// Palette d'un identifiant (nouveau ou ancien), `nil` pour un thème personnalisé ou inconnu.
@@ -110,7 +114,7 @@ public final class AccentStore: @unchecked Sendable {
     public static let lightKey = "pref.appearance.themeLight"
     public static let darkKey = "pref.appearance.themeDark"
     public static let customKey: String? = "pref.appearance.customThemes"
-    public static let fallbackID = "t3code"
+    public static let fallbackID = "fondation"
     #else
     public static let baseKey = "fondation.mobile.theme"
     public static let lightKey = "fondation.mobile.themeLight"
@@ -167,7 +171,7 @@ public final class AccentStore: @unchecked Sendable {
     private struct CustomAccent: Decodable { let name: String; let accent: UInt32 }
 }
 
-public extension T3 {
+public extension FStyle {
     /// Fond léger teinté d'accent : sélection, badges, puces actives.
     static func accentSoft(_ s: ColorScheme) -> Color {
         let a = accentHex(s)

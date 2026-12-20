@@ -76,7 +76,7 @@ public struct TimelineApprovalRow: View {
         self.callbacks = callbacks
     }
 
-    /// Libellés T3 (`Of`) selon le genre de demande.
+    /// Libellés (`Of`) selon le genre de demande.
     var kindLabel: (label: String, detailLabel: String, icon: String) {
         if item.kind.command != nil { return ("Command approval", "Command", "terminal") }
         let t = (item.kind.title ?? "").lowercased()
@@ -158,7 +158,7 @@ public struct TimelineApprovalRow: View {
     }
 }
 
-/// Trace T3 d'une question (`user_input_request`) dans la timeline : "Input requested · <question>"
+/// Trace d'une question (`user_input_request`) dans la timeline : "Input requested · <question>"
 /// tant qu'elle est ouverte (on y répond dans le tiroir du composer), "Answered questions · <réponse>" ensuite.
 public struct TimelineQuestionRecordRow: View {
     @Environment(\.colorScheme) private var scheme
@@ -171,20 +171,20 @@ public struct TimelineQuestionRecordRow: View {
         HStack(spacing: 8) {
             Image(systemName: "message")
                 .font(.system(size: 11))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 16)
             Text(answered ? "Answered questions" : "Input requested")
                 .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
             Text("· \(item.kind.prompt ?? "")")
                 .font(.system(size: 12))
-                .foregroundStyle(T3.fgMuted(scheme).opacity(0.7))
+                .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                 .lineLimit(1)
                 .truncationMode(.tail)
             if let a = item.kind.answer, !a.isEmpty {
                 Text(a)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)

@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-// Cartes MCP de la timeline, libellés repris de T3 (ReadOnlyThreadTimeline, McpServerIcon) :
+// Cartes MCP de la timeline, libellés repris (ReadOnlyThreadTimeline, McpServerIcon) :
 // - McpSignInCard : "Sign in to <server>", résumé, "Sign in", "The agent needs this sign-in…",
 //   plus "Don't ask again" et "Turn off <server>" ; une fois connecté "Signed in to <server>" ;
 // - McpSignInSheet : "Approve access in your browser…", "Starting the sign-in…", Open sign-in page,
@@ -214,13 +214,13 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     var server = ""
     var displayMode = "inline"
     var onConfirm: ((String, @escaping (Bool) -> Void) -> Void)?
-    /// [ios-parity2] T3 confirm(title, detail, action) : « Open a link from … ? » / « Save a file from … ? ».
+    /// [ios-parity2] Confirm(title, detail, action) : « Open a link from … ? » / « Save a file from … ? ».
     var onAsk: ((_ title: String, _ detail: String, _ action: String, _ done: @escaping (Bool) -> Void) -> Void)?
-    /// La page n'a pas pu se charger (T3 « Unable to load the … app »).
+    /// La page n'a pas pu se charger.
     var onLoadFailed: (() -> Void)?
-    /// La page a voulu quitter son document : l'app est arrêtée (T3 « left its page and was stopped »).
+    /// La page a voulu quitter son document : l'app est arrêtée.
     var onNavigatedAway: (() -> Void)?
-    /// Taille maximale d'un fichier enregistré depuis une app (T3 MAX_DOWNLOAD_BYTES).
+    /// Taille maximale d'un fichier enregistré depuis une app.
     static let maxDownloadBytes = 25 * 1024 * 1024
     var onDisplayMode: ((String) -> Void)?
     var onTeardown: (() -> Void)?
@@ -269,7 +269,7 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
                 else { self?.reply(id, error: "Declined by the user.") }
             }
         case "ui/open-link":
-            // T3 host.ts : seuls les liens http(s) ; confirmation, une WebView ne prouve pas l'action de l'utilisateur.
+            // Host.ts : seuls les liens http(s) ; confirmation, une WebView ne prouve pas l'action de l'utilisateur.
             guard let raw = params["url"] as? String, let url = URL(string: raw),
                   ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
                 reply(id, error: "Only http(s) links can be opened.", code: -32602)
@@ -308,7 +308,7 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 
     struct Download { let name: String; let data: Data? }
 
-    /// T3 readDownloads : ressources intégrées (texte ou blob base64) ; un lien de ressource n'a pas de contenu ici.
+    /// Ressources intégrées (texte ou blob base64) ; un lien de ressource n'a pas de contenu ici.
     static func downloads(_ contents: Any?) -> [Download]? {
         guard let list = contents as? [[String: Any]], !list.isEmpty else { return nil }
         var out: [Download] = []
@@ -367,7 +367,7 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         #endif
     }
 
-    // MARK: Navigation (T3 onShouldStartLoadWithRequest, onError, onContentProcessDidTerminate)
+    // MARK: Navigation
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -381,7 +381,7 @@ final class McpAppBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onLoadFailed?() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onLoadFailed?() }
-    /// Processus de rendu tué : la page est rechargée (T3 restart).
+    /// Processus de rendu tué : la page est rechargée.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
     private func reply(_ id: Any?, result: [String: Any]) { send(["jsonrpc": "2.0", "id": id ?? NSNull(), "result": result, "__fromHost": true]) }
@@ -430,7 +430,7 @@ struct McpAppFrame: View {
     @Environment(\.colorScheme) private var scheme
     let server: String
     let html: String
-    /// T3 : un `ui/message` accepté part comme message du thread ; sans hôte, il va dans le composer.
+    /// Un `ui/message` accepté part comme message du thread ; sans hôte, il va dans le composer.
     var onSend: (@MainActor (String) -> Void)? = nil
     @State private var bridge = McpAppBridge()
     @State private var closed = false

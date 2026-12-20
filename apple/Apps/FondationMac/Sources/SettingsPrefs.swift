@@ -23,7 +23,7 @@ enum Pref {
     static let timeFormat = "pref.timeFormat"                     // "locale" | "12h" | "24h"
 
     // Appearance
-    static let themeName = "pref.appearance.theme"                // AccentPalette id (indigo, tide...) or legacy alias (t3code, iris...) or "custom:<name>"
+    static let themeName = "pref.appearance.theme"                // AccentPalette id (indigo, tide...) or legacy alias (iris, ocean...) or "custom:<name>"
     static let customThemes = "pref.appearance.customThemes"      // JSON [CustomTheme]
     static let contrast = "pref.appearance.contrast"              // Double 50...150 (%)
     static let glassOpacity = "pref.appearance.glassOpacity"      // Double 0...100 (%)
@@ -43,8 +43,8 @@ enum Pref {
     static let fontSmoothing = "pref.appearance.fontSmoothing"    // Bool
     static let promptFontFamily = "pref.appearance.promptFontFamily" // String
     static let terminalFontFamily = "pref.appearance.terminalFontFamily" // String
-    static let promptFontSize = "pref.appearance.promptFontSize"  // Int px (T3 fontSizePrompt)
-    static let terminalFontSize = "pref.appearance.terminalFontSize" // Int px (T3 fontSizeTerminal)
+    static let promptFontSize = "pref.appearance.promptFontSize"  // Int px
+    static let terminalFontSize = "pref.appearance.terminalFontSize" // Int px
 
     // Chat
     static let richTextComposer = "pref.chat.richTextComposer"    // Bool
@@ -207,20 +207,20 @@ struct Keybinding: Codable, Identifiable, Hashable {
 }
 
 struct KeybindingCommand: Identifiable, Hashable {
-    /// Identifiant unique de la ligne (T3 a parfois deux raccourcis par défaut pour une commande : `chat.new#2`).
+    /// Identifiant unique de la ligne.
     let id: String
-    /// Commande T3 (`chat.new`), commune aux lignes en double.
+    /// Commande (`chat.new`), commune aux lignes en double.
     let command: String
     let title: String
-    /// Groupe T3 (`navigation`, `threads`, `composer`, `terminal`, `preview`, `appearance`, `scripts`, `other`).
+    /// Groupe (`navigation`, `threads`, `composer`, `terminal`, `preview`, `appearance`, `scripts`, `other`).
     let group: String
     let defaultShortcut: String
     let defaultWhen: String
 }
 
 enum KeybindingCatalog {
-    /// Liste exacte des raccourcis par défaut de T3, dans l'ordre de la page Settings › Keybindings
-    /// (libellés de `Bie`/`Vie`/`Hie`, défauts de `Ept`, clauses `when` normalisées comme T3 les affiche).
+    /// Liste exacte des raccourcis par défaut, dans l'ordre de la page Settings › Keybindings
+    /// (libellés de `Bie`/`Vie`/`Hie`, défauts de `Ept`, clauses `when` normalisées).
     static let commands: [KeybindingCommand] = [
         .init(id: "commandPalette.toggle", command: "commandPalette.toggle", title: "Command Palette: Toggle", group: "navigation", defaultShortcut: "cmd+k", defaultWhen: "!terminalFocus"),
         .init(id: "editor.openFavorite", command: "editor.openFavorite", title: "Editor: Open Favorite", group: "navigation", defaultShortcut: "cmd+o", defaultWhen: ""),
@@ -320,7 +320,7 @@ enum KeybindingCatalog {
         .init(id: "workspace.focusPrevious#2", command: "workspace.focusPrevious", title: "Focus Previous Workspace Area", group: "other", defaultShortcut: "shift+f6", defaultWhen: ""),
     ]
 
-    /// Groupes T3 (`$Y` + `Other`), dans l'ordre d'affichage.
+    /// Groupes (`$Y` + `Other`), dans l'ordre d'affichage.
     static let groupTitles: [(id: String, title: String, prefixes: [String])] = [
         ("navigation", "Navigation", ["navigation", "sidebar", "rightPanel", "commandPalette", "filePicker", "projectSearch", "editor"]),
         ("threads", "Threads", ["thread", "chat", "pullRequest"]),
@@ -332,7 +332,7 @@ enum KeybindingCatalog {
         ("other", "Other", []),
     ]
 
-    /// Groupe d'une commande quelconque, selon son préfixe (règle `Mie` de T3).
+    /// Groupe d'une commande quelconque, selon son préfixe (règle `Mie`).
     static func group(forCommand command: String) -> String {
         let base = String(baseCommand(command).split(separator: ".").first ?? "")
         return groupTitles.first { $0.prefixes.contains(base) }?.id ?? "other"
@@ -341,7 +341,7 @@ enum KeybindingCatalog {
     /// `chat.new#2` -> `chat.new`.
     static func baseCommand(_ id: String) -> String { String(id.split(separator: "#").first ?? Substring(id)) }
 
-    /// Libellé T3 d'une commande (catalogue, sinon découpage `a.bC` -> `A: B C` comme `iX`).
+    /// Libellé d'une commande (catalogue, sinon découpage `a.bC` -> `A: B C` comme `iX`).
     static func title(for id: String) -> String {
         if let c = command(id) { return c.title }
         if let t = KeybindingExtras.title(for: baseCommand(id)) { return t }
@@ -376,7 +376,7 @@ enum KeybindingCatalog {
         return defaults
     }
 
-    /// Ancien catalogue (avant la copie exacte de T3) : identifiant -> (raccourci, when) par défaut.
+    /// Ancien catalogue (avant la copie exacte) : identifiant -> (raccourci, when) par défaut.
     private static let legacyDefaults: [String: (String, String)] = [
         "chat.newAlt": ("shift+cmd+o", "!terminalFocus"), "pullRequest.copyLink": ("shift+cmd+c", "!terminalFocus"),
         "queue.editLast": ("alt+up", "composerFocus"), "run.stop": ("cmd+.", ""), "terminal.new": ("shift+cmd+j", ""),
@@ -388,7 +388,7 @@ enum KeybindingCatalog {
     ]
 
     /// Liste enregistrée par l'ancien catalogue : `nil` si elle ne contient que des défauts inchangés
-    /// (on repart des défauts T3), sinon la liste avec les commandes renommées.
+    /// (on repart des défauts), sinon la liste avec les commandes renommées.
     static func migrate(_ list: [Keybinding]) -> [Keybinding]? {
         guard list.contains(where: { legacyDefaults[$0.command] != nil || legacyRename[$0.command] != nil }) else { return list }
         let untouched = list.allSatisfy { kb in

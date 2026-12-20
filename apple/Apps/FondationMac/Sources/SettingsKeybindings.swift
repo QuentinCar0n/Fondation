@@ -2,15 +2,14 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Page Keybindings : copie de `_chat.settings.keybindings` de T3. Liste groupée (Navigation, Threads,
+/// Page Keybindings : copie de `_chat.settings.keybindings`. Liste groupée (Navigation, Threads,
 /// Composer, Terminal, Preview & diff, Appearance, Other), recherche, enregistreur de raccourci,
 /// éditeur visuel de la clause `when`, menu d'actions (Reset to default / Unassign / Remove),
 /// avertissement de conflit. Persistance : `pref.keybindings`, miroir serveur `kv:keybindings`,
 /// export `keybindings.json`.
 ///
-/// Avertissement "The browser may claim some shortcuts first..." : T3 ne l'affiche que hors de son
-/// app desktop (`window.desktopBridge === undefined`). Fondation est une app native, comme l'app
-/// desktop de T3 : l'icône n'est donc pas affichée.
+/// Avertissement "The browser may claim some shortcuts first..." : utile seulement dans un
+/// navigateur web. Fondation est une app native : l'icône n'est donc pas affichée.
 struct KeybindingsSettingsPage: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -21,9 +20,9 @@ struct KeybindingsSettingsPage: View {
     @State private var recordingId: String?
     @State private var monitor: Any?
     @State private var editingWhen: String?
-    /// T3 NewKeybindingSettingsRow : ligne ajoutée, pas encore de raccourci.
+    /// Ligne ajoutée, pas encore de raccourci.
     @State private var newId: String?
-    /// T3 : la connexion peut lire mais pas écrire (403 sur l'écriture des raccourcis).
+    /// La connexion peut lire mais pas écrire (403 sur l'écriture des raccourcis).
     @State private var readOnly = false
 
     private var bindings: [Keybinding] {
@@ -87,7 +86,7 @@ struct KeybindingsSettingsPage: View {
 
     private func title(_ kb: Keybinding) -> String { KeybindingCatalog.title(for: kb.command) }
 
-    /// Ordre T3 : ordre du catalogue, puis les lignes ajoutées après la commande qu'elles complètent.
+    /// Ordre : ordre du catalogue, puis les lignes ajoutées après la commande qu'elles complètent.
     private var ordered: [Keybinding] {
         let rank = Dictionary(KeybindingCatalog.commands.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         let baseRank = Dictionary(KeybindingCatalog.commands.enumerated().map { ($1.command, $0) }, uniquingKeysWith: { a, _ in a })
@@ -113,17 +112,17 @@ struct KeybindingsSettingsPage: View {
         KeybindingCatalog.command(kb.command)
     }
 
-    /// Source T3 : `Default` si la ligne correspond exactement à un défaut, sinon `Custom`.
+    /// Source : `Default` si la ligne correspond exactement à un défaut, sinon `Custom`.
     private func isCustom(_ kb: Keybinding) -> Bool {
         guard let d = defaultFor(kb), kb.id == "default.\(d.id)" else { return true }
         return !(d.defaultShortcut == kb.shortcut && d.defaultWhen == kb.when)
     }
 
-    /// Conflits (`QY`/`jie` de T3) : même raccourci, et clauses compatibles (vide, identiques).
+    /// Conflits (`QY`/`jie`) : même raccourci, et clauses compatibles (vide, identiques).
     private func conflicts(_ kb: Keybinding) -> [String] {
         guard !kb.shortcut.isEmpty else { return [] }
         let norm = KeybindingCatalog.glyphs(kb.shortcut)
-        // T3 : conflit seulement quand la clause `when` est la même (vide = "true"). Les défauts T3 n'en montrent aucun.
+        // Conflit seulement quand la clause `when` est la même (vide = "true"). Les défauts n'en montrent aucun.
         func compatible(_ a: String, _ b: String) -> Bool {
             let n = { (s: String) -> String in
                 let t = s.trimmingCharacters(in: .whitespaces)
@@ -146,7 +145,7 @@ struct KeybindingsSettingsPage: View {
         return "Conflicts with \(commands)."
     }
 
-    /// T3 UnknownWhenVariableWarning : variables que Fondation ne connaît pas.
+    /// Variables que Fondation ne connaît pas.
     private func unknownConditions(_ when: String) -> [String] {
         let known = Set(whenVariables)
         return WhenExpr.identifiers(when).subtracting(["true", "false"]).filter { !known.contains($0) && !Self.runtimeVariables.contains($0) }.sorted()
@@ -179,14 +178,14 @@ struct KeybindingsSettingsPage: View {
                         whenLine(kb, name: name)
                     }
                     if !clash.isEmpty {
-                        Text(conflictText(clash)).font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                        Text(conflictText(clash)).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                             .help("The most recent matching binding wins when both conditions can apply.")
                     }
                     let unknown = unknownConditions(kb.when)
                     if !unknown.isEmpty {
                         let conditions = unknown.joined(separator: ", ")
                         Text(unknown.count == 1 ? "Unknown condition: \(unknown[0])" : "Unknown conditions: \(conditions)")
-                            .font(SFont.ui(12)).foregroundStyle(T3.hex(0xFBBF24))
+                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xFBBF24))
                             .help("Fondation does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.")
                     }
                 }
@@ -246,7 +245,7 @@ struct KeybindingsSettingsPage: View {
         .frame(height: 24)
     }
 
-    /// Menu "Actions for …" de T3 (`gt`) : Reset to default si la ligne personnalise un défaut,
+    /// Menu "Actions for …" (`gt`) : Reset to default si la ligne personnalise un défaut,
     /// Unassign sur une ligne par défaut, Remove sur une ligne personnalisée encore assignée.
     private func actionsMenu(_ kb: Keybinding, name: String, custom: Bool) -> some View {
         let d = defaultFor(kb)
@@ -268,7 +267,7 @@ struct KeybindingsSettingsPage: View {
         .accessibilityLabel("Actions for \(name)")
     }
 
-    /// Touches séparées comme T3 : ⇧ ⌘ F (kbd 20 px, fond blanc 7 %).
+    /// Touches séparées : ⇧ ⌘ F (kbd 20 px, fond blanc 7 %).
     static func keys(_ shortcut: String) -> [String] {
         let g = KeybindingCatalog.glyphs(shortcut)
         guard !shortcut.isEmpty else { return [] }
@@ -301,7 +300,7 @@ struct KeybindingsSettingsPage: View {
         .contentShape(Rectangle())
     }
 
-    /// Menu "Add keybinding" de T3 : toutes les commandes par ordre alphabétique, avec leur raccourci.
+    /// Menu "Add keybinding" : toutes les commandes par ordre alphabétique, avec leur raccourci.
     private var addMenu: some View {
         var seen = Set<String>()
         let unique = KeybindingCatalog.commands.filter { seen.insert($0.command).inserted }.sorted { $0.title < $1.title }
@@ -328,7 +327,7 @@ struct KeybindingsSettingsPage: View {
         .accessibilityLabel("Add keybinding")
     }
 
-    /// Variables proposées par l'éditeur de condition (ordre `Rie` de T3).
+    /// Variables proposées par l'éditeur de condition (ordre `Rie`).
     private var whenVariables: [String] {
         let head = ["terminalFocus", "terminalOpen", "previewOpen", "composerEmpty", "isWeb", "isDesktop"]
         var all = Set(head)
@@ -462,7 +461,7 @@ struct KeybindingsSettingsPage: View {
     }
 }
 
-// ── Clause `when` : arbre, analyse, affichage (copie de `lee`/`YY`/`XY` de T3) ──
+// ── Clause `when` : arbre, analyse, affichage (copie de `lee`/`YY`/`XY`) ──
 
 indirect enum WhenExpr: Equatable {
     case ident(String)
@@ -470,7 +469,7 @@ indirect enum WhenExpr: Equatable {
     case and(WhenExpr, WhenExpr)
     case or(WhenExpr, WhenExpr)
 
-    /// Texte normalisé, comme T3 l'affiche : `(a && b) && !c`.
+    /// Texte normalisé : `(a && b) && !c`.
     var text: String {
         switch self {
         case .ident(let n): n
@@ -596,7 +595,7 @@ struct WhenItem: Identifiable, Equatable {
     }
 }
 
-/// Fenêtre "When" de T3 : champ d'expression + éditeur visuel (Condition, Group, Not, and/or).
+/// Fenêtre "When" : champ d'expression + éditeur visuel (Condition, Group, Not, and/or).
 struct WhenClauseEditor: View {
     @Environment(\.colorScheme) private var scheme
     let initial: String
@@ -634,7 +633,7 @@ struct WhenClauseEditor: View {
                         }
                     }
                 if invalid {
-                    Text("Use variables with !, &&, ||, and parentheses.").font(SFont.ui(12)).foregroundStyle(T3.hex(0xF87171))
+                    Text("Use variables with !, &&, ||, and parentheses.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                 }
             }
             if invalid {

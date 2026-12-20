@@ -84,7 +84,7 @@ private struct BotTeamSettingsContent: View {
     }
 
     private func muted(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+        Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
     }
 
     private func errorText(_ text: String) -> some View {

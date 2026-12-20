@@ -17,34 +17,34 @@ struct MobileCustomizeScreen: View {
             VStack(alignment: .leading, spacing: 18) {
                 // Section 4 Agents (plan, 3.3) : AI providers, Permissions, Connectors, Memory en mode simple.
                 MSSection {
-                    link("AI providers", symbol: "cpu.fill", color: T3.hex(0xD97757),
+                    link("AI providers", symbol: "cpu.fill", color: FStyle.hex(0xD97757),
                          value: store.providers.isEmpty ? nil : "\(store.providers.count) added", enabled: store.isConnected) {
                         MobileSettingsPage(store: store, title: "Providers")
                     }
                     MSSeparator(inset: MSMetrics.hig.appIconTextInset)
                     // Fondation : sauvegarde des conversations et mémoire des agents (MobileSettingsMemory.swift).
-                    link("Memory", symbol: "brain.head.profile.fill", color: T3.hex(0x8E6CF0),
+                    link("Memory", symbol: "brain.head.profile.fill", color: FStyle.hex(0x8E6CF0),
                          value: ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }, enabled: store.isConnected) {
                         MobileMemorySettings(store: store)
                     }
                     if uiMode == .advanced {
                         MSSeparator(inset: MSMetrics.hig.appIconTextInset)
-                        link("Skills", symbol: "wand.and.sparkles", color: T3.hex(0x3B82F6), value: skillCount.map { "\($0)" }) {
+                        link("Skills", symbol: "wand.and.sparkles", color: FStyle.hex(0x3B82F6), value: skillCount.map { "\($0)" }) {
                             MobileSkillsPage(store: store)
                         }
                         MSSeparator(inset: MSMetrics.hig.appIconTextInset)
-                        link("MCP servers", symbol: "server.rack", color: T3.hex(0x30B05A),
+                        link("MCP servers", symbol: "server.rack", color: FStyle.hex(0x30B05A),
                              value: "\(store.mcpServers.count) added") {
                             MobileMcpServersPage(store: store)
                         }
                         MSSeparator(inset: MSMetrics.hig.appIconTextInset)
                         // Widgets the user made ("Make your own widgets", MobileCustomWidgets.swift).
-                        link("Widgets", symbol: "square.grid.2x2.fill", color: T3.hex(0x0A84FF),
+                        link("Widgets", symbol: "square.grid.2x2.fill", color: FStyle.hex(0x0A84FF),
                              value: CustomWidgetsModel.shared.widgets.isEmpty ? nil : "\(CustomWidgetsModel.shared.widgets.count)") {
                             MobileMyWidgetsScreen(store: store)
                         }
                         MSSeparator(inset: MSMetrics.hig.appIconTextInset)
-                        link("Chat defaults", symbol: "text.bubble.fill", color: T3.hex(0x8E8E93), value: nil, enabled: store.isConnected) {
+                        link("Chat defaults", symbol: "text.bubble.fill", color: FStyle.hex(0x8E8E93), value: nil, enabled: store.isConnected) {
                             MobileSettingsPage(store: store, title: "Threads")
                         }
                     }
@@ -58,7 +58,7 @@ struct MobileCustomizeScreen: View {
                 }
                 MSSection { MobileConnectorRow(kind: .location) }
                 NavigationLink { MobileConnectorsScreen(store: store).modifier(MobileHidesDock()) } label: {
-                    Text("All connectors").font(.scaled(15, weight: .medium)).foregroundStyle(T3M.primary)
+                    Text("All connectors").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, MSMetrics.hig.textInset)
                         .frame(minHeight: MSMetrics.hig.minRow)
                         .contentShape(Rectangle())
@@ -68,7 +68,7 @@ struct MobileCustomizeScreen: View {
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .modifier(MobileGlassNavBar())
         .modifier(MSSoftTopEdge())
         .task {
@@ -83,9 +83,9 @@ struct MobileCustomizeScreen: View {
         NavigationLink { destination().modifier(MobileHidesDock()) } label: {
             HStack(spacing: MSMetrics.iconGap) {
                 MSAppIcon(symbol: symbol, color: color)
-                Text(title).font(.scaled(17)).foregroundStyle(T3M.fg)
+                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg)
                 Spacer(minLength: 8)
-                if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).font(T3.status(16)).foregroundStyle(T3M.muted).lineLimit(1) }
+                if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).font(FStyle.status(16)).foregroundStyle(MStyle.muted).lineLimit(1) }
                 MSChevron()
             }
             .padding(.horizontal, MSMetrics.hig.hPad)

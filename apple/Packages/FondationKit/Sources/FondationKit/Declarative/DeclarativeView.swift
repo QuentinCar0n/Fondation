@@ -77,7 +77,7 @@ private struct NodeView: View {
             Gauge(value: Swift.min(Swift.max(value, min), max), in: min...Swift.max(max, min + .ulpOfOne)) {
                 Text(label)
             }
-            .tint(T3.accent(scheme))
+            .tint(FStyle.accent(scheme))
             .accessibilityIdentifier("fd.declarative.gauge")
         case let .table(columns, rows):
             DeclarativeTable(columns: columns, rows: rows)
@@ -216,7 +216,7 @@ private struct DeclarativeChart: View {
                 }
             }
         }
-        .chartForegroundStyleScale(range: [T3.accent(scheme), Color.orange, Color.teal, Color.pink])
+        .chartForegroundStyleScale(range: [FStyle.accent(scheme), Color.orange, Color.teal, Color.pink])
         .chartLegend(series.count > 1 ? .visible : .hidden)
         .frame(minHeight: 140)
         .accessibilityIdentifier("fd.declarative.chart")

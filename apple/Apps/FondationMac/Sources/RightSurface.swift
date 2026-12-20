@@ -49,9 +49,9 @@ extension SurfaceDescriptor {
     }
 }
 
-extension T3Icon {
-    /// A lucide icon by name (`SurfaceDescriptor.t3Icon`); an unknown name draws the zap icon.
+extension FIcon {
+    /// A lucide icon by name (`SurfaceDescriptor.fIcon`); an unknown name draws the zap icon.
     init(name: String, size: CGFloat = 16, color: Color? = nil) {
-        self.init(name: T3IconName(rawValue: name) ?? .zap, size: size, color: color)
+        self.init(name: FIconName(rawValue: name) ?? .zap, size: size, color: color)
     }
 }

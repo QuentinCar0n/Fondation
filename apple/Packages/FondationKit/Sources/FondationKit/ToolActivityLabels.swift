@@ -1,6 +1,6 @@
 import Foundation
 
-/// Plain-language line for a call to one of the daemon's own MCP tools (T3 `collapsible` work log:
+/// Plain-language line for a call to one of the daemon's own MCP tools (`collapsible` work log:
 /// "Getting preview browser status", "Dragged in the preview browser", "Failed to list simulators and
 /// emulators"...). The timeline shows it instead of the raw tool name; unknown tools keep their name.
 public enum ToolActivity {
@@ -31,10 +31,18 @@ public enum ToolActivity {
         }
     }
 
-    /// Tool name without the `mcp__<server>__` prefix Claude adds.
+    /// Prefix of the daemon's tool names in threads recorded by older versions.
+    static let legacyToolPrefix = "t3_"
+
+    /// Tool name without the `mcp__<server>__` prefix Claude adds, with the old prefix of the
+    /// daemon's tools read as the current one so older threads keep their labels.
     public static func bareName(_ name: String) -> String {
-        guard name.hasPrefix("mcp__"), let r = name.range(of: "__", options: .backwards), r.lowerBound > name.startIndex else { return name }
-        return String(name[r.upperBound...])
+        var bare = name
+        if name.hasPrefix("mcp__"), let r = name.range(of: "__", options: .backwards), r.lowerBound > name.startIndex {
+            bare = String(name[r.upperBound...])
+        }
+        if bare.hasPrefix(legacyToolPrefix) { bare = "fondation_" + bare.dropFirst(legacyToolPrefix.count) }
+        return bare
     }
 
     /// Label for one call, or nil when the tool is not one of the daemon's.
@@ -72,7 +80,7 @@ public enum ToolActivity {
         "preview_wait_for": f("Waiting for the preview page", "Waited for the preview page", "wait for the preview page"),
         "preview_recording_start": f("Starting recording the preview browser", "Started recording the preview browser", "start recording the preview browser"),
         "preview_recording_stop": f("Stopping recording the preview browser", "Stopped recording the preview browser", "stop recording the preview browser"),
-        "t3_preview_close": f("Closing a preview tab", "Closed a preview tab", "close a preview tab"),
+        "fondation_preview_close": f("Closing a preview tab", "Closed a preview tab", "close a preview tab"),
         "html_preview": f("Previewing an HTML page", "Previewed an HTML page", "preview an HTML page"),
         // Devices.
         "device_list": f("Listing simulators and emulators", "Listed simulators and emulators", "list simulators and emulators"),
@@ -80,26 +88,26 @@ public enum ToolActivity {
         "list_scheduled_tasks": f("Listing scheduled tasks", "Listed scheduled tasks", "list scheduled tasks"),
         "schedule_task": f("Scheduling a task", "Scheduled a task", "schedule a task"),
         "run_scheduled_task_now": f("Running a scheduled task", "Requested a run of a scheduled task", "run a scheduled task"),
-        "t3_workflow_stop": f("Stopping a workflow", "Requested a stop for a workflow", "stop a workflow"),
+        "fondation_workflow_stop": f("Stopping a workflow", "Requested a stop for a workflow", "stop a workflow"),
         // Threads.
         "create_threads": f("Creating threads", "Created threads", "create threads"),
-        "t3_thread_transfer": f("Using thread transfers", "Used thread transfers", "use thread transfers"),
-        "t3_thread_organize": f("Organizing a thread", "Organized a thread", "organize a thread"),
-        "t3_pending_request": f("Answering pending questions", "Answered pending questions", "answer pending questions"),
-        "t3_thread_send_attachments": f("Sending attachments", "Sent attachments", "send attachments"),
-        "t3_project_read": f("Reading a project", "Read a project", "read a project"),
-        "t3_project_clone": f("Cloning a repository", "Cloned a repository", "clone a repository"),
-        "t3_thread_send": f("Sending a message", "Sent a message", "send a message"),
-        "t3_queue": f("Editing a queued message", "Edited a queued message", "edit a queued message"),
+        "fondation_thread_transfer": f("Using thread transfers", "Used thread transfers", "use thread transfers"),
+        "fondation_thread_organize": f("Organizing a thread", "Organized a thread", "organize a thread"),
+        "fondation_pending_request": f("Answering pending questions", "Answered pending questions", "answer pending questions"),
+        "fondation_thread_send_attachments": f("Sending attachments", "Sent attachments", "send attachments"),
+        "fondation_project_read": f("Reading a project", "Read a project", "read a project"),
+        "fondation_project_clone": f("Cloning a repository", "Cloned a repository", "clone a repository"),
+        "fondation_thread_send": f("Sending a message", "Sent a message", "send a message"),
+        "fondation_queue": f("Editing a queued message", "Edited a queued message", "edit a queued message"),
         // Orchestration, environments, MCP.
         "orchestrator_capabilities": f("Getting orchestration capabilities", "Got orchestration capabilities", "get orchestration capabilities"),
         "task_cancel": f("Canceling a delegated task", "Requested cancellation of a delegated task", "cancel a delegated task"),
         "request_secret": f("Asking for a secret", "Asked for a secret", "ask for a secret"),
-        "t3_environment_links": f("Listing linked environments", "Listed linked environments", "list linked environments"),
-        "t3_environment_unlink": f("Forgetting a linked environment", "Forgot a linked environment", "forget a linked environment"),
-        "t3_environment_read": f("Reading environment preferences", "Read environment preferences", "read environment preferences"),
-        "t3_environment_preferences_update": f("Updating environment preferences", "Updated environment preferences", "update environment preferences"),
-        "t3_mcp_server_update": f("Setting up an MCP server", "Set up an MCP server", "set up an MCP server"),
+        "fondation_environment_links": f("Listing linked environments", "Listed linked environments", "list linked environments"),
+        "fondation_environment_unlink": f("Forgetting a linked environment", "Forgot a linked environment", "forget a linked environment"),
+        "fondation_environment_read": f("Reading environment preferences", "Read environment preferences", "read environment preferences"),
+        "fondation_environment_preferences_update": f("Updating environment preferences", "Updated environment preferences", "update environment preferences"),
+        "fondation_mcp_server_update": f("Setting up an MCP server", "Set up an MCP server", "set up an MCP server"),
         // Pull requests and issues.
         "link_pull_request": f("Linking a pull request", "Linked a pull request", "link a pull request"),
         "link_pull_requests": f("Linking pull requests", "Linked pull requests", "link pull requests"),

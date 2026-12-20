@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-/// Porte de premier chargement, comme FirstRunGate de T3 : tant que l'état du daemon n'est jamais
+/// Porte de premier chargement, comme FirstRunGate : tant que l'état du daemon n'est jamais
 /// arrivé, "Still connecting" puis, en cas d'erreur, "Your saved settings could not be loaded."
 /// avec Details, Retry (nouvelle tentative de synchro) et Reload (reconnexion complète).
 struct FirstRunGate: View {
@@ -18,14 +18,14 @@ struct FirstRunGate: View {
                 VStack(spacing: 14) {
                     if store.lastError == nil {
                         ProgressView().controlSize(.small)
-                        Text("Still connecting").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                        Text("Still connecting").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                     } else {
-                        Image(systemName: "exclamationmark.triangle").font(.system(size: 22)).foregroundStyle(T3.textDim(scheme))
-                        Text("Your saved settings could not be loaded.").font(.system(size: 15, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                        Image(systemName: "exclamationmark.triangle").font(.system(size: 22)).foregroundStyle(FStyle.textDim(scheme))
+                        Text("Your saved settings could not be loaded.").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text(store.baseURL.absoluteString).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.textDim(scheme))
+                    Text(store.baseURL.absoluteString).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textDim(scheme))
                     if showDetails, let e = store.lastError {
-                        Text(e).font(.system(size: 12)).foregroundStyle(T3.textDim(scheme)).multilineTextAlignment(.center)
+                        Text(e).font(.system(size: 12)).foregroundStyle(FStyle.textDim(scheme)).multilineTextAlignment(.center)
                             .textSelection(.enabled).frame(maxWidth: 420)
                     }
                     HStack(spacing: 8) {
@@ -39,13 +39,13 @@ struct FirstRunGate: View {
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(T3.canvas(scheme))
+                .background(FStyle.canvas(scheme))
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("First run")
             }
         }
         .task {
-            // Comme T3, rien pendant les premières secondes d'un démarrage normal.
+            // Comme, rien pendant les premières secondes d'un démarrage normal.
             try? await Task.sleep(for: .seconds(3))
             visible = true
         }

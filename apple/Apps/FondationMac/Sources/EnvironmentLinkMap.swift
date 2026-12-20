@@ -3,7 +3,7 @@ import Network
 import UniformTypeIdentifiers
 import FondationKit
 
-// T3 EnvironmentsMap, EnvironmentsMapDetails, LinkSeveralEnvironments, LinkAccessPicker :
+// EnvironmentsMap, EnvironmentsMapDetails, LinkSeveralEnvironments, LinkAccessPicker :
 // la carte des liens entre machines. Ce Mac à gauche, les machines qu'il lie à droite, les machines
 // connues seulement par un lien plus loin. Chaque flèche est un lien (qui lie qui, à quel accès),
 // lu sur ce démon (`/api/peers`) et sur chaque machine liée à travers lui (`/api/peers/{id}/links`).
@@ -26,7 +26,7 @@ struct MachineLinkRecord: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// Niveaux d'accès d'un lien (T3 LINK_ACCESS_CHOICES), du plus faible au plus fort.
+/// Niveaux d'accès d'un lien, du plus faible au plus fort.
 enum MachineLinkAccess {
     static let levels: [(value: String, label: String, detail: String)] = [
         ("read-only", "Read only", "Reads threads and files. Changes nothing."),
@@ -190,7 +190,7 @@ struct EnvironmentLinkMapView: View {
     @State private var linkSheet: LinkSheetRequest?
     @FocusState private var focused: Bool
 
-    /// Au-delà, la colonne des machines liées se replie (T3 : « Show each machine on the map »).
+    /// Au-delà, la colonne des machines liées se replie.
     private static let foldAt = 8
     private static let shownWhenFolded = 6
 
@@ -362,7 +362,7 @@ struct EnvironmentLinkMapView: View {
             }
             Spacer(minLength: 2)
             if picked.contains(n.id) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(T3.accent(scheme))
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(FStyle.accent(scheme))
             }
             if n.kind != .target {
                 Text("+").font(.system(size: 13, weight: .semibold)).foregroundStyle(SettingsColors.muted(scheme))
@@ -376,8 +376,8 @@ struct EnvironmentLinkMapView: View {
         }
         .padding(.horizontal, 10)
         .frame(width: 170, height: 48)
-        .background(RoundedRectangle(cornerRadius: 9).fill(scheme == .dark ? T3.hex(0x111111) : .white))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isSel ? T3.accent(scheme) : SettingsColors.strong(scheme).opacity(0.18), lineWidth: isSel ? 1.5 : 1))
+        .background(RoundedRectangle(cornerRadius: 9).fill(scheme == .dark ? FStyle.hex(0x111111) : .white))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isSel ? FStyle.accent(scheme) : SettingsColors.strong(scheme).opacity(0.18), lineWidth: isSel ? 1.5 : 1))
         .opacity(find.isEmpty || n.name.lowercased().contains(find.lowercased()) ? 1 : 0.35)
         .contentShape(Rectangle())
         .onTapGesture { selected = n.id; focused = true }
@@ -448,7 +448,7 @@ struct MachineDetailsView: View {
                 Text(node.kind == .target ? "Known only through a link" : node.status).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(T3.removed) }
+            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
             switch node.kind {
             case .this:
                 Text("Each line from here is a saved route to an environment.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
@@ -575,7 +575,7 @@ struct MachineDetailsView: View {
 
 // MARK: - Link several
 
-/// T3 LinkSeveralEnvironments : une machine (source) lie plusieurs machines d'un coup, avec un accès,
+/// Une machine (source) lie plusieurs machines d'un coup, avec un accès,
 /// et peut demander à chacune de la lier en retour.
 struct LinkSeveralSheet: View {
     @Environment(\.colorScheme) private var scheme
@@ -708,8 +708,8 @@ struct LinkSeveralSheet: View {
                         LucideIcon(name: m.kind == .this ? "laptop" : "server", size: 14).foregroundStyle(SettingsColors.muted(scheme))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(m.name).font(SFont.ui(13, .medium)).lineLimit(1)
-                            if case .failed(let why) = outcomes[m.id] { Text(why).font(SFont.ui(11)).foregroundStyle(T3.removed) }
-                            if case .linked(let back?, true) = outcomes[m.id] { Text("Could not link back: \(back)").font(SFont.ui(11)).foregroundStyle(T3.removed) }
+                            if case .failed(let why) = outcomes[m.id] { Text(why).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
+                            if case .linked(let back?, true) = outcomes[m.id] { Text("Could not link back: \(back)").font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
                         }
                         Spacer()
                         if let st = status(m.id) { Text(st).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }

@@ -175,7 +175,7 @@ struct BotsSettingsPage: View {
             SStackRow("Never captured", "Bots never see these apps: they are left out of every capture and their controls are never read. The list applies to every bot, from its next turn.") {
                 if let list = neverCapture {
                     if list.isEmpty {
-                        Text("No app. Every app can be captured.").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        Text("No app. Every app can be captured.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                     } else {
                         ForgeFlowLayout(spacing: 6) {
                             ForEach(list, id: \.self) { id in
@@ -206,7 +206,7 @@ struct BotsSettingsPage: View {
                         }
                     }
                 } else {
-                    Text("Loading…").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                    Text("Loading…").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
             SRow("Keep the journal for", "Actions and their thumbnails are deleted after this many days.") {
@@ -215,7 +215,7 @@ struct BotsSettingsPage: View {
                         BotNumberField(shown: String(retention), range: BotsKV.journalRetentionRange,
                                        label: "Journal retention in days") { d in await saveRetention(d) }
                     }
-                    Text("days").font(.system(size: 13)).foregroundStyle(T3.textMuted(scheme))
+                    Text("days").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
         }

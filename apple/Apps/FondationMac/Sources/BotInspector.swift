@@ -105,7 +105,7 @@ struct BotInspectorPanel: View {
             HStack(spacing: 8) {
                 Text(state.pane?.title ?? "")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
@@ -113,7 +113,7 @@ struct BotInspectorPanel: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(T3.fgMuted(scheme))
+                        .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -125,7 +125,7 @@ struct BotInspectorPanel: View {
             .padding(.leading, 20)
             .padding(.trailing, 12)
             .frame(height: 52)
-            .overlay(alignment: .bottom) { Rectangle().fill(T3.fgMuted(scheme).opacity(0.12)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(FStyle.fgMuted(scheme).opacity(0.12)).frame(height: 1) }
 
             Group {
                 if let bot, let pane = state.pane {

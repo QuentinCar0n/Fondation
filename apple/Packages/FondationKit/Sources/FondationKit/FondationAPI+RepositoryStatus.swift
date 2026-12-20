@@ -1,6 +1,6 @@
 import Foundation
 
-/// État Git local d'un dépôt listé dans la feuille Git d'un fil (T3 ThreadRepositoryRows,
+/// État Git local d'un dépôt listé dans la feuille Git d'un fil (ThreadRepositoryRows,
 /// `GET /api/threads/{id}/repository-status?path=`).
 public struct RepositoryRowStatus: Decodable, Equatable, Sendable {
     public let isRepository: Bool
@@ -21,7 +21,7 @@ public struct RepositoryRowStatus: Decodable, Equatable, Sendable {
         case isRepository = "is_repository", branch, changedFiles = "changed_files", insertions, deletions
     }
 
-    /// T3 `repositoryRowDescription` : « Checking status », « Not a Git repository »,
+    /// `repositoryRowDescription` : « Checking status », « Not a Git repository »,
     /// « <branche> · Clean », « <branche> · 2 files · +10 −3 ».
     public static func description(_ s: RepositoryRowStatus?, error: String? = nil) -> String {
         guard let s else { return error ?? "Checking status" }
@@ -32,7 +32,7 @@ public struct RepositoryRowStatus: Decodable, Equatable, Sendable {
         return "\(branch) · \(files) · +\(diffCount(s.insertions)) \u{2212}\(diffCount(s.deletions))"
     }
 
-    /// T3 formatDiffCount (Intl compact) : 1.2K au-delà de 999.
+    /// formatDiffCount (Intl compact) : 1.2K au-delà de 999.
     public static func diffCount(_ n: Int) -> String {
         guard n >= 1000 else { return "\(n)" }
         let k = Double(n) / 1000

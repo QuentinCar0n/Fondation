@@ -8,7 +8,7 @@ import SwiftUI
 enum ComposerIconSet {
     static let lucide: [String: String] = [
         "user-round": #"<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>"#,
-        // Version T3 (tracé relevé dans le DOM du badge Stash).
+        // Version (tracé relevé dans le DOM du badge Stash).
         "bookmark": #"<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>"#,
         "blocks": #"<path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2"/><rect x="14" y="2" width="8" height="8" rx="1"/>"#,
         "package": #"<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/>"#,
@@ -100,7 +100,7 @@ struct ComposerIcon: View {
     }
 }
 
-/// Jeton d'icône de fichier T3 (pierre file-tree-builtin-*) d'après le nom.
+/// Jeton d'icône de fichier (pierre file-tree-builtin-*) d'après le nom.
 enum FileIconToken {
     static func token(for name: String) -> String {
         let lower = name.lowercased()
@@ -133,7 +133,7 @@ enum FileIconToken {
         }
     }
 
-    /// Teintes T3 (zZ) : [clair, sombre].
+    /// Teintes (zZ) : [clair, sombre].
     static let colors: [String: (UInt32, UInt32)] = [
         "bash": (0x199F43, 0x5ECC71), "c": (0x1A85D4, 0x69B1FF), "cpp": (0x1A85D4, 0x69B1FF),
         "css": (0x693ACF, 0x9D6AFB), "database": (0xA631BE, 0xD568EA), "default": (0x84848A, 0xADADB1),
@@ -146,7 +146,7 @@ enum FileIconToken {
         "zip": (0x84848A, 0xADADB1),
     ]
 
-    /// Tracés pierre (viewBox 16), relevés dans le sprite SVG de T3.
+    /// Tracés pierre (viewBox 16), relevés dans le sprite SVG.
     static let markup: [String: String] = [
         "default": #"<path d="M8 1v3a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1z" opacity=".4"/><path d="M9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z"/>"#,
         "markdown": #"<path d="M1 12V4h2l2 2.5L7 4h2v8H7V7.5l-2 2-2-2V12zm9-3 3 3.5L16 9h-2V4h-2v5z"/>"#,
@@ -167,7 +167,7 @@ enum FileIconToken {
     ]
 }
 
-/// Icône de fichier T3 remplie et teintée (jeton → tracé pierre 16 px + couleur zZ).
+/// Icône de fichier remplie et teintée (jeton → tracé pierre 16 px + couleur zZ).
 struct FileTypeIcon: View {
     @Environment(\.colorScheme) private var scheme
     let token: String
@@ -187,6 +187,6 @@ struct FileTypeIcon: View {
             }
         }
         .frame(width: size, height: size)
-        .foregroundStyle(T3.hex(scheme == .dark ? tint.1 : tint.0))
+        .foregroundStyle(FStyle.hex(scheme == .dark ? tint.1 : tint.0))
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Onboarding /welcome de T3 : agents (statut, Set up), "Add more agents", "Find my projects",
+// Onboarding /welcome : agents (statut, Set up), "Add more agents", "Find my projects",
 // case "usage stats", bouton Start. Toute installation demande une confirmation explicite.
 
 enum OnboardingKeys {
@@ -40,7 +40,7 @@ struct WelcomeView: View {
     @State private var reviewAll = false
     @State private var starting = false
     @State private var startError: String?
-    /// Titre T3 au-dessus de `startError` : "Could not finish setup" ou "Some history was not imported".
+    /// Titre au-dessus de `startError` : "Could not finish setup" ou "Some history was not imported".
     @State private var startErrorTitle: String?
     @State private var discoverError: String?
     @State private var otherFoldersOpen = false
@@ -54,7 +54,7 @@ struct WelcomeView: View {
     @State private var cliError: String?
     @State private var phoneOpen = false
     /// Simple interface: three numbered steps, the same on Mac and iOS (docs/ui-simplification/PLAN.md 2.5).
-    /// Advanced keeps the full T3 /welcome page below.
+    /// Advanced keeps the full /welcome page below.
     @UIModeSetting private var uiMode
     @State private var addingFolder = false
 
@@ -122,7 +122,7 @@ struct WelcomeView: View {
         }
         .overlay(alignment: .top) {
             // Capture de parité uniquement : FONDATION_ADDPROJECT=1 (ou newProject, gitURL…) affiche la palette
-            // Add project centrée comme dans T3, sans passer par la feuille de la fenêtre principale.
+            // Add project centrée, sans passer par la feuille de la fenêtre principale.
             if let raw = ProcessInfo.processInfo.environment["FONDATION_ADDPROJECT"] {
                 ZStack(alignment: .top) {
                     Color.black.opacity(0.78).ignoresSafeArea()
@@ -256,7 +256,7 @@ struct WelcomeView: View {
             sectionLabel(uiMode == .advanced ? "Agents" : "2  AI provider")
             VStack(alignment: .leading, spacing: 0) {
                 if let catalogError {
-                    Text(catalogError).font(.system(size: 12)).foregroundStyle(T3.stop).padding(.bottom, 8)
+                    Text(catalogError).font(.system(size: 12)).foregroundStyle(FStyle.stop).padding(.bottom, 8)
                 }
                 if catalog.isEmpty && catalogError == nil {
                     ProgressView().controlSize(.small).frame(height: 136)
@@ -334,7 +334,7 @@ struct WelcomeView: View {
                     .accessibilityLabel("Sign in to \(a.label)")
             }
         } else if a.installCommand != nil {
-            // T3 : "Set up" ouvre les étapes (Install, Open terminal, Show command) ; rien ne s'exécute sans "Install" confirmé.
+            // "Set up" ouvre les étapes (Install, Open terminal, Show command) ; rien ne s'exécute sans "Install" confirmé.
             OnbButton("Set up", kind: kind, size: .sm) { setupOpen.insert(a.id) }
                 .accessibilityLabel("Set up \(a.label)")
                 .opacity(setupOpen.contains(a.id) ? 0 : 1)
@@ -384,11 +384,11 @@ struct WelcomeView: View {
                 }
                 Text(installLines.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(OnbColor.strong(scheme)).frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-                    .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : T3.codeBg(scheme)))
+                    .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : FStyle.codeBg(scheme)))
                     .accessibilityLabel("Install terminal")
                     .focusable()
                     .onKeyPress(.return) {
-                        // Entrée lance l'installation tapée : c'est l'action explicite de l'utilisateur, comme dans T3.
+                        // Entrée lance l'installation tapée : c'est l'action explicite de l'utilisateur.
                         if !installRan { installRan = true; Task { await store.writeTerminal(terminalId: tid, input: "\r") } }
                         return .handled
                     }
@@ -400,7 +400,7 @@ struct WelcomeView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(OnbColor.buttonBorder(scheme), lineWidth: 1))
             }
             if let err = installErrors[a.id] ?? (installResults[a.id]?.ok == false ? installResults[a.id]?.stderr : nil) {
-                Text(err).font(.system(size: 11, design: .monospaced)).foregroundStyle(T3.stop).lineLimit(6).textSelection(.enabled)
+                Text(err).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.stop).lineLimit(6).textSelection(.enabled)
                 HStack(spacing: 8) {
                     Text("Could not install.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                     OnbButton("Retry", kind: .outline, size: .sm) { pendingInstall = [a]; confirmInstall = true }
@@ -423,7 +423,7 @@ struct WelcomeView: View {
         .padding(.vertical, 8)
     }
 
-    /// "Open terminal" de T3 : la commande d'installation est tapée dans un terminal du daemon, sans Entrée.
+    /// "Open terminal" : la commande d'installation est tapée dans un terminal du daemon, sans Entrée.
     private func openInstallTerminal(_ a: AgentEntry) async {
         guard let cmd = a.installCommandLine else { return }
         let tid = "install-\(a.id)-\(Int(Date().timeIntervalSince1970))"
@@ -445,7 +445,7 @@ struct WelcomeView: View {
     private func stepIcon(done: Bool, running: Bool, failed: Bool) -> some View {
         Group {
             if running { ProgressView().controlSize(.mini) }
-            else if failed { Image(systemName: "xmark.circle.fill").foregroundStyle(T3.stop) }
+            else if failed { Image(systemName: "xmark.circle.fill").foregroundStyle(FStyle.stop) }
             else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready) }
             else { Image(systemName: "circle").foregroundStyle(OnbColor.muted(scheme)) }
         }
@@ -527,7 +527,7 @@ struct WelcomeView: View {
             } else if !a.installed, let d = a.docsUrl, let u = URL(string: d) {
                 OnbButton("Turn on", kind: .outline, size: .sm) { openURL(u) }
             } else {
-                // Ni commande d'installation ni doc : bouton visible comme dans T3, sans effet hors aide.
+                // Ni commande d'installation ni doc : bouton visible, sans effet hors aide.
                 OnbButton("Turn on", kind: .outline, size: .sm) {}
                     .help("\(a.label) is not installed on this Mac")
             }
@@ -574,7 +574,7 @@ struct WelcomeView: View {
                 if uiMode != .advanced && !checklistOffersFolder { chooseFolderRow }
                 if let discoverError {
                     HStack(spacing: 8) {
-                        Text("Could not check projects. \(discoverError)").font(.system(size: 12)).foregroundStyle(T3.stop)
+                        Text("Could not check projects. \(discoverError)").font(.system(size: 12)).foregroundStyle(FStyle.stop)
                             .lineLimit(2)
                         Spacer()
                         OnbButton("Retry", kind: .outline, size: .sm) { Task { await discover() } }
@@ -713,7 +713,7 @@ struct WelcomeView: View {
             .padding(.leading, 12)
             Text("\(p.sessionCount)").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                 .frame(width: 40, alignment: .trailing).padding(.leading, 26)
-            Text(T3.relative(p.lastUsedMs)).font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            Text(FStyle.relative(p.lastUsedMs)).font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                 .frame(width: 36, alignment: .trailing).padding(.leading, 4)
             Spacer().frame(width: 14)
         }
@@ -726,8 +726,8 @@ struct WelcomeView: View {
         HStack {
             if let startError {
                 VStack(alignment: .leading, spacing: 2) {
-                    if let startErrorTitle { Text(startErrorTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.stop) }
-                    Text(startError).font(.system(size: 12)).foregroundStyle(startErrorTitle == nil ? T3.stop : OnbColor.muted(scheme))
+                    if let startErrorTitle { Text(startErrorTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.stop) }
+                    Text(startError).font(.system(size: 12)).foregroundStyle(startErrorTitle == nil ? FStyle.stop : OnbColor.muted(scheme))
                         .lineLimit(3).textSelection(.enabled)
                 }
             } else if starting {
@@ -750,7 +750,7 @@ struct WelcomeView: View {
 
     @State private var showPrivacy = false
 
-    /// T3 : les dossiers hors dépôt git sont groupés sous "Other folders" (case tri-état, "n folders", repliable).
+    /// Les dossiers hors dépôt git sont groupés sous "Other folders" (case tri-état, "n folders", repliable).
     @ViewBuilder private func otherFolders(_ others: [DiscoveredProject]) -> some View {
         if !others.isEmpty {
             let picked = others.filter { importSelected.contains($0.path) }.count
@@ -784,9 +784,9 @@ struct WelcomeView: View {
         }
     }
 
-    // ── Téléphone (T3 : "Use T3 Code on your phone", QR "Scan with your phone to get the app.") ──
+    // ── Téléphone ──
 
-    /// T3 : "Use t3 from any terminal. Adds one line to ~/.zshrc." + Add to PATH, ici pour `fondationd`.
+    /// "Use fondationd from any terminal. Adds one line to ~/.zshrc." + Add to PATH.
     /// Agit sur la machine (lien ~/.local/bin et ~/.zshrc) : jamais pressé par les robots.
     private var terminalSection: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -887,7 +887,7 @@ struct WelcomeView: View {
             .padding(.bottom, 34)
             .frame(maxWidth: .infinity)
             .onTapGesture { showPrivacy = true }
-            // T3 : lien "privacy policy" ; exposé comme un lien pour l'accessibilité.
+            // Lien "privacy policy" ; exposé comme un lien pour l'accessibilité.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("privacy policy")
             .accessibilityAddTraits(.isLink)
@@ -939,7 +939,7 @@ struct WelcomeView: View {
             discoverError = nil
             discovered = d
             let fresh = d.filter { !$0.alreadyAdded }
-            // Comme T3 : seuls les projets actifs (plusieurs sessions, utilisés ce mois-ci) sont cochés d'office.
+            // Comme : seuls les projets actifs (plusieurs sessions, utilisés ce mois-ci) sont cochés d'office.
             let monthAgo = Int64(Date().addingTimeInterval(-30 * 86400).timeIntervalSince1970 * 1000)
             let picked = fresh.filter { $0.sessionCount >= 3 && $0.lastUsedMs >= monthAgo }
             importSelected = Set((picked.isEmpty ? Array(fresh.prefix(3)) : picked).map(\.path))
@@ -980,30 +980,30 @@ struct WelcomeView: View {
     }
 }
 
-// ── Primitives visuelles de l'onboarding (valeurs mesurées sur T3 /welcome, thème sombre) ──
+// ── Primitives visuelles de l'onboarding (valeurs mesurées /welcome, thème sombre) ──
 
 enum OnbColor {
     /// Bleu des boutons pleins et des cases cochées (oklch(0.571 0.21 264)).
-    /// Accent des boutons primaires : bleu T3 d'origine, sinon l'accent du thème (Claude corail, Codex monochrome ou vert).
+    /// Accent des boutons primaires : bleu d'origine, sinon l'accent du thème (Claude corail, Codex monochrome ou vert).
     static func accent(_ s: ColorScheme) -> Color {
-        T3.theme == .t3 ? T3.hex(0x356AF4) : T3.accent(s)
+        FStyle.theme == .fondation ? FStyle.hex(0x356AF4) : FStyle.accent(s)
     }
     /// Texte et coche posés sur l'accent (sombre sur l'accent blanc de Codex en sombre).
     static func onAccent(_ s: ColorScheme) -> Color {
-        T3.theme == .t3 ? .white : T3.onAccent(s)
+        FStyle.theme == .fondation ? .white : FStyle.onAccent(s)
     }
     /// Vert "Ready" (emerald-400).
-    static let ready = T3.hex(0x00D492)
+    static let ready = FStyle.hex(0x00D492)
     /// Poids natifs équivalents au rendu web (CoreText épaissit le texte clair sur fond sombre).
     static let medium: Font.Weight = .regular
     static let semibold: Font.Weight = .medium
-    static func canvas(_ s: ColorScheme) -> Color { T3.canvas(s) }
-    static func strong(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xF5F5F5) : T3.textStrong(s) }
-    static func muted(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1) : T3.textMuted(s) }
-    static func footer(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xA1A1A1, 0.7) : T3.textDim(s) }
-    static func separator(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.048) : T3.divider(s) }
-    static func buttonBg(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.035) : T3.hex(0x000000, 0.02) }
-    static func buttonBorder(_ s: ColorScheme) -> Color { s == .dark ? T3.hex(0xFFFFFF, 0.11) : T3.composerBorder(s) }
+    static func canvas(_ s: ColorScheme) -> Color { FStyle.canvas(s) }
+    static func strong(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xF5F5F5) : FStyle.textStrong(s) }
+    static func muted(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A1) : FStyle.textMuted(s) }
+    static func footer(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xA1A1A1, 0.7) : FStyle.textDim(s) }
+    static func separator(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.048) : FStyle.divider(s) }
+    static func buttonBg(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.035) : FStyle.hex(0x000000, 0.02) }
+    static func buttonBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.11) : FStyle.composerBorder(s) }
 }
 
 struct OnbSeparator: View {
@@ -1011,7 +1011,7 @@ struct OnbSeparator: View {
     var body: some View { Rectangle().fill(OnbColor.separator(scheme)).frame(height: 1) }
 }
 
-/// Bouton T3 : plein (bleu), contour, ou fantôme. Tailles sm 24 px / 12 pt, md 28 px / 14 pt, lg 32 px / 14 pt.
+/// Bouton : plein (bleu), contour, ou fantôme. Tailles sm 24 px / 12 pt, md 28 px / 14 pt, lg 32 px / 14 pt.
 struct OnbButton: View {
     enum Kind { case primary, outline, ghost, ghostStrong }
     enum Size { case sm, md, lg }
@@ -1071,7 +1071,7 @@ struct OnbButton: View {
     }
 }
 
-/// Case à cocher T3 : 16 px, coins 4, bleue cochée avec coche blanche.
+/// Case à cocher : 16 px, coins 4, bleue cochée avec coche blanche.
 struct OnbCheckbox: View {
     @Environment(\.colorScheme) private var scheme
     @Binding var isOn: Bool
@@ -1120,14 +1120,14 @@ struct AgentLogo: View {
         Group {
             switch ProviderBrand.resolve(id, label) {
             case .claude?:
-                T3Icon(name: .claude, size: size)
+                FIcon(name: .claude, size: size)
             case .codex?:
-                T3Icon(name: .openai, size: size, color: T3.fg(scheme))
+                FIcon(name: .openai, size: size, color: FStyle.fg(scheme))
             case .antigravity?:
-                // Marque Antigravity de T3 (image du bundle T3).
+                // Marque Antigravity (image du bundle).
                 Image("AntigravityMark").resizable().interpolation(.high).scaledToFit()
             case let b? where b.hasVectorMark:
-                ProviderBrandMark(brand: b, size: size, tint: T3.fg(scheme))
+                ProviderBrandMark(brand: b, size: size, tint: FStyle.fg(scheme))
             default:
                 ProviderInitialsMark(label: label, size: size)
             }
@@ -1152,13 +1152,13 @@ struct MiniAgentGlyph: View {
                 Image(systemName: "cube.fill").font(.system(size: size * 0.82)).foregroundStyle(.white)
             case "kiro":
                 ZStack {
-                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).fill(T3.hex(0x7B5BFF))
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous).fill(FStyle.hex(0x7B5BFF))
                     UnevenRoundedRectangle(topLeadingRadius: size * 0.2, bottomLeadingRadius: size * 0.04,
                                            bottomTrailingRadius: size * 0.04, topTrailingRadius: size * 0.2)
                         .fill(.white).frame(width: size * 0.4, height: size * 0.5)
                 }
             case let k where k.hasPrefix("muse") || k.hasPrefix("meta"):
-                Image(systemName: "infinity").font(.system(size: size * 0.78, weight: .semibold)).foregroundStyle(T3.hex(0x1D74F5))
+                Image(systemName: "infinity").font(.system(size: size * 0.78, weight: .semibold)).foregroundStyle(FStyle.hex(0x1D74F5))
             case "opencode":
                 ProviderBrandMark(brand: .opencode, size: size, tint: .white)
             case "pi":
@@ -1168,7 +1168,7 @@ struct MiniAgentGlyph: View {
             case "acp-registry":
                 AcpLoops().stroke(style: StrokeStyle(lineWidth: max(1, size * 0.09))).padding(.vertical, size * 0.3)
             default:
-                Text(T3.monogram(label)).font(.system(size: size * 0.5, weight: .bold, design: .monospaced)).foregroundStyle(.white)
+                Text(FStyle.monogram(label)).font(.system(size: size * 0.5, weight: .bold, design: .monospaced)).foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
@@ -1184,7 +1184,7 @@ private struct AcpLoops: Shape {
     }
 }
 
-// MARK: - Connexion d'un agent (T3 : onboarding-agent-setup, étape "Sign in to <agent>")
+// MARK: - Connexion d'un agent
 // Lance la commande de connexion de l'agent dans un terminal du daemon, lit sa sortie et en tire
 // l'adresse de connexion ("Open <host>" puis "<host> opened · Open again"), le code d'appareil
 // ("Your code", "Copy your code") ; "Paste the code" + "Finish" renvoie le code collé au terminal.
@@ -1286,7 +1286,7 @@ struct AgentSignInFlow: View {
                             .font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
                         Text("Paste the code").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
                         HStack(spacing: 8) {
-                            // T3 : champ mot de passe pour Claude, champ texte (adresse) pour les autres agents.
+                            // Champ mot de passe pour Claude, champ texte (adresse) pour les autres agents.
                             Group {
                                 if agent.id == "claude" { SecureField("", text: $pasted) } else { TextField("", text: $pasted) }
                             }
@@ -1303,7 +1303,7 @@ struct AgentSignInFlow: View {
                 }
             case .failed:
                 HStack(spacing: 8) {
-                    Text("Could not sign in. Try again.").font(.system(size: 12)).foregroundStyle(T3.stop)
+                    Text("Could not sign in. Try again.").font(.system(size: 12)).foregroundStyle(FStyle.stop)
                     OnbButton("Retry sign-in", kind: .outline, size: .sm) { Task { await begin() } }
                 }
             case .done:
@@ -1349,9 +1349,9 @@ struct AgentSignInFlow: View {
                             .textSelection(.enabled)
                     }
                     .frame(height: 120).padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : T3.codeBg(scheme)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : FStyle.codeBg(scheme)))
                     .accessibilityLabel("Sign-in terminal")
-                    // Comme le terminal de T3 : Entrée dans le terminal lance la commande relue.
+                    // Comme le terminal : Entrée dans le terminal lance la commande relue.
                     .focusable()
                     .focused($terminalFocused)
                     .onKeyPress(.return) { runReviewed(rid); return .handled }

@@ -87,7 +87,7 @@ struct WidgetsSettingsSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Widgets").font(T3.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Widgets").font(FStyle.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
                     Text("Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.")
                         .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
                 }
@@ -125,7 +125,7 @@ struct WidgetsSettingsSheet: View {
 
     private func row(_ w: MacCustomWidget) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "square.grid.2x2.fill").font(.system(size: 15)).foregroundStyle(T3.accent(scheme))
+            Image(systemName: "square.grid.2x2.fill").font(.system(size: 15)).foregroundStyle(FStyle.accent(scheme))
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
                 Text(w.name).font(SFont.ui(13.5, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
@@ -134,7 +134,7 @@ struct WidgetsSettingsSheet: View {
                 }
                 Text(([w.families.joined(separator: ", ")] + (w.sources.isEmpty ? [] : ["sources: " + w.sources.joined(separator: ", ")]))
                     .joined(separator: "  ·  "))
-                    .font(T3.status(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    .font(FStyle.status(11)).foregroundStyle(SettingsColors.muted(scheme))
                 ForEach(w.errors, id: \.self) { e in
                     Label(e, systemImage: "exclamationmark.triangle.fill").font(SFont.ui(11.5)).foregroundStyle(.orange).lineLimit(2)
                 }

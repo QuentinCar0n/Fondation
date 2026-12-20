@@ -7,7 +7,7 @@ public enum ProviderBrand: String, CaseIterable, Sendable {
     case claude, codex, antigravity, opencode, gemini, kiro, pi, grok, qwen, goose, cursor, kimi, muse
 
     /// Marques dessinées ici en vecteur, d'après les fichiers officiels (voir `ProviderBrandMark`).
-    /// Claude, Codex et Antigravity gardent les icônes T3 des apps.
+    /// Claude, Codex et Antigravity gardent les icônes des apps.
     public var hasVectorMark: Bool {
         switch self {
         case .opencode, .gemini, .kiro, .pi: true

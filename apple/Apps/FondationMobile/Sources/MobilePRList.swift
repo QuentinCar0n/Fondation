@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// [ios-pr] Liste des PR de T3 iOS : PullRequestsScreen.tsx, PullRequestListFilters.tsx,
+// [ios-pr] Liste des PR iOS : PullRequestsScreen.tsx, PullRequestListFilters.tsx,
 // PullRequestListRow.tsx, usePullRequestListActions.ts, PullRequestFilterSearchScreen.tsx.
 
 struct MobilePRFilters: Equatable, Codable {
@@ -53,7 +53,7 @@ struct MobilePRFilters: Equatable, Codable {
     }
 }
 
-/// Vue enregistrée (SavedViewsMenu.tsx), gardée sur l'appareil comme les préférences T3.
+/// Vue enregistrée (SavedViewsMenu.tsx), gardée sur l'appareil comme les préférences.
 struct MobilePRSavedView: Codable, Identifiable, Equatable {
     var id = UUID().uuidString
     var name: String
@@ -199,7 +199,7 @@ struct MobilePRListContent: View {
                     }
                     Button("Reset filters") { filters = MobilePRFilters() }.disabled(filters.count == 0 && filters.sort == "updated")
                 }
-                // [ios-parity2] T3 PullRequestListFilters environmentLabel : dès que plusieurs environnements existent.
+                // [ios-parity2] Dès que plusieurs environnements existent.
                 // Fondation garde une seule connexion : choisir un environnement y bascule l'app.
                 let envs = MobileEnvironmentStore.shared.saved
                 if envs.count > 1 {
@@ -260,9 +260,9 @@ struct MobilePRListContent: View {
                 Text(title).font(.scaled(14))
                 if chevron { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
             }
-            .foregroundStyle(active ? T3M.fg : T3M.muted)
+            .foregroundStyle(active ? MStyle.fg : MStyle.muted)
             .padding(.horizontal, 11).frame(height: 30)
-            .background(active ? T3M.primary.opacity(0.22) : T3M.groupedCard, in: Capsule())
+            .background(active ? MStyle.primary.opacity(0.22) : MStyle.groupedCard, in: Capsule())
         }
         .accessibilityLabel(a11y)
     }
@@ -279,23 +279,23 @@ struct MobilePRListContent: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            // [perf] Une ligne repliée pour toutes les erreurs ; projets sans remote ignorés (T3).
+            // [perf] Une ligne repliée pour toutes les erreurs ; projets sans remote ignorés.
             MobileListErrorsSummary(errors: MobileListErrorsSummary.visible((list?.errors ?? []).map { ($0.projectTitle, $0.message) }))
             if items.isEmpty && loading && list == nil {
                 MobileListSkeletonRows(a11y: "Loading pull requests")
             } else if items.isEmpty {
-                emptyState.listRowBackground(T3M.screen).listRowSeparator(.hidden)
+                emptyState.listRowBackground(MStyle.screen).listRowSeparator(.hidden)
             }
             ForEach(items) { pr in
-                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: T3M.screen) } // [ios-screens] iPad : détail ; [motion] zoom
+                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
                     .disabled(busy == pr.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
-                    .listRowBackground(T3M.screen)
-                    .listRowSeparatorTint(T3M.borderSubtle)
-                    .contextMenu { rowMenu(pr) } preview: { MobilePRListRow(item: pr, busy: false).frame(width: 360).padding(.horizontal, 12).background(T3M.screen) }
+                    .listRowBackground(MStyle.screen)
+                    .listRowSeparatorTint(MStyle.borderSubtle)
+                    .contextMenu { rowMenu(pr) } preview: { MobilePRListRow(item: pr, busy: false).frame(width: 360).padding(.horizontal, 12).background(MStyle.screen) }
                     .onAppear { if prefetchIds.contains(pr.id) { loadMore() } }
             }
-            footer.listRowBackground(T3M.screen).listRowSeparator(.hidden)
+            footer.listRowBackground(MStyle.screen).listRowSeparator(.hidden)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -378,7 +378,7 @@ struct MobilePRListContent: View {
         default: .prReopen
         }
         do {
-            // [threads-A] T3 usePullRequestListActions : la ligne relit le détail avant d'agir, l'action périmée est refusée.
+            // [threads-A] La ligne relit le détail avant d'agir, l'action périmée est refusée.
             let detail: PullRequestFullDetail = try await store.fetchPullRequestDetail(projectId: pr.projectId, number: pr.number)
             let open = detail.state.lowercased() == "open"
             let valid = switch action {
@@ -398,7 +398,7 @@ struct MobilePRListContent: View {
         }
     }
 
-    /// [threads-A] Request review : T3 relit le détail; fermé ou fusionné, la demande est refusée avec un message.
+    /// [threads-A] Request review : l'app relit le détail ; fermé ou fusionné, la demande est refusée avec un message.
     private func requestReview(_ pr: MobilePullRequest) async {
         guard busy == nil else { return }
         busy = pr.id
@@ -419,7 +419,7 @@ struct MobilePRListContent: View {
     /// deuxième passe `fresh` si le daemon a servi une liste périmée. Un changement de filtre
     /// annule la tâche (`.task(id:)`) : une réponse en retard n'écrase jamais la liste courante.
     private func load(fresh: Bool = false) async {
-        // Environnement hors ligne : pas de requête, l'état vide dit « Environment offline » (T3 n'interroge que les cibles connectées).
+        // Environnement hors ligne : pas de requête, l'état vide dit « Environment offline ».
         guard store.isConnected else {
             // Les résultats gardés ne valent que pour l'état demandé : un autre état n'a rien sur l'appareil.
             if loadedState != filters.state { list = nil }
@@ -489,31 +489,31 @@ struct MobilePRListRow: View, Equatable {
             MobilePRGlyph(status: status)
                 .overlay(alignment: .bottomTrailing) {
                     if conflict {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(9)).foregroundStyle(T3M.danger)
-                            .background(Circle().fill(T3M.screen).frame(width: 13, height: 13)).offset(x: 4, y: 4)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(9)).foregroundStyle(MStyle.danger)
+                            .background(Circle().fill(MStyle.screen).frame(width: 13, height: 13)).offset(x: 4, y: 4)
                     }
                 }
                 .padding(.top, 10)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     MobilePRAvatar(login: item.author)
-                    (Text(item.repository).foregroundStyle(T3M.muted) + Text(" #\(item.number)").foregroundStyle(T3M.tertiary))
+                    (Text(item.repository).foregroundStyle(MStyle.muted) + Text(" #\(item.number)").foregroundStyle(MStyle.tertiary))
                         .font(.scaled(12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.scaled(10)).foregroundStyle(T3M.muted) }
+                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.scaled(10)).foregroundStyle(MStyle.muted) }
                     if let s = item.stack {
                         HStack(spacing: 3) {
                             Image(systemName: "square.3.layers.3d").font(.scaled(11))
                             Text("\(s.position)/\(s.size)").font(.scaled(11).monospacedDigit())
                         }
-                        .foregroundStyle(T3M.muted)
+                        .foregroundStyle(MStyle.muted)
                     }
-                    Text(MobilePR.relative(item.updatedAt)).font(.scaled(11).monospacedDigit()).foregroundStyle(T3M.tertiary)
+                    Text(MobilePR.relative(item.updatedAt)).font(.scaled(11).monospacedDigit()).foregroundStyle(MStyle.tertiary)
                 }
-                Text(item.title).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(2)
+                Text(item.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     HStack(spacing: 4) {
                         ForEach(item.labels.prefix(2), id: \.name) { MobilePRLabelPill(label: $0) }
-                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.scaled(11)).foregroundStyle(T3M.tertiary) }
+                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.scaled(11)).foregroundStyle(MStyle.tertiary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if let checks { Image(systemName: checks.icon).font(.scaled(12)).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
@@ -568,14 +568,14 @@ struct MobilePRFilterSearchScreen: View {
         NavigationStack {
             List {
                 if matches.isEmpty && searching {
-                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32).listRowBackground(T3M.screen)
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32).listRowBackground(MStyle.screen)
                 } else if matches.isEmpty {
                     VStack(spacing: 6) {
-                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.scaled(17, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
                         Text(hostFailed ? "The host didn't answer. Try again in a moment." : isAuthors ? "Search people by name or handle on the repositories' hosts." : "Search the labels of the repositories this list covers.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(T3M.screen)
+                    .frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(MStyle.screen)
                 }
                 ForEach(matches, id: \.self) { name in
                     Button {
@@ -586,21 +586,21 @@ struct MobilePRFilterSearchScreen: View {
                         HStack(spacing: 10) {
                             if isAuthors { MobilePRAvatar(login: name, size: 24) }
                             else if let c = MobilePR.labelColor(labels.first { $0.name == name }?.color) { Circle().fill(c).frame(width: 10, height: 10) }
-                            Text(name).foregroundStyle(T3M.fg).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(name).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
                             if (isAuthors && filters.author == name) || (!isAuthors && filters.labels.contains { $0.lowercased() == name.lowercased() }) {
-                                Image(systemName: "checkmark").foregroundStyle(T3M.primary)
+                                Image(systemName: "checkmark").foregroundStyle(MStyle.primary)
                             }
                         }
                     }
-                    .listRowBackground(T3M.screen)
+                    .listRowBackground(MStyle.screen)
                 }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(T3M.screen)
+            .listStyle(.plain).scrollContentBackground(.hidden).background(MStyle.screen)
             .navigationTitle(isAuthors ? "Filter by author" : "Filter by label")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: isAuthors ? "Search authors" : "Search labels")
             .task(id: text) {
-                // Recherche sur l'hôte (débounce 250 ms), comme optionsFamily de T3.
+                // Recherche sur l'hôte (débounce 250 ms), comme optionsFamily.
                 guard isAuthors, let store else { return }
                 let typed = String(text.trimmingCharacters(in: .whitespaces).prefix(100))
                 searching = true
@@ -620,7 +620,7 @@ struct MobilePRFilterSearchScreen: View {
     }
 }
 
-/// [threads-A] Terme du fournisseur (T3 changeRequestTermKind) : GitLab parle de merge request.
+/// [threads-A] Terme du fournisseur : GitLab parle de merge request.
 func mobilePRTerm(_ pr: MobilePullRequest) -> String {
     pr.host.lowercased().contains("gitlab") ? "merge request" : "pull request"
 }
@@ -643,12 +643,12 @@ struct MobileListFooter: View {
             case .loading:
                 ProgressView().controlSize(.small).accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.scaled(12)).foregroundStyle(T3M.muted.opacity(0.8))
+                Text("End of list").font(.scaled(12)).foregroundStyle(MStyle.muted.opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
-                        Text("Couldn't load more.").foregroundStyle(T3M.muted)
-                        Text("Retry").foregroundStyle(T3M.fg).underline()
+                        Text("Couldn't load more.").foregroundStyle(MStyle.muted)
+                        Text("Retry").foregroundStyle(MStyle.fg).underline()
                     }
                     .font(.scaled(13))
                     .frame(maxWidth: .infinity, minHeight: 44)

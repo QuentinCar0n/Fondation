@@ -4,11 +4,10 @@ import BackgroundTasks
 import FondationKit
 import FondationWidgetCore
 
-// « Notifications » de T3 iOS (SettingsNotificationsRouteScreen.tsx). T3 pousse ses alertes par le
-// relais T3 Connect (compte cloud). Fondation les produit sur l'appareil : MSNotifier suit l'état des
+// « Notifications » iOS . Fondation produit les alertes sur l'appareil : MSNotifier suit l'état des
 // fils de l'environnement connecté et poste une notification locale (UNUserNotificationCenter)
 // quand un fil attend une réponse, échoue ou, si « Only when a thread needs you » est coupé, termine.
-// Live Activities : T3 les pousse par le relais T3 Connect ; ici MSTurnActivity les démarre et les met
+// Live Activities : the app les pousse par le relais Connect ; ici MSTurnActivity les démarre et les met
 // à jour sur l'iPhone tant que l'app reçoit l'activité (tunnel ou chemin direct), sans clé APNs.
 // [notices] Réglages fins sur l'appareil (MobileNotificationPrefs, MobileNoticeCenter.swift) :
 // interrupteurs par événement, heures calmes, projets et fils en sourdine, historique. Notifications
@@ -610,7 +609,7 @@ struct MobileSettingsNotifications: View {
         .msPageChrome("Notifications")
         .animation(MobileMotion.snappy, value: quiet)
         .alert(error?.0 ?? "", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK", role: .cancel) {} } message: { Text(error?.1 ?? "") }
-        // T3 handleDeviceNotificationsChange(false) : les notifications se coupent dans les réglages système.
+        // handleDeviceNotificationsChange(false) : les notifications se coupent dans les réglages système.
         .alert("Disable notifications", isPresented: $askDisable) {
             Button("Cancel", role: .cancel) {}
             Button("Open Settings") { openSettings() }
@@ -667,7 +666,7 @@ struct MobileSettingsNotifications: View {
     }
 
     private var statusIcon: String { status == .denied ? "bell.slash" : "bell" }
-    private var statusTint: Color { status == .denied ? T3M.danger : status == .authorized ? T3M.emerald : T3M.muted }
+    private var statusTint: Color { status == .denied ? MStyle.danger : status == .authorized ? MStyle.emerald : MStyle.muted }
 
     /// Live Activities run on this iPhone; with Fondation Connect push they also move while the app is closed.
     private var liveSubtitle: String? {
@@ -724,7 +723,7 @@ struct MobileSettingsNotifications: View {
         MSNotifier.shared.start(store)
     }
 
-    /// T3 : le choix reste sur l'appareil ; l'environnement le reçoit à la prochaine ouverture s'il est injoignable.
+    /// Le choix reste sur l'appareil ; l'environnement le reçoit à la prochaine ouverture s'il est injoignable.
     private func updateRegistration() async {
         guard device && status == .authorized else { return }
         if !(await MSNotifier.shared.register(store)) {

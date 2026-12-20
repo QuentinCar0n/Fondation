@@ -1,12 +1,12 @@
 import SwiftUI
 import CoreText
 
-// Extra file previews of the Files panel, aligned on T3 filePreview: Jupyter notebooks
+// Extra file previews of the Files panel, aligned on filePreview: Jupyter notebooks
 // (NotebookPreview), fonts (FontViewer) and a hex view for other binary files (BinaryViewer).
 
 // MARK: - Notebook (.ipynb)
 
-/// One notebook cell: source and the saved outputs (never executed, as in T3).
+/// One notebook cell: source and the saved outputs (never executed).
 public struct NotebookCell: Hashable, Sendable {
     public enum Output: Hashable, Sendable { case text(String), html(String), image(Data) }
     public let kind: String
@@ -60,11 +60,11 @@ struct NotebookPreview: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             Text("Saved outputs only. Code is never executed.")
-                                .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                             ForEach(Array(cells.prefix(shown).enumerated()), id: \.offset) { i, c in cell(c, number: i + 1) }
                             if cells.count > shown {
                                 Button("Show more cells (\(cells.count - shown) remaining)") { shown += Self.page }
-                                    .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.text(scheme))
+                                    .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
                             }
                         }
                         .padding(16)
@@ -83,20 +83,20 @@ struct NotebookPreview: View {
                 MarkdownView(c.source, fontSize: 13.5).textSelection(.enabled)
             } else {
                 Text(c.source.isEmpty ? " " : c.source)
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.text(scheme))
+                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
                     .textSelection(.enabled)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(T3.pill(scheme).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+                    .background(FStyle.pill(scheme).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
             }
             ForEach(Array(c.outputs.enumerated()), id: \.offset) { _, o in
                 switch o {
                 case .text(let t):
-                    Text(t).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                    Text(t).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("Cell \(number) output")
                 case .html(let h):
                     // Saved HTML stays inert: shown as text, not run.
-                    Text(h).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(T3.textMuted(scheme))
+                    Text(h).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(12).textSelection(.enabled)
                         .accessibilityLabel("Cell \(number) HTML output")
                 case .image(let d):
@@ -131,15 +131,15 @@ struct FontFilePreview: View {
             if let font {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(CTFontCopyFullName(font) as String).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.textMuted(scheme))
+                        Text(CTFontCopyFullName(font) as String).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
                         ForEach([40, 28, 18, 13], id: \.self) { size in
                             Text("The quick brown fox jumps over the lazy dog 0123456789")
                                 .font(Font(CTFontCreateCopyWithAttributes(font, CGFloat(size), nil, nil)))
-                                .foregroundStyle(T3.text(scheme))
+                                .foregroundStyle(FStyle.text(scheme))
                         }
                         Text("ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n!@#$%^&*()[]{}<>?/")
                             .font(Font(CTFontCreateCopyWithAttributes(font, 20, nil, nil)))
-                            .foregroundStyle(T3.text(scheme))
+                            .foregroundStyle(FStyle.text(scheme))
                     }
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,15 +188,15 @@ struct BinaryHexPreview: View {
         ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if data.isEmpty {
-                    Text("0 bytes").font(.system(size: 12)).foregroundStyle(T3.textMuted(scheme))
+                    Text("0 bytes").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 ForEach(Array(hexRows(data, from: 0, count: rows).enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(T3.text(scheme))
+                    Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
                         .frame(height: 18, alignment: .leading)
                 }
                 if total > rows {
                     Button("Next rows") { rows += Self.page }
-                        .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(T3.text(scheme))
+                        .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
                         .padding(.top, 8)
                 }
             }

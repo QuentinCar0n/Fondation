@@ -42,7 +42,7 @@ struct MobileBotPhonePage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .toolbar(bot == nil ? .visible : .hidden, for: .navigationBar)
         .mobileKeepsSwipeBack() // the bar is hidden: keep the edge swipe back to the list
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
@@ -76,7 +76,7 @@ struct MobileBotPhonePage: View {
             HStack(spacing: 10) {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(.scaled(16, weight: .semibold))
-                        .foregroundStyle(T3M.fg).frame(width: 40, height: 40)
+                        .foregroundStyle(MStyle.fg).frame(width: 40, height: 40)
                         .modifier(FilesGlassCircle(enabled: true))
                 }
                 .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct MobileBotPhonePage: View {
                     HStack(spacing: 10) {
                         BotAvatar(bot: bot, size: 32)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(bot.name).font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(bot.name).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1)
                             MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot), size: 12)
                         }
                     }
@@ -98,7 +98,7 @@ struct MobileBotPhonePage: View {
                 MobileBotPauseButton(store: store, botId: bot.id) // BOT-2: Pause and Resume in the header
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").font(.scaled(15, weight: .medium))
-                        .foregroundStyle(T3M.fg).frame(width: 34, height: 34)
+                        .foregroundStyle(MStyle.fg).frame(width: 34, height: 34)
                         .modifier(FilesGlassCircle(enabled: true))
                 }
                 .buttonStyle(.plain)
@@ -112,8 +112,8 @@ struct MobileBotPhonePage: View {
         .padding(.horizontal, 14)
         .padding(.top, 2)
         .padding(.bottom, 10)
-        .background(T3M.screen)
-        .overlay(alignment: .bottom) { Rectangle().fill(T3M.borderSubtle).frame(height: 0.5) }
+        .background(MStyle.screen)
+        .overlay(alignment: .bottom) { Rectangle().fill(MStyle.borderSubtle).frame(height: 0.5) }
     }
 
     // MARK: Segments
@@ -155,7 +155,7 @@ struct MobileBotPhonePage: View {
     @ViewBuilder
     private func conversation(_ bot: Bot) -> some View {
         if bot.homeThreadId.isEmpty {
-            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(T3M.muted)
+            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let voice = VoiceController.active ?? spareVoice {
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
@@ -171,12 +171,12 @@ struct MobileBotPhonePage: View {
     private var missing: some View {
         VStack(spacing: 8) {
             if listChecked {
-                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
                 Text("It was deleted, or this device is connected to another environment.")
-                    .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             } else {
                 ProgressView()
-                Text("Loading bot…").font(.scaled(14)).foregroundStyle(T3M.muted)
+                Text("Loading bot…").font(.scaled(14)).foregroundStyle(MStyle.muted)
             }
         }
         .padding(32)
@@ -199,7 +199,7 @@ struct MobileBotStatusText: View {
             if word.isNeedsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
             Text(text)
                 .font(.scaled(size, weight: word.isNeedsYou ? .semibold : .regular))
-                .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3M.muted)
+                .foregroundStyle(word.isNeedsYou ? BotStyle.amber : MStyle.muted)
                 .lineLimit(1)
                 .botShimmer(word == .working)
                 .contentTransition(.opacity)
@@ -222,33 +222,33 @@ struct MobileBotApp: Equatable {
 
     /// Apple apps by exact bundle ID: (name, symbol, tint).
     private static let known: [String: (String, String, Color)] = [
-        "com.apple.textedit": ("TextEdit", "doc.text", T3.hex(0x8E8E93)),
-        "com.apple.notes": ("Notes", "note.text", T3.hex(0xF5B800)),
-        "com.apple.safari": ("Safari", "safari", T3.hex(0x0A84FF)),
-        "com.apple.mail": ("Mail", "envelope.fill", T3.hex(0x0A84FF)),
-        "com.apple.ical": ("Calendar", "calendar", T3.hex(0xFF453A)),
-        "com.apple.reminders": ("Reminders", "checklist", T3.hex(0xFF9F0A)),
-        "com.apple.mobilesms": ("Messages", "message.fill", T3.hex(0x30D158)),
-        "com.apple.finder": ("Finder", "folder.fill", T3.hex(0x0A84FF)),
-        "com.apple.terminal": ("Terminal", "terminal.fill", T3.hex(0x3A3A3C)),
-        "com.apple.dt.xcode": ("Xcode", "hammer.fill", T3.hex(0x0A84FF)),
-        "com.apple.preview": ("Preview", "eye.fill", T3.hex(0x64D2FF)),
-        "com.apple.music": ("Music", "music.note", T3.hex(0xFF375F)),
-        "com.apple.photos": ("Photos", "photo.on.rectangle", T3.hex(0xFF9F0A)),
-        "com.apple.addressbook": ("Contacts", "person.crop.circle.fill", T3.hex(0x8E8E93)),
-        "com.apple.iwork.numbers": ("Numbers", "tablecells.fill", T3.hex(0x30D158)),
-        "com.apple.iwork.pages": ("Pages", "doc.richtext.fill", T3.hex(0xFF9F0A)),
-        "com.apple.iwork.keynote": ("Keynote", "play.rectangle.fill", T3.hex(0x0A84FF)),
-        "com.apple.systempreferences": ("System Settings", "gearshape.fill", T3.hex(0x8E8E93)),
-        "com.apple.facetime": ("FaceTime", "video.fill", T3.hex(0x30D158)),
-        "com.apple.maps": ("Maps", "map.fill", T3.hex(0x30D158)),
-        "com.apple.shortcuts": ("Shortcuts", "square.stack.3d.up.fill", T3.hex(0x5E5CE6)),
+        "com.apple.textedit": ("TextEdit", "doc.text", FStyle.hex(0x8E8E93)),
+        "com.apple.notes": ("Notes", "note.text", FStyle.hex(0xF5B800)),
+        "com.apple.safari": ("Safari", "safari", FStyle.hex(0x0A84FF)),
+        "com.apple.mail": ("Mail", "envelope.fill", FStyle.hex(0x0A84FF)),
+        "com.apple.ical": ("Calendar", "calendar", FStyle.hex(0xFF453A)),
+        "com.apple.reminders": ("Reminders", "checklist", FStyle.hex(0xFF9F0A)),
+        "com.apple.mobilesms": ("Messages", "message.fill", FStyle.hex(0x30D158)),
+        "com.apple.finder": ("Finder", "folder.fill", FStyle.hex(0x0A84FF)),
+        "com.apple.terminal": ("Terminal", "terminal.fill", FStyle.hex(0x3A3A3C)),
+        "com.apple.dt.xcode": ("Xcode", "hammer.fill", FStyle.hex(0x0A84FF)),
+        "com.apple.preview": ("Preview", "eye.fill", FStyle.hex(0x64D2FF)),
+        "com.apple.music": ("Music", "music.note", FStyle.hex(0xFF375F)),
+        "com.apple.photos": ("Photos", "photo.on.rectangle", FStyle.hex(0xFF9F0A)),
+        "com.apple.addressbook": ("Contacts", "person.crop.circle.fill", FStyle.hex(0x8E8E93)),
+        "com.apple.iwork.numbers": ("Numbers", "tablecells.fill", FStyle.hex(0x30D158)),
+        "com.apple.iwork.pages": ("Pages", "doc.richtext.fill", FStyle.hex(0xFF9F0A)),
+        "com.apple.iwork.keynote": ("Keynote", "play.rectangle.fill", FStyle.hex(0x0A84FF)),
+        "com.apple.systempreferences": ("System Settings", "gearshape.fill", FStyle.hex(0x8E8E93)),
+        "com.apple.facetime": ("FaceTime", "video.fill", FStyle.hex(0x30D158)),
+        "com.apple.maps": ("Maps", "map.fill", FStyle.hex(0x30D158)),
+        "com.apple.shortcuts": ("Shortcuts", "square.stack.3d.up.fill", FStyle.hex(0x5E5CE6)),
     ]
 
     static func from(bundleId raw: String) -> MobileBotApp {
         let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let k = known[id.lowercased()] { return MobileBotApp(bundleId: id, name: k.0, symbol: k.1, tint: k.2) }
-        return MobileBotApp(bundleId: id, name: displayName(id), symbol: "app.fill", tint: T3.hex(0x636366))
+        return MobileBotApp(bundleId: id, name: displayName(id), symbol: "app.fill", tint: FStyle.hex(0x636366))
     }
 
     /// "com.apple.TextEdit" gives "TextEdit", "com.example.my-app" gives "My app".
@@ -280,9 +280,9 @@ struct MobileBotAppTile: View {
     var body: some View {
         Image(systemName: app?.symbol ?? "hand.raised.fill")
             .font(.scaled(size * 0.45, weight: .semibold))
-            .foregroundStyle(T3M.fg)
+            .foregroundStyle(MStyle.fg)
             .frame(width: size, height: size)
-            .background(T3M.fg.opacity(0.1),
+            .background(MStyle.fg.opacity(0.1),
                         in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .accessibilityHidden(true)
     }

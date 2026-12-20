@@ -2,7 +2,7 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-/// Ligne sous le titre de l'écran "nouveau thread" (T3 ThreadRouteView) :
+/// Ligne sous le titre de l'écran "nouveau thread" :
 /// - brouillon dans un projet : lien "or start without a project" (infobulle ⌥⌘N) ;
 /// - brouillon sans projet : sélecteur "No project" pour rattacher le brouillon à un projet.
 ///   Le sélecteur est le panneau `ProjectPickerPanel` (lignes de la palette ⌘K), dessiné dans la fenêtre.
@@ -26,13 +26,13 @@ struct NoProjectSubtitle: View {
                         Text("No project").font(.system(size: 14, weight: .medium))
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(hover || open ? 1 : 0.6)
                     }
-                    .foregroundStyle(hover || open ? T3.fg(scheme) : T3.fgMuted(scheme))
+                    .foregroundStyle(hover || open ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).fixedSize()
                 .help("Choose a project")
                 .accessibilityLabel("No project")
-                .t3Popover(isPresented: $open, id: "draft-no-project-picker", placement: .belowLeading, gap: 6, dx: -12) {
+                .fPopover(isPresented: $open, id: "draft-no-project-picker", placement: .belowLeading, gap: 6, dx: -12) {
                     ProjectPickerPanel(projects: projects, currentId: Project.noProjectId, noProjectShortcut: shortcut,
                                        onPick: { id in open = false; onPick(id) },
                                        onNoProject: { open = false },
@@ -42,7 +42,7 @@ struct NoProjectSubtitle: View {
             } else if project != nil {
                 Button(action: onStartWithout) {
                     Text("or start without a project").font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(hover ? T3.fg(scheme) : T3.fgMuted(scheme))
+                        .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 }
                 .buttonStyle(.plain)
                 .help(shortcut.isEmpty ? "New thread without a project" : shortcut)
@@ -120,11 +120,11 @@ struct ProjectPickerPanel: View {
         let list = rows
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                T3Icon(name: .search, size: 16, color: T3.fgMuted(scheme)).padding(.leading, 9)
-                TextField("", text: $query, prompt: Text("Search projects...").foregroundColor(T3.fgMuted(scheme)))
+                FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
+                TextField("", text: $query, prompt: Text("Search projects...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7)
                     .focused($focused)
                     .accessibilityLabel("Search projects")
@@ -140,10 +140,10 @@ struct ProjectPickerPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if list.isEmpty {
-                            Text("No projects found").font(.system(size: 14)).foregroundStyle(T3.fgMuted(scheme))
+                            Text("No projects found").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
                         } else {
-                            Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                            Text("Projects").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         }
@@ -198,7 +198,7 @@ struct ProjectPickerPanel: View {
                  label: p.name + (current ? ", current project" : ""))
         case .noProject:
             line(highlighted: highlighted, height: isNoProjectCurrent ? 46 : 32, action: { onNoProject() },
-                 icon: AnyView(RoundedRectangle(cornerRadius: 3).strokeBorder(T3.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
+                 icon: AnyView(RoundedRectangle(cornerRadius: 3).strokeBorder(FStyle.fgMuted(scheme), style: StrokeStyle(lineWidth: 1.2, dash: [2, 2]))
                     .frame(width: 14, height: 14).frame(width: 16, height: 16)),
                  title: "No project",
                  subtitle: isNoProjectCurrent ? "Current" : nil,
@@ -206,7 +206,7 @@ struct ProjectPickerPanel: View {
                  label: "No project" + (isNoProjectCurrent ? ", current" : ""))
         case .add:
             line(highlighted: highlighted, height: 32, action: action,
-                 icon: AnyView(Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme)).frame(width: 16, height: 16)),
+                 icon: AnyView(Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 16, height: 16)),
                  title: "Add a project…", subtitle: nil, shortcut: "", label: "Add a project")
         }
     }
@@ -214,11 +214,11 @@ struct ProjectPickerPanel: View {
     /// Ligne de la palette (CommandPaletteView.row) : 32 pt, 46 pt avec un sous-titre.
     private func line(highlighted: Bool, height: CGFloat, action: @escaping () -> Void, icon: AnyView, title: String,
                       subtitle: String?, shortcut: String, label: String) -> some View {
-        T3MenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: height, action: action) { _ in
+        FMenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: height, action: action) { _ in
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 8) {
                 icon.padding(.top, subtitle == nil ? 0 : 2)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 14)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                    Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let subtitle {
                         Text(subtitle).font(.system(size: 12)).foregroundStyle(PaletteColor.subtitle(scheme))
                             .lineLimit(1).truncationMode(.middle)
@@ -226,7 +226,7 @@ struct ProjectPickerPanel: View {
                 }
                 Spacer(minLength: 6)
                 if !shortcut.isEmpty {
-                    Text(shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                    Text(shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
             }
@@ -270,7 +270,7 @@ struct ProjectPickerPanel: View {
     }
 }
 
-/// Écran T3 sans aucun projet (NoProjectsHero) : "What should we work on?",
+/// Écran sans aucun projet (NoProjectsHero) : "What should we work on?",
 /// "Add a project, or start without one.", boutons "Add project" (primaire) et "Start without a project".
 struct NoProjectsHero: View {
     @Environment(\.colorScheme) private var scheme
@@ -305,12 +305,12 @@ struct NoProjectsHero: View {
                     .font(.system(size: 32, weight: .semibold))
                     .kerning(-0.8)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(T3.fg(scheme))
+                    .foregroundStyle(FStyle.fg(scheme))
                     .padding(.bottom, 8)
                 Text("Add a project, or start without one.")
                     .font(.system(size: 15))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.bottom, 28)
                 HStack(spacing: 10) {
                     Button(action: onAdd) {
@@ -330,11 +330,11 @@ struct NoProjectsHero: View {
                     Button(action: onStartWithout) {
                         Label("Start without a project", systemImage: "square.dashed")
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(T3.fg(scheme))
+                            .foregroundStyle(FStyle.fg(scheme))
                             .padding(.horizontal, 16).frame(height: 36)
-                            .background(T3.fg(scheme).opacity(hoverStart ? 0.08 : 0.04),
+                            .background(FStyle.fg(scheme).opacity(hoverStart ? 0.08 : 0.04),
                                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(T3.border(scheme), lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

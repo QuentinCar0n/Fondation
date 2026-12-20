@@ -3,7 +3,7 @@ import AppKit
 import AVFoundation
 import FondationKit
 
-// Pendants Mac des composants Voice de T3 (VoiceSettingsPanel, MicrophoneOrderList, VoiceInputSetup,
+// Pendants Mac des composants Voice (VoiceSettingsPanel, MicrophoneOrderList, VoiceInputSetup,
 // CloudVoiceConfiguration) : test du micro, liste des micros enregistrés, mémoire du modèle, carte
 // d'installation, ajouts à la liste des modèles, clé cloud et connexion OpenRouter.
 
@@ -16,14 +16,14 @@ struct VoiceBadge: View {
     init(_ text: String, accent: Bool = false, help: String? = nil) { self.text = text; self.accent = accent; self.help = help }
     var body: some View {
         Text(text).font(SFont.ui(11))
-            .foregroundStyle(accent ? T3.hex(0x00D492) : SettingsColors.muted(scheme))
+            .foregroundStyle(accent ? FStyle.hex(0x00D492) : SettingsColors.muted(scheme))
             .padding(.horizontal, 4).frame(height: 16)
-            .background(RoundedRectangle(cornerRadius: 4).fill(accent ? T3.hex(0x00BC7D, 0.12) : SettingsColors.muted(scheme).opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: 4).fill(accent ? FStyle.hex(0x00BC7D, 0.12) : SettingsColors.muted(scheme).opacity(0.12)))
             .help(help ?? "")
     }
 }
 
-// MARK: - Test du micro (T3 MicrophoneTest)
+// MARK: - Test du micro
 
 @MainActor
 @Observable
@@ -183,7 +183,7 @@ struct VoiceMicTestRow: View {
     }
 }
 
-// MARK: - Liste des micros (T3 MicrophoneOrderList)
+// MARK: - Liste des micros
 
 enum VoiceMicNames {
     static let key = "pref.voice.micNames"
@@ -280,7 +280,7 @@ struct VoiceMicrophoneList: View {
     }
 }
 
-// MARK: - Mémoire du modèle (T3 « Model memory » et « Unload model »)
+// MARK: - Mémoire du modèle
 
 enum VoiceDaemon {
     static func call(_ base: URL, _ method: String, _ path: String, json: [String: Any]? = nil) async -> (Int, Data) {
@@ -351,7 +351,7 @@ struct VoiceModelMemoryRows: View {
     }
 }
 
-// MARK: - Carte d'installation (T3 VoiceInputSetup)
+// MARK: - Carte d'installation
 
 struct VoiceModelSetupCard: View {
     @Environment(\.colorScheme) private var scheme
@@ -389,7 +389,7 @@ struct VoiceModelSetupCard: View {
 // MARK: - Badges de modèle par langue, tri et « Use existing »
 
 enum VoiceModelRanking {
-    /// Rôle d'un modèle pour la langue choisie : Recommended, Faster, More accurate (comme T3).
+    /// Rôle d'un modèle pour la langue choisie : Recommended, Faster, More accurate.
     static func badge(_ id: String, language: String) -> String? {
         let english = language.hasPrefix("en")
         switch (english, id) {

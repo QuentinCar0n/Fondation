@@ -20,8 +20,8 @@ public struct FondationWordmark: View {
     }
 
     public var body: some View {
-        (Text("Fondation").font(.system(size: size, weight: weight)).foregroundStyle(T3.textStrong(scheme))
-         + Text(ultra ? " Ultra" : "").font(.system(size: size, weight: weight)).foregroundStyle(T3.accent(scheme)))
+        (Text("Fondation").font(.system(size: size, weight: weight)).foregroundStyle(FStyle.textStrong(scheme))
+         + Text(ultra ? " Ultra" : "").font(.system(size: size, weight: weight)).foregroundStyle(FStyle.accent(scheme)))
             // Same optical tracking as the 14 pt sidebar title (-0.3), scaled with the size.
             .kerning(-0.3 * max(1, size / 14))
             .lineLimit(1)

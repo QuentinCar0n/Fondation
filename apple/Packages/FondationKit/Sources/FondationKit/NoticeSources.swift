@@ -116,7 +116,7 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
 
     static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled thread" : t.title }
 
-    /// T3 `notifications` statuses: approval or input needed, usage limit, failed, completed.
+    /// `notifications` statuses: approval or input needed, usage limit, failed, completed.
     public static func draft(before: String, after t: NoticeThreadState) -> NoticeDraft? {
         // A subagent or side chat speaks up only when it waits for the user.
         if t.isChild && !t.isAwaiting { return nil }

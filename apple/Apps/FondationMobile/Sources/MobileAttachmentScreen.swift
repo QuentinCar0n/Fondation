@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 // Écran d'une pièce jointe du brouillon, ouvert en touchant sa puce dans le composer.
-// Aligné sur T3 iOS features/files/AttachmentFileScreen.tsx et AttachmentDocumentBody.tsx :
+// Aligné iOS features/files/AttachmentFileScreen.tsx et AttachmentDocumentBody.tsx :
 // titre = nom du fichier, sous-titre "Draft attachment · <taille>", menu "File actions"
 // (Preview/Table, Source, word wrap, Copy contents/preview, Save or share, Open in file viewer,
 // Remove from draft), états File unavailable / Loading file... / Partial file / No preview for this file.
@@ -36,7 +36,7 @@ struct MobileAttachmentScreen: View {
     let item: MobileAttachmentItem
     let onRemove: (() -> Void)?
 
-    /// T3 : aperçu texte limité au premier Mo.
+    /// Aperçu texte limité au premier Mo.
     static let previewLimit = 1_000_000
 
     @State private var data: Data?
@@ -85,14 +85,14 @@ struct MobileAttachmentScreen: View {
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(T3M.screen)
+                .background(MStyle.screen)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 1) {
-                            // [w4] Enregistrement « Raw audio » : titre « Audio » (T3 AttachmentFileScreen).
+                            // [w4] Enregistrement « Raw audio » : titre « Audio ».
                             Text(W4RawAudio.displayName(filename: name, mime: item.asset.mime)).font(.scaled(16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                            Text(subtitle).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
@@ -138,13 +138,13 @@ struct MobileAttachmentScreen: View {
             VStack(spacing: 0) {
                 if text.truncated {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Partial file").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                        Text("Partial file").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                         Text("Preview limited to the first 1 MB. Save or share the file to read it in full.")
-                            .font(.scaled(13)).foregroundStyle(T3M.muted)
+                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
-                    .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 12).padding(.top, 8)
                     .accessibilityElement(children: .combine)
                 }
@@ -181,7 +181,7 @@ struct MobileAttachmentScreen: View {
     private func loadingView(_ message: String) -> some View {
         VStack(spacing: 10) {
             ProgressView()
-            Text(message).font(.scaled(14)).foregroundStyle(T3M.muted)
+            Text(message).font(.scaled(14)).foregroundStyle(MStyle.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -252,7 +252,7 @@ struct MobileAttachmentScreen: View {
         }
         fileURL = url
         data = bytes
-        // Formats sans aperçu intégré : ouverture directe dans le visualiseur système (T3 nativeViewerKind).
+        // Formats sans aperçu intégré : ouverture directe dans le visualiseur système.
         if kind == .video || (needsText == false && kind != .image && kind != .pdf) || (kind == .text && textContent == nil) {
             openNative()
         }

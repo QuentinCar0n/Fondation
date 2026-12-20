@@ -3,9 +3,9 @@ apple/Apps/FondationMac/Sources/ComposerControls.swift 2259
 apple/Apps/FondationMac/Sources/ComposerTimelineExtras.swift 2552
 apple/Apps/FondationMac/Sources/ComposerTriggers.swift 2005
 apple/Apps/FondationMac/Sources/FondationMacApp.swift 4582
+apple/Apps/FondationMac/Sources/MacChrome.swift 1700
 apple/Apps/FondationMac/Sources/PullRequestDetailPage.swift 2291
 apple/Apps/FondationMac/Sources/SettingsComponents.swift 1711
-apple/Apps/FondationMac/Sources/T3Chrome.swift 1733
 apple/Apps/FondationMobile/Sources/MobileAttachmentTray.swift 1528
 apple/Apps/FondationMobile/Sources/MobileChatsList.swift 1963
 apple/Apps/FondationMobile/Sources/MobileMiscFiles.swift 1626

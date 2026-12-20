@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// [ios-screens] T3 iOS NewTaskContextPickerScreens.tsx, NewTaskEnvironmentPickerRouteScreen (route
+// [ios-screens] iOS NewTaskContextPickerScreens.tsx, NewTaskEnvironmentPickerRouteScreen (route
 // NewTaskEnvironment, "new/draft/environment") et la commande "Choose environment, <label>, Connected|Offline"
 // de la ligne de contexte du brouillon (NewTaskDraftScreen.tsx:905).
 // Écran "Environment" : sections "Pinned" / "Other environments" quand un environnement est épinglé,
@@ -18,7 +18,7 @@ struct MobileScreensEnvironmentChip: View {
     private var label: String {
         (store.isConnected ? store.shell?.environment.name : nil)
             ?? envs.saved.first { $0.url == store.baseURL.absoluteString }?.label
-            ?? "Environment" // [threads-B1] T3 NewTaskDraftScreen selectedEnvironmentLabel ?? "Environment"
+            ?? "Environment" // [threads-B1] NewTaskDraftScreen selectedEnvironmentLabel ?? "Environment"
     }
 
     var body: some View {
@@ -26,10 +26,10 @@ struct MobileScreensEnvironmentChip: View {
             HStack(spacing: 5) {
                 Image(systemName: "desktopcomputer").font(.scaled(12))
                 Text(label).font(.scaled(13, weight: .medium)).lineLimit(1)
-                if !store.isConnected { Circle().fill(T3M.danger).frame(width: 6, height: 6) }
+                if !store.isConnected { Circle().fill(MStyle.danger).frame(width: 6, height: 6) }
                 Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold))
             }
-            .foregroundStyle(T3M.muted)
+            .foregroundStyle(MStyle.muted)
             .padding(.horizontal, 8).frame(height: 30)
             .contentShape(Rectangle())
         }
@@ -59,7 +59,7 @@ struct MobileScreensEnvironmentPicker: View {
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle("Environment")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { envs.syncCurrent(url: store.baseURL, label: store.isConnected ? store.shell?.environment.name : nil) }
@@ -67,7 +67,7 @@ struct MobileScreensEnvironmentPicker: View {
 
     private func section(_ title: String, _ items: [MobileSavedEnvironment]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased()).font(.scaled(12, weight: .bold)).foregroundStyle(T3M.muted).padding(.horizontal, 4)
+            Text(title.uppercased()).font(.scaled(12, weight: .bold)).foregroundStyle(MStyle.muted).padding(.horizontal, 4)
             surface(items)
         }
     }
@@ -76,18 +76,18 @@ struct MobileScreensEnvironmentPicker: View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, env in
                 row(env)
-                if i < items.count - 1 { Divider().overlay(T3M.borderSubtle) }
+                if i < items.count - 1 { Divider().overlay(MStyle.borderSubtle) }
             }
         }
-        .background(T3M.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func status(_ env: MobileSavedEnvironment) -> (text: String, color: Color) {
         let active = env.url == store.baseURL.absoluteString
-        if active && store.isConnected { return ("Connected", T3M.emerald) }
-        if active { return ("Connecting…", T3M.warning) }
-        return ("Offline", T3M.tertiary)
+        if active && store.isConnected { return ("Connected", MStyle.emerald) }
+        if active { return ("Connecting…", MStyle.warning) }
+        return ("Offline", MStyle.tertiary)
     }
 
     private func row(_ env: MobileSavedEnvironment) -> some View {
@@ -98,17 +98,17 @@ struct MobileScreensEnvironmentPicker: View {
             HStack(spacing: 0) {
                 Button { choose(env) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "desktopcomputer").font(.scaled(18)).foregroundStyle(T3M.muted).frame(width: 24)
+                        Image(systemName: "desktopcomputer").font(.scaled(18)).foregroundStyle(MStyle.muted).frame(width: 24)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
+                            Text(env.label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
                             HStack(spacing: 6) {
                                 Circle().fill(st.color).frame(width: 6, height: 6)
-                                Text(st.text).font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(2)
+                                Text(st.text).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(2)
                             }
                         }
                         Spacer(minLength: 4)
                         if switching == env.id { ProgressView().controlSize(.small) }
-                        else if selected { Image(systemName: "checkmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                        else if selected { Image(systemName: "checkmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg) }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .frame(minHeight: 64)
@@ -121,7 +121,7 @@ struct MobileScreensEnvironmentPicker: View {
 
                 Button { envs.setPinned(env.id, !env.pinned); Haptics.select() } label: {
                     Image(systemName: "pin").font(.scaled(14))
-                        .foregroundStyle(env.pinned ? T3M.fg : T3M.muted)
+                        .foregroundStyle(env.pinned ? MStyle.fg : MStyle.muted)
                         .opacity(env.pinned ? 1 : 0.45)
                         .frame(minWidth: 40, minHeight: 44)
                 }
@@ -130,7 +130,7 @@ struct MobileScreensEnvironmentPicker: View {
                 .accessibilityAddTraits(env.pinned ? .isSelected : [])
 
                 Button { if open { expanded.remove(env.id) } else { expanded.insert(env.id) } } label: {
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.scaled(13)).foregroundStyle(T3M.muted)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.scaled(13)).foregroundStyle(MStyle.muted)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -138,12 +138,12 @@ struct MobileScreensEnvironmentPicker: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(env.url).font(.scaled(14)).foregroundStyle(T3M.muted).textSelection(.enabled)
+                    Text(env.url).font(.scaled(14)).foregroundStyle(MStyle.muted).textSelection(.enabled)
                     if !(selected && store.isConnected) {
                         Button { if let u = URL(string: env.url) { store.reconnect(to: u) } } label: {
                             Text("Reconnect now").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(T3M.primary, in: Capsule())
+                                .background(MStyle.primary, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }

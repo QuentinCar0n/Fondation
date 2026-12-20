@@ -196,16 +196,16 @@ private struct ApprovalStyledButton: View {
         case .primary:
             button.fAccentProminentButton().buttonBorderShape(.capsule)
         case .secondary:
-            button.buttonStyle(.glass).buttonBorderShape(.capsule).foregroundStyle(T3.fg(scheme))
+            button.buttonStyle(.glass).buttonBorderShape(.capsule).foregroundStyle(FStyle.fg(scheme))
         case .round:
-            button.buttonStyle(.glass).buttonBorderShape(.circle).foregroundStyle(T3.fg(scheme))
+            button.buttonStyle(.glass).buttonBorderShape(.circle).foregroundStyle(FStyle.fg(scheme))
         }
     }
     #endif
 
     private var solid: some View {
-        let fill: Color = kind == .primary ? T3.accent(scheme) : Color.primary.opacity(scheme == .dark ? 0.10 : 0.06)
-        let label: Color = kind == .primary ? T3.onAccent(scheme) : T3.fg(scheme)
+        let fill: Color = kind == .primary ? FStyle.accent(scheme) : Color.primary.opacity(scheme == .dark ? 0.10 : 0.06)
+        let label: Color = kind == .primary ? FStyle.onAccent(scheme) : FStyle.fg(scheme)
         return Button(role: configuration.role) { configuration.trigger() } label: {
             configuration.label
                 .font(font)
@@ -240,7 +240,7 @@ private struct ApprovalMenuLook: ViewModifier {
         if #available(iOS 26.0, *), size == .regular {
             content
                 .font(font)
-                .foregroundStyle(T3.fg(scheme))
+                .foregroundStyle(FStyle.fg(scheme))
                 .buttonStyle(.glass)
                 .buttonBorderShape(round ? .circle : .capsule)
                 .controlSize(.large)
@@ -257,7 +257,7 @@ private struct ApprovalMenuLook: ViewModifier {
     private func solid(_ content: Content) -> some View {
         content
             .font(font)
-            .foregroundStyle(T3.fg(scheme))
+            .foregroundStyle(FStyle.fg(scheme))
             .frame(minWidth: round ? height : nil, maxWidth: round ? height : .infinity, minHeight: height, maxHeight: height)
             .background(Color.primary.opacity(scheme == .dark ? 0.10 : 0.06), in: Capsule())
             .contentShape(Capsule())

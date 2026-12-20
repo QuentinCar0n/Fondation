@@ -1,11 +1,11 @@
 import SwiftUI
 
-// Extrait d'un message trouvé par la recherche (T3 thread-search-match.tsx) : « You: » en gris pour un
+// Extrait d'un message trouvé par la recherche : « You: » en gris pour un
 // message de l'utilisateur, « Agent: » en émeraude pour l'agent, puis le passage avec les mots
 // cherchés en gras. Mac et iOS.
 
 public enum SearchMatchText {
-    /// Préfixe T3 selon l'auteur, nil si le daemon ne le connaît pas.
+    /// Préfixe selon l'auteur, nil si le daemon ne le connaît pas.
     public static func prefix(source: String?) -> String? {
         switch source {
         case "user": "You:"
@@ -57,17 +57,17 @@ public struct SearchMatchExcerpt: View {
         if let p = SearchMatchText.prefix(source: source) {
             var head = AttributedString(p + " ")
             head.font = .system(size: size, weight: .medium)
-            head.foregroundColor = source == "user" ? T3.textMuted(scheme) : emerald
+            head.foregroundColor = source == "user" ? FStyle.textMuted(scheme) : emerald
             out += head
         }
         var body = AttributedString(flat)
         body.font = .system(size: size)
-        body.foregroundColor = T3.textMuted(scheme)
+        body.foregroundColor = FStyle.textMuted(scheme)
         for r in SearchMatchText.tokenRanges(in: flat, query: query) {
             guard let lo = AttributedString.Index(r.lowerBound, within: body),
                   let hi = AttributedString.Index(r.upperBound, within: body) else { continue }
             body[lo..<hi].font = .system(size: size, weight: .bold)
-            body[lo..<hi].foregroundColor = T3.text(scheme)
+            body[lo..<hi].foregroundColor = FStyle.text(scheme)
         }
         out += body
         return out

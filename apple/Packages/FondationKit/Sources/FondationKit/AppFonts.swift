@@ -7,7 +7,7 @@ import AppKit
 /// one environment value (`\.appFonts`). A size the user never set keeps the view's own default, so a
 /// fresh install looks as before.
 public struct AppFonts: Hashable, Sendable {
-    /// "Text size" in T3 px (12...20, default 16): reply and message text scale by `size / 16`.
+    /// "Text size" px (12...20, default 16): reply and message text scale by `size / 16`.
     public var textSize: CGFloat = 16
     /// "Monospace font" (or "Code font" with separate fonts): family name, empty for SF Mono.
     public var monoFamily = ""

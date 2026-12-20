@@ -36,9 +36,9 @@ public struct StatusCapsule: View {
     /// Status colors, readable on dark and light materials.
     public static func color(_ tone: Tone, _ scheme: ColorScheme) -> Color {
         switch tone {
-        case .progress: return scheme == .dark ? T3.hex(0xFFB020) : T3.hex(0xD97706)
-        case .failure: return scheme == .dark ? T3.hex(0xFF6467) : T3.hex(0xDC2626)
-        case .success: return scheme == .dark ? T3.hex(0x4ADE80) : T3.hex(0x16A34A)
+        case .progress: return scheme == .dark ? FStyle.hex(0xFFB020) : FStyle.hex(0xD97706)
+        case .failure: return scheme == .dark ? FStyle.hex(0xFF6467) : FStyle.hex(0xDC2626)
+        case .success: return scheme == .dark ? FStyle.hex(0x4ADE80) : FStyle.hex(0x16A34A)
         }
     }
 
@@ -47,7 +47,7 @@ public struct StatusCapsule: View {
             StatusMark(tone: tone, animated: !reduceMotion)
             Text(title)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(T3.textStrong(scheme).opacity(0.92))
+                .foregroundStyle(FStyle.textStrong(scheme).opacity(0.92))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
@@ -55,7 +55,7 @@ public struct StatusCapsule: View {
                 Text(detail)
                     .font(.system(size: 13))
                     .monospacedDigit()
-                    .foregroundStyle(T3.fgMuted(scheme))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .contentTransition(.numericText())
@@ -64,10 +64,10 @@ public struct StatusCapsule: View {
                 Button(action: action) {
                     Text(actionTitle)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(T3.textStrong(scheme))
+                        .foregroundStyle(FStyle.textStrong(scheme))
                         .padding(.horizontal, 12)
                         .frame(height: Self.height - 8)
-                        .background(T3.textStrong(scheme).opacity(scheme == .dark ? 0.10 : 0.07), in: Capsule())
+                        .background(FStyle.textStrong(scheme).opacity(scheme == .dark ? 0.10 : 0.07), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(StatusCapsulePressStyle())

@@ -73,7 +73,7 @@ struct MobileHostControlSection: View {
             if flow.appNotRunning && !flow.isRunning {
                 Button("Open") { start(.app) }
                     .font(MSType.body.weight(.semibold))
-                    .foregroundStyle(T3M.primary)
+                    .foregroundStyle(MStyle.primary)
                     .buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("host.app.open")
@@ -108,7 +108,7 @@ struct MobileHostRelaunchProgressRow: View {
             if flow.isRunning {
                 if live { ProgressView().controlSize(.small) }
             } else {
-                Button("OK") { flow.reset() }.font(MSType.body).foregroundStyle(T3M.primary).buttonStyle(.plain)
+                Button("OK") { flow.reset() }.font(MSType.body).foregroundStyle(MStyle.primary).buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
             }
         }
@@ -162,12 +162,12 @@ struct MobileHostActionsSheet: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .background(T3M.screen.ignoresSafeArea())
+            .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(store.environmentLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.tint(T3M.fg)
+                    Button("Done") { dismiss() }.tint(MStyle.fg)
                 }
             }
         }

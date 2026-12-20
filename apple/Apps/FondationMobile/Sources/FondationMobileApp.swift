@@ -72,7 +72,7 @@ struct FondationMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Coque T3 mobile (voir MobileShell.swift). L'ancienne vue reste disponible avec FONDATION_LEGACY_UI=1.
+            // Coque (voir MobileShell.swift). L'ancienne vue reste disponible avec FONDATION_LEGACY_UI=1.
             Group {
                 if ProcessInfo.processInfo.environment["FONDATION_LEGACY_UI"] == "1" {
                     FondationMobileRootView(store: store, voice: voice)
@@ -82,7 +82,7 @@ struct FondationMobileApp: App {
                     // iPad : onglets adaptables en barre latérale (Pad/PadRoot.swift).
                     PadRoot(store: store, voice: voice)
                 } else {
-                    // Référence : app iOS native de T3 (onglets + pile), voir MobileNativeRoot.swift.
+                    // Référence : app iOS native (onglets + pile), voir MobileNativeRoot.swift.
                     MobileNativeRoot(store: store, voice: voice)
                 }
             }
@@ -93,7 +93,7 @@ struct FondationMobileApp: App {
             .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
             .environment(\.timelineReplyScale, CGFloat(MobilePref.replyScale(baseFontSize: baseFontSize)))
             .mobileTextStyle() // Font, Monospace font, Code font size, Render math (MobileTextStyle.swift)
-            // Logo T3 des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
+            // Logo des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
             .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
                 AnyView(MobileProviderLogo(provider: driver, size: size))
             })
@@ -213,7 +213,7 @@ struct FondationMobileRootView: View {
                 }
             }
         }
-        .tint(T3M.primary)
+        .tint(MStyle.primary)
         .sheet(isPresented: $showQRScanner) {
             QRScannerSheet { uri in
                 _ = store.applyPairingURI(uri)
@@ -335,7 +335,7 @@ struct FondationMobileRootView: View {
                 }
             }
         }
-        // T3 mobile : actions de balayage Pin / Unpin (début), Settle / Wake (fin).
+        // Mobile : actions de balayage Pin / Unpin (début), Settle / Wake (fin).
         .swipeActions(edge: .leading) {
             Button {
                 Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
@@ -467,7 +467,7 @@ struct FondationMobileRootView: View {
                         Task {
                             await store.sendTurn(
                                 text: msg,
-                                provider: nil, // provider du thread (règle T3), jamais claude-default d'office
+                                provider: nil, // provider du thread (règle), jamais claude-default d'office
                                 interactionMode: planMode ? "plan" : "default"
                             )
                         }

@@ -2,11 +2,11 @@ import FondationKit
 import SwiftUI
 import WebKit
 
-// [ios-screens] Écran ThreadLocalPreview de T3 (features/browser/LocalPreviewRouteScreen.tsx + BrowserBar.tsx) :
+// [ios-screens] Écran ThreadLocalPreview (features/browser/LocalPreviewRouteScreen.tsx + BrowserBar.tsx) :
 // une vraie page web (localhost de l'environnement) dans un WKWebView natif, barre d'adresse
 // ("Address", "Enter a URL", "Reload page", "Maximize page", pastille "Address <url>. Show the browser
 // controls"), "Close browser", et états d'erreur ("Can't reach <host>", "Not connected to <env>", "Try again").
-// Le localhost de l'environnement passe par l'hôte du démon (même rôle que le tunnel de T3).
+// Le localhost de l'environnement passe par l'hôte du démon (même rôle que le tunnel).
 
 enum MobileLocalPreviewURL {
     /// http://localhost:5173/x -> http://<hôte du démon>:5173/x (le démon tourne sur la machine des serveurs).
@@ -95,7 +95,7 @@ struct MobileScreensLocalPreview: View {
     @State private var draft: String?
     @State private var compact = false
     @FocusState private var editing: Bool
-    /// [ios-screens] T3 settings.enablePreviewTunnel (Fondation : réglage `enable_preview_tunnel` du démon).
+    /// [ios-screens] Settings.enablePreviewTunnel (Fondation : réglage `enable_preview_tunnel` du démon).
     @State private var tunnelOff = false
     /// Démon trop ancien pour annoncer ce réglage : ses pages localhost ne sont pas garanties sur cet appareil.
     @State private var outdated = false
@@ -116,7 +116,7 @@ struct MobileScreensLocalPreview: View {
         VStack(spacing: 0) {
             if compact {
                 Button { withAnimation(MobileMotion.snappy) { compact = false } } label: {
-                    Text(MobileLocalPreviewURL.host(model.url)).font(.scaled(12)).foregroundStyle(T3M.fg).lineLimit(1)
+                    Text(MobileLocalPreviewURL.host(model.url)).font(.scaled(12)).foregroundStyle(MStyle.fg).lineLimit(1)
                         .padding(.horizontal, 14).frame(height: 28)
                         .mobileScreensGlass(Capsule())
                 }
@@ -131,43 +131,43 @@ struct MobileScreensLocalPreview: View {
                 if tunnelOff {
                     VStack(spacing: 10) {
                         Text("\(envName) doesn't share its localhost")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text("The preview tunnel is off there, so its local servers only open in the streamed browser.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(T3M.screen)
+                    .background(MStyle.screen)
                 } else if model.failed && outdated && connected {
                     VStack(spacing: 10) {
                         Text("Update Fondation on \(envName)")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text("\(envName) runs a version of Fondation that can't open its localhost pages on this device. Update it there, then try again.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(T3M.screen)
+                    .background(MStyle.screen)
                 } else if model.failed {
                     VStack(spacing: 10) {
                         Text(connected ? "Can't reach \(MobileLocalPreviewURL.host(model.url))" : "Not connected to \(envName)")
-                            .font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg).multilineTextAlignment(.center)
+                            .font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
                         Text(connected
                              ? "Nothing is listening on port \(MobileLocalPreviewURL.port(model.url)) on \(envName). Start the server there, then try again."
                              : "Pages on \(envName)’s localhost load through its connection. Try again once it reconnects.")
-                            .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         Button("Try again") { model.reload(daemon: daemon) }
                             .buttonStyle(.bordered).padding(.top, 6)
                     }
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(T3M.screen)
+                    .background(MStyle.screen)
                 }
             }
         }
-        .background(T3M.screen.ignoresSafeArea())
+        .background(MStyle.screen.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { if model.webView.url == nil { model.open(initialURL, daemon: daemon) } }
         // Relu à chaque changement de connexion : à l'ouverture directe de l'écran, le store n'est pas
@@ -185,7 +185,7 @@ struct MobileScreensLocalPreview: View {
     private var bar: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)
@@ -193,7 +193,7 @@ struct MobileScreensLocalPreview: View {
             HStack(spacing: 0) {
                 TextField("Enter a URL", text: Binding(get: { draft ?? MobileLocalPreviewURL.host(model.url) }, set: { draft = $0 }))
                     .focused($editing)
-                    .font(.scaled(15)).foregroundStyle(T3M.fg)
+                    .font(.scaled(15)).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(draft == nil ? .center : .leading)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL).submitLabel(.go)
@@ -202,7 +202,7 @@ struct MobileScreensLocalPreview: View {
                     .onSubmit { let v = draft ?? model.url; draft = nil; model.open(v, daemon: daemon) }
                     .accessibilityLabel("Address")
                 Button { model.reload(daemon: daemon) } label: {
-                    Image(systemName: "arrow.clockwise").font(.scaled(16)).foregroundStyle(T3M.fg.opacity(0.85))
+                    Image(systemName: "arrow.clockwise").font(.scaled(16)).foregroundStyle(MStyle.fg.opacity(0.85))
                         .frame(width: 36, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -211,7 +211,7 @@ struct MobileScreensLocalPreview: View {
             .frame(height: 44)
             .mobileScreensGlass(Capsule())
             Button { withAnimation(MobileMotion.snappy) { compact = true } } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(15)).foregroundStyle(T3M.fg)
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(15)).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)

@@ -161,7 +161,7 @@ struct NewBotSheet: View {
             .frame(height: 430)
             VStack(alignment: .leading, spacing: 10) {
                 if let error {
-                    Text(error).font(SFont.ui(12.5)).foregroundStyle(T3.removed)
+                    Text(error).font(SFont.ui(12.5)).foregroundStyle(FStyle.removed)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {

@@ -36,7 +36,7 @@ struct BotsRoomSheet: View {
                 }
                 SSection("Members", gap: 0) {
                     if store.bots.isEmpty {
-                        SBlock { Text("No bot yet.").font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme)) }
+                        SBlock { Text("No bot yet.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)) }
                     }
                     ForEach(store.bots) { bot in
                         SRow(bot.name, "Posts its reports here") {

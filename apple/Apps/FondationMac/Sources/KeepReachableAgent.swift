@@ -1,6 +1,6 @@
 import Foundation
 
-/// "Keep reachable when Fondation is closed" (T3 parity: T3 installs its server as a boot
+/// "Keep reachable when Fondation is closed" (: the app installs its server as a boot
 /// service with `KeepAlive`). A per-user LaunchAgent runs the daemon embedded in this app,
 /// independent of the UI: Fondation Connect stays online after the app quits or crashes, at
 /// login, and after a daemon crash (launchd restarts it within 5 s). The app adopts that daemon

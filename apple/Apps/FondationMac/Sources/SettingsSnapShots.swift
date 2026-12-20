@@ -5,9 +5,9 @@ import FondationKit
 import ScreenCaptureKit
 import SwiftUI
 
-// Settings > SnapShots (T3 SnapShotSettings.tsx, SnapShotSetupDialog.tsx, useSnapShotShortcutRecorder.tsx).
+// Settings > SnapShots.
 // Un raccourci global capture la fenêtre que l'on utilise dans une autre app et la joint au brouillon
-// courant, sans changer d'app. Sur macOS, T3 passe par un helper ; Fondation capture en natif :
+// courant, sans changer d'app. Sur macOS, the app passe par un helper ; Fondation capture en natif :
 // raccourci Carbon (aucune permission), ScreenCaptureKit (Screen Recording), texte de l'app via
 // l'API Accessibility (optionnel), son, repère sur la fenêtre capturée et animation vers le brouillon.
 
@@ -99,7 +99,7 @@ final class SnapShotService {
         if registrationError == nil { registeredShortcut = s }
     }
 
-    /// nil : enregistré ; sinon le message T3 à afficher.
+    /// nil : enregistré ; sinon le message à afficher.
     @discardableResult
     func register(_ s: SnapShotShortcut) -> String? {
         if s.isNone { return nil }
@@ -346,7 +346,7 @@ struct SnapshotsSettingsPage: View {
     private var changed: Bool { candidate != nil && candidate != saved }
     private var setupComplete: Bool { service.screenRecording && accessVerified && (!includeText || service.accessibility) }
 
-    /// T3 : commande Fondation qui utilise déjà ce raccourci.
+    /// Commande Fondation qui utilise déjà ce raccourci.
     private var conflict: String? {
         guard let c = candidate, !c.isModifierPair else { return nil }
         let list = PrefJSON.decode(keybindingsJSON, as: [Keybinding].self).flatMap { KeybindingCatalog.migrate($0) ?? $0 } ?? KeybindingCatalog.defaults
@@ -561,7 +561,7 @@ struct SnapshotsSettingsPage: View {
 enum SnapShotSetupStep: String, Identifiable { case access, shortcut; var id: String { rawValue } }
 enum SnapShotSetupAction { case close, saveAndFinish, verified, back }
 
-/// T3 SnapShotSetupDialog (macOS) : Access (Screen Recording, Accessibility), puis Shortcut.
+/// SnapShotSetupDialog (macOS) : Access (Screen Recording, Accessibility), puis Shortcut.
 struct SnapShotSetupSheet: View {
     @Environment(\.colorScheme) private var scheme
     let step: SnapShotSetupStep

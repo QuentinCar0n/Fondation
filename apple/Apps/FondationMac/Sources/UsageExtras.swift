@@ -2,11 +2,11 @@ import Charts
 import FondationKit
 import SwiftUI
 
-// Page /usage de T3, parties "Daily cost" / "Hourly cost" (graphique par provider), "Totals",
+// Page /usage, parties "Daily cost" / "Hourly cost" (graphique par provider), "Totals",
 // "Cost by type" / "Tokens by type", "Breakdown" (Model / Hour / Day), fenêtre d'un modèle
 // (UsageModelDialog) et "Custom model prices" (UsagePriceOverrides).
 
-/// Couleurs des providers de T3 (usageProviders).
+/// Couleurs des providers (usageProviders).
 enum UsageProviders {
     static func label(_ p: String) -> String {
         switch p {
@@ -19,9 +19,9 @@ enum UsageProviders {
     }
     static func color(_ p: String, _ s: ColorScheme) -> Color {
         switch p {
-        case "claude": T3.hex(0xD97757)
-        case "opencode": T3.hex(0x5B9BBD)
-        case "cursor": T3.hex(0x8B8B8B)
+        case "claude": FStyle.hex(0xD97757)
+        case "opencode": FStyle.hex(0x5B9BBD)
+        case "cursor": FStyle.hex(0x8B8B8B)
         default: AU.fg(s)
         }
     }
@@ -62,8 +62,8 @@ enum UsageFormat {
     }
 }
 
-/// Graphique en aires et lignes par provider (UsageProviderChart de T3).
-/// Axe X en dates (quelques graduations espacées, comme T3), animé à l'entrée et à chaque
+/// Graphique en aires et lignes par provider (UsageProviderChart).
+/// Axe X en dates (quelques graduations espacées), animé à l'entrée et à chaque
 /// changement de période ou de mesure.
 struct UsageProviderChart: View {
     @Environment(\.colorScheme) private var scheme
@@ -127,7 +127,7 @@ struct UsageProviderChart: View {
                                    : (metric == "tokens" ? "Daily processed tokens by provider" : "Daily cost by provider"))
     }
 
-    /// "Dec 9" ou "3 PM" (heure locale), comme les graduations de T3.
+    /// "Dec 9" ou "3 PM" (heure locale), comme les graduations.
     static func label(_ d: Date, hourly: Bool) -> String {
         let f = DateFormatter()
         f.dateFormat = hourly ? "h a" : "MMM d"
@@ -135,7 +135,7 @@ struct UsageProviderChart: View {
     }
 }
 
-/// Valeur d'une liste de définitions (Totals de T3) : libellé atténué, valeur 16 pt.
+/// Valeur d'une liste de définitions (Totals) : libellé atténué, valeur 16 pt.
 struct UsageStat: View {
     @Environment(\.colorScheme) private var scheme
     let label: String
@@ -178,7 +178,7 @@ struct UsageTypeBar: View {
                         Text(s.0).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                         Text(format(s.1)).font(.system(size: 12).monospacedDigit()).foregroundStyle(AU.fg(scheme))
                     }
-                    // T3 : préfixe lecteur d'écran "Segment" devant chaque pastille de la légende.
+                    // Préfixe lecteur d'écran "Segment" devant chaque pastille de la légende.
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Segment \(s.0) \(format(s.1))")
                 }
@@ -188,7 +188,7 @@ struct UsageTypeBar: View {
         .accessibilityLabel(label)
     }
 
-    /// Segments de T3 : Input 60 %, Cache read 30 %, Cache write 72 %, Output 100 %.
+    /// Segments : Input 60 %, Cache read 30 %, Cache write 72 %, Output 100 %.
     static func tokenSegments(input: Double, cacheRead: Double, cacheWrite: Double, output: Double) -> [(String, Double, Double)] {
         [("Input", input, 0.6), ("Cache read", cacheRead, 0.3), ("Cache write", cacheWrite, 0.72), ("Output", output, 1.0)]
     }
@@ -196,7 +196,7 @@ struct UsageTypeBar: View {
 
 // MARK: Fenêtre d'un modèle
 
-/// Fenêtre ouverte par une ligne de "Breakdown" (UsageModelDialog de T3).
+/// Fenêtre ouverte par une ligne de "Breakdown" (UsageModelDialog).
 struct UsageModelDialog: View {
     @Environment(\.colorScheme) private var scheme
     let model: ModelUsage
@@ -262,7 +262,7 @@ struct UsageModelDialog: View {
         }
         .padding(24)
         .frame(width: 720)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T3.canvas(scheme)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(FStyle.canvas(scheme)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
     }
 
@@ -289,7 +289,7 @@ struct UsagePriceDraft: Identifiable, Equatable {
     var removed = false
 }
 
-/// Fenêtre "Custom model prices" (UsagePriceOverrides de T3).
+/// Fenêtre "Custom model prices" (UsagePriceOverrides).
 struct UsagePricesDialog: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
@@ -308,7 +308,7 @@ struct UsagePricesDialog: View {
     @State private var newCounter = 0
 
     static let rateLabels = ["Input", "Output", "Cache read", "Cache write"]
-    /// Noms accessibles des cellules de prix (T3 "Input rate"...).
+    /// Noms accessibles des cellules de prix.
     static let rateFieldLabels = ["Input rate", "Output rate", "Cache read rate", "Cache write rate"]
 
     var body: some View {
@@ -341,7 +341,7 @@ struct UsagePricesDialog: View {
                 .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(T3.hex(0xF87171))
+                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.hex(0xF87171))
             }
             HStack(spacing: 8) {
                 if let status { Text(status).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
@@ -355,7 +355,7 @@ struct UsagePricesDialog: View {
         }
         .padding(24)
         .frame(width: 896)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(T3.canvas(scheme)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(FStyle.canvas(scheme)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
         .task { await load() }
     }
@@ -422,7 +422,7 @@ struct UsagePricesDialog: View {
                     .frame(maxWidth: .infinity)
             }
             Button {
-                // Un modèle vers lequel une autre ligne pointe garde son prix (T3 "{target} maps this model").
+                // Un modèle vers lequel une autre ligne pointe garde son prix.
                 if !d.removed, let mapper = drafts.first(where: { !$0.removed && $0.id != d.id && !d.model.isEmpty && $0.mapTo == d.model }) {
                     error = "\(mapper.model) maps this model. Remove it from \"Apply to\" or clear its mapping first."
                     return
@@ -529,7 +529,7 @@ extension AUGlyph {
     static let usagePrice = AUGlyph(elements: ["M12 2v20", "M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"])
 }
 
-/// Disposition en ligne qui passe à la ligne (légendes de T3).
+/// Disposition en ligne qui passe à la ligne (légendes).
 struct UsageFlow: Layout {
     var spacing: CGFloat = 8
     var lineSpacing: CGFloat = 6

@@ -45,14 +45,14 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
     /// Couleur principale de l'icône.
     public var tint: Color {
         switch self {
-        case .email: T3.hex(0x1F8BFF)
-        case .calendar: T3.hex(0xFF3B30)
-        case .contacts: T3.hex(0x8E8E93)
-        case .reminders: T3.hex(0xFF9500)
-        case .passwords: T3.hex(0x5E5CE6)
-        case .health: T3.hex(0xFF2D55)
-        case .finances: T3.hex(0x30B05A)
-        case .location: T3.hex(0x0A84FF)
+        case .email: FStyle.hex(0x1F8BFF)
+        case .calendar: FStyle.hex(0xFF3B30)
+        case .contacts: FStyle.hex(0x8E8E93)
+        case .reminders: FStyle.hex(0xFF9500)
+        case .passwords: FStyle.hex(0x5E5CE6)
+        case .health: FStyle.hex(0xFF2D55)
+        case .finances: FStyle.hex(0x30B05A)
+        case .location: FStyle.hex(0x0A84FF)
         }
     }
 

@@ -1,4 +1,4 @@
-// Connexion d'un serveur MCP depuis le fil, copiée de l'app native T3 (apps/mobile) :
+// Connexion d'un serveur MCP depuis le fil, copiée de l'app native (apps/mobile) :
 // - thread-work-log.tsx : la notice « sign-in » est une ligne du journal avec, à droite,
 //   « Sign in » (couleur primaire), « Signed in » (vert) ou « Turned off » (atténué) ;
 //   tant qu'elle n'est ni connectée ni coupée, un appui ouvre la feuille ;
@@ -8,7 +8,7 @@
 //   Turn off ou Don't ask again, Cancel.
 // Le daemon garde les jetons (mcp_oauth.rs) : l'app n'envoie que le nom du serveur et l'adresse
 // collée, et ne reçoit que l'adresse de la page d'autorisation et l'état « signed-in ».
-// Le Mac garde sa carte T3 web (McpSignInCard, TimelineMcpCards.swift).
+// Le Mac garde sa carte (McpSignInCard, TimelineMcpCards.swift).
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -39,7 +39,7 @@ struct MobileMcpSignInRow: View {
             || store?.mcpServers.first(where: { $0.name == server })?.enabled == false
     }
     private var muted: Bool { mutedRaw.split(separator: "\n").contains(Substring(server)) }
-    /// T3 : connectée ou coupée, la notice redevient une ligne ordinaire.
+    /// Connectée ou coupée, la notice redevient une ligne ordinaire.
     private var opensSignIn: Bool { !signedIn && !turnedOff }
     private var label: String {
         if let summary, !summary.isEmpty { return summary }
@@ -58,16 +58,16 @@ struct MobileMcpSignInRow: View {
                 HStack(spacing: 8) {
                     Image(systemName: "server.rack")
                         .font(.system(size: 13))
-                        .foregroundStyle(MT3.tertiaryFg(scheme))
+                        .foregroundStyle(MThread.tertiaryFg(scheme))
                         .frame(width: 18)
                     Text(label)
                         .font(.system(size: 14))
-                        .foregroundStyle(MT3.fg(scheme))
+                        .foregroundStyle(MThread.fg(scheme))
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(signedIn ? "Signed in" : turnedOff ? "Turned off" : "Sign in")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(signedIn ? Color.green : turnedOff ? MT3.secondaryFg(scheme) : MT3.primaryText(scheme))
+                        .foregroundStyle(signedIn ? Color.green : turnedOff ? MThread.secondaryFg(scheme) : MThread.primaryText(scheme))
                         .padding(.trailing, 4)
                 }
                 .padding(.vertical, 4)
@@ -76,9 +76,9 @@ struct MobileMcpSignInRow: View {
             .buttonStyle(.plain)
             .disabled(!opensSignIn)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(opensSignIn ? "Sign in to \(server)" : signedIn ? "\(label), signed in" : "\(label), turned off") // T3 thread-work-log.tsx accessibilityLabel
+            .accessibilityLabel(opensSignIn ? "Sign in to \(server)" : signedIn ? "\(label), signed in" : "\(label), turned off") // Thread-work-log.tsx accessibilityLabel
             .accessibilityAddTraits(opensSignIn ? .isButton : [])
-            // [ios-parity2] T3 : indice et copie de la ligne à l'appui long.
+            // [ios-parity2] Indice et copie de la ligne à l'appui long.
             .accessibilityHint(opensSignIn ? "Opens the sign-in. Long press to copy." : "Long press to copy.")
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
                 UIPasteboard.general.string = label
@@ -119,7 +119,7 @@ struct MobileMcpSignInSheet: View {
     @FocusState private var fieldFocused: Bool
 
     /// Fondation ne coupe que les serveurs qu'il donne lui-même aux agents (Settings > Tools sur Mac) ;
-    /// pour les autres, la feuille propose « Don't ask again » (même alternance que T3).
+    /// pour les autres, la feuille propose « Don't ask again » (même alternance que).
     private var canTurnOff: Bool { store?.mcpServers.contains(where: { $0.name == server }) ?? false }
     private var trimmed: String { callbackUrl.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -130,18 +130,18 @@ struct MobileMcpSignInSheet: View {
                     Text("Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.")
                         .font(.system(size: 14))
                         .lineSpacing(2)
-                        .foregroundStyle(MT3.secondaryFg(scheme))
+                        .foregroundStyle(MThread.secondaryFg(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     Button { Task { await openSignInPage() } } label: {
                         Label("Open sign-in page", systemImage: "globe")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(busy ? MT3.secondaryFg(scheme) : MT3.secondaryLabel(scheme))
+                            .foregroundStyle(busy ? MThread.secondaryFg(scheme) : MThread.secondaryLabel(scheme))
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(MT3.secondary(scheme), in: Capsule())
-                            .overlay(Capsule().stroke(MT3.border(scheme), lineWidth: 1))
+                            .background(MThread.secondary(scheme), in: Capsule())
+                            .overlay(Capsule().stroke(MThread.border(scheme), lineWidth: 1))
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(MT3PressStyle())
+                    .buttonStyle(MThreadPressStyle())
                     .disabled(busy)
                     .accessibilityLabel("Open sign-in page")
                     if pending != nil {
@@ -155,28 +155,28 @@ struct MobileMcpSignInSheet: View {
                             .disabled(busy)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
-                            .background(MT3.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(MT3.border(scheme), lineWidth: 1))
+                            .background(MThread.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(MThread.border(scheme), lineWidth: 1))
                             .accessibilityLabel("Address of the page your browser opened")
                             .onSubmit { Task { await finish() } }
                     }
                     if let error {
                         Text(error)
                             .font(.system(size: 14))
-                            .foregroundStyle(MT3.dangerFg(scheme))
+                            .foregroundStyle(MThread.dangerFg(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
                     if pending != nil {
-                        MT3Button(label: busy ? "Finishing…" : "Finish sign-in", tone: .primary,
+                        MThreadButton(label: busy ? "Finishing…" : "Finish sign-in", tone: .primary,
                                   disabled: busy || trimmed.isEmpty) { Task { await finish() } }
                     }
                     if canTurnOff {
-                        MT3Button(label: "Turn off", disabled: busy) { Task { await turnOff() } }
+                        MThreadButton(label: "Turn off", disabled: busy) { Task { await turnOff() } }
                             .accessibilityLabel("Turn off \(server) for agents in Fondation")
                     } else {
-                        MT3Button(label: "Don't ask again", disabled: busy) { onMute(); close() }
+                        MThreadButton(label: "Don't ask again", disabled: busy) { onMute(); close() }
                     }
-                    MT3Button(label: "Cancel") { close() }
+                    MThreadButton(label: "Cancel") { close() }
                 }
                 .padding(20)
             }
@@ -190,7 +190,7 @@ struct MobileMcpSignInSheet: View {
 
     private func close() { dismiss() }
 
-    /// T3 : le premier appui démarre la connexion, les suivants rouvrent la même page.
+    /// Le premier appui démarre la connexion, les suivants rouvrent la même page.
     private func openSignInPage() async {
         guard let store else { error = "Couldn't reach this environment."; return }
         busy = true

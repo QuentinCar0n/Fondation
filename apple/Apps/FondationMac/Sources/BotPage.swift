@@ -55,7 +55,7 @@ struct MacBotStatusText: View {
             if word.isNeedsYou { Circle().fill(BotStyle.amber).frame(width: 6, height: 6) }
             Text(text)
                 .font(.system(size: size, weight: word.isNeedsYou ? .semibold : .regular))
-                .foregroundStyle(word.isNeedsYou ? BotStyle.amber : T3.textMuted(scheme))
+                .foregroundStyle(word.isNeedsYou ? BotStyle.amber : FStyle.textMuted(scheme))
                 .lineLimit(1)
                 .botShimmer(word == .working)
                 .contentTransition(.opacity)
@@ -98,7 +98,7 @@ struct BotThreadHeader: View {
                     .accessibilityLabel("\(bot.name)'s settings")
                     .accessibilityIdentifier("fd.bot.header.avatar")
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(bot.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(T3.fg(scheme)).lineLimit(1)
+                        Text(bot.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             .accessibilityAddTraits(.isHeader)
                         MacBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot))
                     }
@@ -141,10 +141,10 @@ struct BotSettingsGear: View {
         Button { tab = .settings } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(hover ? T3.fg(scheme) : T3.fgMuted(scheme))
+                .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(T3.fg(scheme).opacity(hover ? (scheme == .dark ? 0.06 : 0.07) : 0)))
+                    .fill(FStyle.fg(scheme).opacity(hover ? (scheme == .dark ? 0.06 : 0.07) : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -307,7 +307,7 @@ struct MacBotApprovalItem: View {
             VStack(alignment: .leading, spacing: 2) {
                 BotAlwaysAllowLine(appName: name, busy: allowing) { allow(app, bot: bot) }
                 if allowFailed {
-                    Text("Could not add \(name). Try again.").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("Could not add \(name). Try again.").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .frame(maxWidth: 420, alignment: .leading)

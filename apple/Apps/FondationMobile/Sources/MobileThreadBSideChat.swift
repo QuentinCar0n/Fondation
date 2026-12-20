@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// [threads-B] T3 useStartSideChat.ts + use-thread-composer-state `/side <question>`:
+// [threads-B] useStartSideChat.ts + use-thread-composer-state `/side <question>`:
 // - empty question: alert "Ask a side question" / "Type the question after /side, then send it.";
 // - the side chat is created next to the thread (daemon create_thread, is_side_chat, parent);
 //   refused: "Side chat not started" with the daemon's reason, else "Could not start a side chat.";
@@ -12,7 +12,7 @@ import SwiftUI
 // - the question is sent there, refused: "Could not send the side chat message.";
 // - on success the side chat opens; on failure the question returns to the composer.
 // Debug test hook (DEBUG builds only): -FONDATION_TEST_SIDECHAT_FAIL reach|gone|mode|send makes that
-// step fail after the side chat was really created, to show each T3 message.
+// step fail after the side chat was really created, to show each message.
 
 @MainActor
 enum MobileThreadBSideChat {

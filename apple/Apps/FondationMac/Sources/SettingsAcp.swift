@@ -1,7 +1,7 @@
 import FondationKit
 import SwiftUI
 
-// Wave 4A, Providers > ACP (T3 AddProviderInstanceDialog) :
+// Wave 4A, Providers > ACP :
 // - sondage `initialize` d'un agent du registre ACP : « Limited support » / « Incompatible » ;
 // - « Native sessions » : `session/list` de l'agent, « Load more », import en thread Fondation
 //   (create_thread puis provider_session_bound) ;
@@ -143,7 +143,7 @@ struct AcpSupportBadge: View {
     var body: some View {
         if let l = cache.labels[instanceId], !l.isEmpty {
             Text(l).font(SFont.ui(11, .medium))
-                .foregroundStyle(l == "Incompatible" ? T3.removed : SettingsColors.muted(scheme))
+                .foregroundStyle(l == "Incompatible" ? FStyle.removed : SettingsColors.muted(scheme))
                 .padding(.horizontal, 6).frame(height: 18)
                 .background(Capsule().fill(SettingsColors.muted(scheme).opacity(0.12)))
         }

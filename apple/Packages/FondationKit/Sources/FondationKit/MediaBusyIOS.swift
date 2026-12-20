@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// T3 iOS `useMediaActions` (state/mediaActions.ts) : un seul travail média à la fois par média
+/// iOS `useMediaActions` (state/mediaActions.ts) : un seul travail média à la fois par média
 /// (`busy` = "save-to-library" | "share"). Les titres du menu deviennent "Saving video…",
 /// "Saving image…" ou "Opening share sheet…" et les actions sont désactivées tant que le travail dure ;
 /// `saved` alimente le bouton "Saved" du lecteur vidéo (MediaVideoPlayer.tsx).

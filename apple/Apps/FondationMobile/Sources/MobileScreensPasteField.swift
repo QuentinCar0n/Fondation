@@ -2,13 +2,13 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// [ios-screens] T3 `ReviewCommentComposerSheet.tsx` (useNativePaste + convertPastedImagesToAttachments) :
+// [ios-screens] `ReviewCommentComposerSheet.tsx` (useNativePaste + convertPastedImagesToAttachments) :
 // coller une image dans le champ du commentaire l'ajoute en pièce jointe ; une image illisible ou trop
 // lourde ouvre l'alerte "Could not paste image" avec "Could not read a pasted image." ou
 // "A pasted image exceeds the 10 MB attachment limit.".
 
 enum MobilePastedImages {
-    /// PROVIDER_SEND_TURN_MAX_IMAGE_BYTES de T3.
+    /// PROVIDER_SEND_TURN_MAX_IMAGE_BYTES.
     static let maxBytes = 10 * 1024 * 1024
     static let imageTypes: [UTType] = [.png, .jpeg, .heic, .gif, .tiff, .webP, .image]
 
@@ -18,7 +18,7 @@ enum MobilePastedImages {
         pb.hasImages || pb.types.contains { t in UTType(t)?.conforms(to: .image) == true }
     }
 
-    /// Lit les images du presse-papiers comme T3 : une erreur par image refusée, les autres sont gardées.
+    /// Lit les images du presse-papiers : une erreur par image refusée, les autres sont gardées.
     static func read(_ pb: UIPasteboard) -> Result {
         var out = Result()
         for item in pb.items {

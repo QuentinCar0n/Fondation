@@ -13,14 +13,14 @@ public struct DeviceConnectorIcon: View {
 
     private var style: (bg: [Color], fg: Color) {
         switch kind {
-        case .email: ([T3.hex(0x5AC8FA), T3.hex(0x1A73E8)], .white)
-        case .calendar: ([.white, T3.hex(0xF2F2F7)], T3.hex(0xFF3B30))
-        case .contacts: ([T3.hex(0xC7C7CC), T3.hex(0x8E8E93)], .white)
-        case .reminders: ([.white, T3.hex(0xF2F2F7)], T3.hex(0xFF9500))
-        case .passwords: ([T3.hex(0x7D7AFF), T3.hex(0x3634A3)], .white)
-        case .health: ([.white, T3.hex(0xF2F2F7)], T3.hex(0xFF2D55))
-        case .finances: ([T3.hex(0x4CD964), T3.hex(0x1E8E3E)], .white)
-        case .location: ([T3.hex(0x64B5FF), T3.hex(0x0A60FF)], .white)
+        case .email: ([FStyle.hex(0x5AC8FA), FStyle.hex(0x1A73E8)], .white)
+        case .calendar: ([.white, FStyle.hex(0xF2F2F7)], FStyle.hex(0xFF3B30))
+        case .contacts: ([FStyle.hex(0xC7C7CC), FStyle.hex(0x8E8E93)], .white)
+        case .reminders: ([.white, FStyle.hex(0xF2F2F7)], FStyle.hex(0xFF9500))
+        case .passwords: ([FStyle.hex(0x7D7AFF), FStyle.hex(0x3634A3)], .white)
+        case .health: ([.white, FStyle.hex(0xF2F2F7)], FStyle.hex(0xFF2D55))
+        case .finances: ([FStyle.hex(0x4CD964), FStyle.hex(0x1E8E3E)], .white)
+        case .location: ([FStyle.hex(0x64B5FF), FStyle.hex(0x0A60FF)], .white)
         }
     }
 

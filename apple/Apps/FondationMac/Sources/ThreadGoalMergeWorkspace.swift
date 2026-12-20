@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// Trois fonctions de T3 desktop absentes du Mac :
+// Trois fonctions desktop absentes du Mac :
 // - Bannière d'objectif (statut "goal:<thread>") : icône target, « <titre> · <usage> », objectif en dessous et en
 //   infobulle (« Goal objective »), actions « Resume » et « Clear » ; échecs « Failed to resume goal. » /
 //   « Failed to clear goal. ». Démon : GET / POST /api/threads/{id}/goal (thread_goals.rs).
@@ -121,7 +121,7 @@ struct MacMergeBackButton: View {
                     Image(systemName: "arrow.triangle.merge").font(.system(size: 12, weight: .medium))
                 }
             }
-            .foregroundStyle(ready ? T3.fg(scheme) : T3.fgMuted(scheme))
+            .foregroundStyle(ready ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
             .frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -242,7 +242,7 @@ struct MacMissingWorkspaceCard: View {
     }
 }
 
-/// T3 ThreadWorkspaceFolder (« Change project folder » / « Choose a workspace folder »).
+/// ThreadWorkspaceFolder (« Change project folder » / « Choose a workspace folder »).
 struct MacWorkspaceFolderSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
@@ -258,12 +258,12 @@ struct MacWorkspaceFolderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(changeProject ? "Change project folder" : "Choose a workspace folder").font(.system(size: 15, weight: .semibold))
-            Text(store.shell?.environment.name ?? store.baseURL.host() ?? "Environment").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(T3.removed) }
+            Text(store.shell?.environment.name ?? store.baseURL.host() ?? "Environment").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.removed) }
             TextField("~/projects/my-app", text: $path)
                 .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
                 .accessibilityLabel("Folder path")
-            Text("Browse folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(T3.fgMuted(scheme))
+            Text("Browse folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
             List {
                 if let l = listing, l.exists {
                     if let parent = l.parent, parent != l.path {
@@ -273,7 +273,7 @@ struct MacWorkspaceFolderSheet: View {
                         Button { path = e.path } label: { Label(e.name, systemImage: "folder") }.buttonStyle(.plain)
                     }
                 } else if let l = listing, !l.exists {
-                    Text("This folder does not exist.").foregroundStyle(T3.fgMuted(scheme))
+                    Text("This folder does not exist.").foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .frame(minHeight: 220)

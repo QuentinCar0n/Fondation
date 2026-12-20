@@ -39,7 +39,7 @@ struct AutomationsSidebarSection: View {
                         .help("New automation")
                         .accessibilityLabel("New automation")
                     }
-                    .foregroundStyle(T3.textMuted(scheme))
+                    .foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.leading, 18).padding(.trailing, 14)
                     .frame(height: 26)
                     ForEach(automations.automations) { a in
@@ -80,7 +80,7 @@ struct AutomationSidebarRow: View {
                 AutomationGlyph(glyph: automation.glyph, tint: automation.tint, size: 18, dimmed: !automation.enabled)
                 Text(automation.name)
                     .font(.system(size: 13.5, weight: active ? .medium : .regular))
-                    .foregroundStyle(active ? T3.fg(scheme) : automation.enabled ? T3.text(scheme) : T3.textMuted(scheme))
+                    .foregroundStyle(active ? FStyle.fg(scheme) : automation.enabled ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if automation.needsReview > 0 {
@@ -89,7 +89,7 @@ struct AutomationSidebarRow: View {
                     ProgressView().controlSize(.mini).help("A night is running")
                 } else {
                     Circle()
-                        .fill(automation.enabled ? AutomationColors.ok : T3.textDim(scheme))
+                        .fill(automation.enabled ? AutomationColors.ok : FStyle.textDim(scheme))
                         .frame(width: 7, height: 7)
                         .help(automation.enabled ? "On" : "Off")
                 }
@@ -98,7 +98,7 @@ struct AutomationSidebarRow: View {
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(T3.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
+                    .fill(FStyle.fg(scheme).opacity(active ? (scheme == .dark ? 0.08 : 0.07) : hover ? 0.04 : 0))
             )
             .contentShape(Rectangle())
         }
@@ -147,15 +147,15 @@ struct AutomationTemplateGallery: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("New automation").font(.system(size: 17, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                    Text("New automation").font(.system(size: 17, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                     Text("Pick a template. Trigger, steps and output are filled in; everything stays editable.")
-                        .font(.system(size: 12.5)).foregroundStyle(T3.textMuted(scheme))
+                        .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer()
                 Button { onDone(nil) } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain).foregroundStyle(T3.textMuted(scheme))
+                .buttonStyle(.plain).foregroundStyle(FStyle.textMuted(scheme))
                 .keyboardShortcut(.cancelAction)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
@@ -203,29 +203,29 @@ struct AutomationTemplateCard: View {
                     if !template.available {
                         Text("Coming soon")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(T3.textMuted(scheme))
+                            .foregroundStyle(FStyle.textMuted(scheme))
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Capsule().fill(T3.pill(scheme)))
+                            .background(Capsule().fill(FStyle.pill(scheme)))
                     } else if busy {
                         ProgressView().controlSize(.small)
                     }
                 }
                 .padding(.bottom, 9)
-                Text(template.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(T3.fg(scheme))
+                Text(template.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
                 Text(template.summary)
-                    .font(.system(size: 11.5)).foregroundStyle(T3.textMuted(scheme))
+                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4).padding(.bottom, 9)
                 Spacer(minLength: 0)
-                Text(template.meta).font(.system(size: 10.5)).foregroundStyle(T3.textDim(scheme))
+                Text(template.meta).font(.system(size: 10.5)).foregroundStyle(FStyle.textDim(scheme))
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T3.cardBg(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.cardBg(scheme)))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(template.available && hover ? AutomationColors.pink.opacity(0.6) : T3.hairline(scheme), lineWidth: 1)
+                    .strokeBorder(template.available && hover ? AutomationColors.pink.opacity(0.6) : FStyle.hairline(scheme), lineWidth: 1)
             )
             .opacity(template.available ? 1 : 0.62)
             .contentShape(Rectangle())

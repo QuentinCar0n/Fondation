@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 
 /// Source de devices `ssh://[user@]host[:port]` : fichier d'identité et test de connexion
-/// (T3 « Identity file », « Testing connection », « {host}: connection checks passed »).
+/// .
 /// Le test ouvre une session `ssh` non interactive et vérifie `xcrun simctl` sur l'hôte.
 struct SSHDeviceSourceCheck: View {
     let source: String
@@ -48,10 +48,10 @@ struct SSHDeviceSourceCheck: View {
                     Text("Testing connection").font(SFont.ui(12)).foregroundStyle(.secondary)
                 } else if let r = result {
                     if r.ok {
-                        Text("\(target.host): connection checks passed").font(SFont.ui(12)).foregroundStyle(T3.added)
+                        Text("\(target.host): connection checks passed").font(SFont.ui(12)).foregroundStyle(FStyle.added)
                     } else {
                         Button("Show error") { showError.toggle() }
-                            .buttonStyle(.plain).font(SFont.ui(12)).foregroundStyle(T3.removed)
+                            .buttonStyle(.plain).font(SFont.ui(12)).foregroundStyle(FStyle.removed)
                             .popover(isPresented: $showError) {
                                 Text(r.detail).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                                     .padding(12).frame(maxWidth: 420)

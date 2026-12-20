@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-/// Assistant « Add provider » de T3 (AddProviderInstanceDialog) :
+/// Assistant « Add provider » (AddProviderInstanceDialog) :
 /// 1. Choose an agent (drivers, More providers, ACP Registry, Enter manually) ;
 /// 2. Display name, Instance ID, Accent color, Add instance (ou « Continue to sign-in ») ;
 /// 3. Sign in to <agent> (Codex, Claude Code) : la commande de connexion du CLI, lancée dans Terminal.
@@ -26,7 +26,7 @@ struct AddProviderSheet: View {
     @State private var name = ""
     @State private var instanceId = ""
     @State private var useAccent = false
-    @State private var accent = Color(T3.hex(0x5D63E6))
+    @State private var accent = Color(FStyle.hex(0x5D63E6))
 
     private var filteredRegistry: [ProviderInstanceConfig] {
         let q = search.lowercased()
@@ -51,7 +51,7 @@ struct AddProviderSheet: View {
         .frame(width: 480)
     }
 
-    /// Étapes T3 de l'assistant : Provider, Identity, puis Sign in quand l'agent en demande un.
+    /// Étapes de l'assistant : Provider, Identity, puis Sign in quand l'agent en demande un.
     private var stepNames: [String] { needsSignIn ? ["Provider", "Identity", "Sign in"] : ["Provider", "Identity"] }
 
     private var stepIndicator: some View {
@@ -88,13 +88,13 @@ struct AddProviderSheet: View {
                 .frame(maxHeight: 160)
                 Toggle("Enter manually", isOn: $manual).toggleStyle(.checkbox).font(SFont.ui(13))
                 if manual {
-                    // T3 AddProviderInstanceDialog : option « Local ACP ».
+                    // Option « Local ACP ».
                     Text("Local ACP").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
                     Text("Run an installed ACP executable on \(environmentName).").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "Local ACP command", text: $command, width: nil, mono: true)
                         .accessibilityLabel("Local ACP command")
                     if command.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Executable is required.").font(SFont.ui(12)).foregroundStyle(T3.removed)
+                        Text("Executable is required.").font(SFont.ui(12)).foregroundStyle(FStyle.removed)
                     }
                 }
             }
@@ -174,7 +174,7 @@ struct AddProviderSheet: View {
         }
     }
 
-    /// T3 : Codex et Claude Code demandent une connexion après l'ajout (« Continue to sign-in »).
+    /// Codex et Claude Code demandent une connexion après l'ajout (« Continue to sign-in »).
     private var signInKind: String? {
         let k = (added ?? picked)?.driverKind ?? (step == 3 ? "codex" : nil)
         return k == "codex" || k == "claude" ? k : nil

@@ -1,9 +1,9 @@
 import FondationKit
 import SwiftUI
 
-/// Étape "Fondation Connect" de l'onboarding (T3 /welcome, étape T3 Connect) : se connecter ici au
+/// Étape "Fondation Connect" de l'onboarding : se connecter ici au
 /// compte Fondation, puis dans l'app iPhone avec le même compte pour atteindre ce Mac de partout.
-/// États T3 : "Connecting to …" pendant le chargement, "… sign-in did not load. Check your connection,
+/// États : "Connecting to …" pendant le chargement, "… sign-in did not load. Check your connection,
 /// then try again." + "Check …" quand le service ne répond pas, puis la connexion par code envoyé par e-mail.
 struct WelcomeConnectSection: View {
     @Environment(\.colorScheme) private var scheme
@@ -12,7 +12,7 @@ struct WelcomeConnectSection: View {
     @State private var account: AccountStore?
     @State private var email = ""
     @State private var code = ""
-    /// Left column title: "Account" (T3 welcome) or "1  Sign in" (simple welcome).
+    /// Left column title: "Account" or "1 Sign in" (simple welcome).
     var label = "Account"
 
     var body: some View {
@@ -82,7 +82,7 @@ struct WelcomeConnectSection: View {
                 }
             }
             if let err = a.errorMessage {
-                Text(err).font(.system(size: 12)).foregroundStyle(T3.stop).lineLimit(2)
+                Text(err).font(.system(size: 12)).foregroundStyle(FStyle.stop).lineLimit(2)
             }
             Text("Optional. You can sign in later in Settings, Fondation Connect.")
                 .font(.system(size: 11)).foregroundStyle(OnbColor.footer(scheme))

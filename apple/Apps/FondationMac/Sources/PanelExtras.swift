@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import FondationKit
 
-/// Bouton "Close <onglet>" des onglets du panneau droit (T3 panel-tab-close-button) :
-/// toujours présent pour l'accessibilité, visible au survol comme dans T3.
+/// Bouton "Close <onglet>" des onglets du panneau droit :
+/// toujours présent pour l'accessibilité, visible au survol.
 struct PanelTabCloseButton: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
@@ -12,7 +12,7 @@ struct PanelTabCloseButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(T3.fgMuted(scheme))
+                .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 14, height: 14)
                 .contentShape(Rectangle())
         }
@@ -23,7 +23,7 @@ struct PanelTabCloseButton: View {
     }
 }
 
-/// Menu contextuel de la ligne machine de la carte Environment : "Copy full path" (T3), "Open in Finder".
+/// Menu contextuel de la ligne machine de la carte Environment : "Copy full path", "Open in Finder".
 struct EnvCardPathMenu: View {
     let path: String?
     var body: some View {
@@ -37,9 +37,9 @@ struct EnvCardPathMenu: View {
     }
 }
 
-// MARK: - Carte "Thread details" : blocs, visibilité, ordre (T3 threadDetailsItems.ts)
+// MARK: - Carte "Thread details" : blocs, visibilité, ordre
 
-/// Éléments du menu "Choose what to show" (T3 `n` : id, libellé, visible par défaut).
+/// Éléments du menu "Choose what to show".
 enum ThreadDetailsItem: String, CaseIterable, Identifiable {
     case environment, openIn, scripts, branch, gitActions, changes, servers, automations, lineage, sideChats, tasks, usage, context, machineLoad
     var id: String { rawValue }
@@ -69,7 +69,7 @@ enum ThreadDetailsItem: String, CaseIterable, Identifiable {
     }
 }
 
-/// Blocs ordonnables de la carte (T3 `s` : id, groupe, libellé du poignée "Move <label>").
+/// Blocs ordonnables de la carte.
 enum ThreadDetailsBlock: String, CaseIterable, Identifiable {
     case environment, openIn, scripts, branch, git, repositories, servers, automations, relationships, tasks, usage, context, machineLoad
     var id: String { rawValue }
@@ -104,7 +104,7 @@ enum ThreadDetailsLayout {
     static let itemsKey = "pref.threadDetails.items"
     static let orderKey = "pref.threadDetails.order"
 
-    /// CSV "id=1,id=0" : seules les valeurs qui diffèrent du défaut sont gardées (comme T3).
+    /// CSV "id=1,id=0" : seules les valeurs qui diffèrent du défaut sont gardées.
     static func overrides(_ csv: String) -> [String: Bool] {
         var out: [String: Bool] = [:]
         for part in csv.split(separator: ",") {
@@ -123,7 +123,7 @@ enum ThreadDetailsLayout {
         if next == item.defaultVisible { o[item.rawValue] = nil } else { o[item.rawValue] = next }
         return o.keys.sorted().map { "\($0)=\(o[$0]! ? 1 : 0)" }.joined(separator: ",")
     }
-    /// Ordre effectif : ordre enregistré, blocs manquants réinsérés après leur prédécesseur (T3 `l`).
+    /// Ordre effectif : ordre enregistré, blocs manquants réinsérés après leur prédécesseur.
     static func order(_ csv: String) -> [ThreadDetailsBlock] {
         let all = ThreadDetailsBlock.allCases
         var t: [ThreadDetailsBlock] = []
@@ -152,7 +152,7 @@ enum ThreadDetailsLayout {
     static func isDefault(items: String, order: String) -> Bool { overrides(items).isEmpty && order.isEmpty }
 }
 
-/// Menu contextuel de la carte (T3 ThreadDetailsItemsMenu) : "Show in thread details", cases à cocher, Reset to default.
+/// Menu contextuel de la carte : "Show in thread details", cases à cocher, Reset to default.
 struct ThreadDetailsChooseMenu: View {
     @Binding var itemsCSV: String
     @Binding var orderCSV: String
@@ -168,7 +168,7 @@ struct ThreadDetailsChooseMenu: View {
     }
 }
 
-/// Poignée "Move <bloc>" (T3 drag handle) : glisser pour réordonner, ou menu clavier Move up / Move down.
+/// Poignée "Move <bloc>" : glisser pour réordonner, ou menu clavier Move up / Move down.
 struct ThreadDetailsMoveHandle: View {
     @Environment(\.colorScheme) private var scheme
     let block: ThreadDetailsBlock
@@ -179,11 +179,11 @@ struct ThreadDetailsMoveHandle: View {
             Button("Move up") { withAnimation(.snappy) { orderCSV = ThreadDetailsLayout.moved(block, by: -1, csv: orderCSV) } }
             Button("Move down") { withAnimation(.snappy) { orderCSV = ThreadDetailsLayout.moved(block, by: 1, csv: orderCSV) } }
         } label: {
-            T3Icon(name: .grip, size: 10, color: T3.fgMuted(scheme))
+            FIcon(name: .grip, size: 10, color: FStyle.fgMuted(scheme))
                 .frame(width: 10, height: 32)
                 .contentShape(Rectangle())
         }
-        // `.borderlessButton` ne dessine que Text/Image : un label T3Icon (tracé) restait invisible.
+        // `.borderlessButton` ne dessine que Text/Image : un label FIcon (tracé) restait invisible.
         .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
@@ -222,8 +222,8 @@ struct EnvCardRow<Icon: View, Trailing: View>: View {
             HStack(spacing: 8) {
                 icon().frame(width: 18, height: 18)
                 HStack(spacing: 6) {
-                    Text(title).foregroundStyle(T3.controlFg(scheme)).lineLimit(1)
-                    if let detail { Text(detail).foregroundStyle(T3.fgMuted(scheme)).lineLimit(1) }
+                    Text(title).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(1)
+                    if let detail { Text(detail).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1) }
                 }
                 .font(.system(size: 13, weight: .medium))
                 Spacer(minLength: 6)
@@ -234,7 +234,7 @@ struct EnvCardRow<Icon: View, Trailing: View>: View {
             .frame(minHeight: 32)
             .contentShape(Rectangle())
         }
-        .buttonStyle(T3RowButtonStyle())
+        .buttonStyle(FRowButtonStyle())
         .accessibilityLabel(axLabel ?? title)
     }
 }
@@ -244,7 +244,7 @@ struct EnvGlyph: View {
     let system: String
     var size: CGFloat = 13
     var body: some View {
-        Image(systemName: system).font(.system(size: size, weight: .regular)).foregroundStyle(T3.fgMuted(scheme))
+        Image(systemName: system).font(.system(size: size, weight: .regular)).foregroundStyle(FStyle.fgMuted(scheme))
     }
 }
 
@@ -255,7 +255,7 @@ struct EnvSectionHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
             Spacer()
             trailing()
         }
@@ -267,7 +267,7 @@ struct EnvSectionHeader<Trailing: View>: View {
 
 // MARK: Environment and worktree
 
-/// Menu "Run on" de la ligne machine (T3 BranchToolbarEnvironmentSelector + Workspace mode).
+/// Menu "Run on" de la ligne machine.
 struct EnvRunOnMenu: View {
     @Environment(\.colorScheme) private var scheme
     let machine: String
@@ -287,7 +287,7 @@ struct EnvRunOnMenu: View {
                 Toggle("Auto balance", isOn: $autoBalance)
                 Button("Add to another machine") { onAddMachine() }
             }
-            // T3 : section "Workspace" (radio local / worktree / previous-worktree), verrouillée hors brouillon.
+            // Section "Workspace" (radio local / worktree / previous-worktree), verrouillée hors brouillon.
             Section("Workspace") {
                 Toggle(worktreePath == nil ? "Current checkout" : "Current worktree",
                        isOn: Binding(get: { !useWorktree && choice.picked == nil }, set: { if $0 { useWorktree = false; choice.picked = nil } }))
@@ -303,9 +303,9 @@ struct EnvRunOnMenu: View {
             }
         } label: {
             // 32 pt comme les autres chevrons de la carte : alignés sur la même colonne.
-            T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
+            FIcon(name: .chevronDown, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
         }
-        // `.borderlessButton` ne dessine que Text/Image : le chevron T3Icon (tracé) restait invisible.
+        // `.borderlessButton` ne dessine que Text/Image : le chevron FIcon (tracé) restait invisible.
         .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
@@ -316,7 +316,7 @@ struct EnvRunOnMenu: View {
 
 // MARK: Project scripts
 
-/// Bouton "Script actions" (T3 ProjectScriptsControl) : chaque script, Edit <nom>, Add project action…, Import.
+/// Bouton "Script actions" : chaque script, Edit <nom>, Add project action…, Import.
 struct EnvScriptActionsMenu: View {
     @Environment(\.colorScheme) private var scheme
     let scripts: [ProjectScript]
@@ -335,12 +335,12 @@ struct EnvScriptActionsMenu: View {
                 Button("Add project action…") { onAdd() }
             }
             if !importable.isEmpty {
-                Section("t3.json") {
+                Section(ProjectConfigFile.name) {
                     ForEach(importable) { s in Button("Import \(s.name)") { onImport(s) } }
                 }
             }
         } label: {
-            T3Icon(name: .chevronDown, size: 16, color: T3.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
+            FIcon(name: .chevronDown, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -349,10 +349,9 @@ struct EnvScriptActionsMenu: View {
         .accessibilityLabel("Script actions")
     }
 
-    /// Actions importables d'un `t3.json` à la racine du projet (format T3 : { "scripts": [ { name, command } ] }).
+    /// Actions importables du fichier de configuration à la racine du projet (format : { "scripts": [ { name, command } ] }).
     static func importable(root: String?, existing: [ProjectScript]) -> [ProjectScript] {
-        guard let root, let data = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent("t3.json")),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+        guard let obj = ProjectConfigFile.object(root: root) else { return [] }
         let list = (obj["scripts"] as? [[String: Any]]) ?? (obj["actions"] as? [[String: Any]]) ?? []
         let have = Set(existing.map(\.name))
         return list.compactMap { d in
@@ -381,7 +380,7 @@ struct EnvServersBlock: View {
     @Environment(\.colorScheme) private var scheme
     let servers: [LocalServer]
     let onPreview: (LocalServer) -> Void
-    /// T3 (ThreadRouteView) : 4 serveurs visibles, "Show N more" ajoute 4 lignes, "Show less" revient à 4.
+    /// 4 serveurs visibles, "Show N more" ajoute 4 lignes, "Show less" revient à 4.
     static let cap = 4
     @State private var shown = EnvServersBlock.cap
     /// Test de parité : FONDATION_FAKE_SERVERS=N ajoute N serveurs factices (ports 49001…).
@@ -400,14 +399,14 @@ struct EnvServersBlock: View {
                         EnvCardRow(title: s.name, detail: "localhost:\(s.port)", axLabel: "Open preview \(s.label)") {
                             Circle().fill(Color.green).frame(width: 6, height: 6)
                         } trailing: { EmptyView() } action: {
-                            // T3 : clic = panneau navigateur, ⌘-clic = navigateur du Mac.
+                            // Clic = panneau navigateur, ⌘-clic = navigateur du Mac.
                             if NSEvent.modifierFlags.contains(.command), let u = URL(string: s.url) { NSWorkspace.shared.open(u) } else { onPreview(s) }
                         }
                         .help("Open in the browser panel. ⌘-click for your browser.")
                         Button { if let u = URL(string: s.url) { NSWorkspace.shared.open(u) } } label: {
                             EnvGlyph(system: "arrow.up.right.square").frame(width: 28, height: 32).contentShape(Rectangle())
                         }
-                        .buttonStyle(T3RowButtonStyle())
+                        .buttonStyle(FRowButtonStyle())
                         .help("Open in browser")
                         .accessibilityLabel("Open in browser")
                     }
@@ -415,7 +414,7 @@ struct EnvServersBlock: View {
                 if all.count > Self.cap {
                     let title = remaining > 0 ? "Show \(min(remaining, Self.cap)) more" : "Show less"
                     EnvCardRow(title: title, axLabel: title) {
-                        T3Icon(name: remaining > 0 ? .chevronDown : .chevronUp, size: 14, color: T3.fgMuted(scheme))
+                        FIcon(name: remaining > 0 ? .chevronDown : .chevronUp, size: 14, color: FStyle.fgMuted(scheme))
                     } trailing: { EmptyView() } action: {
                         shown = remaining > 0 ? shown + Self.cap : Self.cap
                     }
@@ -438,7 +437,7 @@ struct EnvAutomationsBlock: View {
             VStack(spacing: 0) {
                 EnvSectionHeader(title: "Automations") {
                     Button(action: onManage) { EnvGlyph(system: "gearshape", size: 12).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                        .buttonStyle(T3RowButtonStyle())
+                        .buttonStyle(FRowButtonStyle())
                         .help("Manage scheduled tasks")
                         .accessibilityLabel("Manage scheduled tasks")
                 }
@@ -451,13 +450,13 @@ struct EnvAutomationsBlock: View {
                         Button { onToggle(t) } label: {
                             EnvGlyph(system: t.enabled ? "pause" : "play", size: 11).frame(width: 24, height: 32).contentShape(Rectangle())
                         }
-                        .buttonStyle(T3RowButtonStyle())
+                        .buttonStyle(FRowButtonStyle())
                         .help(t.enabled ? "Pause \(t.title)" : "Resume \(t.title)")
                         .accessibilityLabel(t.enabled ? "Pause \(t.title)" : "Resume \(t.title)")
                         Button { onRunNow(t) } label: {
                             EnvGlyph(system: "bolt", size: 11).frame(width: 24, height: 32).contentShape(Rectangle())
                         }
-                        .buttonStyle(T3RowButtonStyle())
+                        .buttonStyle(FRowButtonStyle())
                         .help("Run \(t.title) now")
                         .accessibilityLabel("Run \(t.title) now")
                     }
@@ -494,11 +493,11 @@ struct EnvLineageBlock: View {
                 }
                 if !subs.isEmpty {
                     EnvCardRow(title: "Subagents", axLabel: (expanded ? "Collapse subagents, " : "Expand subagents, ") + SubagentStatus.runningCount(subs)) {
-                        T3Icon(name: .bot, size: 16, color: T3.fgMuted(scheme))
+                        FIcon(name: .bot, size: 16, color: FStyle.fgMuted(scheme))
                     } trailing: {
                         HStack(spacing: 8) {
-                            Text("\(subs.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
-                            T3Icon(name: expanded ? .chevronDown : .chevronRight, size: 14, color: T3.fgMuted(scheme))
+                            Text("\(subs.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                            FIcon(name: expanded ? .chevronDown : .chevronRight, size: 14, color: FStyle.fgMuted(scheme))
                         }
                     } action: { expanded.toggle() }
                     if expanded {
@@ -507,15 +506,15 @@ struct EnvLineageBlock: View {
                                 EnvCardRow(title: c.title, axLabel: "Open subagent \(c.title)") {
                                     EnvGlyph(system: "arrow.turn.down.right", size: 11)
                                 } trailing: {
-                                    // T3 : statut du sous-agent ("Working 4m", "Idle · resumable"), lu "<model> subagent: <status>".
+                                    // Statut du sous-agent ("Working 4m", "Idle · resumable"), lu "<model> subagent: <status>".
                                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                                        Text(SubagentStatus.label(c, now: ctx.date)).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                                        Text(SubagentStatus.label(c, now: ctx.date)).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
                                             .accessibilityLabel(SubagentStatus.accessibility(c, now: ctx.date))
                                     }
                                 } action: { onOpen(c) }
                                 if c.runState.isWorking {
                                     Button { onStop(c) } label: { EnvGlyph(system: "stop.circle", size: 12).frame(width: 24, height: 32).contentShape(Rectangle()) }
-                                        .buttonStyle(T3RowButtonStyle())
+                                        .buttonStyle(FRowButtonStyle())
                                         .help("Stop subagent")
                                         .accessibilityLabel("Stop subagent")
                                 }
@@ -524,18 +523,18 @@ struct EnvLineageBlock: View {
                     }
                 }
                 if !chats.isEmpty {
-                    // T3 ThreadRelationshipsControl : « Side chats », ou « Side chats · N running ».
+                    // « Side chats », ou « Side chats · N running ».
                     let running = chats.filter { $0.runState.isWorking }.count
                     let title = running > 0 ? "Side chats · \(running) running" : "Side chats"
                     EnvCardRow(title: title, axLabel: title) {
-                        T3Icon(name: .messages, size: 16, color: T3.fgMuted(scheme))
+                        FIcon(name: .messages, size: 16, color: FStyle.fgMuted(scheme))
                     } trailing: {
-                        Text("\(chats.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(T3.fgMuted(scheme))
+                        Text("\(chats.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
                     } action: {}
                 }
                 ForEach(chats) { c in
                     EnvCardRow(title: c.title, axLabel: "Open side chat \(c.title)") {
-                        T3Icon(name: .messages, size: 15, color: T3.fgMuted(scheme))
+                        FIcon(name: .messages, size: 15, color: FStyle.fgMuted(scheme))
                     } trailing: { ThreadStatusLabel(thread: c) } action: { onOpen(c) }
                 }
             }
@@ -558,20 +557,20 @@ struct EnvAgentTasksBlock: View {
                        axLabel: (expanded ? "Collapse tasks, " : "Expand tasks, ") + "\(done) of \(entries.count) completed") {
                 EnvGlyph(system: "checklist")
             } trailing: {
-                T3Icon(name: expanded ? .chevronDown : .chevronRight, size: 14, color: T3.fgMuted(scheme))
+                FIcon(name: expanded ? .chevronDown : .chevronRight, size: 14, color: FStyle.fgMuted(scheme))
             } action: { expanded.toggle() }
             if expanded {
                 if entries.isEmpty {
-                    Text("No tasks yet").font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text("No tasks yet").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 36).frame(height: 26)
                 }
                 ForEach(Array((showAll ? entries : Array(entries.prefix(Self.cap))).enumerated()), id: \.offset) { _, e in
                     HStack(spacing: 8) {
                         Image(systemName: e.status == "completed" ? "checkmark.circle.fill" : (e.status == "in_progress" ? "circle.dotted" : "circle"))
-                            .font(.system(size: 11)).foregroundStyle(e.status == "completed" ? T3.done : T3.fgMuted(scheme))
-                        Text(e.title).font(.system(size: 12)).foregroundStyle(T3.controlFg(scheme)).lineLimit(1)
+                            .font(.system(size: 11)).foregroundStyle(e.status == "completed" ? FStyle.done : FStyle.fgMuted(scheme))
+                        Text(e.title).font(.system(size: 12)).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(1)
                         Spacer()
-                        Text(Self.statusLabel(e.status)).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme))
+                        Text(Self.statusLabel(e.status)).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     .padding(.leading, 14).padding(.trailing, 8).frame(height: 24)
                 }
@@ -600,14 +599,14 @@ struct EnvUsageBlock: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
                     Spacer()
-                    Text(detail).font(.system(size: 12)).foregroundStyle(T3.fgMuted(scheme))
+                    Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(T3.fg(scheme).opacity(0.08))
-                        Capsule().fill(T3.fg(scheme).opacity(0.45)).frame(width: g.size.width * CGFloat(min(1, max(0, fill ?? 0))))
+                        Capsule().fill(FStyle.fg(scheme).opacity(0.08))
+                        Capsule().fill(FStyle.fg(scheme).opacity(0.45)).frame(width: g.size.width * CGFloat(min(1, max(0, fill ?? 0))))
                     }
                 }
                 .frame(height: 4)
@@ -615,7 +614,7 @@ struct EnvUsageBlock: View {
             .padding(.horizontal, 10).padding(.vertical, 7)
             .contentShape(Rectangle())
         }
-        .buttonStyle(T3RowButtonStyle())
+        .buttonStyle(FRowButtonStyle())
         .help("Open usage")
         .accessibilityLabel("\(title), \(detail). Open usage")
     }
@@ -699,18 +698,18 @@ struct EnvMachineLoadBlock: View {
     private func meter(_ label: String, value: String, fill: Double?, note: String?, hot: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(T3.controlFg(scheme))
+                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
                 Spacer()
-                Text(value).font(.system(size: 11)).foregroundStyle(hot ? Color.orange : T3.fgMuted(scheme)).lineLimit(1)
+                Text(value).font(.system(size: 11)).foregroundStyle(hot ? Color.orange : FStyle.fgMuted(scheme)).lineLimit(1)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(T3.fg(scheme).opacity(0.08))
-                    Capsule().fill(hot ? Color.orange : T3.fg(scheme).opacity(0.45)).frame(width: g.size.width * CGFloat(min(1, max(0, fill ?? 0))))
+                    Capsule().fill(FStyle.fg(scheme).opacity(0.08))
+                    Capsule().fill(hot ? Color.orange : FStyle.fg(scheme).opacity(0.45)).frame(width: g.size.width * CGFloat(min(1, max(0, fill ?? 0))))
                 }
             }
             .frame(height: 3)
-            if let note { Text(note).font(.system(size: 11)).foregroundStyle(T3.fgMuted(scheme)).lineLimit(2) }
+            if let note { Text(note).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
         }
         .padding(.horizontal, 10).padding(.vertical, 3)
         .accessibilityElement(children: .combine)
@@ -720,7 +719,7 @@ struct EnvMachineLoadBlock: View {
 
 // MARK: Repositories
 
-/// Dépôts supplémentaires d'un thread (T3 ThreadRepositorySections), clé "fondation.threadRepos.<thread>".
+/// Dépôts supplémentaires d'un thread, clé "fondation.threadRepos.<thread>".
 enum ThreadRepositories {
     static func key(_ id: String) -> String { "fondation.threadRepos.\(id)" }
     static func list(_ id: String) -> [String] { UserDefaults.standard.stringArray(forKey: key(id)) ?? [] }
@@ -746,16 +745,16 @@ struct EnvRepositoriesBlock: View {
         VStack(spacing: 0) {
             EnvSectionHeader(title: "Repositories") {
                 Button { addRepo() } label: { EnvGlyph(system: "plus", size: 11).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                    .buttonStyle(T3RowButtonStyle())
+                    .buttonStyle(FRowButtonStyle())
                     .help("Other repositories…")
                     .accessibilityLabel("Other repositories…")
             }
             if let p = primary {
-                EnvCardRow(title: p.name, detail: p.branch) { T3Icon(name: .folderGit, size: 15, color: T3.fgMuted(scheme)) } trailing: { EmptyView() }
+                EnvCardRow(title: p.name, detail: p.branch) { FIcon(name: .folderGit, size: 15, color: FStyle.fgMuted(scheme)) } trailing: { EmptyView() }
             }
             ForEach(showAll ? extras : Array(extras.prefix(Self.cap)), id: \.self) { path in
                 EnvCardRow(title: (path as NSString).lastPathComponent, detail: ThreadRepositories.branch(path)) {
-                    T3Icon(name: .folderGit, size: 15, color: T3.fgMuted(scheme))
+                    FIcon(name: .folderGit, size: 15, color: FStyle.fgMuted(scheme))
                 } trailing: { EmptyView() } action: { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 .contextMenu {
                     Button("Remove from this thread") { ThreadRepositories.set(threadId, extras.filter { $0 != path }); revision += 1 }
@@ -797,7 +796,7 @@ struct EnvPullRequestRow: View {
     var body: some View {
         HStack(spacing: 0) {
             EnvCardRow(title: "#\(pr.number)", detail: pr.title, axLabel: "Pull request #\(pr.number): \(pr.title)") {
-                T3Icon(name: .gitPullRequest, size: 15, color: pr.isDraft ? T3.fgMuted(scheme) : Color.green)
+                FIcon(name: .gitPullRequest, size: 15, color: pr.isDraft ? FStyle.fgMuted(scheme) : Color.green)
             } trailing: { EmptyView() } action: { onOpen() }
             Menu {
                 if pr.reviewDecision == "CHANGES_REQUESTED" { Button("Fix in this thread") { onFix() } }

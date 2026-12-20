@@ -49,14 +49,14 @@ struct AccentMiniWindow: View {
                 }
                 .padding(.top, 8).padding(.horizontal, 4)
                 .frame(width: side, height: h, alignment: .topLeading)
-                .background(T3.hex(sidebar))
-                .overlay(alignment: .trailing) { Rectangle().fill(T3.hex(border)).frame(width: 1) }
+                .background(FStyle.hex(sidebar))
+                .overlay(alignment: .trailing) { Rectangle().fill(FStyle.hex(border)).frame(width: 1) }
 
                 // Contenu : bulle utilisateur, réponse, composer.
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(T3.hex(bubble))
+                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(FStyle.hex(bubble))
                             .frame(width: (w - side) * 0.46, height: 10)
                     }
                     bar(line, width: (w - side) * 0.70, height: 3)
@@ -71,39 +71,39 @@ struct AccentMiniWindow: View {
                 }
                 .padding(.horizontal, 6).padding(.top, 8).padding(.bottom, 6)
                 .frame(width: w - side, height: h, alignment: .topLeading)
-                .background(T3.hex(canvas))
+                .background(FStyle.hex(canvas))
             }
         }
         .environment(\.colorScheme, dark ? .dark : .light)
     }
 
     private func bar(_ c: UInt32, width: CGFloat, height: CGFloat) -> some View {
-        Capsule().fill(T3.hex(c)).frame(width: max(2, width), height: height)
+        Capsule().fill(FStyle.hex(c)).frame(width: max(2, width), height: height)
     }
 
     private func row(selected: Bool, width: CGFloat, fill: UInt32 = 0) -> some View {
         HStack(spacing: 3) {
-            Circle().fill(T3.hex(selected ? accent : line)).frame(width: 3, height: 3)
+            Circle().fill(FStyle.hex(selected ? accent : line)).frame(width: 3, height: 3)
             bar(selected ? (dark ? 0xE6E6EA : 0x2A2A2E) : line, width: width * 0.62, height: 2.5)
         }
         .padding(.horizontal, 3)
         .frame(width: width, height: 9, alignment: .leading)
-        .background(selected ? RoundedRectangle(cornerRadius: 3, style: .continuous).fill(T3.hex(fill)) : nil)
+        .background(selected ? RoundedRectangle(cornerRadius: 3, style: .continuous).fill(FStyle.hex(fill)) : nil)
     }
 
     private func composer(width: CGFloat) -> some View {
         HStack(spacing: 0) {
             bar(lineSoft, width: width * 0.40, height: 3)
             Spacer(minLength: 0)
-            Circle().fill(T3.hex(accent)).frame(width: 9, height: 9)
+            Circle().fill(FStyle.hex(accent)).frame(width: 9, height: 9)
                 .overlay(
                     Image(systemName: "arrow.up").font(.system(size: 5.5, weight: .bold))
-                        .foregroundStyle(T3.hex(AccentMath.bestOn(accent)))
+                        .foregroundStyle(FStyle.hex(AccentMath.bestOn(accent)))
                 )
         }
         .padding(.leading, 5).padding(.trailing, 3)
         .frame(width: width, height: 15)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(T3.hex(dark ? 0x18181B : 0xFFFFFF)))
-        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(T3.hex(border), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(FStyle.hex(dark ? 0x18181B : 0xFFFFFF)))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(FStyle.hex(border), lineWidth: 1))
     }
 }

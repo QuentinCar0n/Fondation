@@ -1,7 +1,7 @@
 import SwiftUI
 import FondationKit
 
-// [ios-thread] Menu « Git controls » (T3 ThreadGitControls.tsx useThreadGitMenuDefinition) :
+// [ios-thread] Menu « Git controls » :
 // - « Merge back to source » (sous-titre « Bring this thread's latest turn into its source ») sur un fork
 //   dont le dernier tour est fini (ThreadRouteScreen.tsx handleMergeBack, puis ouverture du fil source ;
 //   échec « Couldn't merge back »). Démon : GET / POST /api/threads/{id}/merge-back (thread_merge_back.rs) :
@@ -24,7 +24,7 @@ struct MobileMergeBackInfo: Decodable, Equatable {
     }
 }
 
-/// Forme Git du projet du fil (T3 `repositoriesOnly` / `tracksRepositories`).
+/// Forme Git du projet du fil.
 struct MobileRepositoryShape: Equatable {
     var repositoriesOnly = false
     var tracksRepositories = false
@@ -59,7 +59,7 @@ final class MobileThreadMergeBackStore {
         if shapes[projectId] != shape { shapes[projectId] = shape }
     }
 
-    /// T3 handleMergeBack : envoie, puis ouvre le fil source.
+    /// Envoie, puis ouvre le fil source.
     func mergeBack(_ store: FondationStoreViewModel, threadId: String) async {
         guard !busy, let info = infos[threadId], info.available, let target = info.targetThreadId else { return }
         busy = true

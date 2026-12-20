@@ -2,7 +2,7 @@ import FondationKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// [threads-B1] T3 iOS new-task screens (NewTaskRouteScreen.tsx, NewTaskDraftRouteScreen.tsx,
+// [threads-B1] iOS new-task screens (NewTaskRouteScreen.tsx, NewTaskDraftRouteScreen.tsx,
 // NewTaskDraftScreen.tsx, ProjectCloneBanner.tsx), the parts Fondation lacked:
 // - incoming share (IncomingShareProvider): files opened in Fondation ("Open in" / Share to
 //   Fondation, CFBundleDocumentTypes) and `fondation://share?text=` land in an inbox on this device.
@@ -59,10 +59,10 @@ struct MobileThreadB1Share: Codable, Identifiable, Equatable {
     let id: String
     var text: String
     var items: [MobileThreadB1SharedItem]
-    /// Project the share is reserved for (T3 incomingShare.destination).
+    /// Project the share is reserved for.
     var destination: String?
 
-    /// T3 incomingShareSubtitle.
+    /// incomingShareSubtitle.
     var subtitle: String {
         if items.isEmpty { return "Choose a project for what you shared" }
         if items.count == 1 { return items[0].isImage ? "Choose a project for the image you shared" : "Choose a project for the file you shared" }
@@ -148,7 +148,7 @@ final class MobileThreadB1ShareInbox {
         }
     }
 
-    /// Reserves the share for a project; a previous reservation is released first (T3 releaseShareReservation).
+    /// Reserves the share for a project; a previous reservation is released first.
     func reserve(projectId: String) -> Bool {
         guard var s = current else { return true }
         if let d = s.destination, d != projectId {
@@ -178,12 +178,12 @@ final class MobileThreadB1ShareInbox {
             try? await Task.sleep(for: .seconds(secs))
         }
         if !s.text.isEmpty { onText(s.text) }
-        // Tri T3 (incoming-share-model) : taille inconnue, vide, type ou taille refusés ; avis sous le composer.
+        // Tri (incoming-share-model) : taille inconnue, vide, type ou taille refusés ; avis sous le composer.
         let mimes = s.items.map { UTType(filenameExtension: ($0.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
         let sizes = s.items.map { (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? nil }
         let verdict = IncomingShareIntake.evaluate(zip(s.items, zip(mimes, sizes)).map { .init(name: $0.name, mime: $1.0, bytes: $1.1) })
         var warnings = verdict.warnings
-        // [w4] T3 incomingShareImport : au-delà de la limite du brouillon, les fichiers partagés restent dehors.
+        // [w4] Au-delà de la limite du brouillon, les fichiers partagés restent dehors.
         let room = max(0, AttachmentLimits.maxCount - existingCount)
         let skipped = max(0, verdict.accepted.count - room)
         for i in verdict.accepted.prefix(room) {
@@ -216,7 +216,7 @@ final class MobileThreadB1ShareInbox {
 // MARK: - Choose project helpers
 
 enum MobileThreadB1Projects {
-    /// T3 startScratch (projectEnvironment.openScratch).
+    /// startScratch (projectEnvironment.openScratch).
     ///
     /// The built-in "No project" project is permanent once the host created it: when the shell
     /// (fresh or cached) already lists it, its id is all the draft needs, without a request. The
@@ -266,35 +266,35 @@ struct MobileThreadB1NoProjectsCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("No projects found").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("No projects found").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
             Text("The connected environment did not report any projects.")
-                .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             Button(action: onAdd) {
-                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.inverseFg)
-                    .padding(.horizontal, 20).frame(height: 44).background(T3M.fg, in: Capsule())
+                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.inverseFg)
+                    .padding(.horizontal, 20).frame(height: 44).background(MStyle.fg, in: Capsule())
             }
             .buttonStyle(.plain).padding(.top, 4)
             .accessibilityIdentifier("fd.empty.addProject") // E2E contract
             if canStartScratch {
                 Button(action: onScratch) {
-                    Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(T3M.fg)
-                        .padding(.horizontal, 20).frame(height: 44).background(T3M.chipStrong, in: Capsule())
+                    Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        .padding(.horizontal, 20).frame(height: 44).background(MStyle.chipStrong, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.vertical, 32).padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+        .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
 }
 
 struct MobileThreadB1NoMatchingProjects: View {
     var body: some View {
         VStack(spacing: 8) {
-            Text("No matching projects").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
+            Text("No matching projects").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
             Text("Try a different project name or workspace path.")
-                .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
+                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.vertical, 32).padding(.horizontal, 24).frame(maxWidth: .infinity)
     }
@@ -306,7 +306,7 @@ enum MobileThreadB1Draft {
     static let maxAttachments = 100
     static let maxContextRecords = 200
 
-    /// T3 NewTaskDraftScreen send checks, in order.
+    /// NewTaskDraftScreen send checks, in order.
     static func sendBlock(attachments: Int, context: [ComposerContextRecord.Reference], environmentId: String?,
                           environmentLabel: (String) -> String?) -> MobileThreadB1Failure? {
         if attachments > maxAttachments {
@@ -331,7 +331,7 @@ enum MobileThreadB1Draft {
         return nil
     }
 
-    /// T3 setupBlockReason (shown on the send button while it holds the send).
+    /// setupBlockReason (shown on the send button while it holds the send).
     @MainActor
     static func setupBlockReason(store: FondationStoreViewModel, projectId: String?, submitting: Bool) -> String? {
         if MobileThreadB1ShareInbox.shared.importing { return "Wait for shared content to finish importing." }
@@ -407,7 +407,7 @@ final class MobileThreadB1Clone {
     }
 }
 
-/// T3 ProjectCloneBanner over the draft controls.
+/// ProjectCloneBanner over the draft controls.
 struct MobileThreadB1CloneBanner: View {
     @Bindable var store: FondationStoreViewModel
     let project: Project
@@ -429,22 +429,22 @@ struct MobileThreadB1CloneBanner: View {
                     HStack(spacing: 12) {
                         ProgressView()
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Cloning \(project.name)").font(.scaled(14, weight: .medium)).foregroundStyle(T3M.fg).lineLimit(1)
-                            Text("Receiving objects").font(.scaled(12)).foregroundStyle(T3M.muted).lineLimit(1)
+                            Text("Cloning \(project.name)").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text("Receiving objects").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         action("Cancel") { await run("Failed to cancel clone", "api/projects/\(project.id)/clone/cancel") }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(T3M.border, lineWidth: 1))
+                    .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(MStyle.border, lineWidth: 1))
                 } else {
                     let cancelled = s.phase == "cancelled"
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(project.name)" : "Failed to clone \(project.name)")
-                            .font(.scaled(14, weight: .medium)).foregroundStyle(cancelled ? T3M.warning : T3M.danger).lineLimit(1)
+                            .font(.scaled(14, weight: .medium)).foregroundStyle(cancelled ? MStyle.warning : MStyle.danger).lineLimit(1)
                         if let m = s.message, !cancelled {
-                            Text(m).font(.scaled(12)).foregroundStyle(T3M.danger).lineLimit(3)
+                            Text(m).font(.scaled(12)).foregroundStyle(MStyle.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -454,7 +454,7 @@ struct MobileThreadB1CloneBanner: View {
                         .padding(.top, 8)
                     }
                     .padding(.horizontal, 14).padding(.vertical, 12)
-                    .background((cancelled ? T3M.warning : T3M.danger).opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                    .background((cancelled ? MStyle.warning : MStyle.danger).opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
                 }
             }
         }
@@ -472,8 +472,8 @@ struct MobileThreadB1CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(T3M.fg)
-                .padding(.horizontal, 12).frame(height: 32).background(T3M.chipStrong, in: Capsule())
+            Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
+                .padding(.horizontal, 12).frame(height: 32).background(MStyle.chipStrong, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -500,19 +500,19 @@ struct MobileThreadB1CloneBanner: View {
 
 // MARK: - Draft fallbacks ("New thread")
 
-/// T3 NewTaskDraftRouteScreen "Switching branch..." while the branch of "New thread on branch" is checked out.
+/// NewTaskDraftRouteScreen "Switching branch..." while the branch of "New thread on branch" is checked out.
 struct MobileThreadB1SwitchingBranch: View {
     var body: some View {
         VStack {
             Spacer()
-            Text("Switching branch...").font(.scaled(16)).foregroundStyle(T3M.fg)
+            Text("Switching branch...").font(.scaled(16)).foregroundStyle(MStyle.fg)
             Spacer()
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// T3 NewTaskDraftScreen without a model: the draft stays on the device.
+/// NewTaskDraftScreen without a model: the draft stays on the device.
 struct MobileThreadB1NoModelDraft: View {
     @Bindable var store: FondationStoreViewModel
     @Binding var text: String
@@ -534,18 +534,18 @@ struct MobileThreadB1NoModelDraft: View {
                     Text("Your draft is saved on this device. Connect to an environment to choose its first model.")
                 }
             }
-            .font(.scaled(15)).foregroundStyle(T3M.muted)
+            .font(.scaled(15)).foregroundStyle(MStyle.muted)
             TextField("Ask anything", text: $text, axis: .vertical)
-                .font(.scaled(16)).foregroundStyle(T3M.fg)
+                .font(.scaled(16)).foregroundStyle(MStyle.fg)
                 .lineLimit(3...8)
                 .padding(12)
-                .background(T3M.groupedCard, in: RoundedRectangle(cornerRadius: 18))
+                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 18))
                 .accessibilityLabel("Ask anything")
         }
         .padding(16)
     }
 
-    /// T3 `!flow.selectedModel`: no provider offers a model to choose.
+    /// `!flow.selectedModel`: no provider offers a model to choose.
     static func applies(_ store: FondationStoreViewModel) -> Bool {
         // Liste vide = fournisseurs pas encore lus (lancement à froid sur New chat) : pas d'écran « no model ».
         !store.providers.isEmpty && !store.providers.contains { $0.available && ($0.defaultModel != nil || !$0.models.isEmpty) }

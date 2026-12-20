@@ -69,7 +69,16 @@ pub enum TimelineKind {
     User,
     Assistant,
     Tool,
-    Approval { request_id: String },
+    /// An approval card; `pending` until a decision is made.
+    Approval {
+        request_id: String,
+        pending: bool,
+    },
+    /// A question to the user (`UserInputRequest`, `SecretRequest`); `pending` until answered.
+    Question {
+        request_id: String,
+        pending: bool,
+    },
     Other,
 }
 
@@ -79,52 +88,188 @@ pub struct TimelineItemView {
     pub ordinal: u64,
     pub kind: TimelineKind,
     pub text: String,
+    /// The text is still being written (an assistant reply in progress).
+    pub streaming: bool,
 }
 
-/// The kind and the text a timeline shows for `kind`.
-pub(crate) fn describe(kind: &TurnItemKind) -> (TimelineKind, String) {
+/// What a timeline row shows for an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Described {
+    pub kind: TimelineKind,
+    pub text: String,
+    pub streaming: bool,
+}
+
+fn other(text: impl Into<String>) -> Described {
+    Described {
+        kind: TimelineKind::Other,
+        text: text.into(),
+        streaming: false,
+    }
+}
+
+fn tool(text: impl Into<String>) -> Described {
+    Described {
+        kind: TimelineKind::Tool,
+        text: text.into(),
+        streaming: false,
+    }
+}
+
+/// Kind, text and streaming flag of an item. Every variant is listed on purpose: a new
+/// `TurnItemKind` must be placed here by hand.
+pub(crate) fn describe(kind: &TurnItemKind) -> Described {
     use TurnItemKind as K;
     match kind {
-        K::UserMessage { text, .. } => (TimelineKind::User, text.clone()),
-        K::AssistantMessage { text, .. } => (TimelineKind::Assistant, text.clone()),
-        K::Reasoning { text, .. } => (TimelineKind::Other, text.clone()),
-        K::ProposedPlan { markdown, .. } => (TimelineKind::Other, markdown.clone()),
-        K::CommandExecution { command, .. } => (TimelineKind::Tool, command.clone()),
-        K::FileChange { path, .. } => (TimelineKind::Tool, path.clone()),
-        K::FileSearch { query, .. } | K::WebSearch { query, .. } => {
-            (TimelineKind::Tool, query.clone())
+        K::UserMessage { text, .. } => Described {
+            kind: TimelineKind::User,
+            text: text.clone(),
+            streaming: false,
+        },
+        K::AssistantMessage { text, streaming } => Described {
+            kind: TimelineKind::Assistant,
+            text: text.clone(),
+            streaming: *streaming,
+        },
+        K::Reasoning { text, .. } => other(text.clone()),
+        K::ProposedPlan {
+            title, markdown, ..
+        } => other(if markdown.is_empty() {
+            title.clone()
+        } else {
+            markdown.clone()
+        }),
+        K::TodoList { items } => {
+            let done = items.iter().filter(|i| i.status == "completed").count();
+            other(format!("Todo list: {done}/{} done", items.len()))
         }
-        K::DynamicTool { name, summary, .. } => (
-            TimelineKind::Tool,
-            if summary.is_empty() {
-                name.clone()
-            } else {
-                summary.clone()
-            },
-        ),
+        K::CommandExecution { command, .. } => tool(command.clone()),
+        K::FileChange { path, .. } => tool(path.clone()),
+        K::FileSearch { query, .. } | K::WebSearch { query, .. } => tool(query.clone()),
+        K::DynamicTool { name, summary, .. } => {
+            tool(if summary.is_empty() { name } else { summary }.clone())
+        }
+        K::Subagent {
+            role,
+            status,
+            subagent_id,
+            ..
+        } => other(format!(
+            "Subagent {} ({status})",
+            if role.is_empty() { subagent_id } else { role }
+        )),
         K::ApprovalRequest {
             request_id,
             title,
             command,
+            decision,
             ..
-        } => (
-            TimelineKind::Approval {
+        } => Described {
+            kind: TimelineKind::Approval {
                 request_id: request_id.clone(),
+                pending: decision.is_none(),
             },
-            command.clone().unwrap_or_else(|| title.clone()),
-        ),
-        _ => (TimelineKind::Other, String::new()),
+            text: command.clone().unwrap_or_else(|| title.clone()),
+            streaming: false,
+        },
+        K::UserInputRequest {
+            request_id,
+            prompt,
+            answer,
+            answers,
+            ..
+        } => Described {
+            kind: TimelineKind::Question {
+                request_id: request_id.clone(),
+                pending: answer.is_none() && answers.is_empty(),
+            },
+            text: prompt.clone(),
+            streaming: false,
+        },
+        K::SecretRequest {
+            request_id,
+            label,
+            answered,
+            status,
+            ..
+        } => Described {
+            kind: TimelineKind::Question {
+                request_id: request_id.clone(),
+                pending: !answered && status == "pending",
+            },
+            text: label.clone(),
+            streaming: false,
+        },
+        K::BrowserIntervention { title, url, .. } => other(if title.is_empty() {
+            url.clone()
+        } else {
+            title.clone()
+        }),
+        K::LinkRequest { hint, url, .. } => other(if hint.is_empty() {
+            url.clone().unwrap_or_default()
+        } else {
+            hint.clone()
+        }),
+        K::HandoffRequest { target_env_id, .. } => other(format!("Handoff to {target_env_id}")),
+        K::FeedbackRequest { prompt, .. } => other(prompt.clone()),
+        K::Checkpoint { git_ref, .. } => other(format!("Checkpoint {git_ref}")),
+        K::Compaction {
+            tokens_before,
+            tokens_after,
+            ..
+        } => other(format!(
+            "Context compacted: {tokens_before} to {tokens_after} tokens"
+        )),
+        K::Handoff {
+            from_provider,
+            to_provider,
+            summary,
+            ..
+        } => other(if summary.is_empty() {
+            format!("{from_provider} to {to_provider}")
+        } else {
+            summary.clone()
+        }),
+        K::Fork {
+            source_thread_id, ..
+        } => other(format!("Forked from {source_thread_id}")),
+        K::ThreadCreated { .. } => other("Thread created"),
+        K::RunInterruptRequest { reason } => other(format!("Interrupt requested: {reason}")),
+        K::RunInterruptResult { settled } => other(if *settled {
+            "Interrupted"
+        } else {
+            "Interrupt not settled"
+        }),
+        K::SystemNotice { message, .. } => other(message.clone()),
+        K::Notification { title, body } => other(if body.is_empty() {
+            title.clone()
+        } else {
+            format!("{title}: {body}")
+        }),
+        K::Error { message, .. } => other(message.clone()),
+        K::HtmlVisual { title, .. } => other(title.clone()),
+        K::CreatedThread {
+            title,
+            target_thread_id,
+            ..
+        } => other(format!(
+            "Created thread {}",
+            title.as_deref().unwrap_or(target_thread_id)
+        )),
+        K::WorkflowOpening { workflow } => other(workflow.title.clone()),
+        K::Unknown => other("Unsupported item"),
     }
 }
 
 impl From<&TurnItem> for TimelineItemView {
     fn from(i: &TurnItem) -> Self {
-        let (kind, text) = describe(&i.kind);
+        let d = describe(&i.kind);
         Self {
             id: i.id.clone(),
             ordinal: i.ordinal,
-            kind,
-            text,
+            kind: d.kind,
+            text: d.text,
+            streaming: d.streaming,
         }
     }
 }

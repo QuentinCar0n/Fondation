@@ -1,12 +1,15 @@
-//! Thread timelines: the page fetched by `open_thread`, then live `turn_item_upserted` events
-//! and `stream_append` frames on top of it.
+//! Thread timelines: the page fetched by `open_thread`, then live `turn_item_upserted` events,
+//! `stream_append` frames and `thread_truncated` / `thread_deleted` on top of it.
 //!
-//! Only opened threads are kept (at most `MAX_OPEN`, the least recently opened goes first).
-//! A live frame for a thread that is not open is dropped. A frame the timeline cannot apply (an
-//! append for an item it does not hold, or one that does not continue the text) marks the thread
-//! for a page refetch: the page is the reconciliation point. A refetch never replaces an item
-//! with an older version of itself (`updated_at_ms`), so an append that raced with the fetch
-//! is not lost.
+//! Only opened threads are kept (at most `MAX_OPEN`, the least recently used goes first: a
+//! thread evicted needs `open_thread` again). A live frame for a thread that is not open is
+//! dropped. A frame the timeline cannot apply (an append for an item it does not hold, or one that
+//! does not continue the text) asks the daemon for a whole snapshot (`stream_resync`) and marks
+//! the thread for a page refetch: the page is the reconciliation point. Refetches are spaced
+//! (`REFETCH_MIN_INTERVAL`) and capped (`REFETCH_STREAK`) until a frame applies again or a new
+//! connection starts. A refetch never replaces an item with an older version of itself
+//! (`updated_at_ms`), and drops the items inside the ordinal range of the page that it no longer
+//! lists (a truncation seen late).
 //!
 //! Approvals: a timeline `ApprovalRequest` card announces itself once per `request_id`
 //! (`ApprovalRequested`). The `extension.notice` sources `approval_request` / `approval_resolved`
@@ -14,15 +17,23 @@
 //! announced here.
 
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use fondation_protocol::{TimelinePage, TurnItem, TurnItemKind};
+use fondation_protocol::{TurnItem, TurnItemKind};
+use tokio::time::Instant;
 
 use crate::client::{ClientEvent, FondationClient, lock};
 use crate::error::ClientError;
-use crate::ffi_types::{TimelineItemView, TimelineKind, describe};
+use crate::ffi_types::{Described, TimelineItemView, TimelineKind, describe};
 
 /// Timelines kept in memory.
 const MAX_OPEN: usize = 32;
+/// Least time between the end of a page fetch and the start of the next one, per thread.
+const REFETCH_MIN_INTERVAL: Duration = Duration::from_millis(500);
+/// Page fetches in a row (no frame applied in between) before waiting for the next snapshot.
+const REFETCH_STREAK: u32 = 3;
 
 /// A `stream_append` frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,13 +55,14 @@ pub(crate) struct Update {
     pub approvals: Vec<String>,
     /// The frame could not be applied: reload the page.
     pub refetch: bool,
+    /// The frame could not be applied: ask the daemon for a whole snapshot of this item.
+    pub resync: Option<String>,
 }
 
 struct Entry {
     ordinal: u64,
     updated_at_ms: i64,
-    kind: TimelineKind,
-    text: String,
+    shown: Described,
 }
 
 #[derive(Default)]
@@ -60,6 +72,9 @@ struct Thread {
     touched: u64,
     refetching: bool,
     dirty: bool,
+    /// Page fetches since a frame last applied.
+    streak: u32,
+    next_fetch: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -81,7 +96,8 @@ fn pending_approval(kind: &TurnItemKind) -> Option<&str> {
 }
 
 impl Thread {
-    /// Stores `item` unless an equal or newer version is held. Returns whether it changed.
+    /// Stores `item` unless a newer version is held. A change is the kind, the pending flag,
+    /// the streaming flag, the text or the ordinal differing.
     fn put(&mut self, item: &TurnItem, announce: bool, out: &mut Update) {
         if self
             .items
@@ -90,16 +106,15 @@ impl Thread {
         {
             return;
         }
-        let (kind, text) = describe(&item.kind);
         let entry = Entry {
             ordinal: item.ordinal,
             updated_at_ms: item.updated_at_ms,
-            kind,
-            text,
+            shown: describe(&item.kind),
         };
-        let same = self.items.get(&item.id).is_some_and(|e| {
-            e.ordinal == entry.ordinal && e.kind == entry.kind && e.text == entry.text
-        });
+        let same = self
+            .items
+            .get(&item.id)
+            .is_some_and(|e| e.ordinal == entry.ordinal && e.shown == entry.shown);
         self.items.insert(item.id.clone(), entry);
         if !same {
             out.changed = true;
@@ -118,15 +133,19 @@ impl Timelines {
         self.threads.clear();
     }
 
-    /// Starts keeping `thread_id`. Returns whether it was new.
-    pub fn track(&mut self, thread_id: &str) -> bool {
+    fn touch(&mut self, thread_id: &str) {
         self.clock += 1;
         let clock = self.clock;
+        if let Some(t) = self.threads.get_mut(thread_id) {
+            t.touched = clock;
+        }
+    }
+
+    /// Starts keeping `thread_id`. Returns whether it was new.
+    pub fn track(&mut self, thread_id: &str) -> bool {
         let new = !self.threads.contains_key(thread_id);
-        self.threads
-            .entry(thread_id.to_string())
-            .or_default()
-            .touched = clock;
+        self.threads.entry(thread_id.to_string()).or_default();
+        self.touch(thread_id);
         if self.threads.len() > MAX_OPEN
             && let Some(oldest) = self
                 .threads
@@ -151,8 +170,20 @@ impl Timelines {
         }
     }
 
+    /// Drops a thread (deleted). Returns whether it was kept.
+    pub fn remove_thread(&mut self, thread_id: &str) -> bool {
+        self.threads.remove(thread_id).is_some()
+    }
+
     pub fn open_ids(&self) -> Vec<String> {
         self.threads.keys().cloned().collect()
+    }
+
+    /// A new connection: frames may have been missed, the fetch budget starts over.
+    pub fn reset_streaks(&mut self) {
+        for t in self.threads.values_mut() {
+            t.streak = 0;
+        }
     }
 
     pub fn view(&self, thread_id: &str) -> Vec<TimelineItemView> {
@@ -165,8 +196,9 @@ impl Timelines {
             .map(|(id, e)| TimelineItemView {
                 id: id.clone(),
                 ordinal: e.ordinal,
-                kind: e.kind.clone(),
-                text: e.text.clone(),
+                kind: e.shown.kind.clone(),
+                text: e.shown.text.clone(),
+                streaming: e.shown.streaming,
             })
             .collect();
         items.sort_by(|a, b| (a.ordinal, &a.id).cmp(&(b.ordinal, &b.id)));
@@ -176,7 +208,9 @@ impl Timelines {
     /// A whole `turn_item_upserted`. Dropped when the thread is not open.
     pub fn apply_item(&mut self, item: &TurnItem) -> Update {
         let mut out = Update::default();
+        self.touch(&item.thread_id);
         if let Some(t) = self.threads.get_mut(&item.thread_id) {
+            t.streak = 0;
             t.put(item, true, &mut out);
         }
         out
@@ -185,35 +219,78 @@ impl Timelines {
     /// A `stream_append`: continues the text of an item held at exactly `offset` bytes.
     pub fn apply_append(&mut self, a: &Append) -> Update {
         let mut out = Update::default();
+        self.touch(&a.thread_id);
         let Some(t) = self.threads.get_mut(&a.thread_id) else {
             return out;
         };
-        let Some(e) = t.items.get_mut(&a.item_id) else {
-            out.refetch = true; // the snapshot this append continues is not here yet
-            return out;
+        let applied = match t.items.get_mut(&a.item_id) {
+            // The snapshot this append continues is not here yet.
+            None => false,
+            Some(e) if e.shown.kind != TimelineKind::Assistant => false,
+            Some(e) => {
+                let have = e.shown.text.len() as u64;
+                if a.updated_at_ms < e.updated_at_ms || a.offset + a.text.len() as u64 <= have {
+                    true // older than what is held, or already included: nothing to add
+                } else if a.offset == have && have + a.text.len() as u64 == a.len {
+                    e.shown.text.push_str(&a.text);
+                    e.updated_at_ms = a.updated_at_ms;
+                    out.changed = true;
+                    true
+                } else {
+                    false // a gap, or a text that does not add up
+                }
+            }
         };
-        let have = e.text.len() as u64;
-        if e.kind != TimelineKind::Assistant {
-            out.refetch = true;
-        } else if a.updated_at_ms < e.updated_at_ms || a.offset + a.text.len() as u64 <= have {
-            // Older than what is held, or already included: nothing to add.
-        } else if a.offset == have && have + a.text.len() as u64 == a.len {
-            e.text.push_str(&a.text);
-            e.updated_at_ms = a.updated_at_ms;
-            out.changed = true;
+        if applied {
+            t.streak = 0;
         } else {
-            out.refetch = true; // a gap, or a text that does not add up
+            out.refetch = true;
+            out.resync = Some(a.item_id.clone());
+        }
+        out
+    }
+
+    /// `thread_truncated`: every item from `from_ordinal` on is gone.
+    pub fn apply_truncate(&mut self, thread_id: &str, from_ordinal: u64) -> Update {
+        let mut out = Update::default();
+        self.touch(thread_id);
+        if let Some(t) = self.threads.get_mut(thread_id) {
+            let before = t.items.len();
+            t.items.retain(|_, e| e.ordinal < from_ordinal);
+            out.changed = t.items.len() != before;
         }
         out
     }
 
     /// Merges a fetched page. `announce`: whether new pending approvals are announced (a reload
     /// that catches up on missed frames) or only remembered (the user opening the thread).
-    pub fn merge_page(&mut self, thread_id: &str, items: &[TurnItem], announce: bool) -> Update {
+    /// Items inside the ordinal range of the page that it does not list are dropped; when the
+    /// page has no earlier items, that range starts at 0.
+    pub fn merge_page(
+        &mut self,
+        thread_id: &str,
+        items: &[TurnItem],
+        has_earlier: bool,
+        announce: bool,
+    ) -> Update {
         let mut out = Update::default();
-        if let Some(t) = self.threads.get_mut(thread_id) {
-            for item in items {
-                t.put(item, announce, &mut out);
+        let Some(t) = self.threads.get_mut(thread_id) else {
+            return out;
+        };
+        for item in items {
+            t.put(item, announce, &mut out);
+        }
+        if let (Some(min), Some(max)) = (
+            items.iter().map(|i| i.ordinal).min(),
+            items.iter().map(|i| i.ordinal).max(),
+        ) {
+            let low = if has_earlier { min } else { 0 };
+            let listed: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+            let before = t.items.len();
+            t.items
+                .retain(|id, e| listed.contains(id.as_str()) || e.ordinal < low || e.ordinal > max);
+            if t.items.len() != before {
+                out.changed = true;
             }
         }
         out
@@ -251,6 +328,72 @@ impl Timelines {
             t.dirty = false;
         }
     }
+
+    /// Before a page fetch: how long to wait first, or `None` when the streak is used up.
+    fn fetch_gate(&mut self, thread_id: &str, now: Instant) -> Option<Duration> {
+        let t = self.threads.get_mut(thread_id)?;
+        if t.streak >= REFETCH_STREAK {
+            return None;
+        }
+        t.streak += 1;
+        Some(
+            t.next_fetch
+                .map_or(Duration::ZERO, |at| at.saturating_duration_since(now)),
+        )
+    }
+
+    fn fetch_done(&mut self, thread_id: &str, now: Instant) {
+        if let Some(t) = self.threads.get_mut(thread_id) {
+            t.next_fetch = Some(now + REFETCH_MIN_INTERVAL);
+        }
+    }
+}
+
+/// A fetched page: its items and whether older ones exist.
+pub(crate) type Page = (Vec<TurnItem>, bool);
+
+/// Runs the page fetches of one thread (`begin_refetch` was granted): spaced, capped, and one
+/// more run when asked again meanwhile. A failed fetch ends the run; the next unusable frame
+/// asks again.
+pub(crate) async fn refetch_loop<F, Fut>(
+    timelines: &Mutex<Timelines>,
+    thread_id: &str,
+    mut fetch: F,
+    mut publish: impl FnMut(Update),
+) where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<Page, ClientError>>,
+{
+    loop {
+        let wait = lock(timelines).fetch_gate(thread_id, Instant::now());
+        let Some(wait) = wait else {
+            lock(timelines).abort_refetch(thread_id);
+            tracing::warn!("thread reload skipped: waiting for the next snapshot");
+            return;
+        };
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        let page = fetch().await;
+        let mut timelines = lock(timelines);
+        timelines.fetch_done(thread_id, Instant::now());
+        match page {
+            Ok((items, has_earlier)) => {
+                let update = timelines.merge_page(thread_id, &items, has_earlier, true);
+                let done = timelines.end_refetch(thread_id);
+                drop(timelines);
+                publish(update);
+                if done {
+                    return;
+                }
+            }
+            Err(e) => {
+                timelines.abort_refetch(thread_id);
+                tracing::warn!("thread reload failed: {e}");
+                return;
+            }
+        }
+    }
 }
 
 /// Thread ids go into a URL path: keep to the characters the daemon generates.
@@ -263,12 +406,15 @@ fn valid_thread_id(id: &str) -> bool {
 
 #[uniffi::export]
 impl FondationClient {
-    /// Loads the timeline of a thread and keeps it current from the stream.
+    /// Loads the timeline of a thread and keeps it current from the stream. A thread stays open
+    /// until 32 others were used more recently: after that `timeline()` is empty and
+    /// `open_thread` must be called again.
     pub async fn open_thread(&self, thread_id: String) -> Result<(), ClientError> {
         let new = lock(&self.timelines).track(&thread_id);
         match self.fetch_page(&thread_id).await {
-            Ok(page) => {
-                lock(&self.timelines).merge_page(&thread_id, &page.items, false);
+            Ok((items, has_earlier)) => {
+                // Opening a thread already kept catches up on what was missed: announce it.
+                lock(&self.timelines).merge_page(&thread_id, &items, has_earlier, !new);
                 Ok(())
             }
             Err(e) => {
@@ -280,14 +426,17 @@ impl FondationClient {
         }
     }
 
-    /// The items of an opened thread in ordinal order (empty when it is not open).
+    /// The items of an opened thread in ordinal order. Empty when the thread is not open, or was
+    /// evicted (see `open_thread`).
     pub fn timeline(&self, thread_id: String) -> Vec<TimelineItemView> {
         lock(&self.timelines).view(&thread_id)
     }
 }
 
 impl FondationClient {
-    async fn fetch_page(&self, thread_id: &str) -> Result<TimelinePage, ClientError> {
+    /// GET of the newest page. Refused when `attach` swapped the transport meanwhile: the answer
+    /// belongs to another daemon or credential and must not be merged.
+    async fn fetch_page(&self, thread_id: &str) -> Result<Page, ClientError> {
         if !valid_thread_id(thread_id) {
             return Err(ClientError::Server {
                 code: 400,
@@ -300,8 +449,18 @@ impl FondationClient {
                 detail: "not attached".into(),
             })?;
         let path = format!("/api/threads/{thread_id}");
-        self.authed(async move { transport.get_json(&path).await })
-            .await
+        let t = Arc::clone(&transport);
+        let page: fondation_protocol::TimelinePage =
+            self.authed(async move { t.get_json(&path).await }).await?;
+        let same = lock(&self.transport)
+            .as_ref()
+            .is_some_and(|now| Arc::ptr_eq(now, &transport));
+        if !same {
+            return Err(ClientError::Network {
+                detail: "attached again while the thread loaded".into(),
+            });
+        }
+        Ok((page.items, page.has_earlier))
     }
 
     /// Stream task side: a whole item arrived.
@@ -310,18 +469,37 @@ impl FondationClient {
         self.publish(&item.thread_id, update, epoch);
     }
 
-    /// Stream task side: an append arrived.
-    pub(crate) fn on_append(&self, append: &Append, epoch: u64) {
-        let update = lock(&self.timelines).apply_append(append);
+    /// Stream task side: an append arrived. Returns the item to ask a whole snapshot of, when the
+    /// append could not be applied.
+    pub(crate) fn on_append(&self, append: &Append, epoch: u64) -> Option<String> {
+        let mut update = lock(&self.timelines).apply_append(append);
+        let resync = update.resync.take();
         self.publish(&append.thread_id, update, epoch);
+        resync
     }
 
-    /// Stream task side: a new connection started, frames may have been missed.
+    pub(crate) fn on_truncate(&self, thread_id: &str, from_ordinal: u64, epoch: u64) {
+        let update = lock(&self.timelines).apply_truncate(thread_id, from_ordinal);
+        self.publish(thread_id, update, epoch);
+    }
+
+    pub(crate) fn on_thread_deleted(&self, thread_id: &str, epoch: u64) {
+        let update = Update {
+            changed: lock(&self.timelines).remove_thread(thread_id),
+            ..Update::default()
+        };
+        self.publish(thread_id, update, epoch);
+    }
+
+    /// Stream task side: a new connection started, frames may have been missed. Threads are
+    /// reloaded one after the other.
     pub(crate) fn refetch_open_threads(&self, epoch: u64) {
-        let ids = lock(&self.timelines).open_ids();
-        for id in ids {
-            self.refetch(id, epoch);
-        }
+        let ids = {
+            let mut timelines = lock(&self.timelines);
+            timelines.reset_streaks();
+            timelines.open_ids()
+        };
+        self.spawn_refetch(ids, epoch);
     }
 
     fn publish(&self, thread_id: &str, update: Update, epoch: u64) {
@@ -343,52 +521,36 @@ impl FondationClient {
             );
         }
         if update.refetch {
-            self.refetch(thread_id.to_string(), epoch);
+            self.spawn_refetch(vec![thread_id.to_string()], epoch);
         }
     }
 
-    /// Reloads a thread page in the background: one run per thread at a time, one more when
-    /// asked again meanwhile. A failure is dropped; the next unusable frame asks again.
-    fn refetch(&self, thread_id: String, epoch: u64) {
+    /// Reloads thread pages in the background, one thread after the other.
+    fn spawn_refetch(&self, ids: Vec<String>, epoch: u64) {
         let Some(rt) = self.runtime.as_ref() else {
             return;
         };
-        if !lock(&self.timelines).begin_refetch(&thread_id) {
+        if ids.is_empty() {
             return;
         }
         let weak = self.me.clone();
         rt.spawn(async move {
-            loop {
+            for id in ids {
                 let Some(client) = weak.upgrade() else {
                     return;
                 };
-                let page = client.fetch_page(&thread_id).await;
-                let (update, done) = {
-                    let mut timelines = lock(&client.timelines);
-                    match page {
-                        Ok(page) => (
-                            timelines.merge_page(&thread_id, &page.items, true),
-                            timelines.end_refetch(&thread_id),
-                        ),
-                        Err(e) => {
-                            timelines.abort_refetch(&thread_id);
-                            tracing::warn!("thread reload failed: {e}");
-                            return;
-                        }
-                    }
-                };
-                client.publish_reloaded(&thread_id, update, epoch);
-                if done {
-                    return;
+                if !lock(&client.timelines).begin_refetch(&id) {
+                    continue;
                 }
+                refetch_loop(
+                    &client.timelines,
+                    &id,
+                    || client.fetch_page(&id),
+                    |update| client.publish(&id, update, epoch),
+                )
+                .await;
             }
         });
-    }
-
-    /// Like `publish`, without chaining another reload.
-    fn publish_reloaded(&self, thread_id: &str, mut update: Update, epoch: u64) {
-        update.refetch = false;
-        self.publish(thread_id, update, epoch);
     }
 }
 
@@ -396,6 +558,7 @@ impl FondationClient {
 mod tests {
     use super::*;
     use fondation_protocol::ApprovalDecision;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
     fn item(id: &str, ordinal: u64, at: i64, kind: TurnItemKind) -> TurnItem {
         TurnItem {
@@ -493,7 +656,7 @@ mod tests {
         t.track("t1");
         t.apply_item(&reply("c", 30, 1, "third"));
         t.apply_item(&reply("a", 10, 1, "first"));
-        t.merge_page("t1", &[reply("b", 20, 1, "second")], false);
+        t.merge_page("t1", &[reply("b", 20, 1, "second")], true, false);
         assert_eq!(texts(&t), ["first", "second", "third"]);
     }
 
@@ -503,10 +666,10 @@ mod tests {
         t.track("t1");
         t.apply_item(&reply("a", 1, 1, "He"));
         t.apply_append(&append("a", 5, 2, "llo"));
-        let u = t.merge_page("t1", &[reply("a", 1, 1, "He")], true);
+        let u = t.merge_page("t1", &[reply("a", 1, 1, "He")], true, true);
         assert!(!u.changed);
         assert_eq!(texts(&t), ["Hello"]);
-        let u = t.merge_page("t1", &[reply("a", 1, 9, "Hello world")], true);
+        let u = t.merge_page("t1", &[reply("a", 1, 9, "Hello world")], true, true);
         assert!(u.changed);
         assert_eq!(texts(&t), ["Hello world"]);
     }
@@ -524,7 +687,7 @@ mod tests {
                 .is_empty()
         );
         assert!(
-            t.merge_page("t1", &[approval("i1", "r1", None)], true)
+            t.merge_page("t1", &[approval("i1", "r1", None)], true, true)
                 .approvals
                 .is_empty()
         );
@@ -541,7 +704,7 @@ mod tests {
     fn opening_a_thread_remembers_pending_approvals_without_announcing() {
         let mut t = Timelines::default();
         t.track("t1");
-        let u = t.merge_page("t1", &[approval("i1", "r1", None)], false);
+        let u = t.merge_page("t1", &[approval("i1", "r1", None)], true, false);
         assert!(u.approvals.is_empty());
         assert!(
             t.apply_item(&approval("i1", "r1", None))
@@ -578,5 +741,185 @@ mod tests {
         assert!(!valid_thread_id(""));
         assert!(!valid_thread_id("a/../b"));
         assert!(!valid_thread_id("a?x=1"));
+    }
+
+    fn decided(id: &str, request_id: &str) -> TurnItem {
+        let mut i = approval(id, request_id, Some(ApprovalDecision::ApproveOnce));
+        i.updated_at_ms = 2;
+        i
+    }
+
+    #[test]
+    fn a_decision_and_the_end_of_streaming_are_changes() {
+        let mut t = Timelines::default();
+        t.track("t1");
+        t.apply_item(&approval("i1", "r1", None));
+        assert!(matches!(
+            t.view("t1")[0].kind,
+            TimelineKind::Approval { pending: true, .. }
+        ));
+        let u = t.apply_item(&decided("i1", "r1"));
+        assert!(u.changed && u.approvals.is_empty());
+        assert!(matches!(
+            t.view("t1")[0].kind,
+            TimelineKind::Approval { pending: false, .. }
+        ));
+        // Same text, streaming off.
+        t.apply_item(&reply("a", 9, 1, "done"));
+        assert!(t.view("t1").iter().any(|i| i.id == "a" && i.streaming));
+        let mut fin = reply("a", 9, 2, "done");
+        fin.kind = TurnItemKind::AssistantMessage {
+            text: "done".into(),
+            streaming: false,
+        };
+        assert!(t.apply_item(&fin).changed);
+        assert!(t.view("t1").iter().any(|i| i.id == "a" && !i.streaming));
+    }
+
+    #[test]
+    fn truncate_drops_items_from_the_ordinal() {
+        let mut t = Timelines::default();
+        t.track("t1");
+        for (n, o) in [("a", 1), ("b", 2), ("c", 3)] {
+            t.apply_item(&reply(n, o, 1, n));
+        }
+        let u = t.apply_truncate("t1", 2);
+        assert!(u.changed);
+        assert_eq!(texts(&t), ["a"]);
+        assert!(!t.apply_truncate("t1", 2).changed);
+        assert!(!t.apply_truncate("other", 0).changed);
+        assert!(t.remove_thread("t1"));
+        assert!(!t.remove_thread("t1"));
+    }
+
+    #[test]
+    fn a_page_drops_items_it_no_longer_lists_inside_its_range() {
+        let mut t = Timelines::default();
+        t.track("t1");
+        for (n, o) in [("a", 1), ("b", 2), ("c", 3), ("d", 4)] {
+            t.apply_item(&reply(n, o, 1, n));
+        }
+        // Page of 2..=3 with earlier items: "c" is gone, "a" (below) and "d" (above) stay.
+        let page = [reply("b", 2, 1, "b"), reply("e", 3, 1, "e")];
+        let u = t.merge_page("t1", &page, true, true);
+        assert!(u.changed);
+        assert_eq!(texts(&t), ["a", "b", "e", "d"]);
+        // Without earlier items the range starts at 0: "a" goes too.
+        t.merge_page("t1", &page, false, true);
+        assert_eq!(texts(&t), ["b", "e", "d"]);
+        // An empty page proves nothing.
+        assert!(!t.merge_page("t1", &[], false, true).changed);
+    }
+
+    #[test]
+    fn use_keeps_a_thread_from_being_evicted() {
+        let mut t = Timelines::default();
+        t.track("hot");
+        for n in 0..MAX_OPEN - 1 {
+            t.track(&format!("t{n}"));
+        }
+        t.apply_item(&{
+            let mut i = reply("a", 1, 1, "x");
+            i.thread_id = "hot".into();
+            i
+        });
+        t.track("newcomer");
+        assert!(t.open_ids().contains(&"hot".to_string()));
+        assert!(!t.open_ids().contains(&"t0".to_string()));
+    }
+
+    /// Fetches that keep being asked for: spaced by 500 ms, three in a row at most.
+    #[tokio::test(start_paused = true)]
+    async fn refetches_are_spaced_and_capped() {
+        let timelines = Mutex::new(Timelines::default());
+        lock(&timelines).track("t1");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let started = Instant::now();
+        let stamps = Mutex::new(Vec::new());
+        assert!(lock(&timelines).begin_refetch("t1"));
+        let fetch = || {
+            calls.fetch_add(1, SeqCst);
+            lock(&stamps).push(started.elapsed());
+            // Asked again while this one runs.
+            lock(&timelines).begin_refetch("t1");
+            async { Ok::<Page, ClientError>((vec![], false)) }
+        };
+        refetch_loop(&timelines, "t1", fetch, |_| {}).await;
+        assert_eq!(calls.load(SeqCst), REFETCH_STREAK as usize);
+        let stamps = lock(&stamps).clone();
+        for w in stamps.windows(2) {
+            assert!(w[1] - w[0] >= REFETCH_MIN_INTERVAL, "{stamps:?}");
+        }
+        // The cap holds until something applies, then fetches work again.
+        assert!(lock(&timelines).begin_refetch("t1"));
+        let before = calls.load(SeqCst);
+        refetch_loop(
+            &timelines,
+            "t1",
+            || {
+                calls.fetch_add(1, SeqCst);
+                async { Ok::<Page, ClientError>((vec![], false)) }
+            },
+            |_| {},
+        )
+        .await;
+        assert_eq!(calls.load(SeqCst), before, "capped: no fetch");
+        lock(&timelines).apply_item(&reply("a", 1, 1, "x"));
+        assert!(lock(&timelines).begin_refetch("t1"));
+        refetch_loop(
+            &timelines,
+            "t1",
+            || {
+                calls.fetch_add(1, SeqCst);
+                async { Ok::<Page, ClientError>((vec![], false)) }
+            },
+            |_| {},
+        )
+        .await;
+        assert_eq!(calls.load(SeqCst), before + 1);
+    }
+
+    #[test]
+    fn describe_has_text_for_every_row_kind() {
+        let todo = TurnItemKind::TodoList {
+            items: vec![
+                fondation_protocol::TodoEntry {
+                    title: "a".into(),
+                    status: "completed".into(),
+                },
+                fondation_protocol::TodoEntry {
+                    title: "b".into(),
+                    status: "pending".into(),
+                },
+            ],
+        };
+        assert_eq!(describe(&todo).text, "Todo list: 1/2 done");
+        let sub = TurnItemKind::Subagent {
+            subagent_id: "s1".into(),
+            role: "reviewer".into(),
+            child_thread_id: None,
+            status: "running".into(),
+        };
+        assert_eq!(describe(&sub).text, "Subagent reviewer (running)");
+        let q = TurnItemKind::UserInputRequest {
+            request_id: "q1".into(),
+            prompt: "Which one?".into(),
+            options: vec![],
+            answer: None,
+            answer_attachments: vec![],
+            multi_select: false,
+            questions: vec![],
+            answers: Default::default(),
+            dismissible: false,
+        };
+        let d = describe(&q);
+        assert_eq!(d.text, "Which one?");
+        assert_eq!(
+            d.kind,
+            TimelineKind::Question {
+                request_id: "q1".into(),
+                pending: true
+            }
+        );
     }
 }

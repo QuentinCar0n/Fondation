@@ -9,8 +9,9 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -80,7 +81,16 @@ async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
         let connected = client.authed(async move { t.connect_ws().await }).await;
         drop(client);
         let ended = match connected {
-            Ok(ws) => session(&weak, ws, &mut backoff, epoch).await,
+            Ok(ws) => {
+                // Frames to the daemon (`stream_resync`) go through a task of their own, so
+                // the read loop never waits on a write.
+                let (sink, stream) = ws.split();
+                let (tx, rx) = mpsc::channel(16);
+                let writer = tokio::spawn(write_frames(sink, rx));
+                let ended = session(&weak, stream, &tx, &mut backoff, epoch).await;
+                writer.abort();
+                ended
+            }
             Err(ClientError::Network { .. } | ClientError::Server { .. }) => Ended::Lost,
             Err(e) => {
                 // Revoked was announced by `authed`; anything else cannot be fixed by retrying.
@@ -109,6 +119,22 @@ async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
     }
 }
 
+/// Sends `stream_resync` for each item id received, until the channel or the socket closes.
+async fn write_frames<K>(mut sink: K, mut ids: mpsc::Receiver<String>)
+where
+    K: futures_util::Sink<Message> + Unpin,
+{
+    while let Some(item_id) = ids.recv().await {
+        let frame = serde_json::json!({
+            "protocol_version": 2, "request_id": null,
+            "payload": {"frame": "stream_resync", "item_id": item_id}
+        });
+        if sink.send(Message::text(frame.to_string())).await.is_err() {
+            return;
+        }
+    }
+}
+
 fn is_final(client: &FondationClient) -> bool {
     matches!(
         *lock(&client.state),
@@ -130,6 +156,13 @@ enum Effect {
     Item(Box<fondation_protocol::TurnItem>),
     /// Text appended to a streaming reply.
     Append(Append),
+    /// Items from this ordinal on were removed.
+    Truncate {
+        thread_id: String,
+        from_ordinal: u64,
+    },
+    /// The thread is gone: the shell is stale and its timeline is dropped.
+    ThreadDeleted(String),
     Revoked,
     Ignore,
 }
@@ -164,9 +197,22 @@ fn classify(frame: &Value) -> Effect {
                         _ => Effect::Ignore,
                     }
                 }
-                Some(
-                    "project_upserted" | "project_deleted" | "thread_upserted" | "thread_deleted",
-                ) => Effect::ReloadShell,
+                Some("thread_truncated") => {
+                    match (event["thread_id"].as_str(), event["from_ordinal"].as_u64()) {
+                        (Some(id), Some(from_ordinal)) => Effect::Truncate {
+                            thread_id: id.to_string(),
+                            from_ordinal,
+                        },
+                        _ => Effect::Ignore,
+                    }
+                }
+                Some("thread_deleted") => match event["thread_id"].as_str() {
+                    Some(id) => Effect::ThreadDeleted(id.to_string()),
+                    None => Effect::ReloadShell,
+                },
+                Some("project_upserted" | "project_deleted" | "thread_upserted") => {
+                    Effect::ReloadShell
+                }
                 _ => Effect::Ignore,
             }
         }
@@ -269,6 +315,7 @@ enum Wake {
 async fn session<S>(
     weak: &Weak<FondationClient>,
     mut ws: S,
+    resync: &mpsc::Sender<String>,
     backoff: &mut Backoff,
     epoch: u64,
 ) -> Ended
@@ -329,7 +376,20 @@ where
                                 client.refetch_open_threads(epoch);
                             }
                             Effect::Item(item) => client.on_item(&item, epoch),
-                            Effect::Append(append) => client.on_append(&append, epoch),
+                            Effect::Append(append) => {
+                                if let Some(item_id) = client.on_append(&append, epoch) {
+                                    // Full: a resync is already on its way, the page reload helps.
+                                    let _ = resync.try_send(item_id);
+                                }
+                            }
+                            Effect::Truncate {
+                                thread_id,
+                                from_ordinal,
+                            } => client.on_truncate(&thread_id, from_ordinal, epoch),
+                            Effect::ThreadDeleted(thread_id) => {
+                                reloader.mark();
+                                client.on_thread_deleted(&thread_id, epoch);
+                            }
                             Effect::ReloadShell => reloader.mark(),
                             Effect::Notice(message) => {
                                 client.emit_live(ClientEvent::NoticePosted { message }, epoch)
@@ -428,6 +488,100 @@ mod tests {
             "kind":{"type":"assistant_message","text":"Hi","streaming":true}}),
         );
         assert!(matches!(classify(&upsert), Effect::Item(i) if i.id == "i1" && i.ordinal == 4));
+    }
+
+    #[test]
+    fn truncation_and_deletion_map_to_effects() {
+        assert_eq!(
+            classify(&delta(
+                json!({"type":"thread_truncated","thread_id":"t1","from_ordinal":4})
+            )),
+            Effect::Truncate {
+                thread_id: "t1".into(),
+                from_ordinal: 4
+            }
+        );
+        assert_eq!(
+            classify(&delta(json!({"type":"thread_deleted","thread_id":"t1"}))),
+            Effect::ThreadDeleted("t1".into())
+        );
+        assert_eq!(
+            classify(&delta(json!({"type":"thread_deleted"}))),
+            Effect::ReloadShell
+        );
+    }
+
+    fn whole(text: &str, at: i64, streaming: bool) -> Value {
+        delta(
+            json!({"type":"turn_item_upserted","id":"i1","thread_id":"t1","run_id":"r1",
+            "ordinal":4,"created_at_ms":1,"updated_at_ms":at,
+            "kind":{"type":"assistant_message","text":text,"streaming":streaming}}),
+        )
+    }
+
+    fn more(text: &str, offset: u64, at: i64) -> Value {
+        json!({"protocol_version":2,"request_id":null,"payload":{
+            "frame":"stream_append","seq":1,"thread_id":"t1","item_id":"i1","run_id":"r1",
+            "ordinal":4,"updated_at_ms":at,"offset":offset,"text":text,
+            "len":offset + text.len() as u64,"version":1}})
+    }
+
+    /// Appends, a whole snapshot in the middle, appends again, then a gap: the text is complete
+    /// and the gap asks for a resync of the item.
+    #[tokio::test]
+    async fn appends_cross_a_whole_snapshot_and_a_gap_asks_for_resync() {
+        let client = FondationClient::new(
+            "/tmp/unused".into(),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+        )
+        .unwrap();
+        lock(&client.timelines).track("t1");
+        let shell = json!({"protocol_version":2,"request_id":null,"payload":{"frame":"shell"}});
+        let frames = [
+            shell,
+            whole("He", 1, true),
+            more("llo", 2, 2),
+            whole("Hello wor", 3, true),
+            more("ld", 9, 4),
+            more("!!", 50, 5), // a gap
+        ];
+        let ws = futures_util::stream::iter(
+            frames.into_iter().map(|f| Ok(Message::text(f.to_string()))),
+        );
+        let (tx, mut rx) = mpsc::channel(4);
+        let weak = Arc::downgrade(&client);
+        let mut backoff = Backoff::default();
+        let ended = session(&weak, Box::pin(ws), &tx, &mut backoff, 0).await;
+        assert!(matches!(ended, Ended::Lost));
+        let items = client.timeline("t1".into());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].text, "Hello world");
+        assert!(items[0].streaming);
+        assert_eq!(rx.try_recv().unwrap(), "i1");
+    }
+
+    #[tokio::test]
+    async fn resync_frames_reach_the_socket() {
+        let (tx, rx) = mpsc::channel(4);
+        let sent = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&sent);
+        let out = Box::pin(futures_util::sink::unfold((), move |(), m: Message| {
+            let log = Arc::clone(&log);
+            async move {
+                log.lock().unwrap().push(m.into_text().unwrap().to_string());
+                Ok::<(), std::convert::Infallible>(())
+            }
+        }));
+        tx.send("i1".to_string()).await.unwrap();
+        drop(tx);
+        write_frames(out, rx).await;
+        let text = sent.lock().unwrap().pop().unwrap();
+        let frame: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(frame["payload"]["frame"], "stream_resync");
+        assert_eq!(frame["payload"]["item_id"], "i1");
+        assert_eq!(frame["protocol_version"], 2);
     }
 
     #[test]
@@ -539,7 +693,7 @@ mod tests {
         let weak = Arc::downgrade(&client);
         let mut backoff = Backoff::default();
         let t = Instant::now();
-        let ended = session(&weak, Box::pin(ws), &mut backoff, 0).await;
+        let ended = session(&weak, Box::pin(ws), &mpsc::channel(1).0, &mut backoff, 0).await;
         assert!(matches!(ended, Ended::Lost));
         let took = t.elapsed();
         assert!(

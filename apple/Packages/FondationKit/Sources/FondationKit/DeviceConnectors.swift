@@ -18,7 +18,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
 
     public var title: String {
         switch self {
-        case .email: "Email"
+        case .email: "Apple Mail"
         case .calendar: "Calendar"
         case .contacts: "Contacts"
         case .reminders: "Reminders"
@@ -60,7 +60,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
     public var explanation: String {
         switch self {
         case .email:
-            "Let agents read and draft email. No system API reads Apple Mail, so Email needs a mail provider connector."
+            "Let agents search and read your Apple Mail on this Mac, and send email after you allow each message in the chat. Fondation Computer Helper reads Mail with Full Disk Access; nothing leaves this Mac but what you send."
         case .calendar:
             "Let agents see your events to plan work, find free time or prepare a meeting. Only the calendars you choose are shared."
         case .contacts:
@@ -81,7 +81,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
     /// Ce que les agents peuvent lire.
     public var agentReads: [String] {
         switch self {
-        case .email: ["Nothing yet"]
+        case .email: AppleMailConnector.agentReads
         case .calendar: ["Event title, start and end, all-day flag", "Event location and calendar name", "Not notes, attendees or attachments"]
         case .contacts: ["Name and organization", "Email addresses and phone numbers, if you allow them", "Not addresses, birthdays, notes or photos"]
         case .reminders: ["Reminder title, due date, priority and list", "Completed reminders only when asked", "Not notes or attachments"]
@@ -101,7 +101,8 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .location: ["location_current"]
         case .health: ["health_summary"]
         case .passwords: ["secret_list", "secret_get", "onepassword_list", "onepassword_get"]
-        case .email, .finances: []
+        case .email: AppleMailConnector.tools
+        case .finances: []
         }
     }
 }
@@ -530,6 +531,8 @@ public final class DeviceConnectorService {
 
     public func status(for kind: DeviceConnectorKind) -> ConnectorDisplayStatus {
         _ = authRevision
+        // Apple Mail belongs to the daemon and its helper, not to this device.
+        if kind == .email { return AppleMailConnector.shared.displayStatus(onMac: Self.platform == "macos") }
         switch providers.availability(kind) {
         case .unavailable(let why): return .unavailable(why)
         case .comingSoon(let why): return .comingSoon(why)
@@ -654,7 +657,9 @@ public final class DeviceConnectorService {
         let connectors: [[String: Any]] = DeviceConnectorKind.allCases.filter { $0 != .passwords }.map { k in
             let st = status(for: k)
             let s = settings(for: k)
-            var c: [String: Any] = ["kind": k.rawValue, "enabled": s.enabled, "status": st.wire, "precise": k == .location && s.precise]
+            // Apple Mail is served by the daemon's own `fondation-mail` server, never routed to a device.
+            let mail = k == .email
+            var c: [String: Any] = ["kind": k.rawValue, "enabled": mail ? false : s.enabled, "status": mail ? "off" : st.wire, "precise": k == .location && s.precise]
             if let scope = providers.scopeSummary(k, settings: s) { c["scope"] = scope }
             return c
         }

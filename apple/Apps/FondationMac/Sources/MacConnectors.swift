@@ -16,13 +16,15 @@ struct MacConnectorsPage: View {
     var body: some View {
         Group {
             if let kind = selected {
-                MacConnectorDetail(kind: kind) { selected = nil }
+                MacConnectorDetail(kind: kind, store: store) { selected = nil }
             } else {
                 list
             }
         }
         .task {
             service.start(baseURL: store.baseURL)
+            AppleMailConnector.shared.start(baseURL: store.baseURL)
+            await AppleMailConnector.shared.refresh()
             await service.refreshVault()
         }
     }
@@ -85,6 +87,8 @@ struct MacConnectorRow: View {
 struct MacConnectorDetail: View {
     @Environment(\.colorScheme) private var scheme
     let kind: DeviceConnectorKind
+    /// Apple Mail reads and edits the daemon's settings through it.
+    var store: FondationStoreViewModel?
     let back: () -> Void
     private let service = DeviceConnectorService.shared
     @State private var preview: String?
@@ -121,7 +125,13 @@ struct MacConnectorDetail: View {
                 SSection("Status") { SRow("Coming soon", why) }
                 reads
             case .available:
-                if kind == .passwords { vault } else { connector }
+                if kind == .passwords {
+                    vault
+                } else if kind == .email, let store {
+                    MacAppleMailSection(store: store)
+                } else {
+                    connector
+                }
             }
         }
         .task(id: service.authRevision) { log = await service.accessLog(kind) }
@@ -509,3 +519,434 @@ struct MacPasswordSourceDetail: View {
         }
     }
 }
+
+// MARK: - Apple Mail
+
+// Settings > Connectors > Apple Mail (docs/specs/2026-12-20-apple-mail.md). The switch, the
+// Full Disk Access status of Fondation Computer Helper with a guided setup in the style of the
+// remote desktop one (System Settings on the exact pane, the helper's icon to drag into the
+// list, Show in Finder; the row ticks by itself, nothing is clicked for the person), and the
+// accounts agents may use. State: AppleMailConnector (FondationKit), read every 1.5 s while
+// the page is visible.
+
+/// Polls the daemon while the page or the sheet shows, and relaunches the helper once after
+/// the person came back from System Settings with Full Disk Access still off (a process may
+/// need a restart to see a fresh grant).
+@Observable @MainActor
+final class AppleMailSetupController {
+    static let shared = AppleMailSetupController()
+
+    var sheetShown = false
+    private(set) var askedSettings = false
+    private(set) var relaunched = false
+
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var visible = 0
+    @ObservationIgnored private var activeObserver: NSObjectProtocol?
+    @ObservationIgnored let connector = AppleMailConnector.shared
+
+    static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
+
+    func appear(_ store: FondationStoreViewModel) {
+        connector.start(baseURL: store.baseURL)
+        visible += 1
+        if activeObserver == nil {
+            activeObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated { AppleMailSetupController.shared.cameBack() }
+            }
+        }
+        guard poll == nil else { return }
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.connector.refresh()
+                try? await Task.sleep(for: .milliseconds(1500))
+            }
+        }
+    }
+
+    func disappear() {
+        visible = max(0, visible - 1)
+        guard visible == 0 else { return }
+        poll?.cancel()
+        poll = nil
+    }
+
+    func openSettings() {
+        askedSettings = true
+        NSWorkspace.shared.open(Self.settingsURL)
+    }
+
+    func revealHelper() {
+        guard let url = ComputerHelperLauncher.bundledURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func retryHelper() {
+        Task { await ComputerHelperLauncher.relaunch() }
+    }
+
+    private func cameBack() {
+        guard visible > 0, askedSettings else { return }
+        Task {
+            let s = await connector.refresh()
+            if s?.needsFullDiskAccess == true, !relaunched {
+                relaunched = true
+                try? await Task.sleep(for: .milliseconds(1500))
+                await ComputerHelperLauncher.relaunch()
+            }
+        }
+    }
+}
+
+struct MacAppleMailSection: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var controller = AppleMailSetupController.shared
+
+    private var connector: AppleMailConnector { controller.connector }
+
+    var body: some View {
+        MacAppleMailRows(
+            state: connector.state, loading: connector.loading, error: connector.lastError,
+            onEnable: { on in
+                Task {
+                    await connector.setEnabled(on)
+                    if on, connector.state?.needsFullDiskAccess == true { controller.sheetShown = true }
+                }
+            },
+            onSetUp: { controller.sheetShown = true },
+            onRetry: { controller.retryHelper() },
+            onAllAccounts: { all in
+                Task { await connector.setAccounts(all ? nil : connector.state?.accounts.map(\.id) ?? []) }
+            },
+            onAccount: { id, on in Task { await connector.toggle(account: id, on: on) } })
+        .onAppear { controller.appear(store) }
+        .onDisappear { controller.disappear() }
+        .sheet(isPresented: $controller.sheetShown) {
+            AppleMailSetupSheet(store: store)
+        }
+    }
+}
+
+/// The Apple Mail page's sections from plain values (also rendered by the debug snapshots).
+struct MacAppleMailRows: View {
+    @Environment(\.colorScheme) private var scheme
+    let state: AppleMailState?
+    let loading: Bool
+    let error: String?
+    let onEnable: (Bool) -> Void
+    let onSetUp: () -> Void
+    let onRetry: () -> Void
+    let onAllAccounts: (Bool) -> Void
+    let onAccount: (String, Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            access
+            if let state, state.enabled {
+                permission(state)
+                if state.readable { accounts(state) }
+            }
+            SSection("What agents can read and do") {
+                ForEach(Array(AppleMailConnector.agentReads.enumerated()), id: \.offset) { _, line in SRow(line) }
+            }
+            Text("Agent tools (fondation-mail): \(AppleMailConnector.tools.joined(separator: ", "))")
+                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .padding(.horizontal, 16)
+        }
+    }
+
+    private var access: some View {
+        SSection("Access") {
+            SRow("Let agents use Apple Mail", accessLine) {
+                SSwitch(isOn: Binding(get: { state?.enabled ?? false }, set: { onEnable($0) }),
+                        label: "Let agents use Apple Mail")
+                .disabled(state == nil)
+                .accessibilityIdentifier("fd.applemail.switch")
+            }
+            if let error { SRow(error) }
+        }
+    }
+
+    private var accessLine: String {
+        guard let state else { return loading ? "Checking…" : "Off" }
+        guard state.enabled else { return "Off. Agents in every chat can search, read and, after you allow each message, send." }
+        return state.readable ? "On: \(state.accountsSummary)" : state.permissionLine
+    }
+
+    private func permission(_ state: AppleMailState) -> some View {
+        SSection("Permission") {
+            SRow("Full Disk Access", state.permissionLine) {
+                HStack(spacing: 8) {
+                    if state.readable {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(FStyle.done)
+                            .accessibilityLabel("Allowed")
+                    } else if state.needsFullDiskAccess {
+                        SButton("Set up", prominent: true) { onSetUp() }
+                            .accessibilityIdentifier("fd.applemail.setup")
+                    } else if state.status == "helper_unavailable" {
+                        SButton("Try again") { onRetry() }
+                    }
+                }
+            }
+            if state.readable {
+                SRow("Sending", "Mail asks once to let Fondation Computer Helper control it. Every message waits for Allow on its card in the chat.")
+            }
+        }
+    }
+
+    private func accounts(_ state: AppleMailState) -> some View {
+        SSection("Accounts", subtitle: "Agents see and send from these accounts only.") {
+            SRow("All accounts") {
+                SSwitch(isOn: Binding(get: { state.allAccounts }, set: { onAllAccounts($0) }), label: "All accounts")
+            }
+            ForEach(state.accounts) { a in
+                SRow(a.name, a.address ?? "") {
+                    SSwitch(isOn: Binding(get: { state.allAccounts || a.allowed }, set: { onAccount(a.id, $0) }),
+                            label: a.label)
+                    .disabled(state.allAccounts)
+                    .opacity(state.allAccounts ? 0.5 : 1)
+                }
+            }
+            if state.accounts.isEmpty {
+                SRow("No account in Mail on this Mac.")
+            }
+        }
+    }
+}
+
+// MARK: - Sheet
+
+struct AppleMailSetupSheet: View {
+    @Bindable var store: FondationStoreViewModel
+    @State private var controller = AppleMailSetupController.shared
+
+    var body: some View {
+        AppleMailSetupSheetContent(
+            status: controller.connector.state?.status,
+            asked: controller.askedSettings,
+            relaunched: controller.relaunched,
+            helperBundled: ComputerHelperLauncher.bundledURL != nil,
+            onOpenSettings: { controller.openSettings() },
+            onReveal: { controller.revealHelper() },
+            onRetry: { controller.retryHelper() },
+            onClose: { controller.sheetShown = false })
+        .onAppear { controller.appear(store) }
+        .onDisappear { controller.disappear() }
+    }
+}
+
+/// The sheet's drawing from plain values (rendered by the debug snapshots too).
+struct AppleMailSetupSheetContent: View {
+    @Environment(\.colorScheme) private var scheme
+    let status: String?
+    let asked: Bool
+    let relaunched: Bool
+    let helperBundled: Bool
+    let onOpenSettings: () -> Void
+    let onReveal: () -> Void
+    let onRetry: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if status == "ok" { done } else { steps }
+        }
+        .padding(22)
+        .frame(width: 540)
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Set up Apple Mail").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(SettingsColors.strong(scheme))
+                Text(subtitle)
+                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    badge
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Full Disk Access").font(SFont.ui(13.5, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text("Lets Fondation Computer Helper read Mail's messages on this Mac.")
+                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    }
+                    Spacer(minLength: 8)
+                    Text(status == nil ? "Checking" : "Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                }
+                .accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(Self.instruction(asked: asked, relaunched: relaunched))
+                        .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        SButton("Open System Settings", prominent: true) { onOpenSettings() }
+                            .accessibilityHint("Opens Privacy & Security, Full Disk Access")
+                            .accessibilityIdentifier("fd.applemail.openSettings")
+                        Spacer(minLength: 0)
+                    }
+                    helperTile
+                }
+                .padding(.leading, 34)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Color.accentColor.opacity(0.06))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SettingsColors.card(scheme)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SettingsColors.cardBorder(scheme), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            HStack {
+                Text("You can finish later from Settings > Connectors > Apple Mail.")
+                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Spacer()
+                if status == "helper_unavailable", helperBundled { SButton("Try again") { onRetry() } }
+                SButton("Close") { onClose() }.keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    private var subtitle: String {
+        switch status {
+        case nil: "Checking Fondation Computer Helper…"
+        case "helper_unavailable": "Fondation Computer Helper is not responding. Try again, or reinstall Fondation if this persists."
+        case "no_mail": "Apple Mail has no account on this Mac yet. Add one in Mail, then come back."
+        default: "macOS has no prompt for Full Disk Access: turn it on in System Settings. This step ticks by itself."
+        }
+    }
+
+    static func instruction(asked: Bool, relaunched: Bool) -> String {
+        if relaunched {
+            return "Fondation restarted Fondation Computer Helper so the permission applies. If it is still off, check that Fondation Computer Helper is on in the list."
+        }
+        return asked
+            ? "Turn on Fondation Computer Helper in the Full Disk Access list. Touch ID or your password confirms it."
+            : "Click Open System Settings, then turn on Fondation Computer Helper in the Full Disk Access list."
+    }
+
+    @ViewBuilder private var badge: some View {
+        ZStack {
+            if status == nil {
+                ProgressView().controlSize(.small)
+            } else {
+                Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
+                Text("1").font(SFont.ui(11.5, .semibold)).foregroundStyle(Color.accentColor)
+            }
+        }
+        .frame(width: 22, height: 22)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var helperTile: some View {
+        if helperBundled, let url = ComputerHelperLauncher.bundledURL {
+            HStack(spacing: 10) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                    .resizable().frame(width: 30, height: 30)
+                    .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                    .help("Drag into the list in System Settings")
+                    .accessibilityLabel("Fondation Computer Helper icon, drag it into the list in System Settings")
+                Text("Not in the list? Drag this icon into it, or click + and choose it.")
+                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                SSmallButton("Show in Finder", icon: "folder") { onReveal() }
+                    .accessibilityLabel("Show Fondation Computer Helper in Finder")
+            }
+        } else {
+            Text("Not in the list? Drag Fondation Computer Helper into it from Finder, or click + and choose it.")
+                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var done: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(FStyle.done)
+                .accessibilityHidden(true)
+            Text("Apple Mail is ready").font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(SettingsColors.strong(scheme))
+            Text("Agents can search and read your mail. Each message they want to send waits for your Allow in the chat.")
+                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            SButton("Done", prominent: true) { onClose() }
+                .keyboardShortcut(.defaultAction)
+                .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+    }
+}
+
+#if DEBUG
+/// FONDATION_RENDER_APPLE_MAIL=<folder>: renders the Apple Mail page and its Full Disk Access
+/// sheet in each state to PNG, dark and light, then quits. Synthetic states only: no daemon,
+/// no helper, never the real Mail or a change to the privacy settings.
+enum AppleMailSnapshots {
+    @MainActor static func runIfRequested() {
+        guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_APPLE_MAIL"] else { return }
+        let out = URL(fileURLWithPath: dir, isDirectory: true)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let accounts = [
+            AppleMailAccount(id: "A1", name: "Gmail", address: "sam@example.com", allowed: true),
+            AppleMailAccount(id: "A2", name: "Work", address: "sam@work.example", allowed: false),
+        ]
+        let pages: [(String, AppleMailState?)] = [
+            ("off", AppleMailState(enabled: false, status: "full_disk_access")),
+            ("needs-access", AppleMailState(enabled: true, status: "full_disk_access")),
+            ("ready-all", AppleMailState(enabled: true, status: "ok", accounts: accounts)),
+            ("ready-limited", AppleMailState(enabled: true, status: "ok", allAccounts: false, allowedAccounts: ["A1"], accounts: accounts)),
+            ("helper-off", AppleMailState(enabled: true, status: "helper_unavailable")),
+        ]
+        let sheets: [(String, String?, Bool, Bool)] = [
+            ("checking", nil, false, false),
+            ("first", "full_disk_access", false, false),
+            ("asked", "full_disk_access", true, false),
+            ("relaunched", "full_disk_access", true, true),
+            ("helper-off", "helper_unavailable", false, false),
+            ("ready", "ok", true, false),
+        ]
+        for scheme in [ColorScheme.dark, .light] {
+            let tag = scheme == .dark ? "dark" : "light"
+            for (name, state) in pages {
+                let page = MacAppleMailRows(state: state, loading: false, error: nil, onEnable: { _ in }, onSetUp: {},
+                                            onRetry: {}, onAllAccounts: { _ in }, onAccount: { _, _ in })
+                    .padding(24).frame(width: 760).background(SettingsColors.window(scheme))
+                write(page, scheme, out.appendingPathComponent("apple-mail-page-\(name)-\(tag).png"))
+            }
+            for (name, status, asked, relaunched) in sheets {
+                let sheet = AppleMailSetupSheetContent(
+                    status: status, asked: asked, relaunched: relaunched, helperBundled: true,
+                    onOpenSettings: {}, onReveal: {}, onRetry: {}, onClose: {})
+                    .background(SettingsColors.window(scheme))
+                write(sheet, scheme, out.appendingPathComponent("apple-mail-sheet-\(name)-\(tag).png"))
+            }
+        }
+        print("apple mail snapshots written to \(out.path)")
+        exit(0)
+    }
+
+    /// Lays the view out in an offscreen window so AppKit controls (switches) render for real,
+    /// then caches it at 2x.
+    @MainActor private static func write<V: View>(_ view: V, _ scheme: ColorScheme, _ url: URL) {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
+        let size = host.fittingSize
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.backingType = .buffered
+        window.contentView = host
+        window.setFrameOrigin(CGPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        host.layoutSubtreeIfNeeded()
+        defer { window.orderOut(nil) }
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: url)
+    }
+}
+#endif

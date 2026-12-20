@@ -78,6 +78,8 @@ struct MobileConnectorsScreen: View {
         .modifier(MobileGlassNavBar())
         .task {
             service.start(baseURL: store.baseURL)
+            AppleMailConnector.shared.start(baseURL: store.baseURL)
+            await AppleMailConnector.shared.refresh()
             await service.refreshVault()
         }
     }
@@ -115,7 +117,13 @@ struct MobileConnectorDetail: View {
             case .comingSoon(let why):
                 gated(title: "Coming soon", why: why)
             case .available:
-                if kind == .passwords { vaultSections } else { connectorSections }
+                if kind == .passwords {
+                    vaultSections
+                } else if kind == .email {
+                    appleMailSections
+                } else {
+                    connectorSections
+                }
             }
         }
         .modifier(MSLargeHeaderNavTitle(title: kind.title, tracker: titleTracker))
@@ -153,6 +161,29 @@ struct MobileConnectorDetail: View {
                 MSInfoRow(text: line, included: MSInfoRow.isIncluded(line))
             }
         }
+    }
+
+    // MARK: Apple Mail (on the Mac, read-only here)
+
+    /// Apple Mail lives on the Mac (Fondation Computer Helper reads Mail there). This page only
+    /// says how it is set; chats started on this iPhone use it through the Mac's daemon.
+    @ViewBuilder
+    private var appleMailSections: some View {
+        let mail = AppleMailConnector.shared
+        MSSection(footer: "Set it up and change it on the Mac, in Settings > Connectors > Apple Mail. Chats started on this iPhone use it through the Mac, and each email to send asks you in the chat.") {
+            MSRowLayout(label: "On the Mac",
+                        description: mail.state.map { $0.enabled ? $0.permissionLine : "Off" } ?? (mail.lastError ?? "Checking…"),
+                        detail: status.label)
+            if let s = mail.state, s.enabled, s.readable {
+                MSSeparator()
+                MSRowLayout(label: "Accounts",
+                            description: s.accounts.filter { s.allAccounts || $0.allowed }.map(\.label).joined(separator: ", "),
+                            detail: s.accountsSummary)
+            }
+        }
+        .task { await mail.refresh() }
+        readsSection
+        MSNote("Agent tools on the Mac (fondation-mail): \(kind.tools.joined(separator: ", ")).")
     }
 
     // MARK: Connecteurs système

@@ -62,6 +62,7 @@ struct FondationMacApp: App {
                 SettingsSnapshots.runIfRequested() // inert without FONDATION_RENDER_SETTINGS
                 WhatsNewSnapshots.runIfRequested() // inert without FONDATION_RENDER_WHATS_NEW
                 RemoteDesktopSetupSnapshots.runIfRequested() // inert without FONDATION_RENDER_RD_SETUP
+                AppleMailSnapshots.runIfRequested() // inert without FONDATION_RENDER_APPLE_MAIL
             }
         }
     }

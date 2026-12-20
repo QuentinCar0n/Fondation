@@ -4,8 +4,8 @@ persona: P6
 lane: [nightly]
 devices: [ios, mac]
 # UI reference audit 2026-12-19, items 1 and 7. Permissions, the thread's devices and browser tabs, and
-# compaction live behind + (the + control carries the fd.composer.mode marker). Archived and Bots live in
-# the chats More menu on iPhone. Shots at the default text size and at AX5, in light and dark.
+# compaction live behind + (the + control carries the fd.composer.mode marker). Archived and Bots are
+# rows at the top of the full chats list on iPhone. Shots at the default text size and at AX5, in light and dark.
 # The launch argument sets Color scheme to System, so the simulator's appearance applies (see G2).
 steps:
   - simulator: { appearance: "light" }
@@ -34,19 +34,17 @@ steps:
   - ios: { tap: "fd.composer.mode" }
   - sleep: 1000
   - ios: { screenshot: "G6-plus-menu-AX5-light" }
-  # A risky mode stays visible as one quiet line above the control row.
+  # A risky mode stays visible as one small glyph in the control row.
   - simulator: { content_size: "large" }
   - daemon: { create_thread: { title: "G6 full access", mode: "full_access" } }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.composer.mode", timeout_ms: 15000 }
   - ios: { screenshot: "G6-full-access-note" }
-  # Chats list: no Archived chip, no empty Bots row; both in More.
+  # Full list: Archived chats and Bots are rows at its top (home redesign 2026-12-19).
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.more.archived", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.more.bots" }
   - ios: { screenshot: "G6-chats-light" }
-  - ios: { tap: "fd.chats.more" }
-  - sleep: 1000
-  - ios: { screenshot: "G6-chats-more-light" }
   # Mac: the + panel holds Permissions and compaction; the row keeps +, model, mic and send.
   - mac: { launch: true }
   - mac: { tap: "fd.sidebar.thread.${thread}" }

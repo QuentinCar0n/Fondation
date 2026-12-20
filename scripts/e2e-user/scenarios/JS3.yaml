@@ -8,8 +8,7 @@ steps:
   - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true } }
   - daemon: { put: "/api/desktop/settings", body: { enabled: true, ask_each_time: false } }
   - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
-  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
-  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - ios: { visible: "Mac screen", timeout_ms: 10000 }
   - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "extensions" } }
   - mac: { press: "fd.extensions.toggle.dev.fondation.jumpspace" }
@@ -20,14 +19,12 @@ steps:
   - check: { daemon: "vars.desk.json.enabled === false" }
   # The iPhone reads the catalog again on the live notice or the next stream subscription.
   - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
-  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
-  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - ios: { gone: "Mac screen", timeout_ms: 35000 }
   - mac: { press: "fd.extensions.toggle.dev.fondation.jumpspace" }
   - mac: { value: "fd.extensions.row.dev.fondation.jumpspace", equals: "enabled", timeout_ms: 5000 }
   - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
-  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
-  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - ios: { visible: "Mac screen", timeout_ms: 35000 }
 teardown:
   - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true }, optional: true }

@@ -3,10 +3,9 @@ title: Renommer, épingler, snooze, settle, archiver, désarchiver
 persona: P5
 lane: [quick, nightly]
 steps:
-  # Every launch lands on the chats list (navigation flow 2026-12-19); a leftover unsent draft
-  # opens the new chat screen over it, hence the optional Back.
+  # "chat-list" opens the full list over the new chat root (home redesign 2026-12-19).
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
-  - ios: { tap: "#BackButton", optional: true, timeout_ms: 3000 }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - daemon: { create_thread: { title: "F1 organize" } }
   - daemon: { send: "/echo organize me" }
   - daemon: { settle: true }
@@ -18,8 +17,7 @@ steps:
   - daemon: { dispatch: { type: "snooze_thread", thread_id: "${thread}", snoozed_until_ms: null } }
   - daemon: { dispatch: { type: "settle_thread", thread_id: "${thread}", settled: true } }
   - daemon: { dispatch: { type: "archive_thread", thread_id: "${thread}", archived: true } }
-  # iPhone: the Chats tab brings the list back to the front (its root) so the rows shown are the ones checked.
-  - ios: { tap: "Chats" }
+  # iPhone: the full list stays in front and follows the daemon live.
   - sleep: 1000
   - ios: { dump: "F1-after-archive" }
   - ios: { screenshot: "F1-after-archive" }

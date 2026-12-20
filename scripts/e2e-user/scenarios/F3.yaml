@@ -5,9 +5,11 @@ lane: [nightly]
 devices: [ios]
 steps:
   - ios: { launch: [] }
-  # A launch after a kill reopens the last chat over the list (navigation flow 2026-12-19): Back first.
+  # A launch after a kill reopens the last chat (home redesign 2026-12-19): Back to the new chat root,
+  # then the account button opens the full list.
   - ios: { tap: "#BackButton", optional: true, timeout_ms: 3000 }
   - ios: { tap: "Chats", optional: true }
+  - ios: { tap: "fd.chats.avatar", optional: true, timeout_ms: 8000 }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
   - ios: { swipe: "left", on: "fd.sidebar.thread.${seed.pinned}" }
   - ios: { screenshot: "F3-swipe" }

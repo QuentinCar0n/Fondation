@@ -17,7 +17,6 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::backoff::{Backoff, random_unit};
 use crate::client::{ClientEvent, ConnectionState, FondationClient, lock};
 use crate::error::ClientError;
-use crate::transport::WsStream;
 
 /// Protocol versions this client understands (`PROTOCOL_VERSION` is 2).
 const SUPPORTED: std::ops::RangeInclusive<u64> = 1..=2;
@@ -235,32 +234,35 @@ fn reload_future(weak: &Weak<FondationClient>) -> ReloadFuture {
 }
 
 enum Wake {
-    Msg(
-        Result<
-            Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
-            tokio::time::error::Elapsed,
-        >,
-    ),
+    Msg(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
+    Silent,
     Reload(Reloaded),
     Stable,
 }
 
 /// Reads one connection until it ends.
-async fn session(
+async fn session<S>(
     weak: &Weak<FondationClient>,
-    mut ws: WsStream,
+    mut ws: S,
     backoff: &mut Backoff,
     epoch: u64,
-) -> Ended {
+) -> Ended
+where
+    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
     let mut reloader = Reloader::new();
-    let stable_at = Instant::now() + STABLE_AFTER;
+    // Both clocks are absolute: a wake caused by a reload does not restart them.
+    let mut last_rx = Instant::now();
+    // Starts at the first shell frame, not at connect.
+    let mut stable_at: Option<Instant> = None;
     let mut stable = false;
     let mut start = || reload_future(weak);
     loop {
         let wake = tokio::select! {
-            m = tokio::time::timeout(SILENCE_LIMIT, ws.next()) => Wake::Msg(m),
+            m = ws.next() => Wake::Msg(m),
+            () = tokio::time::sleep_until(last_rx + SILENCE_LIMIT) => Wake::Silent,
             r = reloader.next_event(&mut start) => Wake::Reload(r),
-            () = tokio::time::sleep_until(stable_at), if !stable => Wake::Stable,
+            () = tokio::time::sleep_until(stable_at.unwrap_or(last_rx)), if !stable && stable_at.is_some() => Wake::Stable,
         };
         let Some(client) = weak.upgrade() else {
             return Ended::Stop;
@@ -270,48 +272,56 @@ async fn session(
                 stable = true;
                 backoff.reset();
             }
-            Wake::Reload(Reloaded::Done) => client.emit(ClientEvent::ShellChanged),
+            Wake::Reload(Reloaded::Done) => client.emit_live(ClientEvent::ShellChanged, epoch),
             Wake::Reload(Reloaded::Failed) => tracing::warn!("shell reload failed, will retry"),
-            Wake::Msg(Err(_)) => {
+            Wake::Silent => {
                 tracing::warn!("stream silent, reconnecting");
                 return Ended::Lost;
             }
-            Wake::Msg(Ok(None | Some(Err(_)))) => return Ended::Lost,
-            Wake::Msg(Ok(Some(Ok(msg)))) => match msg {
-                Message::Text(text) => {
-                    let Ok(frame) = serde_json::from_str::<Value>(&text) else {
-                        continue;
-                    };
-                    match classify(&frame) {
-                        Effect::Incompatible(v) => {
-                            tracing::warn!(got = v, "unsupported protocol version");
-                            client.transition(ConnectionState::Incompatible, Some(epoch), false);
-                            return Ended::Stop;
+            Wake::Msg(None | Some(Err(_))) => return Ended::Lost,
+            Wake::Msg(Some(Ok(msg))) => {
+                last_rx = Instant::now();
+                match msg {
+                    Message::Text(text) => {
+                        let Ok(frame) = serde_json::from_str::<Value>(&text) else {
+                            continue;
+                        };
+                        match classify(&frame) {
+                            Effect::Incompatible(v) => {
+                                tracing::warn!(got = v, "unsupported protocol version");
+                                client.transition(
+                                    ConnectionState::Incompatible,
+                                    Some(epoch),
+                                    false,
+                                );
+                                return Ended::Stop;
+                            }
+                            Effect::Shell => {
+                                client.transition(ConnectionState::Online, Some(epoch), false);
+                                stable_at.get_or_insert(Instant::now() + STABLE_AFTER);
+                                reloader.mark();
+                            }
+                            Effect::ReloadShell => reloader.mark(),
+                            Effect::Notice(message) => {
+                                client.emit_live(ClientEvent::NoticePosted { message }, epoch)
+                            }
+                            Effect::Revoked => {
+                                client.note_error(&ClientError::Revoked);
+                                return Ended::Stop;
+                            }
+                            Effect::Ignore => {}
                         }
-                        Effect::Shell => {
-                            client.transition(ConnectionState::Online, Some(epoch), false);
-                            reloader.mark();
-                        }
-                        Effect::ReloadShell => reloader.mark(),
-                        Effect::Notice(message) => {
-                            client.emit(ClientEvent::NoticePosted { message })
-                        }
-                        Effect::Revoked => {
+                    }
+                    Message::Close(frame) => {
+                        if frame.is_some_and(|f| u16::from(f.code) == CLOSE_REVOKED) {
                             client.note_error(&ClientError::Revoked);
                             return Ended::Stop;
                         }
-                        Effect::Ignore => {}
+                        return Ended::Lost;
                     }
+                    _ => {}
                 }
-                Message::Close(frame) => {
-                    if frame.is_some_and(|f| u16::from(f.code) == CLOSE_REVOKED) {
-                        client.note_error(&ClientError::Revoked);
-                        return Ended::Stop;
-                    }
-                    return Ended::Lost;
-                }
-                _ => {}
-            },
+            }
         }
         if is_final(&client) {
             return Ended::Stop;
@@ -440,6 +450,47 @@ mod tests {
         assert!(matches!(rl.next_event(&mut start).await, Reloaded::Done));
         assert!(matches!(rl.next_event(&mut start).await, Reloaded::Done));
         assert_eq!(count.load(SeqCst), 2);
+    }
+
+    struct Quiet;
+    impl crate::platform::SecureStore for Quiet {
+        fn get(&self, _: String) -> Option<String> {
+            None
+        }
+        fn set(&self, _: String, _: String) {}
+        fn remove(&self, _: String) {}
+    }
+    impl crate::platform::ClientObserver for Quiet {
+        fn on_event(&self, _: ClientEvent) {}
+    }
+    impl crate::platform::Logger for Quiet {
+        fn log(&self, _: crate::platform::LogLevel, _: String) {}
+    }
+
+    /// No frame after the shell one and every reload failing (not attached): the reloader
+    /// wakes the loop again and again, yet the silence clock keeps running from the last frame.
+    #[tokio::test(start_paused = true)]
+    async fn silence_is_not_restarted_by_reload_wakes() {
+        let client = FondationClient::new(
+            "/tmp/unused".into(),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+        )
+        .unwrap();
+        let shell = r#"{"protocol_version":2,"request_id":null,"payload":{"frame":"shell"}}"#;
+        let ws = futures_util::stream::iter([Ok(Message::text(shell))])
+            .chain(futures_util::stream::pending());
+        let weak = Arc::downgrade(&client);
+        let mut backoff = Backoff::default();
+        let t = Instant::now();
+        let ended = session(&weak, Box::pin(ws), &mut backoff, 0).await;
+        assert!(matches!(ended, Ended::Lost));
+        let took = t.elapsed();
+        assert!(
+            took >= SILENCE_LIMIT && took < SILENCE_LIMIT + Duration::from_secs(1),
+            "{took:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]

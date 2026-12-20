@@ -117,6 +117,9 @@ impl FondationClient {
 
     /// Points the client at a daemon, then loads the shell. `api_token` (tests, local Windows
     /// app) wins; otherwise the client token kept in the `SecureStore` is used.
+    ///
+    /// Stops a running stream first. A successful attach ends `Offline`: call `start()` for
+    /// live updates.
     pub async fn attach(
         &self,
         base_url: String,
@@ -127,10 +130,17 @@ impl FondationClient {
             None => self.stored_credential(&base_url),
         };
         let transport = HttpTransport::new(&base_url, credential)?;
-        *lock(&self.transport) = Some(Arc::new(transport));
-        // A new attachment starts over: the old stream goes, and `Revoked` must not stick, or a
-        // later revoke goes unannounced. `start()` takes the state from here.
+        // The old stream goes before the transport is swapped, so it cannot run on the new one.
+        // `Revoked` must not stick, or a later revoke goes unannounced; `start()` takes the
+        // state from here.
         self.halt_stream();
+        {
+            let mut current = lock(&self.transport);
+            if current.as_ref().is_some_and(|t| !t.same_base(&transport)) {
+                *lock(&self.shell) = None; // another daemon: its shell is not ours to show
+            }
+            *current = Some(Arc::new(transport));
+        }
         self.transition(ConnectionState::Offline, None, true);
         tracing::info!("attached to daemon");
         self.refresh_shell().await
@@ -245,10 +255,12 @@ impl FondationClient {
         true
     }
 
-    /// Cuts the stream task and invalidates its generation; the state goes `Offline`.
+    /// Cuts the stream task and invalidates its epoch; the state goes `Offline`. The slot lock is
+    /// held throughout (order: slot, then state), so a concurrent `start()` sees the new epoch.
     pub(crate) fn halt_stream(&self) {
         use std::sync::atomic::Ordering::SeqCst;
-        if let Some(h) = lock(&self.stream_task).take() {
+        let mut slot = lock(&self.stream_task);
+        if let Some(h) = slot.take() {
             h.abort();
         }
         let mut state = lock(&self.state);
@@ -261,6 +273,15 @@ impl FondationClient {
             self.emit(ClientEvent::ConnectionStateChanged {
                 state: ConnectionState::Offline,
             });
+        }
+    }
+
+    /// Queues `event` only if the stream task of `epoch` is still current. Checked under the
+    /// state lock, like `transition`, so nothing follows the `Offline` of a `stop()`.
+    pub(crate) fn emit_live(&self, event: ClientEvent, epoch: u64) {
+        let _state = lock(&self.state);
+        if epoch == self.stream_epoch.load(std::sync::atomic::Ordering::SeqCst) {
+            self.emit(event);
         }
     }
 }

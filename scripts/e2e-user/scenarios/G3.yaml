@@ -11,10 +11,10 @@ devices: [ios]
 # The chat list audit also covers its section titles, chips and the "New bot" control (textClipped).
 steps:
   - simulator: { appearance: "light" }
-  # Open on launch: New chat, the home this audit is about (since NAV-7 a plain launch may
-  # reopen the last chat or the list, depending on the scenario before).
-  # No back tap: on that home the back button leads to the chat list (NAV-7).
+  # Navigation flow 2026-12-19: every launch lands on the chats list (Chats root); ✎ opens the new
+  # chat screen (the home this audit is about) over it.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
   # The greeting fades in: audit once the appear animation is over.
   - sleep: 2500
   - ios: { screenshot: "G3-home-light" }
@@ -29,6 +29,7 @@ steps:
   - ios: { screenshot: "G3-chats-dark" }
   - audit: { screen: "chats-dark", debt: [dynamicType] }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
   - sleep: 2500
   - ios: { screenshot: "G3-home-dark" }
   - audit: { screen: "home-dark", debt: [dynamicType], ignore: ["how are things"] }

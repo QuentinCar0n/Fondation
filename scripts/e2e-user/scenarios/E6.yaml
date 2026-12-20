@@ -20,7 +20,7 @@ steps:
   - daemon: { wait_paired: "e2e-first" }
   # Relance à froid : l'app reprend le premier Mac avec son jeton (la liste, cachée sous l'écran
   # « New chat », gardait ses anciennes cellules dans l'arbre d'accessibilité).
-  # Open on launch: Chat list (a plain launch shows the New chat home since NAV-7).
+  # Every launch lands on the chats list (navigation flow 2026-12-19).
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - ios: { gone: "fd.sidebar.thread.${otherThread}", timeout_ms: 5000 }

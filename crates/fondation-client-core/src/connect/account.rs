@@ -1,0 +1,690 @@
+//! Fondation Connect account: e-mail code sign-in, the device identity and certificate, the
+//! machine list, push token registration, and the attach to a machine through the relay.
+//! Wire shapes follow `AccountAPI.swift` and the service in `services/account`.
+//!
+//! Secrets live in the platform `SecureStore` only: `account_session` (tokens), `device_key`
+//! (the device's private keys, never sent anywhere) and `device_cert` (the certificate the
+//! account root issued to this device). None of them is ever logged.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::certs::{self, ChainDevice, DeviceKeys};
+use super::relay::{TokenSource, Tunnel, TunnelParams};
+use crate::client::FondationClient;
+use crate::error::{ClientError, error_from_response};
+use crate::platform::SecureStore;
+use crate::transport::HttpTransport;
+
+pub(crate) const SESSION_KEY: &str = "account_session";
+pub(crate) const DEVICE_KEY: &str = "device_key";
+pub(crate) const DEVICE_CERT_KEY: &str = "device_cert";
+
+/// One machine of the account, as the app lists it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineView {
+    pub id: String,
+    pub name: String,
+    pub online: bool,
+}
+
+/// Push service a token belongs to. The account service serves APNs today; FCM and WNS tokens
+/// are sent with their platform and accepted once the service handles them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PushPlatform {
+    Fcm,
+    Wns,
+    Apns,
+}
+
+impl PushPlatform {
+    fn wire(self) -> &'static str {
+        match self {
+            PushPlatform::Fcm => "fcm",
+            PushPlatform::Wns => "wns",
+            PushPlatform::Apns => "apns",
+        }
+    }
+}
+
+/// The session the account service gave this device (`AccountSession` in Swift), plus where it
+/// came from. Deliberately not `Debug`: it holds tokens.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct AccountSession {
+    pub service_url: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: u64,
+    pub account_id: String,
+    pub device_id: String,
+    pub device_status: String,
+    #[serde(default)]
+    pub approval_code: Option<String>,
+    pub obtained_at_ms: i64,
+}
+
+impl AccountSession {
+    /// Reads the service's session JSON (`access_token`, `refresh_token`, `expires_in`, ...).
+    pub fn from_wire(service_url: &str, v: &Value, now_ms: i64) -> Result<Self, ClientError> {
+        let text = |k: &str| v[k].as_str().map(str::to_string);
+        let bad = || ClientError::Network {
+            detail: "invalid session from the account service".into(),
+        };
+        Ok(Self {
+            service_url: service_url.trim_end_matches('/').to_string(),
+            access_token: text("access_token").ok_or_else(bad)?,
+            refresh_token: text("refresh_token").ok_or_else(bad)?,
+            expires_in: v["expires_in"].as_u64().unwrap_or(0),
+            account_id: text("account_id").unwrap_or_default(),
+            device_id: text("device_id").ok_or_else(bad)?,
+            device_status: text("device_status").ok_or_else(bad)?,
+            approval_code: text("approval_code"),
+            obtained_at_ms: now_ms,
+        })
+    }
+
+    pub fn access_expired(&self, now_ms: i64) -> bool {
+        let age_s = (now_ms - self.obtained_at_ms).max(0) as u64 / 1000;
+        age_s > self.expires_in.saturating_sub(60).max(30)
+    }
+
+    pub fn approved(&self) -> bool {
+        self.device_status == "approved"
+    }
+}
+
+fn now_ms() -> i64 {
+    crate::cache::now_ms()
+}
+
+fn net(detail: &str) -> ClientError {
+    ClientError::Network {
+        detail: detail.to_string(),
+    }
+}
+
+/// Sign-in name and platform of this device.
+fn device_label() -> (&'static str, &'static str) {
+    if cfg!(target_os = "android") {
+        ("Fondation for Android", "android")
+    } else if cfg!(windows) {
+        ("Fondation for Windows", "windows")
+    } else {
+        ("Fondation client", "linux")
+    }
+}
+
+/// Everything account related that is shared between calls and the tunnel.
+pub(crate) struct AccountAuth {
+    store: Arc<dyn SecureStore>,
+    http: reqwest::Client,
+    /// Serializes key creation and token refresh: a refresh token may be used once.
+    lock: tokio::sync::Mutex<()>,
+}
+
+impl AccountAuth {
+    pub fn new(store: Arc<dyn SecureStore>) -> Arc<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_default();
+        Arc::new(Self {
+            store,
+            http,
+            lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    fn session(&self) -> Option<AccountSession> {
+        serde_json::from_str(&self.store.get(SESSION_KEY.into())?).ok()
+    }
+
+    fn save(&self, s: &AccountSession) {
+        if let Ok(json) = serde_json::to_string(s) {
+            self.store.set(SESSION_KEY.into(), json);
+        }
+    }
+
+    /// The device keys, created on first use. A stored value that cannot be read is an error:
+    /// it is never replaced silently (the account would lose this device's identity).
+    pub async fn device_keys(&self) -> Result<Arc<DeviceKeys>, ClientError> {
+        let _g = self.lock.lock().await;
+        self.device_keys_locked()
+    }
+
+    fn device_keys_locked(&self) -> Result<Arc<DeviceKeys>, ClientError> {
+        match self.store.get(DEVICE_KEY.into()) {
+            Some(v) => DeviceKeys::from_store(&v)
+                .map(Arc::new)
+                .ok_or_else(|| net("the stored device identity cannot be read")),
+            None => {
+                let keys = DeviceKeys::generate()?;
+                self.store
+                    .set(DEVICE_KEY.into(), keys.to_store().to_string());
+                Ok(Arc::new(keys))
+            }
+        }
+    }
+
+    /// One request to the account service. Error bodies map like the daemon's.
+    async fn call(
+        &self,
+        service_url: &str,
+        method: reqwest::Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&Value>,
+    ) -> Result<Value, ClientError> {
+        let url = format!("{}/{}", service_url.trim_end_matches('/'), path);
+        let mut req = self.http.request(method, url);
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        if let Some(b) = body {
+            req = req.json(b);
+        }
+        let resp = req.send().await.map_err(|e| ClientError::Network {
+            detail: e.without_url().to_string(),
+        })?;
+        let status = resp.status();
+        let bytes = resp.bytes().await.map_err(|e| ClientError::Network {
+            detail: e.without_url().to_string(),
+        })?;
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        if !status.is_success() {
+            return Err(account_error(status.as_u16(), &parsed));
+        }
+        Ok(parsed)
+    }
+
+    pub async fn request_code(&self, service_url: &str, email: &str) -> Result<(), ClientError> {
+        let email = email.trim().to_lowercase();
+        self.call(
+            service_url,
+            reqwest::Method::POST,
+            "v1/auth/email/start",
+            None,
+            Some(&json!({ "email": email })),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    pub async fn sign_in_with_code(
+        &self,
+        service_url: &str,
+        email: &str,
+        code: &str,
+    ) -> Result<(), ClientError> {
+        let _g = self.lock.lock().await;
+        let keys = self.device_keys_locked()?;
+        let email = email.trim().to_lowercase();
+        let credential = format!("{email}:{}", code.replace(' ', "").trim());
+        let (name, platform) = device_label();
+        let body = json!({
+            "email": email,
+            "code": code.trim(),
+            "device": keys.sign_in_payload(&credential, name, platform),
+        });
+        let v = self
+            .call(
+                service_url,
+                reqwest::Method::POST,
+                "v1/auth/email/verify",
+                None,
+                Some(&body),
+            )
+            .await?;
+        let session = AccountSession::from_wire(service_url, &v, now_ms())?;
+        // A certificate belongs to one account.
+        self.store.remove(DEVICE_CERT_KEY.into());
+        self.save(&session);
+        if session.approved() {
+            self.sync_device_cert(&session).await;
+        }
+        tracing::info!(approved = session.approved(), "account sign-in done");
+        Ok(())
+    }
+
+    /// Keeps the certificate the root issued to this device (`device_cert`), once approved.
+    async fn sync_device_cert(&self, s: &AccountSession) {
+        let Ok(v) = self
+            .call(
+                &s.service_url,
+                reqwest::Method::GET,
+                "v1/devices",
+                Some(&s.access_token),
+                None,
+            )
+            .await
+        else {
+            return;
+        };
+        let mine = v["devices"]
+            .as_array()
+            .and_then(|a| a.iter().find(|d| d["id"] == s.device_id.as_str()));
+        if let Some(d) = mine
+            && let (Some(issuer), Some(sig)) = (d["issuer"].as_str(), d["cert_sig"].as_str())
+        {
+            self.store.set(
+                DEVICE_CERT_KEY.into(),
+                json!({ "issuer": issuer, "cert_sig": sig }).to_string(),
+            );
+        }
+    }
+
+    async fn refresh_locked(&self, s: &AccountSession) -> Result<AccountSession, ClientError> {
+        let v = self
+            .call(
+                &s.service_url,
+                reqwest::Method::POST,
+                "v1/auth/refresh",
+                None,
+                Some(&json!({ "refresh_token": s.refresh_token })),
+            )
+            .await;
+        let v = match v {
+            Ok(v) => v,
+            Err(ClientError::Unauthorized) => {
+                // The refresh token is dead: the stored session is no use any more.
+                self.store.remove(SESSION_KEY.into());
+                return Err(ClientError::Unauthorized);
+            }
+            Err(e) => return Err(e),
+        };
+        let fresh = AccountSession::from_wire(&s.service_url, &v, now_ms())?;
+        self.save(&fresh);
+        if fresh.approved() && self.store.get(DEVICE_CERT_KEY.into()).is_none() {
+            self.sync_device_cert(&fresh).await;
+        }
+        Ok(fresh)
+    }
+
+    /// A session whose access token is valid now. A device that is not approved yet refreshes
+    /// on every call when `need_approved`: the approval shows up in the next session.
+    pub async fn valid_session(&self, need_approved: bool) -> Result<AccountSession, ClientError> {
+        let _g = self.lock.lock().await;
+        let s = self.session().ok_or(ClientError::Unauthorized)?;
+        if s.access_expired(now_ms()) || (need_approved && !s.approved()) {
+            return self.refresh_locked(&s).await;
+        }
+        Ok(s)
+    }
+
+    /// An authenticated call; one refresh and retry on 401.
+    pub async fn authed_json(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+        need_approved: bool,
+    ) -> Result<Value, ClientError> {
+        let s = self.valid_session(need_approved).await?;
+        match self
+            .call(
+                &s.service_url,
+                method.clone(),
+                path,
+                Some(&s.access_token),
+                body.as_ref(),
+            )
+            .await
+        {
+            Err(ClientError::Unauthorized) => {
+                let _g = self.lock.lock().await;
+                // Another call may have refreshed already.
+                let current = self.session().ok_or(ClientError::Unauthorized)?;
+                let s = if current.access_token != s.access_token {
+                    current
+                } else {
+                    self.refresh_locked(&current).await?
+                };
+                self.call(
+                    &s.service_url,
+                    method,
+                    path,
+                    Some(&s.access_token),
+                    body.as_ref(),
+                )
+                .await
+            }
+            other => other,
+        }
+    }
+}
+
+impl TokenSource for AccountAuth {
+    fn token(&self) -> Pin<Box<dyn Future<Output = Result<String, ClientError>> + Send + '_>> {
+        Box::pin(async move { Ok(self.valid_session(true).await?.access_token) })
+    }
+}
+
+/// Account service errors: `{"error":{"code":..,"message":..}}` (or the same fields flat).
+pub(crate) fn account_error(status: u16, body: &Value) -> ClientError {
+    let inner = body.get("error").filter(|e| e.is_object()).unwrap_or(body);
+    if status == 401 {
+        return ClientError::Unauthorized;
+    }
+    let message = inner["message"].as_str().unwrap_or_default();
+    if message.is_empty() {
+        return error_from_response(status, body);
+    }
+    ClientError::Server {
+        code: status,
+        message: message.to_string(),
+    }
+}
+
+/// Hosts of the account listing (`GET /v1/hosts`).
+pub(crate) fn machines_from(v: &Value) -> Vec<MachineView> {
+    v["hosts"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|h| {
+                    Some(MachineView {
+                        id: h["id"].as_str()?.to_string(),
+                        name: h["name"].as_str().unwrap_or_default().to_string(),
+                        online: h["online"].as_bool().unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Checks that the machine's certificate chains back to the account root and returns its
+/// Noise public key. `devices` is the `GET /v1/devices` answer.
+pub(crate) fn verified_host_noise(
+    host: &Value,
+    devices: &Value,
+    root_device_id: &str,
+) -> Option<[u8; 32]> {
+    let noise = certs::unb64(host["noise_pub"].as_str()?)?;
+    let sign = certs::unb64(host["sign_pub"].as_str()?)?;
+    let issuer = host["issuer"].as_str()?;
+    let sig = certs::unb64(host["cert_sig"].as_str()?)?;
+    let id = host["id"].as_str()?;
+    if certs::host_id(&sign) != id {
+        return None;
+    }
+    let mut chain: HashMap<String, ChainDevice> = HashMap::new();
+    for d in devices["devices"].as_array()? {
+        if d["status"] != "approved" {
+            continue;
+        }
+        let entry = (|| {
+            Some(ChainDevice {
+                id: d["id"].as_str()?.to_string(),
+                noise: certs::unb64(d["noise_pub"].as_str()?)?,
+                sign: certs::unb64(d["sign_pub"].as_str()?)?,
+                issuer: d["issuer"].as_str()?.to_string(),
+                cert_sig: certs::unb64(d["cert_sig"].as_str()?)?,
+            })
+        })();
+        if let Some(e) = entry {
+            chain.insert(e.id.clone(), e);
+        }
+    }
+    chain.get(root_device_id)?;
+    let issuer_dev = chain.get(issuer)?;
+    if !certs::verify(
+        &issuer_dev.sign,
+        &certs::host_cert(id, &noise, &sign, issuer),
+        &sig,
+    ) || !certs::verify_chain(&chain, issuer, root_device_id)
+    {
+        return None;
+    }
+    <[u8; 32]>::try_from(noise.as_slice()).ok()
+}
+
+#[uniffi::export]
+impl FondationClient {
+    /// Asks the account service to e-mail a sign-in code to `email`. Not in the plan's
+    /// interface list, but the app cannot call `account_sign_in_with_code` without it.
+    pub async fn account_request_code(
+        &self,
+        service_url: String,
+        email: String,
+    ) -> Result<(), ClientError> {
+        let auth = Arc::clone(&self.account);
+        self.run(async move { auth.request_code(&service_url, &email).await })
+            .await
+    }
+
+    /// Signs this device in with the code e-mailed to `email`. The first device of an account
+    /// becomes its root; any later one stays pending until an approved device approves it.
+    pub async fn account_sign_in_with_code(
+        &self,
+        service_url: String,
+        email: String,
+        code: String,
+    ) -> Result<(), ClientError> {
+        let auth = Arc::clone(&self.account);
+        self.run(async move { auth.sign_in_with_code(&service_url, &email, &code).await })
+            .await
+    }
+
+    /// The machines of the signed-in account.
+    pub async fn account_machines(&self) -> Result<Vec<MachineView>, ClientError> {
+        let auth = Arc::clone(&self.account);
+        self.run(async move {
+            let v = auth
+                .authed_json(reqwest::Method::GET, "v1/hosts", None, true)
+                .await?;
+            Ok(machines_from(&v))
+        })
+        .await
+    }
+
+    /// Registers the push token of this install with the account service, with its platform.
+    pub async fn register_push_token(
+        &self,
+        platform: PushPlatform,
+        token: String,
+    ) -> Result<(), ClientError> {
+        let auth = Arc::clone(&self.account);
+        self.run(async move {
+            auth.authed_json(
+                reqwest::Method::POST,
+                "v1/devices/push-token",
+                Some(json!({ "token": token, "sandbox": false, "platform": platform.wire() })),
+                true,
+            )
+            .await
+            .map(|_| ())
+        })
+        .await
+    }
+
+    /// Opens the relay tunnel to `machine_id` (an id from `account_machines`), does the Noise
+    /// handshake, then serves the same HTTP and WebSocket transport as `attach` through it and
+    /// loads the shell. Attaching elsewhere closes the tunnel.
+    pub async fn attach_via_connect(&self, machine_id: String) -> Result<(), ClientError> {
+        let auth = Arc::clone(&self.account);
+        let host_id = machine_id.clone();
+        let tunnel = self
+            .run(async move {
+                let hosts = auth
+                    .authed_json(reqwest::Method::GET, "v1/hosts", None, true)
+                    .await?;
+                let devices = auth
+                    .authed_json(reqwest::Method::GET, "v1/devices", None, true)
+                    .await?;
+                let host = hosts["hosts"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|h| h["id"] == host_id.as_str()))
+                    .ok_or(ClientError::Server {
+                        code: 404,
+                        message: "unknown machine".into(),
+                    })?;
+                let root = devices["root_device_id"].as_str().unwrap_or_default();
+                let noise = verified_host_noise(host, &devices, root).ok_or_else(|| {
+                    net("the machine's certificate does not chain to the account root")
+                })?;
+                let session = auth.valid_session(true).await?;
+                let keys = auth.device_keys().await?;
+                let tokens: Arc<dyn TokenSource> = auth;
+                Tunnel::start(TunnelParams {
+                    service_url: session.service_url,
+                    host_id,
+                    host_noise_pub: noise,
+                    keys,
+                    tokens,
+                })
+                .await
+            })
+            .await?;
+        let identity = format!("connect:{machine_id}");
+        let transport = HttpTransport::via_tunnel(Arc::new(tunnel), &identity)?;
+        self.attach_transport(transport, identity.clone(), vec![identity])
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn session_json() -> Value {
+        json!({
+            "access_token": "at", "refresh_token": "rt", "expires_in": 900,
+            "account_id": "acc", "device_id": "dev_x", "device_status": "pending",
+            "approval_code": "AAAA-BBBB"
+        })
+    }
+
+    #[test]
+    fn session_parses_and_expires() {
+        let s = AccountSession::from_wire("https://a.example/", &session_json(), 1_000).unwrap();
+        assert_eq!(s.service_url, "https://a.example");
+        assert!(!s.approved());
+        assert_eq!(s.approval_code.as_deref(), Some("AAAA-BBBB"));
+        // 900 s lifetime: stale after 840 s, not before.
+        assert!(!s.access_expired(1_000 + 840_000));
+        assert!(s.access_expired(1_000 + 841_000));
+        // A clock that went back never panics.
+        assert!(!s.access_expired(0));
+        let mut v = session_json();
+        v.as_object_mut().unwrap().remove("refresh_token");
+        assert!(AccountSession::from_wire("https://a.example", &v, 0).is_err());
+    }
+
+    #[test]
+    fn short_lifetimes_keep_a_30_second_floor() {
+        let mut v = session_json();
+        v["expires_in"] = json!(10);
+        let s = AccountSession::from_wire("http://x", &v, 0).unwrap();
+        assert!(!s.access_expired(30_000));
+        assert!(s.access_expired(31_000));
+    }
+
+    #[test]
+    fn service_errors_map() {
+        assert!(matches!(
+            account_error(
+                401,
+                &json!({"error":{"code":"auth_invalid","message":"Sign in."}})
+            ),
+            ClientError::Unauthorized
+        ));
+        assert!(matches!(
+            account_error(403, &json!({"error":{"code":"device_pending","message":"Approve it."}})),
+            ClientError::Server { code: 403, ref message } if message == "Approve it."
+        ));
+        assert!(matches!(
+            account_error(400, &json!({"code":"bad","message":"flat"})),
+            ClientError::Server { code: 400, ref message } if message == "flat"
+        ));
+        assert!(matches!(
+            account_error(502, &Value::Null),
+            ClientError::Server { code: 502, .. }
+        ));
+    }
+
+    #[test]
+    fn machines_list_parses() {
+        let v = json!({"hosts":[
+            {"id":"host_a","name":"Desk","online":true},
+            {"id":"host_b","name":"Lab"},
+            {"name":"no id"}
+        ]});
+        assert_eq!(
+            machines_from(&v),
+            vec![
+                MachineView {
+                    id: "host_a".into(),
+                    name: "Desk".into(),
+                    online: true
+                },
+                MachineView {
+                    id: "host_b".into(),
+                    name: "Lab".into(),
+                    online: false
+                },
+            ]
+        );
+        assert!(machines_from(&json!({})).is_empty());
+    }
+
+    fn device_entry(k: &DeviceKeys, issuer: &DeviceKeys) -> Value {
+        let id = k.device_id();
+        let sig = issuer.sign(&certs::device_cert(
+            &id,
+            &k.noise_pub(),
+            &k.sign_pub(),
+            &issuer.device_id(),
+        ));
+        json!({
+            "id": id, "status": "approved", "issuer": issuer.device_id(),
+            "noise_pub": certs::b64(&k.noise_pub()), "sign_pub": certs::b64(&k.sign_pub()),
+            "cert_sig": certs::b64(&sig),
+        })
+    }
+
+    #[test]
+    fn host_certificate_chain_is_verified() {
+        let root = DeviceKeys::generate().unwrap();
+        let phone = DeviceKeys::generate().unwrap();
+        let host = DeviceKeys::generate().unwrap(); // stands in for the host's own keys
+        let host_sign = host.sign_pub();
+        let hid = certs::host_id(&host_sign);
+        // The host is certified by the phone (an approved device), which the root certified.
+        let sig = phone.sign(&certs::host_cert(
+            &hid,
+            &host.noise_pub(),
+            &host_sign,
+            &phone.device_id(),
+        ));
+        let host_json = json!({
+            "id": hid, "noise_pub": certs::b64(&host.noise_pub()), "sign_pub": certs::b64(&host_sign),
+            "issuer": phone.device_id(), "cert_sig": certs::b64(&sig),
+        });
+        let devices = json!({
+            "root_device_id": root.device_id(),
+            "devices": [device_entry(&root, &root), device_entry(&phone, &root)],
+        });
+        assert_eq!(
+            verified_host_noise(&host_json, &devices, &root.device_id()),
+            Some(host.noise_pub())
+        );
+        // A swapped Noise key (what a malicious relay would offer) breaks the certificate.
+        let mut forged = host_json.clone();
+        forged["noise_pub"] = json!(certs::b64(&[7u8; 32]));
+        assert!(verified_host_noise(&forged, &devices, &root.device_id()).is_none());
+        // A device that is not approved cannot issue.
+        let mut revoked = devices.clone();
+        revoked["devices"][1]["status"] = json!("revoked");
+        assert!(verified_host_noise(&host_json, &revoked, &root.device_id()).is_none());
+        // A wrong root id.
+        assert!(verified_host_noise(&host_json, &devices, &phone.device_id()).is_none());
+    }
+}

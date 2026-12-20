@@ -357,8 +357,7 @@ async fn stop_leaves_offline_and_silent() {
     );
     assert_eq!(
         ev.iter()
-            .filter(|e| matches!(e, ClientEvent::ConnectionStateChanged { .. }))
-            .next_back(),
+            .rfind(|e| matches!(e, ClientEvent::ConnectionStateChanged { .. })),
         Some(&state(ConnectionState::Offline))
     );
 }

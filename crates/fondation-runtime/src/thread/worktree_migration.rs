@@ -3,7 +3,7 @@
 //! Older builds created a thread's worktree at `<project>/.fondation-worktrees/<thread>`, inside
 //! the main checkout and not ignored: the checkout always looked dirty and "commit all" recorded
 //! the worktree as a gitlink. New worktrees go to `<data>/worktrees/<project>/<thread>`
-//! (`worktree_repositories::thread_workspace`, like T3's `~/.t3/worktrees`).
+//! (`worktree_repositories::thread_workspace`), outside the repository.
 //!
 //! On `fondationd up`, after boot recovery and before clients connect:
 //! - every project repository that has the legacy folder gets `/.fondation-worktrees/` in its

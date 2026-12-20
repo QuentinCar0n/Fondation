@@ -1,4 +1,4 @@
-//! T3 `LinkedThreadSheet`: a thread on a linked environment, read through this daemon's link to it.
+//! `LinkedThreadSheet`: a thread on a linked environment, read through this daemon's link to it.
 //! The app never connects to the linked environment; this daemon fetches the page from the peer's
 //! endpoint and passes it on unchanged (`GET /api/peers/{env_id}/threads/{thread_id}`).
 

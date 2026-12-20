@@ -166,7 +166,7 @@ impl CoreRuntime {
                 .store
                 .load_orchestrator_state()
                 .map_err(|e| e.to_string())?;
-            // T3 server: a thread, mode switch or turn above the managed policy's
+            // Server: a thread, mode switch or turn above the managed policy's
             // limits.maxRuntimeMode, or on a driver it does not allow, is refused whatever the
             // client sent (managedRuntimeModeDenial, isManagedDriverAllowed).
             {

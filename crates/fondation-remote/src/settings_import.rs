@@ -1,6 +1,7 @@
-//! Import of the user's T3 Code settings (`~/.t3/userdata`) into Fondation.
+//! Import of the settings another desktop agent app keeps in its user data folder
+//! ([`LEGACY_USERDATA_DIR`] under the home folder) into Fondation.
 //!
-//! The plan maps every key of T3's `settings.json`, `client-settings.json` and
+//! The plan maps every key of that app's `settings.json`, `client-settings.json` and
 //! `desktop-settings.json` to its Fondation equivalent:
 //! - `kv`: a daemon KV key (`/api/kv/{key}`), shared by the Mac and iOS apps;
 //! - `mac_pref` / `ios_pref`: a client preference (Mac `UserDefaults`, iOS `@AppStorage`). The daemon
@@ -24,12 +25,19 @@ use serde_json::{Map, Value, json};
 
 use crate::provider_accounts;
 
+/// User data folder of the source app, relative to the home folder.
+pub const LEGACY_USERDATA_DIR: &str = ".t3/userdata";
+/// Scratch folder of the source app (its "no project" threads), as a path suffix.
+const LEGACY_SCRATCH_SUFFIX: &str = "/.t3/scratch";
+
 /// Values each key had before the first import (until an undo).
-pub const BACKUP_KEY: &str = "import.t3.backup";
+pub const BACKUP_KEY: &str = "import.source.backup";
 /// Summary of the last import (id, time, counts).
-pub const LAST_KEY: &str = "import.t3.last";
+pub const LAST_KEY: &str = "import.source.last";
 /// Client preferences to apply by the Mac and iOS apps: `{import_id, undo, mac: {...}, ios: {...}}`.
-pub const CLIENT_PREFS_KEY: &str = "import.t3.clientPrefs";
+pub const CLIENT_PREFS_KEY: &str = "import.source.clientPrefs";
+pub use crate::settings_import_legacy::{migrate_legacy_keys, read_legacy_settings};
+
 /// `UserDefaults` domain of the Mac app.
 pub const MAC_DOMAIN: &str = "com.ultra.fondation.mac";
 
@@ -57,7 +65,7 @@ pub enum Status {
     Delegated,
     /// Kept as is on purpose (empty list that would erase Fondation data, secret, unknown id).
     Skipped,
-    /// UI state or internal flag with no meaning outside T3.
+    /// UI state or internal flag with no meaning outside the source app.
     UiState,
     /// No Fondation equivalent.
     NoEquivalent,
@@ -67,8 +75,8 @@ pub enum Status {
 pub struct Entry {
     /// `settings.json`, `client-settings.json`, `desktop-settings.json`, `statev2.sqlite`.
     pub source: String,
-    pub t3_key: String,
-    pub t3_value: Value,
+    pub source_key: String,
+    pub source_value: Value,
     pub target: Target,
     pub key: String,
     #[serde(default)]
@@ -82,7 +90,7 @@ pub struct Entry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
-    pub t3_dir: String,
+    pub source_dir: String,
     pub import_id: String,
     pub dry_run: bool,
     pub entries: Vec<Entry>,
@@ -136,7 +144,7 @@ enum Xf {
     ProfileNames,
     /// `browserDefaultProfileId` to the profile name.
     ProfileName,
-    /// Applied only when the list is not empty (an empty T3 list would erase Fondation data).
+    /// Applied only when the list is not empty (an empty source list would erase Fondation data).
     NonEmpty,
 }
 
@@ -209,7 +217,7 @@ const fn ui(src: Src, path: &'static str, note: &'static str) -> Rule {
 use Src::{Client as C, Desktop as D, Server as S};
 use Target::{IosPref as Ios, Kv, MacPref as Mac};
 
-/// Every T3 key the import knows. A T3 key absent from this table is reported as `no_equivalent`.
+/// Every source key the import knows. A source key absent from this table is reported as `no_equivalent`.
 fn rules() -> Vec<Rule> {
     vec![
         // ── settings.json (server) ──
@@ -260,7 +268,7 @@ fn rules() -> Vec<Rule> {
         ui(
             S,
             "providerDisplayNamesMigrated",
-            "T3 internal migration flag.",
+            "Internal migration flag of the source app.",
         ),
         r(
             S,
@@ -596,7 +604,7 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "loadBalancingWeights",
-            "Per-environment weights; T3 has none set.",
+            "Per-environment weights; none set in the source app.",
         ),
         r(
             C,
@@ -671,7 +679,7 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "browserCustomSearchUrl",
-            "Custom search URL: Fondation offers fixed engines only (T3 value is empty).",
+            "Custom search URL: Fondation offers fixed engines only (the source value is empty).",
         ),
         r(
             C,
@@ -833,12 +841,12 @@ fn rules() -> Vec<Rule> {
             Target::None,
             "",
             Xf::Same,
-            "Models: per-provider model preferences (T3 has none).",
+            "Models: per-provider model preferences (none in the source app).",
         ),
         n(
             C,
             "pullRequestMergeMethodOverrides",
-            "Per-repository merge methods; T3 has none set.",
+            "Per-repository merge methods; none set in the source app.",
         ),
         r(
             C,
@@ -900,7 +908,7 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "boringSidebarMultilineRows",
-            "Multi-line rows of the boring sidebar (T3 value off, Fondation rows are single-line).",
+            "Multi-line rows of the boring sidebar (source value off, Fondation rows are single-line).",
         ),
         r(
             C,
@@ -926,22 +934,22 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "threadDetailsUsageEnabled",
-            "Usage row of the thread details (off in T3, off by default in Fondation).",
+            "Usage row of the thread details (off in the source app, off by default in Fondation).",
         ),
         n(
             C,
             "threadDetailsItems",
-            "Thread details rows; T3 uses its defaults.",
+            "Thread details rows; the source app uses its defaults.",
         ),
         n(
             C,
             "threadDetailsOrder",
-            "Thread details order; T3 uses its defaults.",
+            "Thread details order; the source app uses its defaults.",
         ),
         n(
             C,
             "sidebarRowLayout",
-            "Sidebar row layout; T3 uses its defaults.",
+            "Sidebar row layout; the source app uses its defaults.",
         ),
         r(
             C,
@@ -958,7 +966,7 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "sidebarProjectGroupingOverrides",
-            "Per-project grouping; T3 has none set.",
+            "Per-project grouping; none set in the source app.",
         ),
         r(
             C,
@@ -970,7 +978,7 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "sidebarThreadSortOrder",
-            "Threads are sorted by last update in Fondation (T3 value: updated_at).",
+            "Threads are sorted by last update in Fondation (source value: updated_at).",
         ),
         r(C, "timestampFormat", Mac, "pref.timeFormat", Xf::Same),
         d(
@@ -987,7 +995,7 @@ fn rules() -> Vec<Rule> {
             Target::None,
             "",
             Xf::Same,
-            "Voice: devices seen by T3 (Chromium ids, not portable).",
+            "Voice: devices seen by the source app (Chromium ids, not portable).",
         ),
         d(
             C,
@@ -1027,7 +1035,7 @@ fn rules() -> Vec<Rule> {
             Target::None,
             "",
             Xf::Same,
-            "Voice: T3 voice id (empty).",
+            "Voice: source voice id (empty).",
         ),
         d(
             C,
@@ -1035,7 +1043,7 @@ fn rules() -> Vec<Rule> {
             Target::None,
             "",
             Xf::Same,
-            "Voice: T3 cloud model (empty).",
+            "Voice: source cloud model (empty).",
         ),
         d(
             C,
@@ -1115,7 +1123,7 @@ fn rules() -> Vec<Rule> {
             Target::None,
             "",
             Xf::Same,
-            "Voice: post-processing prompt (T3 default).",
+            "Voice: post-processing prompt (source default).",
         ),
         d(
             C,
@@ -1136,17 +1144,21 @@ fn rules() -> Vec<Rule> {
         n(
             C,
             "snapShotIncludeAccessibility",
-            "SnapShot sub-option (T3 default).",
+            "SnapShot sub-option (source default).",
         ),
         n(
             C,
             "snapShotShortcut",
-            "SnapShot shortcut (T3 default: both Shift keys).",
+            "SnapShot shortcut (source default: both Shift keys).",
         ),
-        n(C, "snapShotPlaySound", "SnapShot sound (T3 default)."),
-        n(C, "snapShotSound", "SnapShot sound (T3 default)."),
-        n(C, "snapShotFlash", "SnapShot flash (T3 default)."),
-        n(C, "snapShotAnimations", "SnapShot animations (T3 default)."),
+        n(C, "snapShotPlaySound", "SnapShot sound (source default)."),
+        n(C, "snapShotSound", "SnapShot sound (source default)."),
+        n(C, "snapShotFlash", "SnapShot flash (source default)."),
+        n(
+            C,
+            "snapShotAnimations",
+            "SnapShot animations (source default).",
+        ),
         r(C, "wordWrap", Mac, "pref.appearance.wordWrap", Xf::Same),
         r(
             C,
@@ -1159,12 +1171,12 @@ fn rules() -> Vec<Rule> {
         ui(
             D,
             "mainWindowBounds",
-            "Window position of the T3 desktop app.",
+            "Window position of the source desktop app.",
         ),
         n(
             D,
             "serverExposureMode",
-            "Network exposure of the T3 server: Fondation's Remote access settings (connection area).",
+            "Network exposure of the source server: Fondation's Remote access settings (connection area).",
         ),
     ]
 }
@@ -1189,13 +1201,13 @@ fn lookup<'a>(doc: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.').try_fold(doc, |v, k| v.get(k))
 }
 
-/// T3 provider instance id to the Fondation instance id.
-pub fn map_instance(t3: &str) -> String {
-    match t3 {
+/// Source provider instance id to the Fondation instance id.
+pub fn map_instance(source: &str) -> String {
+    match source {
         "codex" => "codex-default".into(),
         "antigravity" => "gemini-acp".into(),
         "opencode" => "opencode-acp".into(),
-        s if s.starts_with("claudeAgent") => provider_accounts::instance_id_for_t3(s),
+        s if s.starts_with("claudeAgent") => provider_accounts::instance_id_for_source(s),
         other => other.into(),
     }
 }
@@ -1207,8 +1219,8 @@ fn model_of(v: &Value) -> Option<(String, String)> {
         .and_then(Value::as_str)?;
     let model = v.get("model").and_then(Value::as_str)?;
     let id = map_instance(inst);
-    // OpenCode publie sa liste par ACP (`azure/gpt-6-sol`, même id que T3) : on garde le modèle.
-    // Les autres instances ACP (Gemini) ne publient que `acp-default` : un id T3 comme
+    // OpenCode publie sa liste par ACP (`azure/gpt-6-sol`, même id que la source) : on garde le modèle.
+    // Les autres instances ACP (Gemini) ne publient que `acp-default` : un id source comme
     // `gemini-4-neon` (modèle Antigravity) n'existe pas côté Fondation.
     let model = if id.ends_with("-acp") && id != "opencode-acp" {
         "acp-default".to_string()
@@ -1302,12 +1314,12 @@ fn read_json(path: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// `~/.t3/userdata`.
-pub fn default_t3_dir() -> PathBuf {
+/// `<home>/<LEGACY_USERDATA_DIR>`.
+pub fn default_source_dir() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default()
-        .join(".t3/userdata")
+        .join(LEGACY_USERDATA_DIR)
 }
 
 fn redacted(key: &str, v: &Value) -> Value {
@@ -1320,13 +1332,17 @@ fn redacted(key: &str, v: &Value) -> Value {
 
 /// Builds the plan. `current` of `kv` entries is read from the store; client preferences are
 /// compared by the app that applies them.
-pub fn build_plan(store: &FondationStore, t3_dir: &Path, now_ms: i64) -> Plan {
+pub fn build_plan(store: &FondationStore, source_dir: &Path, now_ms: i64) -> Plan {
+    migrate_legacy_keys(store, now_ms);
     let docs = [
-        (Src::Server, read_json(&t3_dir.join("settings.json"))),
-        (Src::Client, read_json(&t3_dir.join("client-settings.json"))),
+        (Src::Server, read_json(&source_dir.join("settings.json"))),
+        (
+            Src::Client,
+            read_json(&source_dir.join("client-settings.json")),
+        ),
         (
             Src::Desktop,
-            read_json(&t3_dir.join("desktop-settings.json")),
+            read_json(&source_dir.join("desktop-settings.json")),
         ),
     ];
     let doc = |s: Src| -> &Value { &docs.iter().find(|(x, _)| x.file() == s.file()).unwrap().1 };
@@ -1343,8 +1359,8 @@ pub fn build_plan(store: &FondationStore, t3_dir: &Path, now_ms: i64) -> Plan {
         let head = rule.path.split('.').next().unwrap_or(rule.path);
         let mut e = Entry {
             source: rule.src.file().into(),
-            t3_key: rule.path.into(),
-            t3_value: redacted(rule.path, v),
+            source_key: rule.path.into(),
+            source_value: redacted(rule.path, v),
             target: rule.target,
             key: rule.key.into(),
             value: Value::Null,
@@ -1393,16 +1409,19 @@ pub fn build_plan(store: &FondationStore, t3_dir: &Path, now_ms: i64) -> Plan {
                 }
                 None => {
                     e.status = Status::Skipped;
-                    e.note = format!("{} Empty in T3: the Fondation value is kept.", e.note)
-                        .trim()
-                        .to_string();
+                    e.note = format!(
+                        "{} Empty in the source app: the Fondation value is kept.",
+                        e.note
+                    )
+                    .trim()
+                    .to_string();
                 }
             },
             Target::Provider | Target::Project => {}
         }
         entries.push(e);
     }
-    // Keys of the T3 files the table does not know.
+    // Keys of the source files the table does not know.
     for (src, d) in &docs {
         let Some(obj) = d.as_object() else { continue };
         for (k, v) in obj {
@@ -1412,8 +1431,8 @@ pub fn build_plan(store: &FondationStore, t3_dir: &Path, now_ms: i64) -> Plan {
             if !known {
                 entries.push(Entry {
                     source: src.file().into(),
-                    t3_key: k.clone(),
-                    t3_value: redacted(k, v),
+                    source_key: k.clone(),
+                    source_value: redacted(k, v),
                     target: Target::None,
                     key: String::new(),
                     value: Value::Null,
@@ -1426,17 +1445,17 @@ pub fn build_plan(store: &FondationStore, t3_dir: &Path, now_ms: i64) -> Plan {
                     note: if is_secret_key(k) {
                         "Secret: never imported.".into()
                     } else {
-                        "Unknown T3 key.".into()
+                        "Unknown source key.".into()
                     },
                 });
             }
         }
     }
     entries.extend(provider_entries(store, &docs[0].1));
-    entries.extend(project_entries(store, t3_dir, &docs[0].1));
+    entries.extend(project_entries(store, source_dir, &docs[0].1));
     Plan {
-        t3_dir: t3_dir.display().to_string(),
-        import_id: format!("t3-{now_ms}"),
+        source_dir: source_dir.display().to_string(),
+        import_id: format!("import-{now_ms}"),
         dry_run: true,
         entries,
         applied: 0,
@@ -1454,14 +1473,14 @@ fn provider_entries(store: &FondationStore, server: &Value) -> Vec<Entry> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
-    for (t3_id, inst) in instances {
-        let fid = map_instance(t3_id);
+    for (source_id, inst) in instances {
+        let fid = map_instance(source_id);
         let driver = inst.get("driver").and_then(Value::as_str).unwrap_or("");
         let enabled = inst.get("enabled").and_then(Value::as_bool).unwrap_or(true);
         let mut e = Entry {
             source: "settings.json".into(),
-            t3_key: format!("providerInstances.{t3_id}"),
-            t3_value: redact_obj(inst),
+            source_key: format!("providerInstances.{source_id}"),
+            source_value: redact_obj(inst),
             target: Target::Provider,
             key: fid.clone(),
             value: Value::Null,
@@ -1579,23 +1598,26 @@ fn redact_obj(v: &Value) -> Value {
     }
 }
 
-/// Per-project settings: T3 project rows (`statev2.sqlite`, read only) and the per-project
+/// Per-project settings: source project rows (`statev2.sqlite`, read only) and the per-project
 /// overrides of `settings.json`, matched with Fondation projects by folder.
-fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec<Entry> {
+fn project_entries(store: &FondationStore, source_dir: &Path, server: &Value) -> Vec<Entry> {
     let mut out = Vec::new();
     let projects = store.list_projects().unwrap_or_default();
     let by_root: BTreeMap<String, String> = projects
         .iter()
         .map(|p| (p.root_path.trim_end_matches('/').to_string(), p.id.clone()))
         .collect();
-    let rows = read_t3_projects(&t3_dir.join("statev2.sqlite"));
-    let t3_root: BTreeMap<String, String> = rows
+    let rows = read_source_projects(&source_dir.join("statev2.sqlite"));
+    let source_root: BTreeMap<String, String> = rows
         .iter()
         .map(|r| (r.id.clone(), r.root.clone()))
         .collect();
     for row in &rows {
-        // T3's scratch folder is Fondation's "No project".
-        let scratch = row.root.trim_end_matches('/').ends_with("/.t3/scratch");
+        // The source scratch folder is Fondation's "No project".
+        let scratch = row
+            .root
+            .trim_end_matches('/')
+            .ends_with(LEGACY_SCRATCH_SUFFIX);
         let no_project = projects
             .iter()
             .find(|p| scratch && p.id == crate::no_project::NO_PROJECT_ID)
@@ -1603,8 +1625,8 @@ fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec
         let fid = no_project.or_else(|| by_root.get(row.root.trim_end_matches('/')));
         let mut base = Entry {
             source: "statev2.sqlite".into(),
-            t3_key: format!("project.{}", row.title),
-            t3_value: json!({"workspace_root": row.root}),
+            source_key: format!("project.{}", row.title),
+            source_value: json!({"workspace_root": row.root}),
             target: Target::Project,
             key: fid.cloned().unwrap_or_default(),
             value: Value::Null,
@@ -1622,12 +1644,12 @@ fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec
         };
         base.note = "Already imported (matched by folder).".into();
         out.push(base);
-        let mut kv = |t3_key: &str, t3v: Value, key: String, val: Value| {
+        let mut kv = |source_key: &str, source_v: Value, key: String, val: Value| {
             let cur = store.get_kv(&key).ok().flatten();
             out.push(Entry {
                 source: "statev2.sqlite".into(),
-                t3_key: format!("project.{}.{t3_key}", row.title),
-                t3_value: t3v,
+                source_key: format!("project.{}.{source_key}", row.title),
+                source_value: source_v,
                 target: Target::Kv,
                 status: if cur.as_ref() == Some(&val) {
                     Status::Unchanged
@@ -1673,7 +1695,7 @@ fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec
             );
         }
     }
-    // Per-project overrides of settings.json, keyed by T3 project id.
+    // Per-project overrides of settings.json, keyed by source project id.
     for (map_key, kv_suffix) in [
         ("projectAutoPullOverrides", "autoPullDefault"),
         ("projectAgentBrowserAccessOverrides", "agentBrowserAccess"),
@@ -1681,17 +1703,17 @@ fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec
         let Some(m) = server.get(map_key).and_then(Value::as_object) else {
             continue;
         };
-        for (t3_pid, v) in m {
-            let fid = t3_root
-                .get(t3_pid)
+        for (source_pid, v) in m {
+            let fid = source_root
+                .get(source_pid)
                 .and_then(|root| by_root.get(root.trim_end_matches('/')));
             let Some(fid) = fid else { continue };
             let key = format!("settings.project.{fid}.{kv_suffix}");
             let cur = store.get_kv(&key).ok().flatten();
             out.push(Entry {
                 source: "settings.json".into(),
-                t3_key: format!("{map_key}.{t3_pid}"),
-                t3_value: v.clone(),
+                source_key: format!("{map_key}.{source_pid}"),
+                source_value: v.clone(),
                 target: Target::Kv,
                 status: if cur.as_ref() == Some(v) {
                     Status::Unchanged
@@ -1708,7 +1730,7 @@ fn project_entries(store: &FondationStore, t3_dir: &Path, server: &Value) -> Vec
     out
 }
 
-struct T3Project {
+struct SourceProject {
     id: String,
     title: String,
     root: String,
@@ -1718,7 +1740,7 @@ struct T3Project {
     archived: bool,
 }
 
-fn read_t3_projects(db: &Path) -> Vec<T3Project> {
+fn read_source_projects(db: &Path) -> Vec<SourceProject> {
     use rusqlite::{Connection, OpenFlags};
     let Ok(conn) = Connection::open_with_flags(
         db,
@@ -1733,7 +1755,7 @@ fn read_t3_projects(db: &Path) -> Vec<T3Project> {
         return Vec::new();
     };
     st.query_map([], |r| {
-        Ok(T3Project {
+        Ok(SourceProject {
             id: r.get(0)?,
             title: r.get(1)?,
             root: r.get(2)?,
@@ -1749,8 +1771,9 @@ fn read_t3_projects(db: &Path) -> Vec<T3Project> {
 
 /// Applies the daemon side of the plan (KV, providers) and publishes the client preferences.
 /// The value each key had before the first import is kept in [`BACKUP_KEY`]; a full snapshot of
-/// the KV, server settings and providers goes to `<data_dir>/backups/t3-import-<ms>.json`.
+/// the KV, server settings and providers goes to `<data_dir>/backups/settings-import-<ms>.json`.
 pub fn apply(store: &FondationStore, mut plan: Plan, now_ms: i64) -> Result<Plan, String> {
+    migrate_legacy_keys(store, now_ms);
     plan.dry_run = false;
     let changes: Vec<&Entry> = plan
         .entries
@@ -1768,7 +1791,7 @@ pub fn apply(store: &FondationStore, mut plan: Plan, now_ms: i64) -> Result<Plan
     // Full snapshot file before any write.
     let dir = store.data_dir().join("backups");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let file = dir.join(format!("t3-import-{now_ms}.json"));
+    let file = dir.join(format!("settings-import-{now_ms}.json"));
     let snapshot = json!({
         "at_ms": now_ms,
         "server_settings": store.get_settings().ok(),
@@ -1879,6 +1902,7 @@ pub fn client_prefs(plan: &Plan) -> Value {
 /// bots settings, the importer's own keys) is never restored: the import never writes one, so a
 /// backup that holds one was not written by it (B-I1).
 pub fn undo(store: &FondationStore, now_ms: i64) -> Result<Vec<String>, String> {
+    migrate_legacy_keys(store, now_ms);
     let Some(backup) = store.get_kv(BACKUP_KEY).ok().flatten() else {
         return Ok(Vec::new());
     };
@@ -1889,7 +1913,7 @@ pub fn undo(store: &FondationStore, now_ms: i64) -> Result<Vec<String>, String> 
             .filter(|k| crate::bots_glue::kv_key_guarded(k))
             .count();
         if skipped > 0 {
-            tracing::warn!(skipped, "t3_import_undo_guarded_keys_skipped");
+            tracing::warn!(skipped, "settings_import_undo_guarded_keys_skipped");
         }
         for (k, v) in kv {
             if crate::bots_glue::kv_key_guarded(k) {
@@ -1931,193 +1955,5 @@ pub fn undo(store: &FondationStore, now_ms: i64) -> Result<Vec<String>, String> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// B-I1: a backup holding guarded keys (planted, never written by the import) restores none
-    /// of them: the bots cost ledger, the prices, the never-capture list and `bots.stopped` stay
-    /// as they are; an ordinary key is still restored.
-    #[test]
-    fn undo_never_restores_guarded_keys() {
-        let (s, _d) = store();
-        let cost = "bots.cost.bot_a.2026-12-16";
-        let spent = json!({"day": "2026-12-16", "microUsd": 4_900_000});
-        let prices = json!([{"model_id": "claude-opus-5-5", "input": 15.0}]);
-        let never = json!(["com.1password.1password"]);
-        s.put_kv(cost, &spent, 1).unwrap();
-        s.put_kv("usage.model_prices", &prices, 1).unwrap();
-        s.put_kv("bots.never_capture", &never, 1).unwrap();
-        s.put_kv("bots.stopped", &json!(true), 1).unwrap();
-        s.put_kv("settings.autoPullDefault", &json!(true), 1)
-            .unwrap();
-        let trap = json!({"kv": {
-            "bots.cost.bot_a.2026-12-16": null,
-            "usage.model_prices": [{"model_id": "claude-opus-5-5", "map_to": "claude-haiku-5-5"}],
-            "bots.never_capture": [],
-            "bots.stop_hotkey": "a",
-            "bots.journal_retention_days": 0,
-            "bots.stopped": false,
-            "import.t3.clientPrefs": {"mac": {"x": 1}},
-            "settings.autoPullDefault": null,
-        }, "providers": {}});
-        s.put_kv(BACKUP_KEY, &trap, 1).unwrap();
-        let restored = undo(&s, 2).unwrap();
-        assert_eq!(restored, ["settings.autoPullDefault"]);
-        assert_eq!(s.get_kv(cost).unwrap(), Some(spent));
-        assert_eq!(s.get_kv("usage.model_prices").unwrap(), Some(prices));
-        assert_eq!(s.get_kv("bots.never_capture").unwrap(), Some(never));
-        assert_eq!(s.get_kv("bots.stopped").unwrap(), Some(json!(true)));
-        assert_eq!(s.get_kv("bots.stop_hotkey").unwrap(), None);
-        assert_eq!(s.get_kv("bots.journal_retention_days").unwrap(), None);
-        assert_eq!(s.get_kv("settings.autoPullDefault").unwrap(), None);
-        assert_eq!(s.get_kv(BACKUP_KEY).unwrap(), None);
-    }
-
-    fn store() -> (FondationStore, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        (FondationStore::open(dir.path()).unwrap(), dir)
-    }
-
-    fn t3_dir() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("settings.json"),
-            serde_json::to_vec(&json!({
-                "defaultAutoPull": true,
-                "removeAgentCreditsOnMerge": true,
-                "favorites": [{"provider": "claudeAgent_claude_augura", "model": "claude-opus-5-5"},
-                              {"provider": "claudeAgent", "model": "claude-opus-5-5"}],
-                "textGenerationModelSelection": {"instanceId": "antigravity", "model": "m", "options": [{"id": "thought_level", "value": "low"}]},
-                "githubToken": "s3cr3t",
-                "providerInstances": {"claudeAgent": {"driver": "claudeAgent", "displayName": "Claude"},
-                                      "codex": {"driver": "codex"}}
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("client-settings.json"),
-            serde_json::to_vec(&json!({
-                "glassOpacity": 65, "diffFilesCollapsed": true, "browserDefaultViewport": {"_tag": "fill"},
-                "browserDefaultZoomFactor": 1, "speechCustomWords": [], "brandNewKey": 1,
-                "browserProfiles": [{"id": "p1", "name": "Safari Personal", "kind": "persistent"}],
-                "browserDefaultProfileId": "p1"
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        dir
-    }
-
-    fn find<'a>(p: &'a Plan, k: &str, key: &str) -> &'a Entry {
-        p.entries
-            .iter()
-            .find(|e| e.t3_key == k && e.key == key)
-            .unwrap_or_else(|| panic!("{k} -> {key}"))
-    }
-
-    #[test]
-    fn plan_maps_values_and_never_exposes_secrets() {
-        let (s, _d) = store();
-        let t3 = t3_dir();
-        let p = build_plan(&s, t3.path(), 1);
-        assert_eq!(
-            find(&p, "defaultAutoPull", "settings.autoPullDefault").status,
-            Status::Apply
-        );
-        assert_eq!(
-            find(&p, "defaultAutoPull", "pref.sc.autoPull").status,
-            Status::Client
-        );
-        assert_eq!(
-            find(&p, "favorites", "fu.modelFavorites").value,
-            json!("claude-augura|claude-opus-5-5,claude-opus-5-5")
-        );
-        assert_eq!(
-            find(
-                &p,
-                "textGenerationModelSelection",
-                "pref.threads.textGenerationModel"
-            )
-            .value,
-            json!("gemini-acp/acp-default")
-        );
-        assert_eq!(
-            find(
-                &p,
-                "textGenerationModelSelection",
-                "pref.threads.textGenerationEffort"
-            )
-            .value,
-            json!("low")
-        );
-        assert_eq!(
-            find(&p, "diffFilesCollapsed", "pref.diff.fileState").value,
-            json!("collapsed")
-        );
-        assert_eq!(
-            find(&p, "browserDefaultViewport", "pref.browser.defaultViewport").value,
-            json!("fill")
-        );
-        assert_eq!(
-            find(&p, "browserDefaultZoomFactor", "pref.browser.defaultZoom").value,
-            json!("1")
-        );
-        assert_eq!(
-            find(&p, "browserDefaultProfileId", "pref.browser.defaultProfile").value,
-            json!("Safari Personal")
-        );
-        assert_eq!(
-            find(&p, "speechCustomWords", "pref.voice.dictionary").status,
-            Status::Skipped
-        );
-        assert_eq!(find(&p, "brandNewKey", "").status, Status::NoEquivalent);
-        let secret = find(&p, "githubToken", "");
-        assert_eq!(secret.status, Status::Skipped);
-        assert_eq!(secret.t3_value, json!("<redacted>"));
-        assert!(!serde_json::to_string(&p).unwrap().contains("s3cr3t"));
-    }
-
-    #[test]
-    fn apply_is_idempotent_and_undo_restores() {
-        let (s, _d) = store();
-        let t3 = t3_dir();
-        s.put_kv("settings.removeAgentCredits", &json!(false), 1)
-            .unwrap();
-        let p = apply(&s, build_plan(&s, t3.path(), 2), 2).unwrap();
-        assert_eq!(p.applied, 2);
-        assert!(
-            p.backup_file
-                .as_deref()
-                .is_some_and(|f| Path::new(f).exists())
-        );
-        assert_eq!(
-            s.get_kv("settings.autoPullDefault").unwrap(),
-            Some(json!(true))
-        );
-        let client = s.get_kv(CLIENT_PREFS_KEY).unwrap().unwrap();
-        assert_eq!(client["mac"]["pref.appearance.glassOpacity"], json!(65));
-        assert_eq!(client["import_id"], json!("t3-2"));
-        // Second run: nothing to write, same client prefs id.
-        let again = build_plan(&s, t3.path(), 3);
-        assert_eq!(again.count(Status::Apply), 0);
-        let again = apply(&s, again, 3).unwrap();
-        assert_eq!(again.applied, 0);
-        assert_eq!(
-            s.get_kv(CLIENT_PREFS_KEY).unwrap().unwrap()["import_id"],
-            json!("t3-2")
-        );
-        // Undo: previous value back, key absent before removed again.
-        let r = undo(&s, 4).unwrap();
-        assert_eq!(r.len(), 2);
-        assert_eq!(
-            s.get_kv("settings.removeAgentCredits").unwrap(),
-            Some(json!(false))
-        );
-        assert_eq!(s.get_kv("settings.autoPullDefault").unwrap(), None);
-        assert_eq!(
-            s.get_kv(CLIENT_PREFS_KEY).unwrap().unwrap()["undo"],
-            json!(true)
-        );
-    }
-}
+#[path = "settings_import_tests.rs"]
+mod tests;

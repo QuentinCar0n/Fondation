@@ -1,4 +1,4 @@
-//! Usage limit sources (T3 Settings > Providers > Usage providers, `UsageLimitSources.ts`).
+//! Usage limit sources.
 //!
 //! KV row `usageLimitSources`: `{ "<id>": { kind: "cliproxy" | "http", label?, url,
 //! managementKey: "<key>" | {provider, reference}, enabled } }`. The key stays on this
@@ -55,7 +55,7 @@ pub fn hub_endpoint(url: &str, path: &str) -> Option<String> {
     Some(base.to_string())
 }
 
-/// T3 `sourceLabel`: the label, else the host name.
+/// `sourceLabel`: the label, else the host name.
 pub fn label_of(id: &str, cfg: &Value) -> String {
     cfg["label"]
         .as_str()
@@ -311,7 +311,7 @@ async fn api_put(
         _ => return Err((StatusCode::BAD_REQUEST, "Unknown source kind.".into())),
     }
     let mut all = sources(&rt);
-    // Missing key on update keeps the stored one (T3 keeps a redaction marker).
+    // Missing key on update keeps the stored one.
     if body.get("managementKey").is_none()
         && let Some(prev) = all.get(&id)
     {
@@ -449,7 +449,7 @@ mod tests {
     }
 }
 
-/// Text generators (T3 Settings > Providers > Text generators): an OpenAI-compatible base URL
+/// Text generators: an OpenAI-compatible base URL
 /// and key. `POST /api/text-generators/models {baseUrl, apiKey?}` lists its models
 /// (`GET <base>/models`) without sending any prompt; the key is only used for that call.
 pub fn text_generators_router() -> Router<Arc<FondationRuntime>> {

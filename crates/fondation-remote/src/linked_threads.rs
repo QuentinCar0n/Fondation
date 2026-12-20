@@ -1,4 +1,4 @@
-//! Threads that a timeline item points to (T3 parity): `thread_created` ("Created thread · <title>",
+//! Threads that a timeline item points to: `thread_created` ("Created thread · <title>",
 //! "Open chat") and the members of a workflow opening block ("Open <member>"). When a provider
 //! reports such an item for a thread that does not exist yet, the daemon creates it, so the link
 //! always opens a real thread: a child of the source thread, in the same project, with the same
@@ -168,7 +168,7 @@ mod tests {
         panic!("timeline of {tid} never matched");
     }
 
-    /// T3 `senderThreadId` / `scheduledTaskId`: a message queued by another thread or by an
+    /// `senderThreadId` / `scheduledTaskId`: a message queued by another thread or by an
     /// automation keeps its sender on the user message, for "Open thread" / "Open automation".
     #[tokio::test]
     async fn queued_sender_lands_on_the_user_message() {
@@ -374,7 +374,7 @@ mod tests {
             })
             .expect("workflow opening item");
         assert_eq!(wf.title, "Release notes");
-        // Third phase "Publish" is queued with no member yet (T3 ThreadWorkflowGroup "No agents yet").
+        // Third phase "Publish" is queued with no member yet.
         assert_eq!(wf.phases.len(), 3);
         assert!(wf.phases[2].members.is_empty());
         assert_eq!(wf.phases[0].settled_count(), 1);

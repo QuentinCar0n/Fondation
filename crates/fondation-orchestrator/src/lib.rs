@@ -20,7 +20,7 @@ pub use thread_runs::{
 /// "Retry" never duplicates the message (sent by `POST /api/threads/{id}/retry-turn`).
 pub const RETRY_ATTRIBUTION: &str = "retry";
 
-/// Whether a thread's run is in progress (archive refuses it, T3 "Interrupt it first").
+/// Whether a thread's run is in progress (archive refuses it, "Interrupt it first").
 pub fn thread_is_working(state: &RunState) -> bool {
     matches!(
         state,
@@ -32,12 +32,12 @@ pub fn thread_is_working(state: &RunState) -> bool {
     )
 }
 
-/// Answer recorded when the user dismisses a question (T3 "Dismiss without answering").
+/// Answer recorded when the user dismisses a question.
 pub use fondation_protocol::USER_INPUT_DISMISSED;
 
-/// T3 "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
+/// "Inactive days" default (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`, contracts settings.ts).
 pub const DEFAULT_AUTO_SETTLE_AFTER_DAYS: i64 = 7;
-/// T3 `MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS` / `MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
+/// `MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS` / `MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`.
 pub const MIN_AUTO_SETTLE_AFTER_DAYS: i64 = 1;
 pub const MAX_AUTO_SETTLE_AFTER_DAYS: i64 = 90;
 pub const DAY_MS: i64 = 86_400_000;
@@ -99,10 +99,10 @@ pub fn auto_settle_eligibility(
     Ok(())
 }
 
-/// T3 `resolveAutoSettlementAt` / `pullRequestSettles`: whether a thread whose linked pull request
-/// merged (with "Auto-settle merged threads" on) or closed may settle now. Same rules as T3
-/// `isAutoSettlementCandidate`: no inactivity delay, and a snooze does not hold it back (T3 checks
-/// the pull request before `isSnoozed`).
+/// `resolveAutoSettlementAt` / `pullRequestSettles`: whether a thread whose linked pull request
+/// merged (with "Auto-settle merged threads" on) or closed may settle now. Rules:
+/// no inactivity delay, and a snooze does not hold it back (the pull request is checked before
+/// the snooze).
 pub fn merge_settle_eligibility(thread: &ThreadSummary, now_ms: i64) -> Result<(), &'static str> {
     let mut probe = thread.clone();
     probe.snoozed_until_ms = None;
@@ -213,7 +213,7 @@ fn archive_thread(
     }
     let mut d = Decision::new(Some(thread_id.clone()));
     for t in targets {
-        // Archiving again keeps the first date (T3 keeps `archivedAt`).
+        // Archiving again keeps the first date.
         let archived_at_ms = if archived {
             t.archived_at_ms.or(Some(now_ms))
         } else {
@@ -583,7 +583,7 @@ fn decide_inner(
                     target_thread_id: None,
                 },
             };
-            // T3 : le thread source garde une ligne "Conversation fork" avec "Open fork".
+            // Le thread source garde une ligne "Conversation fork" avec "Open fork".
             let source_item = TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id: source_thread_id.clone(),
@@ -792,9 +792,9 @@ fn decide_inner(
                 }
             }
 
-            // T3 #54104 invariant: switching provider ALWAYS produces an explicit ContextHandoff.
+            // Invariant: switching provider ALWAYS produces an explicit ContextHandoff.
             let mut handoff_context = None;
-            // Model of this turn and the one before it (T3 handoff endpoints and `modelSwitch`).
+            // Model of this turn and the one before it.
             let previous_model = thread.model_id.clone();
             let next_model = model_id
                 .clone()
@@ -808,7 +808,7 @@ fn decide_inner(
                 && next_model != previous_model
                 && state.next_ordinal.contains_key(&thread_id)
             {
-                // T3 `modelSwitch`: same instance, other model. Shown under the user message.
+                // `modelSwitch`: same instance, other model. Shown under the user message.
                 model_switch = Some(TurnItemKind::Handoff {
                     from_provider: thread.provider_instance_id.clone(),
                     to_provider: thread.provider_instance_id.clone(),
@@ -864,9 +864,9 @@ fn decide_inner(
             if let Some(im) = interaction_mode {
                 thread.interaction_mode = im;
             }
-            // Active work automatically un-settles & unsnoozes a thread (T3 #53965).
+            // Active work automatically un-settles & unsnoozes a thread.
             thread.settled_at_ms = None;
-            // Real activity clears a manual "keep active" pin (T3 settledOverride "active").
+            // Real activity clears a manual "keep active" pin.
             thread.user_unsettled_at_ms = None;
             thread.snoozed_until_ms = None;
             thread.run_state = RunState::Starting {
@@ -1071,7 +1071,7 @@ fn decide_inner(
                         // Steers queued earlier go out now; another open request of the run
                         // keeps it waiting.
                         after_request_answered(state, &mut thread, &req, &rid, &mut d);
-                        // T3 approval feedback: the message declines the request, so the card shows
+                        // Approval feedback: the message declines the request, so the card shows
                         // it as denied with this text, as a Decline from the card would.
                         if let Some(mut req_item) = state.open_requests.get(&req).cloned() {
                             let changed = match &mut req_item.kind {
@@ -1470,7 +1470,7 @@ fn decide_inner(
             thread_id,
             request_id,
         } => {
-            // T3 "Dismiss without answering": only a dismissible request closes without answers.
+            // "Dismiss without answering": only a dismissible request closes without answers.
             let dismissible = matches!(
                 state.open_requests.get(&request_id).map(|i| &i.kind),
                 Some(TurnItemKind::UserInputRequest {
@@ -1506,7 +1506,7 @@ fn decide_inner(
             attachments,
             answers,
         } => {
-            // [wave19] T3 UserInputAttachments: at most PROVIDER_SEND_TURN_MAX_ATTACHMENTS files.
+            // [wave19] At most PROVIDER_SEND_TURN_MAX_ATTACHMENTS files.
             if attachments.len() > fondation_protocol::USER_INPUT_MAX_ATTACHMENTS {
                 return Err(OrchestratorError::TooManyAttachments);
             }
@@ -1517,7 +1517,7 @@ fn decide_inner(
             ) {
                 return Err(OrchestratorError::PendingRequestNotFound(request_id));
             }
-            // T3 `answers`: a request with several questions is answered by question id, checked
+            // `answers`: a request with several questions is answered by question id, checked
             // like `buildPendingUserInputAnswers`; the agent reads one block per question.
             let questions = match state.open_requests.get(&request_id).map(|i| &i.kind) {
                 Some(TurnItemKind::UserInputRequest { questions, .. }) => questions.clone(),
@@ -1608,7 +1608,7 @@ fn decide_inner(
             d.events.push(DomainEvent::TurnItemUpserted(req_item));
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
-            // "declined" (T3 Decline) : la demande est refusée, sans valeur.
+            // "declined" : la demande est refusée, sans valeur.
             let approved = delivered_via != "declined";
             d.effects.push(OutboxEffect::ResolveProviderRequest {
                 thread_id,
@@ -1874,7 +1874,7 @@ fn decide_inner(
                 updated_at_ms: now_ms,
             };
 
-            // [threads-B] The card belongs to the parent's active turn (T3 groups a turn's subagents and
+            // [threads-B] The card belongs to the parent's active turn (the app groups a turn's subagents and
             // shows "N agents" on its fold); a parent at rest gets the child's run id.
             let card_run_id = match &parent.run_state {
                 RunState::Starting { run_id, .. }
@@ -2083,7 +2083,7 @@ fn decide_inner(
                 } if *prev == run_id => delivered_steers.clone(),
                 _ => vec![],
             };
-            // First pause of this run: a work-log row (T3 usage_limit failure, "Usage limit reached").
+            // First pause of this run: a work-log row.
             let first_pause = !matches!(&thread.run_state, RunState::PausedUsageLimit { run_id: prev, .. } if *prev == run_id);
             let limit_item = first_pause.then(|| TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -2220,7 +2220,7 @@ fn decide_inner(
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             thread.settled_at_ms = if settled { Some(now_ms) } else { None };
-            // T3 `thread.unsettle` reason "user" pins the thread active against auto-settle.
+            // `thread.unsettle` reason "user" pins the thread active against auto-settle.
             thread.user_unsettled_at_ms = if settled { None } else { Some(now_ms) };
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id));
@@ -2249,7 +2249,7 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
-            // T3: "Rejects changes since snapshotAt or any explicit settled override".
+            // "Rejects changes since snapshotAt or any explicit settled override".
             if thread.updated_at_ms != snapshot_updated_at_ms {
                 return Err(OrchestratorError::AutoSettleRejected(
                     "thread changed since the scan",
@@ -2280,7 +2280,7 @@ fn decide_inner(
             if !provider_can_rollback {
                 return Err(OrchestratorError::RollbackUnsupportedByProvider);
             }
-            // Restoring files under a running agent would mix both states (T3 refuses too).
+            // Restoring files under a running agent would mix both states.
             if let Some(busy) = revert_busy_reason(&thread.run_state) {
                 return Err(OrchestratorError::ThreadBusy(busy));
             }
@@ -3130,10 +3130,10 @@ mod tests {
         )
         .unwrap();
         apply(&mut s, &d);
-        // T3: a snoozed thread still settles when its pull request merges.
+        // A snoozed thread still settles when its pull request merges.
         s.threads.get_mut("t1").unwrap().snoozed_until_ms = Some(1_000_000);
         assert!(merge_settle(&s, "t1", 1006, 1007).is_ok());
-        // T3 `settledOverride: "active"` (user un-settle) keeps it active until new activity.
+        // `settledOverride: "active"` (user un-settle) keeps it active until new activity.
         let d = decide(
             &s,
             OrchestrationCommand::SettleThread {
@@ -3710,7 +3710,7 @@ mod tests {
         assert_eq!(s.threads["t1"].provider_instance_id, "codex-default");
     }
 
-    /// Composer T3 : dans un thread existant, l'envoi garde le provider du thread tant que
+    /// Composer : dans un thread existant, l'envoi garde le provider du thread tant que
     /// l'utilisateur n'a pas choisi un autre modèle. Sans provider (ou avec le même), aucun
     /// handoff et aucun changement de provider : le thread `replay` reste sur `replay`.
     #[test]
@@ -3748,7 +3748,7 @@ mod tests {
         }
     }
 
-    /// T3 handoff endpoints carry the models, and a same-instance model change records a
+    /// Handoff endpoints carry the models, and a same-instance model change records a
     /// `modelSwitch` row (a `handoff` item whose two providers are equal) after the user message.
     #[test]
     fn handoff_items_carry_models_and_model_switch() {
@@ -3906,7 +3906,7 @@ mod tests {
         assert!(decide(&s, invalid(2), 5005).is_ok());
     }
 
-    /// [wave19] T3 attachmentsByQuestionId: the answer keeps its files (at most 100) and the agent
+    /// [wave19] The answer keeps its files (at most 100) and the agent
     /// reads their names with the answer.
     #[test]
     fn user_input_answer_keeps_attachments() {
@@ -4113,7 +4113,7 @@ mod tests {
         ));
     }
 
-    /// T3 checkpoint revert: refused while a turn runs; once the files are back the timeline is
+    /// Checkpoint revert: refused while a turn runs; once the files are back the timeline is
     /// cut after the checkpoint, counters follow and the provider session is forgotten.
     #[test]
     fn checkpoint_restored_truncates_resets_session_and_counters() {

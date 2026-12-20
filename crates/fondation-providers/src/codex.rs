@@ -416,7 +416,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         "codex"
     }
     fn default_model(&self) -> Option<String> {
-        // T3 manifest `providers.codex.defaults.chat` when the CLI offers it, else its first model.
+        // Model manifest `providers.codex.defaults.chat` when the CLI offers it, else its first model.
         let models = self.models();
         model_catalog::default_model("codex")
             .filter(|d| models.iter().any(|m| &m.id == d))
@@ -742,7 +742,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
     }
 
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError> {
-        // T3 Stop: open cards are answered `cancel` and the turn is interrupted, so Codex ends it
+        // Stop: open cards are answered `cancel` and the turn is interrupted, so Codex ends it
         // itself (`turn/completed`, status interrupted). A Codex that does not end it within
         // 5 seconds, or a turn without an id yet, gets SIGTERM. The pid stays registered until
         // the process exits (end of `run_turn`), so it can still be force-stopped.

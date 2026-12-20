@@ -1,4 +1,4 @@
-//! Subagents delegated to a linked machine (T3 thread-subagent-group: a task in a linked
+//! Subagents delegated to a linked machine (a task in a linked
 //! environment opens there, "Opens a read-only view of this agent's thread on <machine>").
 //!
 //! - `POST /api/threads/{id}/remote-agents` `{ environment_id, title, prompt }`: starts the task on

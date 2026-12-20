@@ -1,5 +1,5 @@
-//! Push to the user's phones through the account service (T3 parity: T3 Connect sends agent
-//! activity to the mobile app even when it is closed or away from the machine).
+//! Push to the user's phones through the account service: agent activity reaches the mobile
+//! app even when it is closed or away from the machine.
 //!
 //! The daemon watches thread run states (the same transitions as the apps' `NoticeThreadWatcher`)
 //! and, when a turn finishes, fails, or waits for an approval or an answer:
@@ -51,7 +51,7 @@ const DEDUPE: usize = 256;
 
 // ── What to say ──
 
-/// One of the T3 notification statuses a phone can follow.
+/// One of the notification statuses a phone can follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushKind {
     Approval,
@@ -422,7 +422,7 @@ impl PhoneRegistration {
     }
 }
 
-/// While any app is in use the user sees the notice there (T3: the active device speaks).
+/// While any app is in use the user sees the notice there.
 pub fn user_present(p: &PresenceSnapshot) -> bool {
     p.devices.iter().any(|d| d.active)
 }

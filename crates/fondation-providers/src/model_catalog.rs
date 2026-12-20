@@ -1,10 +1,10 @@
-//! Model catalog, the way T3 builds it (`t3/provider/ModelManifest`).
+//! Model catalog of the agent providers.
 //!
-//! T3 ships a bundled `model-manifest.json`, keeps a copy in its state dir
-//! (`~/.t3/userdata/model-manifest.json`) and refreshes it at most once an hour from
+//! The daemon ships a bundled `model-manifest.json`, reads an older local copy when one exists,
+//! keeps its own copy in its data dir and refreshes it at most once an hour from
 //! `MANIFEST_URL`; a fetched manifest only replaces the current one when its `updatedAt` is newer.
-//! Fondation does the same: the bundled seed below, then the newest of T3's local copy and our own
-//! cache, then [`install`] when the daemon fetched a newer one.
+//! Order: the bundled seed below, then the newest of the legacy local copy and our own cache,
+//! then [`install`] when the daemon fetched a newer one.
 //!
 //! The manifest gives, per driver: the current models (`status: "current"`), display names, aliases,
 //! the minimum CLI version, the default chat model, and per profile the effort levels with their
@@ -17,11 +17,14 @@ use fondation_protocol::ModelDescriptor;
 use parking_lot::RwLock;
 use serde_json::Value;
 
-/// Same source as T3 (`ModelManifest.refresh`).
-pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
+/// Published copy of the bundled manifest in the Fondation repository.
+pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/QuentinCar0n/Fondation/main/crates/fondation-providers/src/model-manifest.json";
 
-/// Snapshot of T3's manifest (`updatedAt` 2026-12-12), used until a newer copy is found.
+/// Model manifest snapshot (`updatedAt` 2026-12-12), used until a newer copy is found.
 const BUNDLED: &str = include_str!("model-manifest.json");
+
+/// Copy of the manifest an earlier desktop install may keep under `$HOME`; read when newer.
+const LEGACY_MANIFEST_COPY: &str = ".t3/userdata/model-manifest.json";
 
 /// Effort levels Fondation sends to a CLI, lowest first.
 pub const EFFORT_ORDER: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -36,8 +39,8 @@ fn state() -> &'static RwLock<State> {
     S.get_or_init(|| {
         let mut best = serde_json::from_str::<Value>(BUNDLED).expect("bundled model manifest");
         if let Some(home) = std::env::var_os("HOME") {
-            let t3 = PathBuf::from(home).join(".t3/userdata/model-manifest.json");
-            if let Some(m) = read_manifest_file(&t3)
+            let legacy = PathBuf::from(home).join(LEGACY_MANIFEST_COPY);
+            if let Some(m) = read_manifest_file(&legacy)
                 && updated_at(&m) > updated_at(&best)
             {
                 best = m;
@@ -58,7 +61,7 @@ fn updated_at(m: &Value) -> String {
         .to_string()
 }
 
-/// A manifest file: either T3's `{fetchedAtMs, manifest}` wrapper or a bare manifest.
+/// A manifest file: either a `{fetchedAtMs, manifest}` wrapper or a bare manifest.
 fn read_manifest_file(path: &Path) -> Option<Value> {
     let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let m = v.get("manifest").cloned().unwrap_or(v);
@@ -281,7 +284,7 @@ pub fn canonical_claude_model(raw: &str) -> String {
     trimmed.to_string()
 }
 
-/// Highest level of `supported` at or below `wanted` (T3 shows only supported levels; an old
+/// Highest level of `supported` at or below `wanted` (the app shows only supported levels; an old
 /// composer value such as `xhigh` on Opus 4.6 goes down to `high`).
 pub fn clamp_effort(wanted: &str, supported: &[String]) -> Option<String> {
     if supported.iter().any(|s| s == wanted) {

@@ -2,21 +2,21 @@
 //! Dispatched from `mcp_bridge.rs`; `handles` lists exactly the tools `call_tool` runs.
 //!
 //! Each tool calls the code the apps already use for the same job:
-//! - `t3_thread_handoff`: `thread_handoff::api_start` (move to a linked machine), `load` (status).
-//! - `t3_background_wait`: polls the threads' run state (as `task_status` reads it), bounded.
-//! - `t3_workflow`: the Labs definitions and runs routes (`/api/labs/workflows/...`) on this
+//! - `fondation_thread_handoff`: `thread_handoff::api_start` (move to a linked machine), `load` (status).
+//! - `fondation_background_wait`: polls the threads' run state (as `task_status` reads it), bounded.
+//! - `fondation_workflow`: the Labs definitions and runs routes (`/api/labs/workflows/...`) on this
 //!   daemon's loopback port: list them, or start a run of one definition file.
-//! - `t3_workflow_stop`: the Labs run action route (`/api/labs/workflows/runs/{id}/stop`) on this
+//! - `fondation_workflow_stop`: the Labs run action route (`/api/labs/workflows/runs/{id}/stop`) on this
 //!   daemon's loopback port, or `CancelRun` on a thread and the members of its workflow block.
-//! - `t3_pending_request`: `open_requests` of the orchestrator state; answers with
+//! - `fondation_pending_request`: `open_requests` of the orchestrator state; answers with
 //!   `RespondApproval` / `RespondUserInput`, only for requests of the caller's descendants.
-//! - `t3_submit_output`: a timeline row in the thread plus the value kept under a KV key.
-//! - `t3_project_read` / `t3_project_update`: the project row, `GitService::full_status`, the
+//! - `fondation_submit_output`: a timeline row in the thread plus the value kept under a KV key.
+//! - `fondation_project_read` / `fondation_project_update`: the project row, `GitService::full_status`, the
 //!   background clone state; `UpdateProject`.
-//! - `t3_project_clone`: `project_clone::api_clone_background`.
-//! - `t3_thread_import`: a new thread with the session's messages, replayed to the next turn
+//! - `fondation_project_clone`: `project_clone::api_clone_background`.
+//! - `fondation_thread_import`: a new thread with the session's messages, replayed to the next turn
 //!   (`timeline::mark_context_replay`), as `thread_handoff::receive` imports a moved thread.
-//! - `t3_worktree_handoff`: the daemon's `EnsureWorktree` effect, or `requests::api_work_locally`.
+//! - `fondation_worktree_handoff`: the daemon's `EnsureWorktree` effect, or `requests::api_work_locally`.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -37,17 +37,17 @@ use crate::{FondationRuntime, now_ms};
 pub fn handles(tool: &str) -> bool {
     matches!(
         tool,
-        "t3_thread_handoff"
-            | "t3_background_wait"
-            | "t3_workflow"
-            | "t3_workflow_stop"
-            | "t3_pending_request"
-            | "t3_submit_output"
-            | "t3_project_read"
-            | "t3_project_update"
-            | "t3_project_clone"
-            | "t3_thread_import"
-            | "t3_worktree_handoff"
+        "fondation_thread_handoff"
+            | "fondation_background_wait"
+            | "fondation_workflow"
+            | "fondation_workflow_stop"
+            | "fondation_pending_request"
+            | "fondation_submit_output"
+            | "fondation_project_read"
+            | "fondation_project_update"
+            | "fondation_project_clone"
+            | "fondation_thread_import"
+            | "fondation_worktree_handoff"
     )
 }
 
@@ -57,17 +57,17 @@ pub async fn call_tool(
     args: &Value,
 ) -> Result<Value, String> {
     match tool {
-        "t3_thread_handoff" => thread_handoff(rt, args).await,
-        "t3_background_wait" => background_wait(rt, args).await,
-        "t3_workflow" => workflow(rt, args).await,
-        "t3_workflow_stop" => workflow_stop(rt, args).await,
-        "t3_pending_request" => pending_request(rt, args),
-        "t3_submit_output" => submit_output(rt, args),
-        "t3_project_read" => project_read(rt, args).await,
-        "t3_project_update" => project_update(rt, args),
-        "t3_project_clone" => project_clone(rt, args).await,
-        "t3_thread_import" => thread_import(rt, args),
-        "t3_worktree_handoff" => worktree_handoff(rt, args).await,
+        "fondation_thread_handoff" => thread_handoff(rt, args).await,
+        "fondation_background_wait" => background_wait(rt, args).await,
+        "fondation_workflow" => workflow(rt, args).await,
+        "fondation_workflow_stop" => workflow_stop(rt, args).await,
+        "fondation_pending_request" => pending_request(rt, args),
+        "fondation_submit_output" => submit_output(rt, args),
+        "fondation_project_read" => project_read(rt, args).await,
+        "fondation_project_update" => project_update(rt, args),
+        "fondation_project_clone" => project_clone(rt, args).await,
+        "fondation_thread_import" => thread_import(rt, args),
+        "fondation_worktree_handoff" => worktree_handoff(rt, args).await,
         _ => Err(format!("not_implemented: {tool}")),
     }
 }
@@ -91,7 +91,7 @@ fn thread_arg(args: &Value) -> Option<&str> {
     str_arg(args, &["thread_id", "threadId", "childThreadId"])
 }
 
-/// The thread that calls the tool (T3 `sender_thread_id`), used to scope what it may answer.
+/// The thread that calls the tool, used to scope what it may answer.
 fn caller_arg(args: &Value) -> Option<&str> {
     str_arg(
         args,
@@ -213,7 +213,7 @@ fn resolve_project(
         .ok_or_else(|| "no project registered; pass project_id".to_string())
 }
 
-// ── t3_thread_handoff ──
+// ── fondation_thread_handoff ──
 
 async fn thread_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let tid = thread_arg(args)
@@ -273,7 +273,7 @@ async fn thread_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Valu
     Ok(json!({ "thread_id": tid, "state": state, "handoff": out.get("handoff") }))
 }
 
-// ── t3_background_wait ──
+// ── fondation_background_wait ──
 
 const WAIT_DEFAULT_MS: u64 = 30_000;
 const WAIT_MAX_MS: u64 = 45_000;
@@ -395,7 +395,7 @@ async fn background_wait(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Val
     }))
 }
 
-// ── t3_workflow_stop ──
+// ── fondation_workflow_stop ──
 
 fn workflow_action(args: &Value) -> Result<&'static str, String> {
     match str_arg(args, &["action"]).unwrap_or("stop") {
@@ -473,7 +473,7 @@ async fn labs_request(
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
 }
 
-/// `t3_workflow`: `action` list (default) gives the definition files and the runs; run (or
+/// `fondation_workflow`: `action` list (default) gives the definition files and the runs; run (or
 /// start, execute) starts the definition `file`.
 async fn workflow(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     match str_arg(args, &["action", "op"]).unwrap_or("list") {
@@ -510,7 +510,7 @@ async fn workflow(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
     }
 }
 
-/// The definition file a `t3_workflow` run names; `workflows_labs::safe_file` checks it and adds
+/// The definition file a `fondation_workflow` run names; `workflows_labs::safe_file` checks it and adds
 /// `.json` when missing.
 fn workflow_file(args: &Value) -> Result<String, String> {
     let name = str_arg(args, &["file", "workflow", "name", "id"])
@@ -582,7 +582,7 @@ fn stop_thread_workflow(rt: &Arc<FondationRuntime>, tid: &str) -> Result<Value, 
     Ok(json!({ "thread_id": tid, "cancelled_threads": cancelled, "failed": failed }))
 }
 
-// ── t3_pending_request ──
+// ── fondation_pending_request ──
 
 fn request_type(kind: &TurnItemKind) -> &'static str {
     match kind {
@@ -597,7 +597,7 @@ fn request_type(kind: &TurnItemKind) -> &'static str {
     }
 }
 
-/// T3 `ProviderApprovalDecision` names and the protocol's own.
+/// `ProviderApprovalDecision` names and the protocol's own.
 fn parse_decision(s: &str, feedback: Option<&str>) -> Result<ApprovalDecision, String> {
     match s {
         "accept" | "approve" | "approve_once" | "allow" => Ok(ApprovalDecision::ApproveOnce),
@@ -672,7 +672,7 @@ fn pending_request(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, St
         })
         .ok_or_else(|| format!("no open request {request_id}"))?;
     let req_id = item_request_id(item).unwrap_or(request_id).to_string();
-    // An agent answers for its delegated threads only (T3 ChildThreadApprovals); its own
+    // An agent answers for its delegated threads only; its own
     // requests are the user's to answer.
     let caller = caller_arg(args).ok_or_else(|| {
         "answering needs sender_thread_id: the thread whose delegated task asked".to_string()
@@ -739,9 +739,9 @@ fn item_request_id(item: &TurnItem) -> Option<&str> {
     }
 }
 
-// ── t3_submit_output ──
+// ── fondation_submit_output ──
 
-/// KV key of the last output a thread submitted (read back by `t3_background_wait`).
+/// KV key of the last output a thread submitted (read back by `fondation_background_wait`).
 pub fn output_key(thread_id: &str) -> String {
     format!("mcp.submitted_output:{thread_id}")
 }
@@ -817,7 +817,7 @@ fn submit_output(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Stri
     Ok(json!({ "submitted": true, "thread_id": tid, "item_id": item_id }))
 }
 
-// ── t3_project_read / t3_project_update ──
+// ── fondation_project_read / fondation_project_update ──
 
 async fn project_read(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let state = load_state(rt)?;
@@ -925,7 +925,7 @@ fn project_update(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
     Ok(json!({ "project": updated, "receipt": receipt }))
 }
 
-// ── t3_project_clone ──
+// ── fondation_project_clone ──
 
 /// Folder name of a repository URL: last path segment without `.git`.
 fn repo_dir_name(url: &str) -> Option<String> {
@@ -971,11 +971,11 @@ async fn project_clone(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value
     Ok(json!({
         "project": added,
         "clone": crate::project_clone::clone_status(&added.project_id),
-        "next": "the clone runs in the background; t3_project_read shows clone.phase",
+        "next": "the clone runs in the background; fondation_project_read shows clone.phase",
     }))
 }
 
-// ── t3_thread_import ──
+// ── fondation_thread_import ──
 
 const IMPORT_MAX_MESSAGES: usize = 2000;
 
@@ -1208,7 +1208,7 @@ fn thread_import(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Stri
     }))
 }
 
-// ── t3_worktree_handoff ──
+// ── fondation_worktree_handoff ──
 
 async fn worktree_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let tid = thread_arg(args)
@@ -1270,7 +1270,7 @@ async fn worktree_handoff(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Va
                 .is_some()
             {
                 return Err(format!(
-                    "thread {tid} had a worktree before and was moved back to the checkout; start a new worktree thread instead (t3_thread_launch with use_worktree)"
+                    "thread {tid} had a worktree before and was moved back to the checkout; start a new worktree thread instead (fondation_thread_launch with use_worktree)"
                 ));
             }
             let base = str_arg(args, &["base_branch", "base"])

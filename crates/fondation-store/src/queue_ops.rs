@@ -1,4 +1,4 @@
-//! Queued follow-up messages of a thread (T3 mobile `ThreadQueueSheet`): list, remove, edit, reorder,
+//! Queued follow-up messages of a thread: list, remove, edit, reorder,
 //! and take one out to send it now. The queue itself is filled by `DomainEvent::TurnQueued` and drained
 //! by `pop_queued_turn`; these helpers keep `ThreadSummary.queued_turns` in step with the table.
 
@@ -81,7 +81,7 @@ impl FondationStore {
         Ok(q)
     }
 
-    /// Replaces the text of a queued message (T3 "Editing queued message" saved from the composer).
+    /// Replaces the text of a queued message.
     pub fn update_queued_turn_text(
         &self,
         thread_id: &str,
@@ -92,7 +92,7 @@ impl FondationStore {
     }
 
     /// Replaces the text and, when `keep_attachments` is given, keeps only those attachments (by blake3
-    /// hash), like T3 `ComposerQueuedEdit` "Remove <name>" on the queued message's files.
+    /// hash) `ComposerQueuedEdit` "Remove <name>" on the queued message's files.
     pub fn update_queued_turn(
         &self,
         thread_id: &str,
@@ -128,7 +128,7 @@ impl FondationStore {
         Ok(true)
     }
 
-    /// Moves a queued message before `before_run_id` (None = to the end), like T3 Move up / Move down.
+    /// Moves a queued message before `before_run_id` (None = to the end) Move up / Move down.
     pub fn move_queued_turn(
         &self,
         thread_id: &str,

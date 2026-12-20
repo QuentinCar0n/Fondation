@@ -1,4 +1,4 @@
-//! Fondation's own GitHub App (T3 `GitHubAppSignIn` and `GitHubAppAccess`,
+//! Fondation's own GitHub App (`GitHubAppSignIn` and `GitHubAppAccess`,
 //! packages/source-control-github/src/server).
 //!
 //! - Sign-in by the OAuth device flow of a GitHub App. The daemon asks GitHub for a code, the apps
@@ -9,7 +9,7 @@
 //!   back to clients and never logged. Tokens are refreshed 5 minutes ahead of expiry.
 //! - Installations of the app are read every 2 minutes; `gh` gets the app token (`GH_TOKEN`) only in
 //!   repositories an installation covers, and keeps the user's own `gh` login or personal token
-//!   elsewhere (T3 `credentialFor`).
+//!   elsewhere.
 //! - Nothing is configured by default: the client id, slug and name come from
 //!   `FONDATION_GITHUB_APP_*` or `<data dir>/github-app.json` (guide: docs/github-app.md).
 //!
@@ -217,7 +217,7 @@ fn default_store() -> Box<dyn TokenStore> {
     Box::new(MemoryTokenStore::default())
 }
 
-/// What the Keychain item holds (T3 `GitHubAppSession`). Debug never prints the tokens.
+/// What the Keychain item holds. Debug never prints the tokens.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSession {
@@ -270,7 +270,7 @@ struct DeviceCodeResponse {
     error_description: Option<String>,
 }
 
-/// The code the user types on GitHub (T3 `SourceControlSignInPrompt`).
+/// The code the user types on GitHub.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignInPrompt {
@@ -279,7 +279,7 @@ pub struct SignInPrompt {
     pub expires_at: i64,
 }
 
-/// T3 `SourceControlSignInError`: `unsupported`, `failed`, `expired`, `denied`, `cancelled`,
+/// `SourceControlSignInError`: `unsupported`, `failed`, `expired`, `denied`, `cancelled`,
 /// `not-started`, with the sentence the apps show.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SignInFailure {
@@ -296,7 +296,7 @@ impl SignInFailure {
     }
 }
 
-/// Whether the app reaches a repository (T3 `GitHubAppReach`).
+/// Whether the app reaches a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Reach {
@@ -996,7 +996,7 @@ impl GitHubApp {
     }
 
     /// Whether an installation covers `owner/name`. A failed check answers `covered`, so a
-    /// GitHub hiccup does not nag the user (T3 `reach`).
+    /// GitHub hiccup does not nag the user.
     pub async fn reach(&self, repository: &str) -> Reach {
         if !self.config().configured() {
             return Reach::SignedOut;
@@ -1009,7 +1009,7 @@ impl GitHubApp {
     }
 
     /// The credential for work pinned to one repository: the app's only where an installation is
-    /// confirmed to cover it, else a personal token, else `gh`'s own login (T3 `credentialFor`).
+    /// confirmed to cover it, else a personal token, else `gh`'s own login.
     pub async fn credential_for(&self, repository: &str) -> Credential {
         if self.config().configured()
             && matches!(self.coverage().await, Ok(Some(ref c)) if Self::reach_in(c, repository) == Reach::Covered)

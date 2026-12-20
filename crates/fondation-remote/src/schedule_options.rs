@@ -1,6 +1,6 @@
-//! Scheduled task options (T3 parity, SettingsScheduledTasksRouteScreen.tsx).
+//! Scheduled task options.
 //!
-//! The protocol `ScheduledTask` keeps its fields. Everything T3's editor adds on top of it
+//! The protocol `ScheduledTask` keeps its fields. Everything the schedule editor adds on top of it
 //! (destination thread, workspace, fixed time / once / webhook triggers, webhook filters,
 //! duplicate and coalesce keys, gate script) lives in the KV row `schedule.<id>.options`.
 //! A task may also target a bot (SPEC bots section 6): its runs become `schedule` entries of
@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, now_ms};
 
-/// One webhook filter (T3 WEBHOOK_FILTER_OPS: equals, notEquals, in, startsWith, exists).
+/// One webhook filter.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WebhookFilter {
@@ -102,7 +102,7 @@ pub struct ScheduleOptions {
     pub coalesce_key: String,
     pub coalesce_window_secs: Option<u64>,
     pub gate_script: String,
-    /// HMAC-SHA256 check on the raw webhook body (T3 ScheduledTaskWebhookSignature). The secret is
+    /// HMAC-SHA256 check on the raw webhook body. The secret is
     /// kept apart from the options, in the data directory, and is never returned to clients.
     pub signature: Option<WebhookSignature>,
     /// A bot inbox instead of a thread. `None`: the thread settings above apply.
@@ -221,7 +221,7 @@ fn render_with(tpl: &str, request: &Value, wrap: impl Fn(String) -> String) -> S
     out
 }
 
-/// True when every filter matches (T3: "Runs only when every filter matches").
+/// True when every filter matches.
 pub fn filters_match(filters: &[WebhookFilter], request: &Value) -> bool {
     filters.iter().all(|f| {
         let found = lookup(request, f.path.trim()).map(as_text);
@@ -312,7 +312,7 @@ pub fn last_error_key(task_id: &str) -> String {
     format!("schedule.{task_id}.last_error")
 }
 
-/// Keeps the outcome of a run for the task list (T3 « Last run failed: <error> »).
+/// Keeps the outcome of a run for the task list.
 pub fn record_run_result(store: &FondationStore, task_id: &str, error: Option<&str>) {
     let key = last_error_key(task_id);
     match error {
@@ -488,7 +488,7 @@ async fn api_hook(
     let task = webhook_auth::task_for_token(tasks, &token)
         .ok_or((StatusCode::NOT_FOUND, "unknown webhook".into()))?;
     let opts = load(&rt.store, &task.id);
-    // T3 records every request to the URL, whatever its outcome (Deliveries dialog).
+    // Records every request to the URL, whatever its outcome (Deliveries dialog).
     let mut delivery = WebhookDelivery::from_request(
         &task.id,
         &headers,
@@ -694,10 +694,10 @@ async fn api_rotate(
     Ok(Json(json!({ "webhook_token": task.webhook_token })))
 }
 
-/// T3 DATABASE_COMPACTION_RECOMMENDED_BYTES.
+/// DATABASE_COMPACTION_RECOMMENDED_BYTES.
 pub const DATABASE_COMPACTION_RECOMMENDED_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// T3 DatabaseStorageStatus for this environment, plus `recommended`
+/// DatabaseStorageStatus for this environment, plus `recommended`
 /// (shouldRecommendDatabaseCompaction). Settings > Maintenance > "Reclaim database space".
 pub fn database_storage_status(store: &FondationStore) -> Value {
     let (database_bytes, reclaimable_bytes, incremental) =
@@ -738,10 +738,10 @@ pub fn schedule_options_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(crate::self_update::self_update_router(rt))
 }
 
-/// T3 `fresh_session` thread mode: runs share one thread, but each later run starts a new
+/// `fresh_session` thread mode: runs share one thread, but each later run starts a new
 /// provider session there (same effect as `/clear`). Forgets the thread's native session so
 /// the next turn opens a new one; the timeline stays. Returns true when a session was dropped.
-/// A busy thread keeps its session (the queued turn continues it), like T3's fresh-session route.
+/// A busy thread keeps its session (the queued turn continues it).
 pub fn start_fresh_session(rt: &FondationRuntime, thread_id: &str) -> Result<bool, String> {
     // C7: decided and written under the dispatch lock, from the state read there.
     rt.commit_projection(
@@ -769,10 +769,10 @@ pub fn start_fresh_session(rt: &FondationRuntime, thread_id: &str) -> Result<boo
     )
 }
 
-/// T3 `MIN_SCHEDULED_TASK_INTERVAL_MS` (contracts/scheduledTask.ts), in seconds.
+/// `MIN_SCHEDULED_TASK_INTERVAL_MS` (contracts/scheduledTask.ts), in seconds.
 pub const MIN_INTERVAL_SECS: u64 = 60;
 
-/// T3 `ScheduledTaskUpsertSchedule`: an interval task must repeat at least every minute.
+/// `ScheduledTaskUpsertSchedule`: an interval task must repeat at least every minute.
 /// The mode comes from the task options (saved before the upsert by the apps; default
 /// `interval` when there are none). Webhook, fixed-time and once tasks carry `interval_secs` 0.
 pub fn interval_error(

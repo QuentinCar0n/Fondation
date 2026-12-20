@@ -38,7 +38,7 @@ pub const PROVIDERS: &[&str] = &[
     "xai",
     "openrouter",
 ];
-/// Default idle time before the helper (and its model) is stopped. T3 `modelUnloadTimeout`.
+/// Default idle time before the helper (and its model) is stopped. `modelUnloadTimeout`.
 const HELPER_IDLE_DEFAULT_SECS: u64 = 300;
 
 fn unload_timeout_path() -> PathBuf {
@@ -681,7 +681,7 @@ async fn api_prepare() -> StatusCode {
     StatusCode::ACCEPTED
 }
 
-/// T3 "Unload now": frees the model's memory; it reloads on the next transcription.
+/// "Unload now": frees the model's memory; it reloads on the next transcription.
 async fn api_unload() -> Result<StatusCode, ApiError> {
     let mut slot = helper_slot()
         .try_lock()
@@ -698,7 +698,7 @@ struct UnloadTimeoutBody {
     secs: u64,
 }
 
-/// T3 "Unload model" (after it sits idle): 0, 120, 300, 600, 900 or 3600 seconds.
+/// "Unload model" (after it sits idle): 0, 120, 300, 600, 900 or 3600 seconds.
 async fn api_unload_timeout(Json(b): Json<UnloadTimeoutBody>) -> Result<StatusCode, ApiError> {
     if ![0, 120, 300, 600, 900, 3600].contains(&b.secs) {
         return Err(err(StatusCode::BAD_REQUEST, "Unsupported unload timeout"));

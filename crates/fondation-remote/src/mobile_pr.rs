@@ -1,6 +1,6 @@
-//! Écrans PR de T3 iOS (PullRequestsScreen, PullRequestRouteScreen) : liste et détail au format
-//! des contrats T3 (`PullRequestListEntry`, `PullRequestDetail`), avec ce que la liste agrégée de
-//! `activity.rs` ne donne pas : couleurs des libellés, état des checks au format T3, conflits,
+//! Écrans PR iOS (PullRequestsScreen, PullRequestRouteScreen) : liste et détail au format
+//! des contrats (`PullRequestListEntry`, `PullRequestDetail`), avec ce que la liste agrégée de
+//! `activity.rs` ne donne pas : couleurs des libellés, état des checks au format, conflits,
 //! visibilité, dépôt et hôte, appartenance à une pile (stack) de PR.
 //!
 //! Les lectures passent par `gh` (comme le reste du code PR Mac) ; les écritures réutilisent
@@ -35,7 +35,7 @@ pub struct MobilePrLabel {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StackMembership {
-    /// Numéro de la PR la plus haute de la pile (celle qui la nomme dans T3).
+    /// Numéro de la PR la plus haute de la pile (celle qui la nomme).
     pub number: u64,
     /// 1 = la couche posée sur la branche de base.
     pub position: u32,
@@ -92,7 +92,7 @@ pub struct MobilePrList {
     pub has_more: bool,
 }
 
-/// Check au format T3 (`PullRequestCheck`).
+/// Check au format (`PullRequestCheck`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileCheck {
     pub name: String,
@@ -125,7 +125,7 @@ pub struct MobilePrDetail {
     pub host: String,
     pub repository: String,
     pub mergeability: String,
-    pub t3_checks: Vec<MobileCheck>,
+    pub mobile_checks: Vec<MobileCheck>,
     pub stack: Option<MobileStack>,
     pub viewer: Option<String>,
     pub visibility: Option<String>,
@@ -142,7 +142,7 @@ pub struct MobilePrDetail {
     pub stack_error: Option<String>,
 }
 
-/// Candidat relecteur au format T3 (`PullRequestReviewerCandidate`).
+/// Candidat relecteur au format (`PullRequestReviewerCandidate`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewerCandidate {
     /// Identifiant envoyé à `gh pr edit --add-reviewer` (`login` ou `org/slug`).
@@ -197,7 +197,7 @@ pub fn repo_from_url(url: &str) -> (String, String) {
     (host, repo)
 }
 
-pub fn t3_state(state: &str) -> String {
+pub fn mobile_state(state: &str) -> String {
     match state.to_ascii_uppercase().as_str() {
         "MERGED" => "merged".into(),
         "CLOSED" => "closed".into(),
@@ -205,7 +205,7 @@ pub fn t3_state(state: &str) -> String {
     }
 }
 
-pub fn t3_mergeability(v: &str) -> String {
+pub fn mobile_mergeability(v: &str) -> String {
     match v.to_ascii_uppercase().as_str() {
         "MERGEABLE" => "mergeable".into(),
         "CONFLICTING" => "conflicting".into(),
@@ -213,7 +213,7 @@ pub fn t3_mergeability(v: &str) -> String {
     }
 }
 
-pub fn t3_review_decision(v: &str) -> Option<String> {
+pub fn mobile_review_decision(v: &str) -> Option<String> {
     match v.to_ascii_uppercase().as_str() {
         "APPROVED" => Some("approved".into()),
         "CHANGES_REQUESTED" => Some("changes-requested".into()),
@@ -222,8 +222,8 @@ pub fn t3_review_decision(v: &str) -> Option<String> {
     }
 }
 
-/// Statut T3 d'un check GitHub (`status` + `conclusion`, ou `state` d'un status commit).
-pub fn t3_check_status(status: &str, conclusion: Option<&str>) -> &'static str {
+/// Statut d'un check GitHub (`status` + `conclusion`, ou `state` d'un status commit).
+pub fn mobile_check_status(status: &str, conclusion: Option<&str>) -> &'static str {
     let c = conclusion.unwrap_or("").to_ascii_uppercase();
     let s = status.to_ascii_uppercase();
     match c.as_str() {
@@ -266,7 +266,7 @@ fn labels(v: Option<&Value>) -> Vec<MobilePrLabel> {
         .unwrap_or_default()
 }
 
-/// Une ligne de `gh pr list --json LIST_FIELDS` au format T3.
+/// Une ligne de `gh pr list --json LIST_FIELDS` au format.
 pub fn parse_entry(
     v: &Value,
     project_id: &str,
@@ -301,16 +301,16 @@ pub fn parse_entry(
             .map(str::to_string),
         head_branch: s(v, "headRefName"),
         base_branch: s(v, "baseRefName"),
-        state: t3_state(&s(v, "state")),
+        state: mobile_state(&s(v, "state")),
         is_draft: v.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
-        mergeability: t3_mergeability(&s(v, "mergeable")),
+        mergeability: mobile_mergeability(&s(v, "mergeable")),
         additions: v.get("additions").and_then(Value::as_u64).unwrap_or(0) as u32,
         deletions: v.get("deletions").and_then(Value::as_u64).unwrap_or(0) as u32,
         created_at: s(v, "createdAt"),
         updated_at: s(v, "updatedAt"),
         viewer_review_requested: requested,
         labels: labels(v.get("labels")),
-        review_decision: t3_review_decision(&s(v, "reviewDecision")),
+        review_decision: mobile_review_decision(&s(v, "reviewDecision")),
         checks_state: (!checks.is_empty()).then_some(checks),
         visibility: None,
         stack: None,
@@ -387,7 +387,7 @@ pub fn apply_stacks(entries: &mut [MobilePrEntry]) {
     }
 }
 
-pub fn t3_checks(v: &Value) -> Vec<MobileCheck> {
+pub fn mobile_checks(v: &Value) -> Vec<MobileCheck> {
     v.get("statusCheckRollup")
         .and_then(Value::as_array)
         .map(|a| {
@@ -406,7 +406,7 @@ pub fn t3_checks(v: &Value) -> Vec<MobileCheck> {
                             .and_then(Value::as_str)
                             .unwrap_or("check")
                             .to_string(),
-                        status: t3_check_status(status, conclusion).into(),
+                        status: mobile_check_status(status, conclusion).into(),
                         description: c
                             .get("description")
                             .and_then(Value::as_str)
@@ -607,7 +607,7 @@ pub(crate) fn projects_fingerprint<'a>(roots: impl Iterator<Item = (&'a str, &'a
 }
 
 /// Lit les projets en parallèle (au plus `MAX_PARALLEL` `gh` à la fois, chacun limité à
-/// `PROJECT_TIMEOUT`). Un projet sans remote est ignoré en silence, comme dans T3.
+/// `PROJECT_TIMEOUT`). Un projet sans remote est ignoré en silence.
 async fn fetch_list(
     gh: PathBuf,
     projects: Vec<(String, String, PathBuf)>,
@@ -862,23 +862,23 @@ fn fetch_detail(gh: &Path, root: &Path, pid: &str, number: u64) -> Result<Mobile
                         title: Some(s(x, "title")),
                         is_draft: x.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
                         head_branch: s(x, "headRefName"),
-                        state: t3_state(&s(x, "state")),
+                        state: mobile_state(&s(x, "state")),
                     })
                     .collect(),
             })
         });
-        let checks = t3_checks(&v);
+        let checks = mobile_checks(&v);
         let auto = v.get("autoMergeRequest").filter(|a| !a.is_null());
         Ok(MobilePrDetail {
             project_id: pid.clone(),
             host,
             repository,
-            mergeability: t3_mergeability(&s(&v, "mergeable")),
+            mergeability: mobile_mergeability(&s(&v, "mergeable")),
             workflow_approvals_required: checks
                 .iter()
                 .filter(|c| c.status == "action-required")
                 .count() as u32,
-            t3_checks: checks,
+            mobile_checks: checks,
             stack,
             viewer: viewer_login,
             visibility: None,
@@ -1149,7 +1149,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn list_entry_has_t3_fields() {
+    fn list_entry_has_mobile_fields() {
         let v = json!({"number": 43, "title": "Fix Safari", "state": "OPEN", "author": {"login": "ana"},
             "headRefName": "fix/safari", "baseRefName": "main", "url": "https://forge.local/acme/onepass/pull/43",
             "isDraft": false, "reviewDecision": "CHANGES_REQUESTED", "additions": 64, "deletions": 12,
@@ -1221,20 +1221,23 @@ mod tests {
     }
 
     #[test]
-    fn checks_map_to_t3_statuses() {
-        assert_eq!(t3_check_status("COMPLETED", Some("SUCCESS")), "success");
-        assert_eq!(t3_check_status("COMPLETED", Some("FAILURE")), "failure");
+    fn checks_map_to_mobile_statuses() {
+        assert_eq!(mobile_check_status("COMPLETED", Some("SUCCESS")), "success");
+        assert_eq!(mobile_check_status("COMPLETED", Some("FAILURE")), "failure");
         assert_eq!(
-            t3_check_status("COMPLETED", Some("ACTION_REQUIRED")),
+            mobile_check_status("COMPLETED", Some("ACTION_REQUIRED")),
             "action-required"
         );
-        assert_eq!(t3_check_status("IN_PROGRESS", None), "pending");
-        assert_eq!(t3_check_status("COMPLETED", Some("SKIPPED")), "skipped");
-        assert_eq!(t3_check_status("COMPLETED", Some("CANCELLED")), "cancelled");
-        assert_eq!(t3_check_status("SUCCESS", None), "success");
+        assert_eq!(mobile_check_status("IN_PROGRESS", None), "pending");
+        assert_eq!(mobile_check_status("COMPLETED", Some("SKIPPED")), "skipped");
+        assert_eq!(
+            mobile_check_status("COMPLETED", Some("CANCELLED")),
+            "cancelled"
+        );
+        assert_eq!(mobile_check_status("SUCCESS", None), "success");
         let v = json!({"statusCheckRollup": [{"name": "lint", "status": "IN_PROGRESS", "conclusion": null, "detailsUrl": "u"}]});
         assert_eq!(
-            t3_checks(&v)[0],
+            mobile_checks(&v)[0],
             MobileCheck {
                 name: "lint".into(),
                 status: "pending".into(),

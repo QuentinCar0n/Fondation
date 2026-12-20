@@ -1,4 +1,4 @@
-//! Model list an ACP agent publishes in its `session/new` reply, read the way T3's ACP registry
+//! Model list an ACP agent publishes in its `session/new` reply, read the way an ACP registry
 //! probe does (`normalizeAcpRegistryLiveConfiguration`): a `select` config option with id or
 //! category `model` (OpenCode), else `models.availableModels` (ACP `unstable` models API). The
 //! probe opens a session, reads the list, deletes the session and stops the agent: it never sends
@@ -38,7 +38,7 @@ pub struct AcpModelCatalog {
 }
 
 impl AcpModelCatalog {
-    /// T3 `acpRegistryAdvertisesModelCatalog`: a real list has more than one entry.
+    /// `acpRegistryAdvertisesModelCatalog`: a real list has more than one entry.
     pub fn advertises(&self) -> bool {
         self.models.len() > 1
     }
@@ -51,7 +51,7 @@ fn model_config_option(config_options: &Value) -> Option<&Value> {
     })
 }
 
-/// T3 `flattenSelectChoices`: choices may be grouped (`{ name, options: [...] }`).
+/// `flattenSelectChoices`: choices may be grouped (`{ name, options: [...] }`).
 fn flatten_choices(options: &Value, out: &mut Vec<AcpModel>) {
     for o in options.as_array().into_iter().flatten() {
         if let Some(value) = o.get("value").and_then(Value::as_str) {
@@ -145,7 +145,7 @@ pub fn parse_session_result(result: &Value) -> Option<AcpModelCatalog> {
 
 /// The request that selects `model` in `session_id`, or None when the agent has no catalog, the
 /// model is the agent default (`acp-default`, `default`, `auto`), already current, or not offered
-/// (T3 checks the session's choices before `setConfigOption` / `setSessionModel`).
+/// .
 pub fn set_model_request(
     catalog: Option<&AcpModelCatalog>,
     session_id: &str,
@@ -520,7 +520,7 @@ fn is_auth_error(err: &Value) -> bool {
 
 /// Starts the agent, opens a session in `cwd` and returns the catalog it publishes, waiting up to
 /// 5 s after `session/new` for a `config_option_update` (OpenCode sends the filtered list there,
-/// as T3's probe reads it). The session is deleted when the agent supports it. No prompt is sent.
+/// where the probe reads it). The session is deleted when the agent supports it. No prompt is sent.
 pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpModelCatalog> {
     match probe_outcome(command, args, cwd).await {
         ProbeOutcome::Session(c) => c,

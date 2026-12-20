@@ -267,13 +267,13 @@ const PHASE_STARTING: u8 = 0;
 const PHASE_RUNNING: u8 = 1;
 const PHASE_ERROR: u8 = 2;
 
-/// Lifecycle of one terminal, as T3 `TerminalSessionState.status` (`terminalMenu.ts`):
+/// Lifecycle of one terminal `TerminalSessionState.status` (`terminalMenu.ts`):
 /// `starting` (spawned, no output yet), `running`, `exited` (the shell ended), `error` (the PTY failed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalStatus {
     pub terminal_id: String,
     pub status: &'static str,
-    /// A foreground job other than the shell owns the PTY (T3 "Task running" against "Ready").
+    /// A foreground job other than the shell owns the PTY.
     pub has_running_subprocess: bool,
     pub exit_code: Option<u32>,
 }

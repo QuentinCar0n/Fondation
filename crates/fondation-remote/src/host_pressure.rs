@@ -1,9 +1,9 @@
-//! Host pressure (T3 `config.hostPressure`, read by the iOS HostPressurePill and the thread row icon).
+//! Host pressure.
 //!
 //! `GET /api/host-pressure` answers the severe pressure kinds of the daemon's machine, the free disk
 //! space and the heaviest agents (working threads whose provider process is alive, by resident memory):
 //! `{ "kinds": ["memory"], "disk_free_bytes": 1, "heaviest_agents": [{ "thread_id", "agent", "memory_bytes" }] }`.
-//! Only severe pressure counts, like T3: macOS memory pressure level warning or critical, less than
+//! Only severe pressure counts: macOS memory pressure level warning or critical, less than
 //! 5 GB free on the data volume, a load average above twice the CPU count.
 //! `GET /api/shell/agent-alive?thread_id=` tells whether a stopped turn's process still runs.
 //! `FONDATION_HOST_PRESSURE=memory,disk,cpu` forces kinds (captures and tests on a healthy machine).
@@ -25,7 +25,7 @@ pub struct HostPressureAgent {
     pub thread_id: Option<String>,
     pub agent: String,
     pub memory_bytes: u64,
-    /// CPU used, in cores (`ps %cpu` / 100, one decimal). T3 `cpuCores`.
+    /// CPU used, in cores (`ps %cpu` / 100, one decimal). `cpuCores`.
     pub cpu_cores: Option<f64>,
 }
 
@@ -34,7 +34,7 @@ pub struct HostPressure {
     pub kinds: Vec<&'static str>,
     pub disk_free_bytes: Option<u64>,
     pub heaviest_agents: Vec<HostPressureAgent>,
-    /// `memory` when memory or disk is short, else `cpu` (T3 `hostPressureRanking`).
+    /// `memory` when memory or disk is short, else `cpu`.
     pub ranked_by: &'static str,
 }
 
@@ -65,7 +65,7 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Kinds forced by `FONDATION_HOST_PRESSURE`, in T3's order (memory, disk, cpu, io).
+/// Kinds forced by `FONDATION_HOST_PRESSURE`, in this order (memory, disk, cpu, io).
 pub fn forced_kinds(value: &str) -> Vec<&'static str> {
     ["memory", "disk", "cpu", "io"]
         .into_iter()
@@ -182,7 +182,7 @@ pub struct AgentAliveQuery {
 
 /// `GET /api/shell/agent-alive?thread_id=` `{ "alive": bool }`: whether the provider process of the
 /// thread's last turn still runs. A Stop marks the run cancelled at once; an agent that ignores SIGTERM
-/// keeps running, which is when T3 shows "Not responding to Stop" and offers Force stop.
+/// keeps running, which is when the app shows "Not responding to Stop" and offers Force stop.
 async fn api_agent_alive(
     State(rt): State<Arc<FondationRuntime>>,
     axum::extract::Query(q): axum::extract::Query<AgentAliveQuery>,
@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn forced_kinds_keep_t3_order_and_skip_unknown() {
+    fn forced_kinds_keep_their_order_and_skip_unknown() {
         assert_eq!(forced_kinds("disk,memory,bogus"), vec!["memory", "disk"]);
         assert!(forced_kinds("1").is_empty());
     }

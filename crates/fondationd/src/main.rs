@@ -16,7 +16,7 @@ mod bench;
 mod cli_daemon;
 mod connect_cmd;
 mod data_dir_lock;
-mod import_t3;
+mod import_settings;
 mod log_filter;
 mod log_rotation;
 mod login_path;
@@ -143,18 +143,18 @@ enum Commands {
         #[command(subcommand)]
         action: ConnectAction,
     },
-    /// Import the T3 Code settings (~/.t3/userdata) into this data directory, with a backup
-    #[command(name = "import-t3-settings")]
-    ImportT3Settings {
+    /// Import the settings of another desktop agent app into this data directory, with a backup
+    #[command(name = "import-settings")]
+    ImportSettings {
         /// Print the plan without writing anything
         #[arg(long)]
         dry_run: bool,
         /// Restore the values kept before the first import
         #[arg(long, conflicts_with = "dry_run")]
         undo: bool,
-        /// T3 user data folder (default ~/.t3/userdata)
+        /// User data folder of the source app (default: its folder under the home folder)
         #[arg(long)]
-        t3_dir: Option<PathBuf>,
+        source_dir: Option<PathBuf>,
         /// Also write the Mac app preferences (`defaults`, domain exported first); quit the app before
         #[arg(long)]
         mac_defaults: bool,
@@ -224,7 +224,7 @@ fn default_data_dir() -> PathBuf {
         .join(".fondation/userdata")
 }
 
-/// T3 `ModelManifest.refresh`: fetch the manifest once an hour (10 s timeout) and keep it only when
+/// Fetches the model manifest once an hour (10 s timeout) and keeps it only when
 /// its `updatedAt` is newer. `FONDATION_MODEL_MANIFEST_REFRESH=0` turns it off (offline tests).
 async fn refresh_model_manifest() {
     if std::env::var("FONDATION_MODEL_MANIFEST_REFRESH").is_ok_and(|v| v == "0") {
@@ -526,7 +526,8 @@ fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
     rt
 }
 
-/// Claude accounts T3 already knows ("Claude", "Claude Augura"), created once.
+/// Claude accounts another desktop agent app already knows ("Claude", "Claude Augura"), created
+/// once.
 fn seed_known_claude_accounts(store: &FondationStore) {
     let Some(home) = std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -547,7 +548,7 @@ fn seed_known_claude_accounts(store: &FondationStore) {
 /// Boot work that used to run before the listener was bound (plan task 1.9, audit C9). It
 /// runs on the blocking pool, so `/api/health` answers while it goes on:
 /// - the search index refill from SQLite (`/api/diagnostics` says `search_rebuilding`);
-/// - the Claude accounts T3 already knows, created once;
+/// - the Claude accounts another desktop agent app already knows, created once;
 /// - SEC2: provider variable values an older build kept in clear move to the Keychain.
 fn spawn_boot_work(store: Arc<FondationStore>) {
     tokio::task::spawn_blocking(move || {
@@ -587,7 +588,9 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
         AssetStore::new(data_dir.join("assets"))
             .map_err(|e| format!("cannot open the asset store: {e}"))?,
     );
-    // T3 model manifest: our cached copy wins over the bundled one and T3's when newer.
+    // Settings import keys of earlier versions move to their current names.
+    fondation_remote::settings_import::migrate_legacy_keys(&store, import_settings::now_ms());
+    // Model manifest: our cached copy wins over the bundled one and the legacy copy when newer.
     fondation_providers::model_catalog::set_cache_path(data_dir.join("model-manifest.json"));
     // Claude sessions get deny rules for the daemon's credential files (SEC1).
     fondation_providers::claude_permissions::protect_files(
@@ -710,19 +713,19 @@ async fn async_main() {
             .await;
             std::process::exit(code);
         }
-        Commands::ImportT3Settings {
+        Commands::ImportSettings {
             dry_run,
             undo,
-            t3_dir,
+            source_dir,
             mac_defaults,
             json,
         } => {
-            let code = import_t3::run(
+            let code = import_settings::run(
                 &data_dir,
-                import_t3::Args {
+                import_settings::Args {
                     dry_run,
                     undo,
-                    t3_dir,
+                    source_dir,
                     mac_defaults,
                     json,
                 },

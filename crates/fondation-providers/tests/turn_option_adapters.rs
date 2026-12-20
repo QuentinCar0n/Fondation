@@ -1,4 +1,4 @@
-//! Fast mode and Agent (T3 `fastMode` / `serviceTier` / OpenCode `agent`) reach the real
+//! Fast mode and Agent reach the real
 //! provider processes: a fake `claude`, `codex app-server` and ACP agent record what the
 //! adapter sends them (argv and every JSON-RPC line).
 
@@ -115,7 +115,7 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
     let dir = TempDir::new();
     let bin = fake_agent(dir.path());
 
-    // Claude: one `--settings` JSON carrying fastMode (T3 claudeLiveSelectionFlagSettings).
+    // Claude: one `--settings` JSON carrying fastMode.
     let claude = ClaudeCliAdapter::new("claude-test", Some(bin.clone()));
     let fast = TurnModelOptions {
         fast_mode: Some(true),
@@ -133,7 +133,7 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
     );
     std::fs::remove_file(dir.path().join("log")).unwrap();
 
-    // Codex app-server: turn/start carries serviceTier "fast" (T3 getCodexServiceTierOptionValue).
+    // Codex app-server: turn/start carries serviceTier "fast".
     let codex = CodexAppServerAdapter::new("codex-test", Some(bin.clone()));
     run(&codex, request(dir.path(), fast)).await;
     let turn = log_lines(dir.path())
@@ -206,7 +206,7 @@ async fn fast_mode_and_agent_reach_the_provider_processes() {
 
 #[test]
 fn model_descriptors_say_where_fast_and_agent_exist() {
-    // T3 manifest: Fast on Opus 5.5 and Fable 5.2, not on Sonnet or Haiku.
+    // Model manifest: Fast on Opus 5.5 and Fable 5.2, not on Sonnet or Haiku.
     let claude = ClaudeCliAdapter::new("c", None).models();
     let fast: Vec<_> = claude
         .iter()

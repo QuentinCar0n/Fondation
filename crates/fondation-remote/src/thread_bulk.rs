@@ -1,7 +1,7 @@
-//! Bulk thread actions of the thread list selection bar (T3 `ThreadListSelectionBar.tsx`,
+//! Bulk thread actions of the thread list selection bar (`ThreadListSelectionBar.tsx`,
 //! `useThreadListActions.ts` `archiveThreads` / `regenerateThreadTitles`).
 //!
-//! - Archive: T3 keeps archived threads apart from the active list and the "Settled" shelf.
+//! - Archive: the app keeps archived threads apart from the active list and the "Settled" shelf.
 //!   Archiving dispatches `ArchiveThread`, which sets `ThreadSummary.archived_at_ms` (the shell,
 //!   the settled shelf and `settled_count` leave the thread out; search still finds it). Every
 //!   client hears the `thread.upserted` event and updates live. A working thread is refused
@@ -15,7 +15,7 @@
 //! Routes:
 //! - `POST /api/threads/archive` `{ thread_ids, archived }` -> `{ done: [id], failures: [{ thread_id, message }] }`.
 //! - `POST /api/threads/archive-settled` `{ project_id? }` -> `{ done, failures }`: archives every
-//!   settled thread (of one project when given), T3 "Archive settled". Bot home threads are
+//!   settled thread (of one project when given), "Archive settled". Bot home threads are
 //!   skipped here and refused by `archive` (`BOT_HOME_REFUSAL`): only deleting the bot archives
 //!   them.
 //! - `GET /api/threads/archived?project_id=&q=` -> `{ thread_ids: [id], threads: [ThreadSummary] }`,
@@ -108,7 +108,7 @@ fn threads(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-/// T3 `sanitizeThreadTitle`-like: first meaningful line of the first user message.
+/// `sanitizeThreadTitle`-like: first meaningful line of the first user message.
 pub fn derive_title(text: &str) -> Option<String> {
     let line = text
         .lines()
@@ -221,7 +221,7 @@ pub fn unsettle_bot_home_threads(rt: &Arc<FondationRuntime>) -> usize {
     done
 }
 
-/// T3 "Archive settled": every settled, not yet archived, top-level thread (of one project).
+/// "Archive settled": every settled, not yet archived, top-level thread (of one project).
 pub fn archive_settled(
     rt: &Arc<FondationRuntime>,
     project_id: Option<&str>,
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(archived_ids(&rt).unwrap(), vec!["a".to_string()]);
     }
 
-    /// `/api/dispatch` and MCP `t3_thread_organize` reach the orchestrator guard; no client can
+    /// `/api/dispatch` and MCP `fondation_thread_organize` reach the orchestrator guard; no client can
     /// send the archive that bot deletion uses.
     #[test]
     fn settle_and_archive_of_a_bot_home_thread_are_refused() {

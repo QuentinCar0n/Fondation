@@ -45,7 +45,7 @@ pub enum GitError {
     Conflict(String),
 }
 
-/// Résultat d'un pull (T3 `pullResult` : « Updated {ref} from {upstream} » / « {ref} is already synchronized. »).
+/// Résultat d'un pull.
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct PullSummary {
     pub status: String,
@@ -69,7 +69,7 @@ pub struct CheckpointResult {
     pub removed: u32,
 }
 
-/// RAII temporary index guard: guarantees zero leaked tmp_objdir / temp index files (T3 #26227).
+/// RAII temporary index guard: guarantees zero leaked tmp_objdir / temp index files.
 struct TempIndexGuard {
     dir: tempfile::TempDir,
 }
@@ -100,7 +100,7 @@ impl TempIndexGuard {
 pub const LEGACY_WORKTREES_DIR: &str = ".fondation-worktrees";
 
 /// Temp index in which every untracked, non-ignored file is recorded as intent-to-add, so a
-/// `git diff <rev>` against the working tree also lists new files (T3 shows them in the diff
+/// `git diff <rev>` against the working tree also lists new files (the app shows them in the diff
 /// panel). `None` when git refuses: the caller then diffs with the real index.
 fn untracked_aware_index(root: &Path) -> Option<TempIndexGuard> {
     let guard = TempIndexGuard::seeded(root).ok()?;
@@ -365,7 +365,7 @@ impl GitService {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
 
-    /// `git pull --ff-only` et son résultat façon T3 : `pulled` ou `up_to_date`, la branche et son amont.
+    /// `git pull --ff-only` et son résultat : `pulled` ou `up_to_date`, la branche et son amont.
     pub fn pull_summary(&self, root: &Path) -> Result<PullSummary, GitError> {
         let rev = |args: &[&str]| -> Option<String> {
             let o = git_command(root).args(args).output().ok()?;
@@ -511,7 +511,7 @@ impl GitService {
     }
 
     /// Diff with explicit options. `from`/`to` are revisions (`to = None` means the working tree).
-    /// With `merge_base`, `from` is replaced by `git merge-base from HEAD` (T3 "Changes" scope).
+    /// With `merge_base`, `from` is replaced by `git merge-base from HEAD`.
     pub fn diff_with_options(
         &self,
         root: &Path,
@@ -541,7 +541,7 @@ impl GitService {
         } else {
             from.to_string()
         };
-        // Against the working tree, new untracked files are part of the change (T3 parity).
+        // Against the working tree, new untracked files are part of the change.
         let ita = if to.is_none() {
             untracked_aware_index(root)
         } else {
@@ -807,7 +807,7 @@ impl GitService {
             })
     }
 
-    /// Restores the working tree to a saved hidden checkpoint ref, like T3's checkpoint revert:
+    /// Restores the working tree to a saved hidden checkpoint ref:
     /// files changed since are put back, files created since (tracked or untracked, never
     /// ignored ones) are removed, and HEAD, the branch and the real git index stay untouched.
     ///
@@ -1100,7 +1100,7 @@ impl GitService {
             .collect())
     }
 
-    /// T3 Go to file with an empty query: the first `limit` files in path order, and the total,
+    /// Go to file with an empty query: the first `limit` files in path order, and the total,
     /// so the picker can say "Showing the first {count} files. Search to find the rest."
     pub fn first_files(&self, root: &Path, limit: usize) -> (Vec<FileEntry>, usize) {
         let paths = self.file_list(root);
@@ -1885,7 +1885,7 @@ mod tests {
         fs::write(p.join("b.txt"), "new\n").unwrap();
         let cp2 = svc.capture_checkpoint(p, "t", 2).unwrap();
 
-        // Worktree diff also lists the new untracked file (T3 parity, pilot bug 6).
+        // Worktree diff also lists the new untracked file.
         let all = svc
             .diff_with_options(p, "HEAD", None, false, false)
             .unwrap();

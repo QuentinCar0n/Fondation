@@ -1,19 +1,19 @@
 //! Linked pull requests merged or closed outside Fondation (on GitHub, or with `gh` in a terminal).
 //!
-//! T3 `ThreadSettlementServiceV2.sweep` reads the state of every pull request linked to an
+//! `ThreadSettlementServiceV2.sweep` reads the state of every pull request linked to an
 //! auto-settle candidate on each full sweep (once a minute, `Schedule.spaced("1 minute")`), then
 //! applies `resolveAutoSettlementAt`. This module does the same in the daemon, on the auto-settle
 //! ticker:
 //!
-//! - candidates are the threads `merge_settle_eligibility` accepts (T3 `isAutoSettlementCandidate`:
+//! - candidates are the threads `merge_settle_eligibility` accepts (`isAutoSettlementCandidate`:
 //!   not settled, not un-settled by the user, not "Never", not pinned, no turn, approval or queue);
 //! - each pull request linked to a candidate is read through a [`PrStateSource`] (`gh pr view <url>`
 //!   in production, a fake in the tests). Snapshots persist in the KV entry [`SNAPSHOTS_KEY`];
-//! - quiet reads (T3 `quietReadKey`): an open pull request whose last update is at least 30 minutes
+//! - quiet reads: an open pull request whose last update is at least 30 minutes
 //!   older than the read is not read again for 5 minutes. Any other pull request is read on every
-//!   sweep. A failed read skips the thread for this sweep (T3 "automatic thread settlement skipped")
+//!   sweep. A failed read skips the thread for this sweep
 //!   and is retried on the next one;
-//! - [`pull_request_verdict`] is T3 `settlementPullRequestLinks` + `resolveAutoSettlementAt` +
+//! - [`pull_request_verdict`] is `settlementPullRequestLinks` + `resolveAutoSettlementAt` +
 //!   `pullRequestSettles`: a link with no snapshot yet holds the thread; any open linked pull request
 //!   keeps it; else the latest terminal one settles it when it closed, or merged with "Auto-settle
 //!   merged threads" on, after the thread's creation and latest user message. A link made after its
@@ -37,9 +37,9 @@ use crate::FondationRuntime;
 
 /// KV entry holding the last known state of each linked pull request, by URL.
 pub const SNAPSHOTS_KEY: &str = "auto_settle.pr_snapshots";
-/// T3: an open pull request untouched for this long before the read is "quiet" (`18e5`).
+/// An open pull request untouched for this long before the read is "quiet" (`18e5`).
 pub const QUIET_AFTER_MS: i64 = 30 * 60_000;
-/// T3: a quiet pull request is not read again for this long (`3e5`).
+/// A quiet pull request is not read again for this long (`3e5`).
 pub const QUIET_FOR_MS: i64 = 5 * 60_000;
 
 /// One read of a pull request.
@@ -64,7 +64,7 @@ impl PrRead {
     pub fn is_open(&self) -> bool {
         self.state == "open"
     }
-    /// T3 `linkTerminalAtMs`: merge time of a merged pull request, close time of a closed one.
+    /// `linkTerminalAtMs`: merge time of a merged pull request, close time of a closed one.
     pub fn terminal_at_ms(&self) -> Option<i64> {
         match self.state.as_str() {
             "merged" => self.merged_at_ms,
@@ -75,7 +75,7 @@ impl PrRead {
 }
 
 impl PrSnapshot {
-    /// T3 quiet read: open, last updated 30 minutes or more before the read, read under 5 minutes ago.
+    /// Quiet read: open, last updated 30 minutes or more before the read, read under 5 minutes ago.
     pub fn is_quiet(&self, now_ms: i64) -> bool {
         self.read.is_open()
             && self
@@ -155,7 +155,7 @@ impl PrStateSource for GhSource {
 pub enum PrVerdict {
     /// No linked pull request that counts.
     NoPullRequest,
-    /// A counted link has no snapshot yet: T3 settles nothing (`snapshot === null`).
+    /// A counted link has no snapshot yet: the app settles nothing (`snapshot === null`).
     Unknown,
     /// A linked pull request is still open.
     Open,
@@ -167,13 +167,13 @@ pub enum PrVerdict {
 }
 
 impl PrVerdict {
-    /// T3 `o`: whether the thread counts as having a pull request ("Keep threads with a PR").
+    /// `o`: whether the thread counts as having a pull request ("Keep threads with a PR").
     pub fn has_pull_request(&self) -> bool {
         !matches!(self, PrVerdict::NoPullRequest)
     }
 }
 
-/// T3 `settlementPullRequestLinks` + the pull request part of `resolveAutoSettlementAt` and
+/// `settlementPullRequestLinks` + the pull request part of `resolveAutoSettlementAt` and
 /// `pullRequestSettles`. `links` = (linked_at_ms, snapshot) for each pull request linked to the
 /// thread; `resumed_at_ms` = later of the thread's creation and its latest user message.
 pub fn pull_request_verdict(
@@ -187,7 +187,7 @@ pub fn pull_request_verdict(
             None => true,
             Some(r) if r.is_open() => true,
             // A terminal pull request counts only if it ended after it was linked. A missing time
-            // reads as -inf (T3), so it never counts.
+            // reads as -inf, so it never counts.
             Some(r) => r.terminal_at_ms().is_some_and(|t| t >= *linked_at),
         })
         .collect();
@@ -498,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn verdict_follows_t3_resolve_auto_settlement_at() {
+    fn verdict_follows_resolve_auto_settlement_at() {
         let (m, c, o) = (merged(500), closed(600), open(100));
         // Unknown snapshot holds everything.
         assert_eq!(
@@ -537,7 +537,7 @@ mod tests {
                 at_ms: 600
             }
         );
-        // A user message after the merge keeps the thread (T3 latestResumingMessageAt).
+        // A user message after the merge keeps the thread.
         assert_eq!(
             pull_request_verdict(&[(0, Some(&m))], Some(501), true),
             PrVerdict::Kept

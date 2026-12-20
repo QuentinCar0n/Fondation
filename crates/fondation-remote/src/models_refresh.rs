@@ -1,4 +1,4 @@
-//! Model catalog refresh (T3 ThreadSettingsSheet pull to refresh, `serverEnvironment.refreshProviders`).
+//! Model catalog refresh.
 //!
 //! - `POST /api/providers/refresh`: lists every provider's models again past the daemon cache (ACP
 //!   agents are probed with `session/new`, Codex reads `codex debug models`) and returns the

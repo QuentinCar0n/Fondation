@@ -1,4 +1,4 @@
-//! Actions Git de la carte environnement de T3 (GitActionsControl) :
+//! Actions Git de la carte environnement (GitActionsControl) :
 //! liste des fichiers modifiés (dialogue Commit), commit d'une sélection avec message
 //! auto-généré et branche neuve optionnelle, `git init` ("Initialize Git") et
 //! publication vers un dépôt distant ("Publish repository").
@@ -41,7 +41,7 @@ pub struct ThreadWorktreeReq {
     pub branch: String,
 }
 
-/// T3 GitBranchesSheet "Create worktree": new branch from `base_branch` in the thread's own
+/// GitBranchesSheet "Create worktree": new branch from `base_branch` in the thread's own
 /// worktree folder, then the thread moves there (`WorktreeBound`).
 async fn api_thread_worktree(
     State(rt): State<Arc<FondationRuntime>>,

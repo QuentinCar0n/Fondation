@@ -74,7 +74,7 @@ pub struct ClaudeCliAdapter {
     binary: PathBuf,
     pub(crate) default_model: Option<String>,
     running_pids: Mutex<HashMap<String, u32>>,
-    /// T3 "Claude accounts": a CLAUDE_CONFIG_DIR folder already signed in on this machine.
+    /// "Claude accounts": a CLAUDE_CONFIG_DIR folder already signed in on this machine.
     config_dir: Option<PathBuf>,
     /// `claude --version` of the last health check: models whose manifest `minVersion` is above it
     /// are left out of the picker.
@@ -91,7 +91,7 @@ impl ClaudeCliAdapter {
             id: id.into(),
             label: "Claude Code".into(),
             binary: binary.unwrap_or_else(|| PathBuf::from("claude")),
-            // T3 manifest `providers.claudeAgent.defaults.chat` (Opus 5.5 today).
+            // Model manifest `providers.claudeAgent.defaults.chat` (Opus 5.5 today).
             default_model: model_catalog::default_model("claudeAgent"),
             running_pids: Mutex::new(HashMap::new()),
             config_dir: None,
@@ -154,7 +154,7 @@ impl ClaudeCliAdapter {
             cmd.args(["--resume", sid]);
         }
 
-        // T3 always sends a model: without one in the turn, the instance default (the model the
+        // Always sends a model: without one in the turn, the instance default (the model the
         // picker shows), never the CLI's own default. Aliases and display names become slugs.
         let model = claude_turn_model(req.model_id.as_deref(), self.default_model.as_deref());
         if let Some(m) = model.as_deref() {
@@ -223,7 +223,7 @@ impl ClaudeCliAdapter {
         let mut line_buf = Vec::new();
         let mut read_error = None;
         // Text of the turn, one row per segment: a tool call closes the segment and the text
-        // after it opens a new row, so text and tools keep their true order (like T3). Text
+        // after it opens a new row, so text and tools keep their true order. Text
         // blocks of one segment are paragraphs of the same row.
         let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
@@ -987,7 +987,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         self.default_model.clone()
     }
     fn models(&self) -> Vec<ModelDescriptor> {
-        // T3 model manifest (bundled, T3's local copy or refreshed), filtered by the installed CLI.
+        // Model manifest (bundled, local copy or refreshed), filtered by the installed CLI.
         let version = self.cli_version.lock().clone();
         model_catalog::claude_models(version.as_deref())
     }
@@ -1037,7 +1037,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
         req: TurnRequest,
         tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError> {
-        // T3: a session whose transcript is gone (cleaned up, or made under another account) is
+        // A session whose transcript is gone (cleaned up, or made under another account) is
         // not resumed: `claude --resume` would exit 1 on every message.
         let mut req = req;
         let resume = req

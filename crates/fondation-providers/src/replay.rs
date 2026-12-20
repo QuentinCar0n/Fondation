@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::*;
 
 /// Demande de démonstration à deux questions : un choix multiple d'au moins deux options et un
-/// choix simple avec descriptions, refusable (T3 `multiSelect`, `minSelections`, `dismissible`).
+/// choix simple avec descriptions, refusable.
 /// Body of the replay agent's `/fail json` failure: a provider API error envelope.
 pub fn replay_json_failure() -> String {
     serde_json::json!({
@@ -246,8 +246,8 @@ impl ProviderAdapter for ReplayAdapter {
             // The replay agent accepts every option and records it in its reasoning card.
             supports_fast_mode: true,
             agents: vec!["build".into(), "plan".into()],
-            // [wave19] Generic `select` descriptors (T3 ThreadSettingsSheet "Options"): one with a label,
-            // one without (the choice screen is then titled "Option", T3's fallback).
+            // [wave19] Generic `select` descriptors: one with a label,
+            // one without (the choice screen is then titled "Option", the fallback).
             options: replay_select_options(),
             ..Default::default()
         }]
@@ -402,7 +402,7 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
 
-        // T3 review guide prompt: answer with a deterministic tour built from the checkout's diff.
+        // Review guide prompt: answer with a deterministic tour built from the checkout's diff.
         if review_guide_replay::is_review_guide_prompt(&req.text) {
             let (cwd, prompt) = (req.cwd.clone(), req.text.clone());
             let slow = review_guide_replay::prompt_preferences(&prompt)
@@ -479,7 +479,7 @@ impl ProviderAdapter for ReplayAdapter {
             }))
             .await;
 
-        // `/verifyaccount`: the provider asks the user to verify their account (T3 "Verify Google account").
+        // `/verifyaccount`: the provider asks the user to verify their account.
         if lower.contains("/verifyaccount") {
             let _ = tx.send(ProviderEvent::TurnFailed {
                 thread_id: req.thread_id,
@@ -493,7 +493,7 @@ impl ProviderAdapter for ReplayAdapter {
         // `/fail`: the turn fails with a provider error (row "Failed" + error line in the thread list).
         if lower.contains("/fail") {
             // `/fail json`: the raw JSON body a provider API returns; the thread banner shows its nested
-            // message and "Show full error" (T3 ThreadErrorBanner / ExpandableText).
+            // message and "Show full error".
             let message = if lower.contains("/fail json") {
                 replay_json_failure()
             } else {
@@ -511,7 +511,7 @@ impl ProviderAdapter for ReplayAdapter {
             }).await;
             return Ok(());
         }
-        // [threads-B] `/usagelimit chatgpt` / `/usagelimit workspace`: the ChatGPT plan sharing limits T3
+        // [threads-B] `/usagelimit chatgpt` / `/usagelimit workspace`: the ChatGPT plan sharing limits
         // reports as provider failures (UsageLimitRecoveryCard "ChatGPT usage limit reached").
         if lower.contains("/usagelimit chatgpt") || lower.contains("/usagelimit workspace") {
             let workspace = lower.contains("/usagelimit workspace");
@@ -531,7 +531,7 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
         // `/usagelimit`: the turn works 6 s (time to queue follow-ups), then hits a usage limit that resets
-        // in 5 minutes (T3 "Usage limit reached"; the queue stays paused).
+        // in 5 minutes.
         if lower.contains("/usagelimit") {
             let keep = tx.clone();
             let (thread_id, run_id) = (req.thread_id.clone(), req.run_id.clone());
@@ -553,7 +553,7 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
         // [threads-B] `/subagent native`: a provider-managed subagent card (no child thread in Fondation),
-        // T3 thread-subagent-group "Provider-managed agent".
+        // Thread-subagent-group "Provider-managed agent".
         if lower.contains("/subagent native") {
             let _ = tx
                 .send(ProviderEvent::ItemUpserted(TurnItem {
@@ -620,7 +620,7 @@ impl ProviderAdapter for ReplayAdapter {
                         kind: TurnItemKind::ApprovalRequest {
                             request_id: req_id.clone(),
                             title: "Exécuter la commande shell".into(),
-                            // [threads-B2] `/approve long` (or `long1`): command past T3's 100 000 shown characters,
+                            // [threads-B2] `/approve long` (or `long1`): command past 100 000 shown characters,
                             // cut in the middle by the card (PendingApprovalCard "… N characters in the middle").
                             command: Some(if lower.contains("/approve long") {
                                 let total: usize = if lower.contains("/approve long1") {
@@ -691,10 +691,10 @@ impl ProviderAdapter for ReplayAdapter {
                         created_at_ms: now + 1,
                         updated_at_ms: now + 1,
                         kind: if lower.contains("/question form") {
-                            // Plusieurs questions d'un coup (T3 `pendingUserInput.questions`).
+                            // Plusieurs questions d'un coup.
                             replay_question_form(req_id)
                         } else if lower.contains("/question multi") {
-                            // Question à choix multiples (T3 "Select all that apply").
+                            // Question à choix multiples.
                             TurnItemKind::UserInputRequest {
                                 request_id: req_id,
                                 prompt: "Quelles plateformes livrer dans cette version ?".into(),
@@ -784,14 +784,14 @@ impl ProviderAdapter for ReplayAdapter {
                 updated_at_ms: now + 2,
                 kind: TurnItemKind::HtmlVisual {
                     title: "Latence moyenne Fondation".into(),
-                    // `/html broken`: a render with no document (T3 "Page unavailable" / "Reload <title>").
+                    // `/html broken`: a render with no document.
                     html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
                 },
             })).await;
         }
 
-        // `/createdthread` and `/sidechat`: a tool created another thread (T3 `thread_created`,
+        // `/createdthread` and `/sidechat`: a tool created another thread (`thread_created`,
         // "Created thread · <title>" + "Open chat"). The daemon creates the target thread.
         if lower.contains("/createdthread") || lower.contains("/sidechat") {
             let side_chat = lower.contains("/sidechat");
@@ -818,7 +818,7 @@ impl ProviderAdapter for ReplayAdapter {
         }
 
         // `/linkedthread <environment_id> <thread_id>`: a tool started a thread on a linked environment
-        // (T3 thread link to another environment, opened read-only through the link).
+        // .
         if let Some(rest) = req.text.split("/linkedthread").nth(1) {
             let mut words = rest.split_whitespace();
             if let (Some(env), Some(thread)) = (words.next(), words.next()) {
@@ -866,7 +866,7 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
 
-        // `/mcpsignin <server>`: an MCP server of the turn needs a sign-in (T3 system notice with
+        // `/mcpsignin <server>`: an MCP server of the turn needs a sign-in (system notice with
         // `mcpSignIn`, row "<server> needs a sign-in" that opens the sign-in sheet). Message format of the
         // clients: "<server>\n<summary>".
         if lower.contains("/mcpsignin") {
@@ -894,7 +894,7 @@ impl ProviderAdapter for ReplayAdapter {
         }
 
         // `/linkrequest` (and `/linkrequest url`): the agent asks the user to link a machine
-        // (T3 `link_request`, "Link a machine to this environment" / "Link <host> to this environment").
+        // .
         if lower.contains("/linkrequest") {
             let _ = tx
                 .send(ProviderEvent::ItemUpserted(TurnItem {
@@ -916,7 +916,7 @@ impl ProviderAdapter for ReplayAdapter {
                 .await;
         }
 
-        // `/mcpapp`: an MCP tool call that returns an app document (T3 `McpAppWebView`): the app can ask
+        // `/mcpapp`: an MCP tool call that returns an app document: the app can ask
         // for full screen or close itself ("The <server> app was closed" + "Show app").
         if lower.contains("/mcpapp") {
             let html = "<!doctype html><html><body style='margin:0;font-family:-apple-system;background:#171715;color:#ECEBE8'>\
@@ -946,7 +946,7 @@ impl ProviderAdapter for ReplayAdapter {
                 .await;
         }
 
-        // `/feedbackrequest`: the agent asks to send a feedback report (T3 `FeedbackRequestCard`):
+        // `/feedbackrequest`: the agent asks to send a feedback report:
         // report fields and an outline of the recent turns for "Include the conversation".
         if lower.contains("/feedbackrequest") {
             use fondation_protocol::{FeedbackPreview, FeedbackTrace, FeedbackTraceEntry};
@@ -1018,7 +1018,7 @@ impl ProviderAdapter for ReplayAdapter {
         }
 
         // `/handoff` (and `/handoff none`): the agent asks to move the thread to another machine
-        // (T3 `HandoffRequestCard`); `none` = this machine has no linked machines.
+        // ; `none` = this machine has no linked machines.
         if lower.contains("/handoff") {
             let candidates = if lower.contains("/handoff none") {
                 vec![]
@@ -1060,7 +1060,7 @@ impl ProviderAdapter for ReplayAdapter {
                 .await;
         }
 
-        // `/workflow`: opening block of a scripted workflow (T3 `workflowOpening`): phases, members
+        // `/workflow`: opening block of a scripted workflow: phases, members
         // that open their thread, and the script behind "Show full script".
         if lower.contains("/workflow") {
             let member = |title: &str, status: &str, progress: Option<&str>| {
@@ -1111,7 +1111,7 @@ impl ProviderAdapter for ReplayAdapter {
                                     title: "Write".into(),
                                     members: vec![member("Draft notes", "pending", None)],
                                 },
-                                // A phase whose agents have not started yet (T3 "No agents yet").
+                                // A phase whose agents have not started yet.
                                 fondation_protocol::WorkflowPhase {
                                     title: "Publish".into(),
                                     members: vec![],

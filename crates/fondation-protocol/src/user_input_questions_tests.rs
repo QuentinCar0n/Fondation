@@ -23,9 +23,9 @@ fn answers(v: &[(&str, UserInputAnswer)]) -> BTreeMap<String, UserInputAnswer> {
         .collect()
 }
 
-/// T3 `buildPendingUserInputAnswers` : choix multiple, minimum, choix simple, texte libre.
+/// `buildPendingUserInputAnswers` : choix multiple, minimum, choix simple, texte libre.
 #[test]
-fn answers_follow_t3_rules() {
+fn answers_follow_the_rules() {
     let mut multi = q("m", true);
     multi.min_selections = Some(2);
     let single = q("s", false);

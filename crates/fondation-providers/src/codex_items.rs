@@ -4,7 +4,7 @@
 //! reasoning, MCP calls, web searches and the plan never reached the timeline (E2E pilot
 //! 2026-12-15). Codex reports each step as a `ThreadItem` (`item/started`, then
 //! `item/completed`) plus deltas; [`CodexTimeline`] turns them into the item kinds Claude rows
-//! use, so a Codex thread reads like a T3 Codex thread:
+//! use, so a Codex thread reads like a native Codex thread:
 //!
 //! | Codex | Fondation |
 //! |---|---|

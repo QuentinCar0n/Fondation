@@ -269,8 +269,8 @@ pub async fn blocking_with_timeout<T: Send + 'static>(
     }
 }
 
-/// Vrai si le dépôt a au moins un remote : sans remote, `gh` ne peut rien lister et T3 n'affiche
-/// rien pour ce projet (pas d'erreur « no git remotes found » par projet).
+/// Vrai si le dépôt a au moins un remote : sans remote, `gh` ne peut rien lister et rien
+/// n'est affiché pour ce projet (pas d'erreur « no git remotes found » par projet).
 pub fn has_git_remote(root: &Path) -> bool {
     fondation_git::git_command(root)
         .args(["remote"])

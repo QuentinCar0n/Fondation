@@ -1,6 +1,6 @@
-//! Threads without a project (T3 `chat.newWithoutProject`, ⌥⌘N "New thread without a project").
+//! Threads without a project.
 //!
-//! T3 lets a thread start on a machine without any project. Fondation keeps `project_id` as a
+//! Lets a thread start on a machine without any project. Fondation keeps `project_id` as a
 //! plain string everywhere, so a project-less thread belongs to one built-in, hidden project
 //! (`prj_no_project`, shown as "No project" by the clients) whose folder is a scratch directory.
 //! Threads of real projects are untouched.
@@ -22,7 +22,7 @@ use crate::CoreRuntime;
 
 /// Id of the built-in project that holds threads without a project.
 pub const NO_PROJECT_ID: &str = "prj_no_project";
-/// Label the clients show for it (T3 wording).
+/// Label the clients show for it.
 pub const NO_PROJECT_NAME: &str = "No project";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]

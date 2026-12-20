@@ -1,4 +1,4 @@
-//! Branch recorded on a new thread (T3 records the checkout's current branch).
+//! Branch recorded on a new thread.
 //!
 //! A `CreateThread` without a base branch and without a worktree used to fall back to the
 //! project's `default_branch`, which is "main" for every new project. On a repository checked out

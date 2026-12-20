@@ -1,11 +1,12 @@
-//! Subscription limits of every signed-in account (parity T3 "Limits" tab, UsageLimitsPooled).
+//! Subscription limits of every signed-in account (parity "Limits" tab, UsageLimitsPooled).
 //!
-//! Each account is asked live, the way T3 asks it:
+//! Each account is asked live:
 //! - Claude: `GET https://api.anthropic.com/api/oauth/usage` with the account's OAuth access token.
 //!   On macOS the token is the login Keychain item `Claude Code-credentials` (suffixed with the
 //!   first 8 hex digits of sha256(CLAUDE_CONFIG_DIR) for a non default config folder), elsewhere
 //!   `<config dir>/.credentials.json`. Accounts: the default folder, every Claude instance with a
-//!   `CLAUDE_CONFIG_DIR` argument, and every T3 Claude instance with a `homePath`.
+//!   `CLAUDE_CONFIG_DIR` argument, and every Claude instance another desktop agent app
+//!   lists with a `homePath`.
 //! - Codex: `codex app-server` JSON-RPC `account/read` then `account/rateLimits/read`.
 //! - Antigravity: `agy usage --json` (the Antigravity CLI reads its own Google sign-in).
 //!
@@ -46,7 +47,7 @@ pub fn usage_limits_router() -> Router<Arc<FondationRuntime>> {
         .route("/api/usage/limits/reset-credit", post(api_reset_credit))
 }
 
-/// Banked resets of an account (T3 `ServerProviderResetCredits`).
+/// Banked resets of an account.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ResetCredits {
     pub available_count: u32,
@@ -89,12 +90,12 @@ pub struct LimitAccount {
     pub plan: Option<String>,
     pub windows: Vec<LimitWindow>,
     pub observed_at_ms: i64,
-    /// Account address when known ; clients mask it until revealed (T3 AccountInstanceLabel).
+    /// Account address when known ; clients mask it until revealed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<ResetCredits>,
-    /// Why the limits could not be read (T3 `usageLimits.unavailable.message`); windows are empty.
+    /// Why the limits could not be read; windows are empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -131,7 +132,7 @@ pub struct LimitsReport {
     /// A read runs in the background: ask again in a moment for newer numbers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refreshing: bool,
-    /// T3 `canManageProviders` (scope providers:manage): false hides "Use reset" and shows "This
+    /// `canManageProviders` (scope providers:manage): false hides "Use reset" and shows "This
     /// connection cannot manage provider accounts.". `FONDATION_PROVIDERS_MANAGE=0` on the daemon turns it off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_manage_providers: Option<bool>,
@@ -186,7 +187,7 @@ fn scope_token(name: &str) -> String {
 
 // ── Claude ──────────────────────────────────────────────────────────────────────────────────────
 
-/// Windows of a `/api/oauth/usage` answer (T3 claudeUsageResponseToLimits).
+/// Windows of a `/api/oauth/usage` answer.
 pub fn claude_usage_windows(v: &Value) -> Vec<LimitWindow> {
     let mut out = Vec::new();
     for (id, label, mins) in [
@@ -270,7 +271,7 @@ fn percent_of(used: Option<f64>, limit: Option<f64>) -> Option<f64> {
     (u.is_finite() && l.is_finite() && u >= 0.0 && l > 0.0).then(|| clamp_percent(u / l * 100.0))
 }
 
-/// T3 readSpendPercent: a spend cap in the same currency, else extra usage with a monthly limit.
+/// A spend cap in the same currency, else extra usage with a monthly limit.
 fn claude_spend_percent(v: &Value) -> Option<f64> {
     if let Some(spend) = v
         .get("spend")
@@ -348,13 +349,13 @@ fn normalize_dir(p: PathBuf) -> PathBuf {
 }
 
 /// Claude cards: one per enabled daemon Claude instance (its `CLAUDE_CONFIG_DIR` argument, or the
-/// default folder without one), the default folder when no instance uses it, then T3 Claude
-/// instances with a `homePath` whose folder no card covers yet. Two instances on the same folder
+/// default folder without one), the default folder when no instance uses it, then the Claude
+/// instances another desktop agent app lists with a `homePath` whose folder no card covers yet. Two instances on the same folder
 /// keep two cards; `read_limits` asks that account only once.
 fn claude_targets(
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
-    t3_settings: Option<&Value>,
+    legacy_settings: Option<&Value>,
 ) -> Vec<ClaudeTarget> {
     let mut out: Vec<ClaudeTarget> = Vec::new();
     for c in configs
@@ -388,9 +389,9 @@ fn claude_targets(
             config_dir: None,
         });
     }
-    // The default account first (T3 order), then the instances in their saved order.
+    // The default account first, then the instances in their saved order.
     out.sort_by_key(|t| t.config_dir.is_some());
-    if let Some(instances) = t3_settings
+    if let Some(instances) = legacy_settings
         .and_then(|s| s.get("providerInstances"))
         .and_then(Value::as_object)
     {
@@ -631,7 +632,7 @@ async fn probe_claude_usage(
 
 // ── Codex ───────────────────────────────────────────────────────────────────────────────────────
 
-/// T3 codexPlanLabel.
+/// codexPlanLabel.
 pub fn codex_plan_label(plan: &str) -> Option<String> {
     Some(
         match plan {
@@ -666,7 +667,7 @@ fn kind_label(mins: u64) -> &'static str {
     }
 }
 
-/// Windows, plan and banked resets of an `account/rateLimits/read` result (T3 codexRateLimitsToLimits).
+/// Windows, plan and banked resets of an `account/rateLimits/read` result.
 pub fn codex_rate_limits(
     result: &Value,
 ) -> (Vec<LimitWindow>, Option<String>, Option<ResetCredits>) {
@@ -935,7 +936,7 @@ const AGY_MIN_VERSION: &str = "1.5.22";
 const AGY_SIGN_IN: &str = "Sign in with Google to see Antigravity limits.";
 const AGY_FAILED: &str = "Could not read Antigravity limits. Refresh provider status to retry.";
 
-/// Windows of `agy usage --json` (T3 antigravityUsageOutputToLimits).
+/// Windows of `agy usage --json`.
 pub fn antigravity_usage_windows(text: &str) -> Result<Vec<LimitWindow>, String> {
     let v: Value = serde_json::from_str(text.trim()).map_err(|_| AGY_FAILED.to_string())?;
     if v.get("status").and_then(Value::as_str) != Some("SUCCESS") {
@@ -1121,11 +1122,8 @@ pub async fn read_limits(
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
 ) -> LimitsReport {
-    let t3_settings: Option<Value> =
-        std::fs::read_to_string(home.join(".t3/userdata/settings.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok());
-    let claude = claude_targets(home, configs, t3_settings.as_ref());
+    let legacy_settings = crate::settings_import::read_legacy_settings(home);
+    let claude = claude_targets(home, configs, legacy_settings.as_ref());
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
@@ -1273,7 +1271,7 @@ pub struct ResetCreditRequest {
     pub account: String,
 }
 
-/// T3 consumeResetCredit. Fondation has no provider account API: nothing is redeemed and nothing is
+/// consumeResetCredit. Fondation has no provider account API: nothing is redeemed and nothing is
 /// charged; the client shows this answer as the status line under "Reset credits".
 async fn api_reset_credit(Json(req): Json<ResetCreditRequest>) -> (StatusCode, String) {
     (
@@ -1351,11 +1349,8 @@ fn accounts_fingerprint(
     home: &Path,
     configs: &[fondation_protocol::ProviderInstanceConfig],
 ) -> String {
-    let t3_settings: Option<Value> =
-        std::fs::read_to_string(home.join(".t3/userdata/settings.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok());
-    claude_targets(home, configs, t3_settings.as_ref())
+    let legacy_settings = crate::settings_import::read_legacy_settings(home);
+    claude_targets(home, configs, legacy_settings.as_ref())
         .iter()
         .map(|t| {
             format!(
@@ -1676,7 +1671,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_targets_merge_daemon_and_t3_accounts() {
+    fn claude_targets_merge_daemon_and_legacy_accounts() {
         let home =
             std::env::temp_dir().join(format!("fondation-limits-claude-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".claude")).unwrap();
@@ -1690,14 +1685,14 @@ mod tests {
             enabled: true,
             appearance: Default::default(),
         }];
-        let t3 = json!({"providerInstances": {
+        let legacy = json!({"providerInstances": {
             "claudeAgent": {"driver": "claudeAgent", "displayName": "Claude"},
             "claudeAgent_team": {"driver": "claudeAgent", "displayName": "Claude Team", "enabled": true,
                                  "config": {"homePath": "~/.claude-team"}},
             "dup": {"driver": "claudeAgent", "config": {"homePath": "~/.claude-work/"}},
             "codex": {"driver": "codex"}
         }});
-        let t = claude_targets(&home, &configs, Some(&t3));
+        let t = claude_targets(&home, &configs, Some(&legacy));
         let _ = std::fs::remove_dir_all(&home);
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(
@@ -1743,12 +1738,12 @@ mod tests {
             claude_cfg("claude-off", "Off", &[], false),
             claude_cfg("claude-ska", "Claude SKA", &[], true),
         ];
-        let t3 = json!({"providerInstances": {
+        let legacy = json!({"providerInstances": {
             "claudeAgent_claude_augura": {"driver": "claudeAgent", "displayName": "Claude Augura",
                                           "config": {"homePath": "~/.claude-augura"}},
             "claudeAgent_claude_ska": {"driver": "claudeAgent", "displayName": "Claude SKA"}
         }});
-        let t = claude_targets(&home, &configs, Some(&t3));
+        let t = claude_targets(&home, &configs, Some(&legacy));
         let _ = std::fs::remove_dir_all(&home);
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
         assert_eq!(keys, ["claude-default", "claude-ska", "claude-augura"]);

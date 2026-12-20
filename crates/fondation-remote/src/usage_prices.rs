@@ -1,4 +1,4 @@
-//! Page /usage, section "Model prices" de T3 : prix personnalisés par modèle (USD par million
+//! Page /usage, section "Model prices" : prix personnalisés par modèle (USD par million
 //! de tokens) et renvois vers un autre modèle ("Map to"). Stockés dans la base (clé kv
 //! `usage.model_prices`) et appliqués au coût estimé des journaux d'agents.
 
@@ -18,7 +18,7 @@ pub fn load_prices(store: &FondationStore) -> Vec<ModelPrice> {
     load_model_prices(store)
 }
 
-/// Règles de T3 : identifiant requis, pas de doublon, prix positifs ou nuls, pas de boucle de renvois.
+/// Règles : identifiant requis, pas de doublon, prix positifs ou nuls, pas de boucle de renvois.
 pub fn validate_prices(prices: &[ModelPrice]) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for p in prices {
@@ -101,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn validation_matches_t3_messages() {
+    fn validation_matches_the_messages() {
         assert!(validate_prices(&[p("a", None), p("b", Some("a"))]).is_ok());
         assert_eq!(
             validate_prices(&[p(" ", None)]).unwrap_err(),

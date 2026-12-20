@@ -26,13 +26,13 @@ pub enum OrchestratorError {
     InvalidSection(String),
     #[error("auto-settle rejected: {0}")]
     AutoSettleRejected(&'static str),
-    /// [wave19] An answer carries more files than T3's PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
+    /// [wave19] An answer carries more files than PROVIDER_SEND_TURN_MAX_ATTACHMENTS.
     #[error("Too many attachments.")]
     TooManyAttachments,
-    /// T3 `buildPendingUserInputAnswers` returned null: an answer is missing or invalid.
+    /// `buildPendingUserInputAnswers` returned null: an answer is missing or invalid.
     #[error("invalid answer: {0}")]
     InvalidAnswer(String),
-    /// T3 archive of a running thread: the client must interrupt it first.
+    /// Archive of a running thread: the client must interrupt it first.
     #[error("This thread is working. Interrupt it first, then try again.")]
     ThreadWorking,
     /// A bot's home thread lives as long as its bot: settle and archive are refused.

@@ -205,7 +205,7 @@ pub(crate) async fn api_upsert_peer(
 /// Saves the link `peer` and its credential: `token` as given, or the token a pairing `secret`
 /// redeems at that machine. Answers 202 with `request_id` and `verification_code` while that
 /// machine waits for its user to approve. Shared by `POST /api/peers` (the Mac's `upsertPeer`)
-/// and the agent tool `t3_environment_link` (`peer_link_agent.rs`).
+/// and the agent tool `fondation_environment_link` (`peer_link_agent.rs`).
 pub(crate) async fn upsert(
     rt: &FondationRuntime,
     peer: &PeerLink,

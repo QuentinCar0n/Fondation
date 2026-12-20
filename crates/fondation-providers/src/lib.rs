@@ -75,14 +75,14 @@ pub struct TurnRequest {
     /// access). Empty when nothing is enabled. See [`session_mcp`].
     pub session_mcp: SessionMcp,
     pub handoff_context: Option<String>,
-    /// Effort / Thinking chosen in the composer for this turn (T3 `modelSelection.options`).
+    /// Effort / Thinking chosen in the composer for this turn.
     pub model_options: Option<TurnModelOptions>,
     /// Environment variables of the provider instance (Settings > Providers > Environment
     /// variables), secret references already read. Set on the agent's process only.
     pub env: Vec<(String, String)>,
     /// Conversation of the thread for a fresh session, built only when the native session named
     /// by `provider_session_id` turns out to be lost while the turn runs (the CLI refuses
-    /// `--resume`): the retry then gets the conversation, like T3 Code. `None` when there is no
+    /// `--resume`): the retry then gets the conversation. `None` when there is no
     /// session to lose or the caller has no history to give.
     pub lost_session_replay: Option<ReplayContext>,
 }
@@ -177,7 +177,7 @@ pub enum ProviderEvent {
         run_id: String,
         usage: TurnUsage,
     },
-    /// T3 Pi `extension_ui_request` `setStatus` (provider-pi adapter.ts): a status line an
+    /// Pi `extension_ui_request` `setStatus` (provider-pi adapter.ts): a status line an
     /// extension keeps on the provider session; an empty text removes the key.
     ExtensionStatus {
         thread_id: String,
@@ -205,7 +205,7 @@ pub trait ProviderAdapter: Send + Sync {
     fn auth_required(&self) -> Option<String> {
         None
     }
-    /// T3 `auth.subscriptionSharing` + `auth.email`: `Some(email)` (possibly `None` inside) while the
+    /// `auth.subscriptionSharing` + `auth.email`: `Some(email)` (possibly `None` inside) while the
     /// provider is signed in with a ChatGPT account whose plan pays for eligible usage.
     fn subscription_sharing(&self) -> Option<Option<String>> {
         None
@@ -239,12 +239,12 @@ pub trait ProviderAdapter: Send + Sync {
         events_tx: mpsc::Sender<ProviderEvent>,
     ) -> Result<(), ProviderError>;
     async fn cancel_turn(&self, thread_id: &str) -> Result<(), ProviderError>;
-    /// T3 "Force stop": kills the turn's process at once (SIGKILL) when it ignores Stop.
+    /// "Force stop": kills the turn's process at once (SIGKILL) when it ignores Stop.
     /// Adapters without a process fall back to `cancel_turn`.
     async fn force_stop(&self, thread_id: &str) -> Result<(), ProviderError> {
         self.cancel_turn(thread_id).await
     }
-    /// Pid of the process running the thread's turn, if any (T3 host pressure "heaviest agents").
+    /// Pid of the process running the thread's turn, if any.
     fn running_pid(&self, _thread_id: &str) -> Option<u32> {
         None
     }
@@ -327,7 +327,7 @@ pub fn replay_options_note(opts: Option<&TurnModelOptions>) -> String {
     if let Some(a) = valid_agent(opts) {
         parts.push(format!("Agent: {a}"));
     }
-    // [wave19] Generic select descriptors (T3 ThreadSettingsSheet "Options").
+    // [wave19] Generic select descriptors.
     for (id, value) in opts.map(|o| &o.selects).into_iter().flatten() {
         parts.push(format!("{id}: {value}"));
     }
@@ -338,7 +338,7 @@ pub fn replay_options_note(opts: Option<&TurnModelOptions>) -> String {
     }
 }
 
-/// OpenCode agent name from the turn options (T3 `agent`): a plain slug such as `build`.
+/// OpenCode agent name from the turn options: a plain slug such as `build`.
 fn valid_agent(opts: Option<&TurnModelOptions>) -> Option<&str> {
     opts?.agent.as_deref().filter(|a| {
         !a.is_empty()
@@ -349,8 +349,8 @@ fn valid_agent(opts: Option<&TurnModelOptions>) -> Option<&str> {
 }
 
 /// Claude CLI flags for the turn options: `--effort <level>`, and one `--settings` JSON with the
-/// Thinking switch (`alwaysThinkingEnabled`) and Fast mode (`fastMode`), like T3's
-/// `claudeLiveSelectionFlagSettings`, and the deny rules of the daemon's credential files
+/// Thinking switch (`alwaysThinkingEnabled`) and Fast mode (`fastMode`)
+/// (`claudeLiveSelectionFlagSettings`), and the deny rules of the daemon's credential files
 /// (`claude_permissions::protected_deny_rules`, SEC1).
 pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
     let mut args = Vec::new();
@@ -377,7 +377,7 @@ pub fn claude_option_args(opts: Option<&TurnModelOptions>) -> Vec<String> {
 }
 
 /// [`claude_option_args`] for a given model: the effort goes through the model's manifest profile
-/// (T3 `effortMap`, then only the levels the profile offers), so the CLI never gets a level the model
+/// , so the CLI never gets a level the model
 /// rejects. `None` model keeps the effort as chosen.
 pub fn claude_option_args_for(model: Option<&str>, opts: Option<&TurnModelOptions>) -> Vec<String> {
     let mapped = valid_effort(opts).and_then(|e| model_catalog::claude_effort(model, e));
@@ -564,13 +564,13 @@ pub fn codex_effort_for(opts: Option<&TurnModelOptions>, supported: &[String]) -
     model_catalog::clamp_effort(e, supported)
 }
 
-/// T3 `getCodexServiceTierOptionValue`: Fast mode sends `serviceTier: "fast"`; Standard sends
+/// `getCodexServiceTierOptionValue`: Fast mode sends `serviceTier: "fast"`; Standard sends
 /// nothing (Codex keeps its default tier).
 pub fn codex_service_tier(opts: Option<&TurnModelOptions>) -> Option<&'static str> {
     (opts?.fast_mode == Some(true)).then_some("fast")
 }
 
-/// ACP `session/set_mode` request that selects the OpenCode agent (T3 `agent` option, ACP mode
+/// ACP `session/set_mode` request that selects the OpenCode agent (`agent` option, ACP mode
 /// `build` / `plan`), or None when the turn names no agent.
 pub fn acp_set_mode_request(
     session_id: &str,
@@ -608,7 +608,7 @@ mod registry;
 pub use registry::*;
 
 /// Codex `auth.json`: a ChatGPT login (`auth_mode: "chatgpt"`, or tokens without an API key) means
-/// usage draws on the ChatGPT plan (T3 subscriptionSharing). The email comes from the id token claims.
+/// usage draws on the ChatGPT plan. The email comes from the id token claims.
 pub fn codex_chatgpt_sharing(auth_json: &str) -> Option<Option<String>> {
     let v: serde_json::Value = serde_json::from_str(auth_json).ok()?;
     let mode = v.get("auth_mode").and_then(|m| m.as_str());
@@ -737,7 +737,7 @@ mod acp_auth_tests {
             enabled: true,
             appearance: Default::default(),
         };
-        // T3 native OpenCode instance: no binary, driver `opencode`. It used to run `acp`.
+        // Native OpenCode instance: no binary, driver `opencode`. It used to run `acp`.
         reg.register_from_config(&cfg("opencode", "opencode", None, &[]));
         let a = reg.get("opencode").unwrap();
         assert_eq!(a.brand().as_deref(), Some("opencode"));

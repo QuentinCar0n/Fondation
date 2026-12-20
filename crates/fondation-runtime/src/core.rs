@@ -35,12 +35,12 @@ pub const DAEMON_VERSION: &str = match option_env!("FONDATION_BUILD_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-/// Capability announcing thread triage (T3 `capabilities.triage`).
+/// Capability announcing thread triage.
 pub const TRIAGE_CAPABILITY: &str = "triage";
-/// Capability announcing one-time scheduled tasks (T3 `capabilities.oneTimeSchedules`).
+/// Capability announcing one-time scheduled tasks.
 pub const ONE_TIME_SCHEDULES_CAPABILITY: &str = "oneTimeSchedules";
 
-/// Optional features announced in the environment descriptor (T3 `environment.capabilities`).
+/// Optional features announced in the environment descriptor.
 /// Test configuration only: `FONDATION_TEST_DROP_CAPABILITIES` (comma list) hides some of them, so a
 /// client can show the states of an older environment without an old build.
 pub fn environment_capabilities() -> Vec<String> {
@@ -76,7 +76,7 @@ impl CommandOutputHub {
         }
     }
 
-    /// Whether any output of this command is still held (T3 « Output is no longer available. »).
+    /// Whether any output of this command is still held.
     pub fn contains(&self, command_id: &str) -> bool {
         self.buffers.lock().contains(command_id)
     }
@@ -285,7 +285,7 @@ impl CoreRuntime {
             arch: std::env::consts::ARCH.into(),
             always_on: false,
             // Test configuration only: FONDATION_TEST_PROTOCOL_VERSION announces another protocol so a
-            // client can show "Client not supported" (T3 ThreadRouteScreen) without an old build.
+            // client can show "Client not supported" without an old build.
             protocol_version: std::env::var("FONDATION_TEST_PROTOCOL_VERSION")
                 .ok()
                 .and_then(|v| v.parse().ok())

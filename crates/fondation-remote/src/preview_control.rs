@@ -1,9 +1,9 @@
-//! Who drives a preview tab (T3 `PreviewStreamControl.controller`): the agent, this viewer, another
+//! Who drives a preview tab: the agent, this viewer, another
 //! viewer, or nobody. The agent's browser tools claim a tab with `agent`; a phone or desktop viewer
 //! takes it with `take` ("Take control") and hands it back with `release`. Every change bumps the
 //! tab's `generation` and is broadcast, so open `/api/preview-stream` viewers update at once.
 //!
-//! T3 rule (`previewAutomation.ts` 839-843): while a human controls a tab, agent actions fail with
+//! Rule (`previewAutomation.ts` 839-843): while a human controls a tab, agent actions fail with
 //! "A human controls this browser tab. Wait until they release control."
 
 use std::collections::HashMap;
@@ -135,7 +135,7 @@ pub fn claim_for_agent(tab_id: &str) -> Result<PreviewControl, String> {
     )
 }
 
-/// A viewer disconnected: control it held goes back to nobody (T3: reconnecting drops control).
+/// A viewer disconnected: control it held goes back to nobody.
 pub fn viewer_gone(tab_id: &str, viewer: &str) {
     let holds = {
         let t = table().lock();

@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs`: ZERO subprocesses (fixes T3 #53901).
+/// Passive Tailscale IP detection (100.64.0.0/10 CGNAT) via OS `getifaddrs`: ZERO subprocesses.
 pub fn detect_tailscale_ip_passive() -> Option<String> {
     #[cfg(target_os = "macos")]
     {

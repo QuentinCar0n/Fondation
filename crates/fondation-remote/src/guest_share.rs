@@ -1,4 +1,4 @@
-//! Guest links over Fondation Connect (T3 `guestShare.ts`, `guestStream.ts`, `GuestShareService`).
+//! Guest links over Fondation Connect.
 //!
 //! The owner makes a link for one thread. The guest opens it in a browser on the relay
 //! (`<account_url>/g/<token>`), types a name, watches the thread and proposes messages that wait
@@ -92,7 +92,7 @@ struct ShareRecord {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Persisted {
-    /// Labs > Guest links. Off by default, like T3.
+    /// Labs > Guest links. Off by default.
     #[serde(default)]
     enabled: bool,
     /// HMAC key of the tokens (base64url, 32 bytes).
@@ -270,7 +270,7 @@ impl GuestShares {
         URL_SAFE_NO_PAD.encode(&m[..16])
     }
 
-    /// Active share of a thread (expired ones stay listed until replaced or stopped, like T3,
+    /// Active share of a thread (expired ones stay listed until replaced or stopped,
     /// so the owner sees "Guest link expired").
     pub fn share_for(&self, thread_id: &str) -> Option<GuestShare> {
         self.inner
@@ -553,7 +553,7 @@ fn access_err(a: Access) -> (u16, &'static str, &'static str) {
     (a.status(), a.reason(), msg)
 }
 
-/// T3 `GuestRedeemRequest.name`: one plain line of at most 40 characters, with no control or
+/// `GuestRedeemRequest.name`: one plain line of at most 40 characters, with no control or
 /// direction-override characters, so it cannot pass for another name.
 pub fn valid_name(name: &str) -> Option<String> {
     let n = name.trim();

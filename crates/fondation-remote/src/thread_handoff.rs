@@ -1,4 +1,4 @@
-//! [threads-B] Moving a thread to a linked machine (T3 `threadHandoffEnvironment`: options, start,
+//! [threads-B] Moving a thread to a linked machine (`threadHandoffEnvironment`: options, start,
 //! cancel, adopt; ThreadHandoffSheet, ThreadHandoffCard, ThreadMovedDivider).
 //!
 //! - `GET  /api/threads/{id}/handoff/options` : linked machines the thread can move to. Each one is
@@ -17,7 +17,7 @@
 //! - `POST /api/handoff/receive`, `GET /api/handoff/projects` : the receiving machine's side.
 //!
 //! A message sent while the move is pending keeps the thread here; a departed thread refuses
-//! new messages (409), as T3's moved thread does.
+//! new messages (409).
 
 use std::sync::Arc;
 
@@ -216,7 +216,7 @@ pub struct HandoffOption {
     pub project_choices: Vec<ProjectChoice>,
 }
 
-/// T3 `projectSelectionRequired`: the other machine has no project of the same name, so the user
+/// `projectSelectionRequired`: the other machine has no project of the same name, so the user
 /// picks one there (or adds it).
 pub fn option_for(
     env_id: &str,
@@ -513,7 +513,7 @@ async fn api_state(
     }
     let arrival = load_arrival(&rt, &thread_id);
     let awaits = arrival.as_ref().is_some_and(|a| a.limited);
-    // T3 "Connecting to <machine>…": the thread left, but its machine does not answer right now.
+    // "Connecting to <machine>…": the thread left, but its machine does not answer right now.
     let target_connecting = match h.as_ref().filter(|x| x.state == "departed") {
         Some(x) => !target_answers(&rt, &x.environment_id).await,
         None => false,
@@ -765,7 +765,7 @@ async fn api_receive(
 
 // ── Dispatch hook ──
 
-/// A message sent while the move waits keeps the thread here (T3 "Sending a message keeps it here
+/// A message sent while the move waits keeps the thread here ("Sending a message keeps it here
 /// instead."); a moved thread refuses new messages.
 pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiErr> {
     let OrchestrationCommand::SendTurn { thread_id, .. } = cmd else {

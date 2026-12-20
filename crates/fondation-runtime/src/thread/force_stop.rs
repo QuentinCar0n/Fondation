@@ -1,10 +1,10 @@
-//! Force stop (T3 banner "Agent not responding to Stop" > "Force stop").
+//! Force stop.
 //!
 //! `POST /api/shell/force-stop` `{ "thread_id" }` kills the provider process of the thread's turn
 //! (SIGKILL through `ProviderAdapter::force_stop`) and ends the run as cancelled, even when the
 //! provider never acknowledged the turn (a run stuck in `Starting`). The kill also applies after a
 //! plain Stop, when the run already shows as cancelled but its process ignored SIGTERM.
-//! Answers 200 `{ "outcome", "shared_with_thread_ids" }` (T3 `forceStopThread` result), or 404 for an
+//! Answers 200 `{ "outcome", "shared_with_thread_ids" }`, or 404 for an
 //! unknown thread. `outcome` is `stopped`, `releasing` (the killed process has not exited yet) or
 //! `shared` (other working threads run on the same process, so it is left running and only this
 //! turn ends).
@@ -31,7 +31,7 @@ pub struct ForceStopResult {
     pub shared_with_thread_ids: Vec<String>,
 }
 
-/// T3 outcome of a force stop: `shared` when other working threads use the process, `releasing`
+/// Outcome of a force stop: `shared` when other working threads use the process, `releasing`
 /// when the killed process still exists, `stopped` otherwise.
 pub fn force_stop_outcome(shared_with: Vec<String>, still_alive: bool) -> ForceStopResult {
     let outcome = if !shared_with.is_empty() {
@@ -48,7 +48,7 @@ pub fn force_stop_outcome(shared_with: Vec<String>, still_alive: bool) -> ForceS
 }
 
 /// Test hook for proof runs on a private daemon: `FONDATION_TEST_SHARED_AGENT=1` makes every other
-/// working thread of the same provider instance count as sharing the process (T3 Codex app-server
+/// working thread of the same provider instance count as sharing the process (Codex app-server
 /// case), since Fondation's per-thread adapters never share one on their own.
 fn simulate_shared_process() -> bool {
     std::env::var("FONDATION_TEST_SHARED_AGENT").as_deref() == Ok("1")

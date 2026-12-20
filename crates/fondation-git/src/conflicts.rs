@@ -1,6 +1,6 @@
 //! Résolution des conflits de merge, de rebase, de cherry-pick et de revert.
 //!
-//! T3 refuse un commit tant qu'un fichier non fusionné garde des marqueurs
+//! Refuse un commit tant qu'un fichier non fusionné garde des marqueurs
 //! (`GitVcsDriverCore.commit.conflictMarkers`) et confie « Resolve conflicts » à un agent.
 //! Fondation garde ce refus et ajoute une résolution à la main, faite par `git` lui-même :
 //!

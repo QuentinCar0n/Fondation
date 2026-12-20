@@ -222,9 +222,9 @@ mod tests {
     async fn caller_comes_from_the_token_not_the_arguments() {
         let args = json!({ "sender_thread_id": "thr_other", "senderThreadId": "thr_x", "decision": "accept" });
         // Outside an agent call nothing changes.
-        assert_eq!(bind_caller("t3_pending_request", args.clone()), args);
+        assert_eq!(bind_caller("fondation_pending_request", args.clone()), args);
         let bound = as_calling_thread("thr_me".into(), async {
-            bind_caller("t3_pending_request", args.clone())
+            bind_caller("fondation_pending_request", args.clone())
         })
         .await;
         assert_eq!(bound["sender_thread_id"], "thr_me");

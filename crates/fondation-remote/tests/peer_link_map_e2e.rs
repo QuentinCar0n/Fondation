@@ -1,4 +1,4 @@
-//! Links between machines on the real router (T3 EnvironmentsMap, LinkSeveralEnvironments):
+//! Links between machines on the real router:
 //! three daemons A, B, C. A links to B and C, reads B's links through its own link, asks B to
 //! link back to A and to C, then asks B to forget C. Every call between daemons carries the
 //! token of the link (SEC1): a pairing link approved on the other machine, or the credential a
@@ -267,9 +267,13 @@ async fn an_agent_link_waits_for_approval_then_works() {
     let _serial = SERIAL.lock().await;
     let (a, b) = (daemon().await, daemon().await);
     // No tokenless shortcut: without a pairing link the tool refuses and saves nothing.
-    let e = mcp(&a, "t3_environment_link", json!({ "endpoint": b.base }))
-        .await
-        .unwrap_err();
+    let e = mcp(
+        &a,
+        "fondation_environment_link",
+        json!({ "endpoint": b.base }),
+    )
+    .await
+    .unwrap_err();
     assert!(e.contains("pairing_link"), "{e}");
     assert!(peers_of(&a).await.is_empty());
 
@@ -285,7 +289,7 @@ async fn an_agent_link_waits_for_approval_then_works() {
     let uri = pair["uri"].as_str().unwrap();
     let v = mcp(
         &a,
-        "t3_environment_link",
+        "fondation_environment_link",
         json!({ "pairing_link": uri, "name": "B", "access": "auto" }),
     )
     .await
@@ -320,7 +324,7 @@ async fn an_agent_link_waits_for_approval_then_works() {
     };
     let v = mcp(
         &a,
-        "t3_environment_link",
+        "fondation_environment_link",
         json!({ "request_id": id, "wait_seconds": 30 }),
     )
     .await
@@ -341,9 +345,13 @@ async fn an_agent_link_waits_for_approval_then_works() {
         .unwrap();
     assert!(r.status().is_success(), "{:?}", r.text().await);
     // The request is used up.
-    let e = mcp(&a, "t3_environment_link", json!({ "request_id": id }))
-        .await
-        .unwrap_err();
+    let e = mcp(
+        &a,
+        "fondation_environment_link",
+        json!({ "request_id": id }),
+    )
+    .await
+    .unwrap_err();
     assert!(e.contains("request_id"), "{e}");
 }
 

@@ -1,4 +1,4 @@
-//! Local Git status of one repository listed in a thread's Git sheet (T3 ThreadRepositoryRows.tsx
+//! Local Git status of one repository listed in a thread's Git sheet (ThreadRepositoryRows.tsx
 //! `repositoryRowDescription`, `vcs.status` with `includeRemote: false`).
 //!
 //! - `GET /api/threads/{id}/repository-status?path=<dir>`:

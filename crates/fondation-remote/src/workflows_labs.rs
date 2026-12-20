@@ -1,11 +1,11 @@
-//! Page Workflows (Labs) de T3 : définitions en fichiers, runs, questions en attente.
+//! Page Workflows (Labs) : définitions en fichiers, runs, questions en attente.
 //!
-//! Moteur sur le modèle de T3 (`_chat.workflows`, `client-runtime/workflows.ts`) :
+//! Moteur sur le modèle (`_chat.workflows`, `client-runtime/workflows.ts`) :
 //! - une définition est un fichier JSON du dossier `workflows_dir()` :
 //!   `{ "name": "...", "steps": [ ... ] }`, chaque étape a un `kind` :
-//!   - `note` : une ligne de journal, finie tout de suite (T3 "quick step") ;
-//!   - `step` : un travail qui dure `seconds` et rend `text` (T3 "under way") ;
-//!   - `wait` : une pause de `seconds` (T3 "sleeping") ;
+//!   - `note` : une ligne de journal, finie tout de suite ;
+//!   - `step` : un travail qui dure `seconds` et rend `text` ;
+//!   - `wait` : une pause de `seconds` ;
 //!   - `question` : une question à une personne (choix, raison exigée par choix) ;
 //!   - `agent` : un tour d'agent dans un nouveau fil (`provider`, `prompt`) ; le fil reste ouvrable
 //!     ("Watch live" / "Transcript") et sa dernière réponse devient le résumé de l'étape ;
@@ -14,10 +14,10 @@
 //!     libres, les autres attendent "queued, N ahead") et `first_wins` (la première branche finie
 //!     retire les questions encore ouvertes des autres : "withdrawn by <branche>").
 //! - chaque étape exécutée laisse un "beat" (nom, sorte, état, début, fin, résultat), lu par les
-//!   apps comme le fil d'étapes de T3 (`WorkflowTimeline`, `WorkflowStepCard`).
+//!   apps comme le fil d'étapes (`WorkflowTimeline`, `WorkflowStepCard`).
 //! - une question ouverte met le run en attente ("Needs you") ; réponse (choix, raison, qui), saut,
 //!   retrait (`withdraw`, par qui et pourquoi), Stop, Resume, Cancel run (arrête aussi les agents).
-//! - reprise automatique (T3 `resumeAfter`, `resumesAt`) : une étape en échec met le run en pause
+//! - reprise automatique : une étape en échec met le run en pause
 //!   (`failed`, compteur `pauses` + 1) ; la n-ième pause d'affilée reprend toute seule après
 //!   `resume_after[n-1]` (par défaut 5, 20 puis 80 minutes), au-delà le run attend une personne.
 //!   Une étape finie remet `pauses` à zéro. Stop (sur un run en pause) et Cancel run coupent la
@@ -133,7 +133,7 @@ pub struct WfDefinition {
     pub name: String,
     #[serde(default)]
     pub steps: Vec<WfStep>,
-    /// Délais de reprise automatique après la 1re, 2e, ... pause d'affilée (T3 `resumeAfter`),
+    /// Délais de reprise automatique après la 1re, 2e,... pause d'affilée,
     /// en mots : "5 minutes", "30 seconds", "2 hours". Absent : 5, 20 puis 80 minutes. `[]` : jamais.
     #[serde(
         default,
@@ -143,7 +143,7 @@ pub struct WfDefinition {
     pub resume_after: Option<Vec<String>>,
 }
 
-/// T3 : `[`5 minutes`, `20 minutes`, `80 minutes`]` quand la définition n'en donne pas.
+/// `[`5 minutes`, `20 minutes`, `80 minutes`]` quand la définition n'en donne pas.
 pub const DEFAULT_RESUME_AFTER: [&str; 3] = ["5 minutes", "20 minutes", "80 minutes"];
 
 /// Une durée en mots ("5 minutes", "1 hour", "30 s", "500 ms") en millisecondes.
@@ -234,7 +234,7 @@ impl WfQuestion {
     }
 }
 
-/// Une étape exécutée (T3 `WorkflowBeat`).
+/// Une étape exécutée.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct WfBeat {
     pub name: String,
@@ -266,7 +266,7 @@ pub struct WfBeat {
     /// Échéance d'un `wait` / `step` (ms).
     #[serde(default)]
     pub due_ms: i64,
-    /// Combien de fois l'étape a été tentée (T3 `attempts` : "1st try", "2nd try").
+    /// Combien de fois l'étape a été tentée.
     #[serde(default)]
     pub attempts: u32,
 }
@@ -304,10 +304,10 @@ pub struct WfRun {
     pub parent_run: Option<String>,
     #[serde(default)]
     pub subject: Option<WfSubject>,
-    /// Pauses d'affilée dues à une étape en échec (T3 `pauses`).
+    /// Pauses d'affilée dues à une étape en échec.
     #[serde(default)]
     pub pauses: u32,
-    /// Quand un run en pause reprend tout seul ; `None` quand il attend une personne (T3 `resumesAt`).
+    /// Quand un run en pause reprend tout seul ; `None` quand il attend une personne.
     #[serde(default)]
     pub resumes_at_ms: Option<i64>,
     #[serde(skip)]
@@ -506,7 +506,7 @@ async fn delete_definition(
 
 #[derive(Deserialize, Default)]
 struct RunsQuery {
-    /// `issue:58` ou `pull_request:12` : les runs dont c'est le sujet (T3 `workflowRunsAbout`).
+    /// `issue:58` ou `pull_request:12` : les runs dont c'est le sujet.
     #[serde(default)]
     subject: Option<String>,
 }
@@ -626,7 +626,7 @@ fn spawn_driver(s: LabsState, id: String) {
                     return;
                 }
                 if r.status == "failed" && r.resumes_at_ms.is_some() {
-                    // En pause : le pilote attend l'heure de reprise (T3 `Workflows.sweep`).
+                    // En pause : le pilote attend l'heure de reprise.
                     let now = now_ms();
                     if retry_due(r, now) {
                         let loads = std::fs::read_to_string(s.dir.join(&r.file))
@@ -748,7 +748,7 @@ fn open_beat(
     });
 }
 
-/// Met le run en pause après une étape en échec (T3 `runPaused`) et calcule sa reprise.
+/// Met le run en pause après une étape en échec et calcule sa reprise.
 pub fn pause_failed(r: &mut WfRun, now: i64) {
     r.status = "failed".into();
     r.pauses += 1;
@@ -884,7 +884,7 @@ fn drive_beat(
             }
             true
         }
-        // T3 "wait" : attend un signal extérieur (POST .../signal), sans délai.
+        // "wait" : attend un signal extérieur (POST.../signal), sans délai.
         "until" => false,
         "question" => {
             if !r
@@ -1138,7 +1138,7 @@ pub fn tick(
         }
         r.step += 1;
         r.status = "running".into();
-        // Une étape finie remet le compteur de pauses à zéro (T3 `stepEnded` completed).
+        // Une étape finie remet le compteur de pauses à zéro.
         r.pauses = 0;
         // Les étapes instantanées s'enchaînent dans le même tour.
         if !matches!(r.steps.get(r.step).map(|s| s.kind.as_str()), Some("note")) {
@@ -1150,7 +1150,7 @@ pub fn tick(
     }
 }
 
-/// Retire une question ouverte (T3 `withdrawn`) ; `beat = None` : la première ouverte.
+/// Retire une question ouverte ; `beat = None` : la première ouverte.
 pub fn withdraw(
     r: &mut WfRun,
     beat: Option<&str>,
@@ -1215,7 +1215,7 @@ async fn run_action(
             .find(|r| r.id == id)
             .ok_or((StatusCode::NOT_FOUND, "This run is not here".to_string()))?;
         if action == "resume" {
-            // La définition doit encore se charger (T3 : "registered again").
+            // La définition doit encore se charger.
             let loads = std::fs::read_to_string(s.dir.join(&r.file))
                 .ok()
                 .and_then(|c| parse_definition(&c).ok());

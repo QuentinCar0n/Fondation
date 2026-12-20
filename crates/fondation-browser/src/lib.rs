@@ -1,6 +1,6 @@
-//! Server-side browser for Fondation previews (T3 "server" preview runtime).
+//! Server-side browser for Fondation previews.
 //!
-//! T3 runs each preview tab of a server environment in headless Chromium and streams it to the
+//! Runs each preview tab of a server environment in headless Chromium and streams it to the
 //! phone and desktop (`packages/client-runtime/src/preview/serverBrowserStream.ts`). Fondation does
 //! the same with a small Chrome DevTools Protocol client:
 //!
@@ -45,7 +45,7 @@ impl BrowserExecutable {
     }
 }
 
-/// Command shown when no browser is installed (T3 `hostSetup` / `unavailable`).
+/// Command shown when no browser is installed.
 pub const INSTALL_COMMAND: &str = "npx playwright install chromium-headless-shell";
 
 /// Candidates, most preferred first. `home` is the user's home folder.

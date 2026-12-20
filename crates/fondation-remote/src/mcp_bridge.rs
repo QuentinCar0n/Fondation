@@ -100,7 +100,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     "next": "wait_for_notification"
                 }))
             }
-            "task_status" | "t3_thread_wait" => {
+            "task_status" | "fondation_thread_wait" => {
                 let tid = args
                     .get("childThreadId")
                     .or_else(|| args.get("thread_id"))
@@ -112,7 +112,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "thread": page.thread, "recentItems": page.items }))
             }
-            "task_cancel" | "t3_thread_interrupt" | "t3_thread_force_stop" => {
+            "task_cancel" | "fondation_thread_interrupt" | "fondation_thread_force_stop" => {
                 let tid = args
                     .get("childThreadId")
                     .or_else(|| args.get("thread_id"))
@@ -130,14 +130,14 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             }
 
             // ── Threads ──
-            "t3_thread_list" => {
+            "fondation_thread_list" => {
                 let shell = rt
                     .store
                     .get_shell_snapshot(rt.descriptor())
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "threads": shell.active_threads, "settledCount": shell.settled_count }))
             }
-            "t3_thread_read" => {
+            "fondation_thread_read" => {
                 let tid = args
                     .get("thread_id")
                     .or_else(|| args.get("threadId"))
@@ -149,7 +149,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(page).unwrap_or_default())
             }
-            "t3_thread_send" => {
+            "fondation_thread_send" => {
                 let tid = args
                     .get("thread_id")
                     .or_else(|| args.get("threadId"))
@@ -181,7 +181,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())
             }
-            "t3_queue" => {
+            "fondation_queue" => {
                 let tid = args
                     .get("thread_id")
                     .and_then(Value::as_str)
@@ -193,7 +193,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .ok_or_else(|| "missing text".to_string())?
                     .to_string();
                 let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
-                // T3 `QueuedRunSender`: an agent's thread queues it ("<thread title>"), otherwise the app does
+                // `QueuedRunSender`: an agent's thread queues it ("<thread title>"), otherwise the app does
                 // ("Sent by Fondation").
                 let sender = match args.get("sender_thread_id").and_then(Value::as_str) {
                     Some(sid) => agent_sender(rt, sid),
@@ -217,7 +217,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())
             }
-            "t3_thread_launch" | "create_threads" => {
+            "fondation_thread_launch" | "create_threads" => {
                 let project_id = args
                     .get("project_id")
                     .and_then(Value::as_str)
@@ -299,7 +299,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     json!({ "thread_id": tid, "link": format!("[{title}](fondation://thread/{tid})") }),
                 )
             }
-            "t3_thread_update" | "t3_thread_configure" | "t3_thread_group" => {
+            "fondation_thread_update" | "fondation_thread_configure" | "fondation_thread_group" => {
                 let tid = args
                     .get("thread_id")
                     .and_then(Value::as_str)
@@ -327,7 +327,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())
             }
-            "t3_thread_organize" => {
+            "fondation_thread_organize" => {
                 let tid = args
                     .get("thread_id")
                     .and_then(Value::as_str)
@@ -343,12 +343,12 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())
             }
-            "t3_thread_search" => {
+            "fondation_thread_search" => {
                 let q = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let hits = rt.store.search(q, 20).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(hits).unwrap_or_default())
             }
-            "t3_thread_transfer" => {
+            "fondation_thread_transfer" => {
                 let src = args
                     .get("thread_id")
                     .and_then(Value::as_str)
@@ -370,14 +370,14 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             }
 
             // ── Projects & Worktrees ──
-            "t3_project_list" => {
+            "fondation_project_list" => {
                 let shell = rt
                     .store
                     .get_shell_snapshot(rt.descriptor())
                     .map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(shell.projects).unwrap_or_default())
             }
-            "t3_project_create" => {
+            "fondation_project_create" => {
                 let name = args
                     .get("name")
                     .and_then(Value::as_str)
@@ -399,7 +399,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(json!({ "project_id": pid, "receipt": r }))
             }
-            "t3_project_delete" => {
+            "fondation_project_delete" => {
                 let pid = args
                     .get("project_id")
                     .and_then(Value::as_str)
@@ -411,12 +411,12 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 })?;
                 Ok(serde_json::to_value(r).unwrap_or_default())
             }
-            "t3_worktree_list" => {
+            "fondation_worktree_list" => {
                 let root = self.resolve_project_root(&args)?;
                 let wts = rt.git.list_worktrees(&root).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(wts).unwrap_or_default())
             }
-            "t3_worktree_status" => {
+            "fondation_worktree_status" => {
                 let root = self.resolve_project_root(&args)?;
                 let st = rt.git.full_status(&root, None);
                 Ok(serde_json::to_value(st).unwrap_or_default())
@@ -475,7 +475,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .git
                     .merge_pull_request(&root, num, method, head)
                     .map_err(|e| e.to_string())?;
-                // T3 "Auto-settle merged threads": the calling thread and the threads linked to
+                // "Auto-settle merged threads": the calling thread and the threads linked to
                 // the pull request settle (a working caller settles once its turn ends).
                 let caller = args.get("thread_id").and_then(Value::as_str);
                 crate::auto_settle::note_pull_request_terminal(rt, &root, num, true, caller);
@@ -651,8 +651,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             t if html_visual::handles(t) => html_visual::call_tool(rt, t, &args).await,
 
             // ── Environment, Settings, Theme, MCP, Peers, Schedules, Secrets ──
-            "t3_environment_read" => Ok(serde_json::to_value(rt.descriptor()).unwrap_or_default()),
-            "t3_environment_preferences_update" | "t3_theme_set" => {
+            "fondation_environment_read" => {
+                Ok(serde_json::to_value(rt.descriptor()).unwrap_or_default())
+            }
+            "fondation_environment_preferences_update" | "fondation_theme_set" => {
                 // Read failure is an error: defaulting here would save defaults over every
                 // other setting of the user.
                 let mut s = rt
@@ -670,17 +672,17 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(s).unwrap_or_default())
             }
-            "t3_theme_read" => {
+            "fondation_theme_read" => {
                 let s = rt.store.get_settings().unwrap_or_default();
                 Ok(json!({ "theme": s.theme, "translucent_sidebar": s.translucent_sidebar }))
             }
-            "t3_mcp_servers_read" => {
+            "fondation_mcp_servers_read" => {
                 let servers = rt.store.list_mcp_servers().map_err(|e| e.to_string())?;
                 let servers: Vec<McpServerConfig> =
                     servers.iter().map(McpServerConfig::redacted).collect();
                 Ok(serde_json::to_value(servers).unwrap_or_default())
             }
-            "t3_mcp_server_update" => {
+            "fondation_mcp_server_update" => {
                 let mut cfg: McpServerConfig =
                     serde_json::from_value(args).map_err(|e| e.to_string())?;
                 if let Some(stored) = rt
@@ -697,12 +699,12 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "saved": cfg.name }))
             }
-            "t3_environment_links" => {
+            "fondation_environment_links" => {
                 let peers = rt.store.list_peer_links().map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(peers).unwrap_or_default())
             }
-            "t3_environment_link" => crate::peer_link_agent::call(rt, &args).await,
-            "t3_environment_unlink" => {
+            "fondation_environment_link" => crate::peer_link_agent::call(rt, &args).await,
+            "fondation_environment_unlink" => {
                 let eid = args
                     .get("environment_id")
                     .and_then(Value::as_str)
@@ -872,7 +874,7 @@ fn devices_agent_access(rt: &FondationRuntime) -> Result<(), String> {
     }
 }
 
-/// T3 agent attribution: the sending thread's title and id ("Open thread").
+/// Agent attribution: the sending thread's title and id ("Open thread").
 fn agent_sender(rt: &FondationRuntime, sender_thread_id: &str) -> fondation_protocol::QueuedSender {
     fondation_protocol::QueuedSender {
         attribution: "agent".into(),
@@ -958,7 +960,7 @@ mod device_access_tests {
             .unwrap();
 
         let err = bridge
-            .call_tool("t3_theme_set", json!({ "theme": "dark" }))
+            .call_tool("fondation_theme_set", json!({ "theme": "dark" }))
             .await
             .unwrap_err();
         assert!(err.starts_with("settings_read_failed"), "{err}");
@@ -981,7 +983,7 @@ mod bot_project_tests {
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
 
-    /// `t3_thread_launch` cannot open a thread in a bot's project, and never picks one by default.
+    /// `fondation_thread_launch` cannot open a thread in a bot's project, and never picks one by default.
     #[tokio::test]
     async fn thread_launch_refuses_a_bot_project() {
         let dir = tempfile::tempdir().unwrap();
@@ -1002,7 +1004,10 @@ mod bot_project_tests {
             rt: Arc::clone(&rt),
         };
         let err = bridge
-            .call_tool("t3_thread_launch", json!({ "project_id": "prj_bot_a" }))
+            .call_tool(
+                "fondation_thread_launch",
+                json!({ "project_id": "prj_bot_a" }),
+            )
             .await
             .unwrap_err();
         assert!(
@@ -1011,7 +1016,7 @@ mod bot_project_tests {
         );
         // Only a bot project: no default project to launch in.
         let err = bridge
-            .call_tool("t3_thread_launch", json!({}))
+            .call_tool("fondation_thread_launch", json!({}))
             .await
             .unwrap_err();
         assert_eq!(err, "no project registered");
@@ -1025,7 +1030,7 @@ mod bot_project_tests {
         })
         .unwrap();
         let launched = bridge
-            .call_tool("t3_thread_launch", json!({}))
+            .call_tool("fondation_thread_launch", json!({}))
             .await
             .unwrap();
         let tid = launched["thread_id"]
@@ -1094,7 +1099,10 @@ mod bot_project_tests {
         let launch = |args: Value| {
             let bridge = &bridge;
             async move {
-                let r = bridge.call_tool("t3_thread_launch", args).await.unwrap();
+                let r = bridge
+                    .call_tool("fondation_thread_launch", args)
+                    .await
+                    .unwrap();
                 r["thread_id"].as_str().unwrap().to_string()
             }
         };

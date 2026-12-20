@@ -1,4 +1,4 @@
-//! [threads-A] T3 ChildThreadApprovals (apps/mobile ChildThreadApprovals.tsx, client-runtime
+//! [threads-A] ChildThreadApprovals (apps/mobile ChildThreadApprovals.tsx, client-runtime
 //! `childThreadApprovalsAtom`): approvals waiting in the thread's descendants, answered from the
 //! parent ("Approval from <title>").
 
@@ -28,7 +28,7 @@ pub struct ChildApproval {
 /// Open approval requests of every descendant of `thread_id`, oldest first.
 pub fn child_approvals(state: &OrchestratorState, thread_id: &str) -> Vec<ChildApproval> {
     let mut family: HashSet<String> = HashSet::from([thread_id.to_string()]);
-    // Children before grandchildren: grow until no new descendant appears (depth capped like T3's 64).
+    // Children before grandchildren: grow until no new descendant appears (depth capped at 64).
     for _ in 0..64 {
         let before = family.len();
         for t in state.threads.values() {
@@ -80,12 +80,12 @@ async fn api_child_approvals(
 
 #[derive(Deserialize)]
 struct Decision {
-    /// "accept" | "acceptForSession" | "decline" (T3 ProviderApprovalDecision).
+    /// "accept" | "acceptForSession" | "decline".
     decision: String,
 }
 
 /// Answer from the parent. `FONDATION_TEST_CHILD_APPROVAL_FAIL=1` (test hook) fails without a
-/// message, so the client shows T3's "Failed to submit approval decision."
+/// message, so the client shows "Failed to submit approval decision."
 async fn api_respond(
     State(rt): State<Arc<CoreRuntime>>,
     Path((thread_id, request_id)): Path<(String, String)>,

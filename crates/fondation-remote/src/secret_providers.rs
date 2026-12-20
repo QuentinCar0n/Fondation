@@ -1,4 +1,4 @@
-//! Secret providers of an environment (T3 Settings > Secrets, `secretReference.ts`).
+//! Secret providers of an environment.
 //!
 //! A secret provider is a named 1Password account (`{"kind": "one_password", "label", "account"}`)
 //! kept in the KV row `secretProviders` (`{ "<id>": config }`). A provider variable (KV
@@ -56,7 +56,7 @@ pub struct SecretRef {
     pub reference: String,
 }
 
-/// T3 `SecretProviderSlug`: 1–64 chars, `[a-zA-Z0-9][a-zA-Z0-9_-]*`.
+/// `SecretProviderSlug`: 1–64 chars, `[a-zA-Z0-9][a-zA-Z0-9_-]*`.
 pub fn valid_id(id: &str) -> bool {
     let mut c = id.chars();
     matches!(c.next(), Some(f) if f.is_ascii_alphanumeric())
@@ -64,7 +64,7 @@ pub fn valid_id(id: &str) -> bool {
         && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
 }
 
-/// T3 `SecretReferencePath`: trimmed, non-empty, one line, at most 1024 chars.
+/// `SecretReferencePath`: trimmed, non-empty, one line, at most 1024 chars.
 pub fn valid_reference(r: &str) -> bool {
     let t = r.trim();
     !t.is_empty() && t.len() <= 1024 && !t.contains(['\r', '\n'])
@@ -333,7 +333,7 @@ struct CheckBody {
     reference: String,
 }
 
-/// T3 "Check that the secret resolves": resolved or the error, never the value.
+/// "Check that the secret resolves": resolved or the error, never the value.
 async fn api_check(
     State(rt): State<Arc<FondationRuntime>>,
     Json(b): Json<CheckBody>,
@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_and_references_follow_t3_rules() {
+    fn ids_and_references_follow_the_rules() {
         assert!(valid_id("1Password"));
         assert!(valid_id("work_acct-2"));
         assert!(!valid_id("-x"));

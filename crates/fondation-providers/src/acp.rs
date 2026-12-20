@@ -23,13 +23,13 @@ pub struct AcpStdioAdapter {
     command: String,
     pub(crate) args: Vec<String>,
     /// `FONDATION_CREDENTIAL_ENV=<NAME>` in the config args: the agent needs this key in the
-    /// daemon environment before it can load models (T3 "Connect to load models").
+    /// daemon environment before it can load models.
     credential_env: Option<String>,
     /// `FONDATION_SETUP_FILE=<path>` in the config args: the agent is set up outside the app
-    /// (its own login writes this file); until then T3 says "No in-app sign-in advertised".
+    /// (its own login writes this file); until then the app says "No in-app sign-in advertised".
     setup_file: Option<String>,
     running_pids: Mutex<HashMap<String, u32>>,
-    /// Model list the agent publishes in `session/new` (T3 ACP registry probe), read at the health
+    /// Model list the agent publishes in `session/new`, read at the health
     /// check and refreshed every 10 minutes in the background. `Some((_, None))`: probed, no list.
     #[allow(clippy::type_complexity)]
     catalog: Arc<Mutex<Option<(std::time::Instant, Option<acp_models::AcpModelCatalog>)>>>,
@@ -120,8 +120,8 @@ pub fn exe(bin: &Path) -> PathBuf {
     resolve_binary(&bin.to_string_lossy()).unwrap_or_else(|| bin.to_path_buf())
 }
 
-/// Binary and arguments an ACP driver kind runs when its config names no binary (T3 has native
-/// `opencode`, `gemini`, `cursor`... drivers; Fondation runs them over ACP).
+/// Binary and arguments an ACP driver kind runs when its config names no binary
+/// (`opencode`, `gemini`, `cursor`...: Fondation runs them over ACP).
 pub fn acp_defaults(driver_kind: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match driver_kind {
         "opencode" => ("opencode", &["acp"]),
@@ -167,7 +167,7 @@ pub fn acp_brand(command: &str) -> Option<String> {
 }
 
 impl AcpStdioAdapter {
-    /// T3 OpenCode `agent` descriptor: primary agents `build` (default) and `plan`, exposed by
+    /// OpenCode `agent` descriptor: primary agents `build` (default) and `plan`, exposed by
     /// `opencode acp` as session modes. Other ACP agents have none.
     pub fn agents(&self) -> Vec<String> {
         let bin = std::path::Path::new(&self.command)
@@ -238,7 +238,7 @@ impl AcpStdioAdapter {
     }
 
     /// Probes the agent's model list: inline the first time, in the background once it is older
-    /// than 10 minutes (T3 re-probes on each provider refresh). One probe at a time.
+    /// than 10 minutes. One probe at a time.
     async fn refresh_catalog(&self) {
         use std::sync::atomic::Ordering;
         let state = self
@@ -389,7 +389,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         .await;
     }
     fn default_model(&self) -> Option<String> {
-        // T3: the session's current model is the default of a published list.
+        // The session's current model is the default of a published list.
         self.model_catalog()
             .and_then(|c| c.current.filter(|m| c.models.iter().any(|x| &x.id == m)))
     }
@@ -405,7 +405,7 @@ impl ProviderAdapter for AcpStdioAdapter {
             label: format!("{} (ACP Default)", self.label),
             context_window: 200_000,
             supports_reasoning: true,
-            // T3: no `fastMode` descriptor for ACP agents, so the speed switch is hidden.
+            // No `fastMode` descriptor for ACP agents, so the speed switch is hidden.
             supports_fast_mode: false,
             agents: self.agents(),
             options: vec![],
@@ -880,7 +880,7 @@ impl AcpStdioAdapter {
                             session_id: sid.clone(),
                         })
                         .await;
-                    // The session's own list decides how the model is set (T3 applyModelSelection).
+                    // The session's own list decides how the model is set.
                     let catalog =
                         acp_models::parse_session_result(&result).or_else(|| self.model_catalog());
                     pre_prompt.extend(acp_models::set_model_request(

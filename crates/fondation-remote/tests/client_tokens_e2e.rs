@@ -462,7 +462,7 @@ async fn client_socket(
 async fn command_output_reaches_only_sockets_granted_terminal_read() {
     let (addr, rt, _dir) = spawn().await;
     let (full, _) = pair(addr, "all", "full-ws").await;
-    // "threads" grants no terminal:read ("read-only" does, as in T3).
+    // "threads" grants no terminal:read ("read-only" does).
     let (threads, _) = pair(addr, "threads", "threads-ws").await;
     let mut full_ws = client_socket(addr, &full).await;
     let mut threads_ws = client_socket(addr, &threads).await;

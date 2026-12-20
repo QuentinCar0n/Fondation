@@ -1,8 +1,8 @@
-//! Host check for the preview browser (T3 `PreviewBrowserHost`).
+//! Host check for the preview browser.
 //!
-//! T3's server drives Playwright's `chrome-headless-shell` for browser previews. When that browser
-//! cannot start, T3 sends a `hostSetup` message `{ need, command }` and the phone shows the state with
-//! a "Copy <command>" row. Fondation checks the same dependency on the daemon host:
+//! The server drives Playwright's `chrome-headless-shell` for browser previews. When that browser
+//! cannot start, the client gets a `hostSetup` message `{ need, command }` and the phone shows the
+//! state with a "Copy <command>" row. Fondation checks this dependency on the daemon host:
 //!
 //! - `browser`: no `chrome-headless-shell` in the Playwright cache (or the configured path is missing);
 //! - `sandbox`: Linux with AppArmor `apparmor_restrict_unprivileged_userns = 1` (Ubuntu 23.10+);

@@ -1,4 +1,4 @@
-//! The text of one Claude turn keeps its true order around tool calls, like T3: text written
+//! The text of one Claude turn keeps its true order around tool calls: text written
 //! after a command gets its own row below that command, never appended to the row above it
 //! (E2E pilot 2026-12-15). Text blocks with no tool between them stay one row, as separate
 //! paragraphs (before, they were glued: "relance sûre.La commande"). An empty thinking block

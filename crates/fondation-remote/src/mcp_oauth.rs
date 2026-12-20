@@ -1,4 +1,4 @@
-//! OAuth 2.1 client for remote MCP servers (T3 "MCP gateway" sign-ins).
+//! OAuth 2.1 client for remote MCP servers.
 //!
 //! The daemon holds every sign-in: it discovers the server's authorization server
 //! (RFC 9728 protected resource metadata, then RFC 8414 / OpenID metadata), registers a
@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use crate::{FondationRuntime, now_ms};
 
 /// Where the browser lands after approving. Nothing listens there: the user pastes the
-/// address of that page back (T3 "Address of the page your browser opened").
+/// address of that page back.
 pub const REDIRECT_URI: &str = "http://127.0.0.1:33418/callback";
 const GRANTS_FILE: &str = "mcp-oauth.json";
 const PENDING_TTL_MS: i64 = 15 * 60 * 1000;
@@ -113,7 +113,7 @@ pub struct McpOAuth {
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
-/// What the Tools page shows for one server (T3 `McpGatewayServer`). Never a secret.
+/// What the Tools page shows for one server. Never a secret.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ServerSignIn {
     pub name: String,
@@ -287,7 +287,7 @@ impl McpOAuth {
             .unwrap_or_default();
 
         let (client_id, client_secret, auth_method) = if let Some(o) = manual {
-            // T3: a client secret goes only to the issuer's origin or the exact token endpoint set here.
+            // A client secret goes only to the issuer's origin or the exact token endpoint set here.
             let secret_ok = same_origin(&token_ep, &issuer)
                 || o.token_endpoint.as_deref().map(str::trim) == Some(token_ep.as_str());
             let secret = if secret_ok {
@@ -475,7 +475,7 @@ impl McpOAuth {
         Ok(())
     }
 
-    /// T3 sign-in state of one configured server ("Check again").
+    /// Sign-in state of one configured server ("Check again").
     pub async fn status(&self, cfg: &McpServerConfig) -> ServerSignIn {
         let grant = self.grant(&cfg.name);
         let mut out = ServerSignIn {

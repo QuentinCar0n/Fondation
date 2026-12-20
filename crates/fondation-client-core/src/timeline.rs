@@ -256,6 +256,7 @@ impl Timelines {
                 kind: e.shown.kind.clone(),
                 text: e.shown.text.clone(),
                 streaming: e.shown.streaming,
+                cached: e.updated_at_ms == SEEDED,
             })
             .collect();
         items.sort_by(|a, b| (a.ordinal, &a.id).cmp(&(b.ordinal, &b.id)));
@@ -481,12 +482,17 @@ impl FondationClient {
             let new = timelines.track(&thread_id);
             (new, timelines.truncation_mark(&thread_id))
         };
-        let key = lock(&self.cache_key).clone();
-        if new && let Some(key) = key {
+        let ctx = self.cache_ctx();
+        if new && let Some(key) = ctx.key.clone() {
             // The last page seen shows at once (and offline); the fetched page replaces it.
             let id = thread_id.clone();
             if let Some(Some(items)) = self.read_cache(move |c| c.load_page(&key, &id)).await {
-                lock(&self.timelines).seed(&thread_id, items);
+                let mut timelines = lock(&self.timelines);
+                // `attach` moves the generation before it clears the timelines: a page read
+                // for the old daemon is never shown for the new one.
+                if self.attach_gen.load(std::sync::atomic::Ordering::SeqCst) == ctx.generation {
+                    timelines.seed(&thread_id, items);
+                }
             }
         }
         match self.fetch_page(&thread_id).await {
@@ -501,7 +507,7 @@ impl FondationClient {
                     }
                     timelines.truncation_mark(&thread_id) != truncations
                 };
-                self.cache_thread(&thread_id);
+                self.cache_thread(&thread_id, &ctx);
                 if stale {
                     // A truncation arrived while the page was in flight: the page may still
                     // list what it removed. One more run settles it.
@@ -572,11 +578,8 @@ impl FondationClient {
     }
 
     /// Saves the page of an open thread (an unopened one has none to save: its row goes).
-    fn cache_thread(&self, thread_id: &str) {
+    fn cache_thread(&self, thread_id: &str, ctx: &crate::client::CacheCtx) {
         let Some(cache) = self.cache.as_ref() else {
-            return;
-        };
-        let Some(key) = lock(&self.cache_key).clone() else {
             return;
         };
         let items = {
@@ -586,14 +589,14 @@ impl FondationClient {
                 .then(|| timelines.view(thread_id))
         };
         match items {
-            Some(items) => cache.put_page(&key, thread_id, items),
+            Some(items) => self.cache_put_page(ctx, thread_id, items),
             None => cache.delete_page(thread_id),
         }
     }
 
     pub(crate) fn on_truncate(&self, thread_id: &str, from_ordinal: u64, epoch: u64) {
         let update = lock(&self.timelines).apply_truncate(thread_id, from_ordinal);
-        self.cache_thread(thread_id);
+        self.cache_thread(thread_id, &self.cache_ctx());
         self.publish(thread_id, update, epoch);
     }
 
@@ -659,6 +662,7 @@ impl FondationClient {
                 if !lock(&client.timelines).begin_refetch(&id) {
                     continue;
                 }
+                let ctx = client.cache_ctx();
                 refetch_loop(
                     &client.timelines,
                     &id,
@@ -666,7 +670,7 @@ impl FondationClient {
                     |update| client.publish(&id, update, epoch),
                 )
                 .await;
-                client.cache_thread(&id);
+                client.cache_thread(&id, &ctx);
             }
         });
     }
@@ -733,6 +737,58 @@ mod tests {
 
     fn texts(t: &Timelines) -> Vec<String> {
         t.view("t1").into_iter().map(|i| i.text).collect()
+    }
+
+    fn cached_view(id: &str, ordinal: u64, text: &str) -> TimelineItemView {
+        TimelineItemView {
+            id: id.into(),
+            ordinal,
+            kind: TimelineKind::Assistant,
+            text: text.into(),
+            streaming: true,
+            cached: false,
+        }
+    }
+
+    #[test]
+    fn a_seeded_page_is_marked_cached_and_dropped_by_the_first_merge() {
+        let mut t = Timelines::default();
+        t.track("t1");
+        assert!(t.seed(
+            "t1",
+            vec![cached_view("old1", 0, "x"), cached_view("old2", 1, "y")]
+        ));
+        let shown = t.view("t1");
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().all(|i| i.cached && !i.streaming));
+
+        let update = t.merge_page("t1", &[reply("new", 0, 10, "fresh")], true, false);
+        assert!(update.changed);
+        let shown = t.view("t1");
+        assert_eq!(shown.len(), 1, "seeded items do not survive the page");
+        assert_eq!(shown[0].id, "new");
+        assert!(!shown[0].cached);
+    }
+
+    #[test]
+    fn a_live_item_replaces_its_seeded_version() {
+        let mut t = Timelines::default();
+        t.track("t1");
+        t.seed("t1", vec![cached_view("a", 0, "old")]);
+        t.apply_item(&reply("a", 0, 5, "live"));
+        let shown = t.view("t1");
+        assert_eq!(shown[0].text, "live");
+        assert!(!shown[0].cached);
+    }
+
+    #[test]
+    fn seeding_needs_an_open_empty_thread() {
+        let mut t = Timelines::default();
+        assert!(!t.seed("t1", vec![cached_view("a", 0, "x")]), "not open");
+        t.track("t1");
+        t.apply_item(&reply("b", 0, 5, "live"));
+        assert!(!t.seed("t1", vec![cached_view("a", 1, "x")]), "not empty");
+        assert_eq!(texts(&t), vec!["live".to_string()]);
     }
 
     #[test]

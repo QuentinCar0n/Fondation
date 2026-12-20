@@ -260,6 +260,9 @@ public struct AppNoticeBook: Equatable, Sendable {
 
     public mutating func removeRecent() { notices.removeAll { $0.state != .pending } }
 
+    /// Removes one answered or expired notice; a pending one stays (it still waits for an answer).
+    public mutating func removeRecent(_ id: String) { notices.removeAll { $0.id == id && $0.state != .pending } }
+
     private mutating func prune() {
         let recent = notices.filter { $0.state != .pending }
         guard recent.count > recentLimit else { return }

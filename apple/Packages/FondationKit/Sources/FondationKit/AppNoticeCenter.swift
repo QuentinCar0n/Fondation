@@ -120,6 +120,9 @@ public extension NoticeCenter {
 
     func clearRecentNotices() { appBook.removeRecent() }
 
+    /// Swipe to remove one recent notice of the inbox.
+    func removeRecentNotice(_ id: String) { appBook.removeRecent(id) }
+
     func toggleInbox() { inboxPresented.toggle() }
 
     // MARK: System notifications

@@ -1,5 +1,5 @@
 id: NAV1
-title: iPhone navigation walk (new chat root, recent chats, full list from the account, thread, Settings from the gear, tabs, Bots)
+title: iPhone navigation walk (new chat root, recent chats, full list from the account, thread, Settings from the account, tabs, Bots)
 persona: P1
 lane: [quick, nightly]
 devices: [ios]
@@ -7,9 +7,9 @@ devices: [ios]
 # the account picture and the "Fondation" wordmark top left, the greeting, the five most recent chats
 # above the composer (+, model, mic, send) on the bottom edge, no tab bar. The account button pushes the
 # full list (owner review 2026-12-20: it slides in from the left, like a full-page sidebar, and a
-# swipe from right to left or the pencil slides it back; a thread still pushes from the right), which is the Chats tab content with the tab bar (Chats, PR / Issues, Usage): Settings (gear)
+# swipe from right to left or the pencil slides it back; a thread still pushes from the right), which is the Chats tab content with the tab bar (Chats, PR / Issues, Usage): Settings (account picture)
 # and Notifications on the left, the account name, an arrow back to the new chat; Bots, Health, Archived
-# chats and Search rows, then Projects and Recent. The gear is the one door to Settings. Light, dark, AX5.
+# chats and Search rows, then Projects and Recent. The account picture is the one door to Settings. Light, dark, AX5.
 # The standard iPhone only: "iPhone Duo" moves the navigation bar and tab bar to a side rail.
 simulators: [iPhone]
 steps:
@@ -55,9 +55,20 @@ steps:
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - sleep: 1000
   - ios: { swipe: "edge-left" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 3000, optional: true }
+  # A second swipe only if the first one fell short (from the right edge the landing ignores it).
+  - ios: { swipe: "edge-left" }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-swiped-back-light" }
+  # Signed in: the account's initials in the bar, "Account, <name>"; a tap opens Settings.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_TEST_ACCOUNT_NAME", "Maya Lin", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-account-signed-in-light" }
+  - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  - ios: { tap: "fd.settings.close" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   # Search: the Search row shows and focuses the field under the header.
@@ -80,8 +91,19 @@ steps:
   - sleep: 1200
   - ios: { screenshot: "NAV1-bots-light" }
   - ios: { tap: "#BackButton" }
-  # The gear opens the one Settings: account header, Account, App, More; one close button.
+  # The account in the bar (owner review 2026-12-20): signed out, a neutral glyph that opens sign-in.
+  - sleep: 800
+  - ios: { screenshot: "NAV1-account-signed-out-light" }
   - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  - ios: { visible: "fd.account.signin.settings", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-account-signin-sheet-light" }
+  - ios: { tap: "Cancel" }
+  - sleep: 600
+  # The account opens the one Settings: account header, Account, App, More; one close button.
+  - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  # Signed out (the bench): the account opens sign-in, whose Settings button leads on.
+  - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   - ios: { visible: "fd.settings.account" }
   - ios: { visible: "AI accounts" }
@@ -136,6 +158,8 @@ steps:
   - ios: { screenshot: "NAV1-thread-dark" }
   - ios: { tap: "#BackButton" }
   - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  # Signed out (the bench): the account opens sign-in, whose Settings button leads on.
+  - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-dark" }
@@ -161,6 +185,8 @@ steps:
   - sleep: 1000
   - ios: { screenshot: "NAV1-list-AX5-dark" }
   - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  # Signed out (the bench): the account opens sign-in, whose Settings button leads on.
+  - ios: { tap: "fd.account.signin.settings", timeout_ms: 3000, optional: true }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-AX5-dark" }

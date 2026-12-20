@@ -53,6 +53,63 @@ struct MobileAccountPicture: View {
     }
 }
 
+/// The account as a round 44 pt header button: the photo, else initials in a tinted circle.
+/// Signed in it opens Settings (profile at the top); signed out, `person.crop.circle` opens sign-in,
+/// and Settings stays one tap away from there. Never the e-mail.
+struct MobileAccountBarButton: View {
+    let onSettings: () -> Void
+    @State private var account = AccountStore.shared
+    @State private var signingIn = false
+
+    /// E2E: `-FONDATION_TEST_ACCOUNT_NAME <name>` draws the bar as signed in (initials), Debug only.
+    private var testName: String? {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "FONDATION_TEST_ACCOUNT_NAME")
+        #else
+        return nil
+        #endif
+    }
+    private var signedIn: Bool { account.isSignedIn || testName != nil }
+    private var name: String { testName ?? MobileAccountName.current }
+
+    var body: some View {
+        Button { if signedIn { onSettings() } else { signingIn = true } } label: {
+            if let testName {
+                ZStack {
+                    Circle().fill(MStyle.primary)
+                    Text(FStyle.monogram(testName)).font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                }
+                .frame(width: MobileRoundGlyph.diameter, height: MobileRoundGlyph.diameter)
+            } else if account.isSignedIn {
+                MobileAccountPicture(size: MobileRoundGlyph.diameter)
+                    .contentShape(Circle())
+            } else {
+                MobileRoundGlyph(symbol: "person.crop.circle", size: 19, weight: .regular)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(signedIn ? "Account, \(name)" : "Account, signed out")
+        .accessibilityHint(signedIn ? "Opens your account and settings." : "Opens sign-in.")
+        .accessibilityIdentifier("fd.settings.open")
+        .sheet(isPresented: $signingIn) {
+            NavigationStack {
+                MobileAccountSignIn()
+                    .navigationTitle("Sign in")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { signingIn = false } }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Settings") { signingIn = false; onSettings() }
+                                .accessibilityIdentifier("fd.account.signin.settings")
+                        }
+                    }
+            }
+            .accessibilityIdentifier("fd.account.signin")
+        }
+        .onChange(of: account.isSignedIn) { _, on in if on { signingIn = false } }
+    }
+}
+
 // MARK: - Landing header
 
 /// Top left of the landing: account picture and wordmark, one button that opens the full list.
@@ -214,7 +271,7 @@ struct MobileHomeRecentRow: View {
 
 // MARK: - Full list page
 
-/// Header of the full list page: Settings and Notifications on the left, the account name in the
+/// Header of the full list page: the account (Settings) and Notifications on the left, the account name in the
 /// middle, the same New chat button as in a thread on the right.
 struct MobileChatsPageToolbar: ToolbarContent {
     let onSettings: () -> Void
@@ -222,11 +279,9 @@ struct MobileChatsPageToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button(action: onSettings) { MobileRoundGlyph(symbol: "gearshape", weight: .regular) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-                .accessibilityHint("Opens settings and your Fondation account.")
-                .accessibilityIdentifier("fd.settings.open")
+            // The account in the bar (owner review 2026-12-20): its picture opens the account and
+            // Settings page (profile at the top); signed out, a neutral glyph opens sign-in.
+            MobileAccountBarButton(onSettings: onSettings)
         }.withoutGlass()
         if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarLeading) }
         ToolbarItem(placement: .topBarLeading) {

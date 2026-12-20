@@ -6,7 +6,8 @@ devices: [ios]
 # Home redesign 2026-12-19 (answer-app style, user's choice: no drawer). The start screen is a new chat:
 # the account picture and the "Fondation" wordmark top left, the greeting, the five most recent chats
 # above the composer (+, model, mic, send) on the bottom edge, no tab bar. The account button pushes the
-# full list, which is the Chats tab content with the tab bar (Chats, PR / Issues, Usage): Settings (gear)
+# full list (owner review 2026-12-20: it slides in from the left, like a full-page sidebar, and a
+# swipe from right to left or the pencil slides it back; a thread still pushes from the right), which is the Chats tab content with the tab bar (Chats, PR / Issues, Usage): Settings (gear)
 # and Notifications on the left, the account name, an arrow back to the new chat; Bots, Health, Archived
 # chats and Search rows, then Projects and Recent. The gear is the one door to Settings. Light, dark, AX5.
 # The standard iPhone only: "iPhone Duo" moves the navigation bar and tab bar to a side rail.
@@ -36,11 +37,29 @@ steps:
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
   - ios: { visible: "fd.chats.list.close" }
   - ios: { visible: "fd.chats.more.bots" }
+  - ios: { visible: "fd.chats.bots.strip" }
   - ios: { visible: "fd.chats.more.health" }
   - ios: { visible: "fd.chats.more.archived" }
   - ios: { visible: "PR / Issues", timeout_ms: 3000 }
   - sleep: 1000
   - ios: { screenshot: "NAV1-list-light" }
+  # The slide from the left, held part way (test hook) for two frames.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_PAGER_PROGRESS", "0.35", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "NAV1-slide-35-light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_PAGER_PROGRESS", "0.7", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "NAV1-slide-70-light" }
+  # A right-to-left swipe from the right edge slides the list back to the new chat.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { swipe: "edge-left" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-swiped-back-light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   # Search: the Search row shows and focuses the field under the header.
   - ios: { tap: "fd.sidebar.search" }
   - ios: { type: "Search chats", text: "épinglé" }

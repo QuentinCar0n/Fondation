@@ -303,6 +303,12 @@ final class CommandServer: XCTestCase {
             case "down": el.swipeDown()
             case "left": el.swipeLeft()
             case "right": el.swipeRight()
+            // From the screen edge (a pager or a back swipe that only listens there).
+            case "edge-left", "edge-right":
+                let fromRight = (cmd["direction"] as? String) == "edge-left"
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: fromRight ? 0.985 : 0.015, dy: 0.5))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: fromRight ? 0.15 : 0.85, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: end)
             case let d: throw CommandError.failed("unknown direction: \(d ?? "nil")")
             }
             return NSNull()

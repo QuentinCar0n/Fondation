@@ -810,6 +810,12 @@ async fn async_main() {
                 }
             };
             spawn_boot_work(Arc::clone(&rt.store));
+            // Off the boot path: it reads every project folder, and one on the Desktop or in
+            // Documents waits on the macOS privacy prompt until the user answers it.
+            let core = Arc::clone(rt.core());
+            tokio::task::spawn_blocking(move || {
+                fondation_remote::worktree_migration::exclude_legacy_folders(&core)
+            });
             let lock = data_dir_lock.expect("server mode holds the data directory lock");
             spawn_sidecar_writer(
                 Arc::clone(&lock),

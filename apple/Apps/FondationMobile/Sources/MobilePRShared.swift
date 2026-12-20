@@ -498,24 +498,36 @@ struct MobilePRRoutingSettings: View {
 struct MobileListSkeletonRows: View {
     var count = 6
     var a11y = "Loading"
+    /// Armed while the skeleton shows: the rows that replace it crossfade in place (MobileSkeletonReveal).
+    var gate: MobileRevealGate? = nil
     var body: some View {
         ForEach(0..<count, id: \.self) { i in
-            HStack(alignment: .top, spacing: 12) {
-                Circle().fill(MobilePR.subtleStrong).frame(width: 16, height: 16).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 8) {
-                    MobilePRSkeleton(width: 120, height: 10)
-                    MobilePRSkeleton(width: i % 2 == 0 ? nil : 220, height: 14)
-                    MobilePRSkeleton(width: 90, height: 10)
-                }
-            }
-            .padding(.vertical, 12)
-            .redacted(reason: .placeholder)
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
-            .listRowBackground(MStyle.screen)
-            .listRowSeparatorTint(MStyle.borderSubtle)
-            .accessibilityHidden(i > 0)
-            .accessibilityLabel(a11y)
+            MobileListSkeletonRow(index: i)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+                .listRowBackground(MStyle.screen)
+                .listRowSeparatorTint(MStyle.borderSubtle)
+                .accessibilityHidden(i > 0)
+                .accessibilityLabel(a11y)
+                .onAppear { if i == 0 { gate?.skeletonShown() } }
         }
+    }
+}
+
+/// One skeleton row with the geometry of a real forge row (MobilePRListRow, MobileIssueRow): the
+/// glyph, a meta line, the title, the labels line, so the real row takes its place without a jump.
+struct MobileListSkeletonRow: View {
+    var index = 0
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle().fill(MobilePR.subtleStrong).frame(width: 16, height: 16).padding(.top, 12)
+            VStack(alignment: .leading, spacing: 4) {
+                MobilePRSkeleton(width: 120, height: 10).frame(height: 16)
+                MobilePRSkeleton(width: index % 2 == 0 ? nil : 220, height: 14).frame(height: 21)
+                MobilePRSkeleton(width: 90, height: 10).frame(minHeight: 20)
+            }
+            .padding(.vertical, 10)
+        }
+        .redacted(reason: .placeholder)
     }
 }
 

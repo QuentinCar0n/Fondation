@@ -383,6 +383,9 @@ struct MobileChatsListScreen: View {
             // [motion] Insertions et retraits de fils animés (ressort court).
             // Every shelf: a thread that settles or snoozes slides from one to the other.
             .animation(MobileMotion.snappy, value: model.active.map(\.id) + model.snoozed.map(\.id) + model.settled.map(\.id))
+            // First load: the placeholder gives way to the list with the shared quick swap. A list
+            // restored from the cache is there on the first frame and never animates.
+            .animation(.mobileContentSwap, value: store.shell == nil)
     }
 
     @ViewBuilder private func listContent(_ model: MobileChatsListModel) -> some View {

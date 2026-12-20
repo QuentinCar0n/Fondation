@@ -280,7 +280,7 @@ struct MobileScreensUsageLimits: View {
         // Only the placeholder (or an error) giving way to the first values fades. A new answer over
         // values already on screen never moves the cards: a different set of accounts swaps in place,
         // and each figure or bar that keeps its identity eases to its new value on its own.
-        .animation(MobileMotion.snappy, value: pools == nil)
+        .animation(.mobileContentSwap, value: pools == nil) // the shared skeleton swap (MobileSkeletonReveal.swift)
         // Reloads on reconnect as well: an error shown while offline clears once the daemon answers.
         .task(id: "\(store.baseURL.absoluteString)-\(store.isConnected)") {
             // Another environment: drop the previous one's values. A reconnect keeps them.

@@ -81,6 +81,7 @@ struct MobilePRListContent: View {
     @State private var viewNamePrompt: (rename: MobilePRSavedView?, name: String)?
     @State private var list: MobilePullRequestList?
     @State private var loading = false
+    @State private var reveal = MobileRevealGate() // skeleton to rows, in place (MobileSkeletonReveal.swift)
     @State private var error: String?
     @State private var limit = 30
     @State private var loadingMore = false
@@ -282,12 +283,13 @@ struct MobilePRListContent: View {
             // [perf] Une ligne repliée pour toutes les erreurs ; projets sans remote ignorés.
             MobileListErrorsSummary(errors: MobileListErrorsSummary.visible((list?.errors ?? []).map { ($0.projectTitle, $0.message) }))
             if items.isEmpty && loading && list == nil {
-                MobileListSkeletonRows(a11y: "Loading pull requests")
+                MobileListSkeletonRows(a11y: "Loading pull requests", gate: reveal)
             } else if items.isEmpty {
                 emptyState.listRowBackground(MStyle.screen).listRowSeparator(.hidden)
             }
-            ForEach(items) { pr in
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, pr in
                 MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
+                    .mobileSkeletonReveal(index: index, gate: reveal) { MobileListSkeletonRow(index: index) }
                     .disabled(busy == pr.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
                     .listRowBackground(MStyle.screen)
@@ -419,6 +421,14 @@ struct MobilePRListContent: View {
     /// deuxième passe `fresh` si le daemon a servi une liste périmée. Un changement de filtre
     /// annule la tâche (`.task(id:)`) : une réponse en retard n'écrase jamais la liste courante.
     private func load(fresh: Bool = false) async {
+        #if DEBUG
+        if let n = MobilePRFixture.count {
+            if list != nil { return }
+            if !MobilePRFixture.cached { loading = true; try? await Task.sleep(for: .seconds(1.6)) }
+            list = MobilePRFixture.list(n); loading = false; error = nil
+            return
+        }
+        #endif
         // Environnement hors ligne : pas de requête, l'état vide dit « Environment offline ».
         guard store.isConnected else {
             // Les résultats gardés ne valent que pour l'état demandé : un autre état n'a rien sur l'appareil.

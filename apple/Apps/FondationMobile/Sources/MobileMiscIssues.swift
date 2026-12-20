@@ -109,6 +109,7 @@ struct MobileIssuesListContent: View {
     @Bindable var store: FondationStoreViewModel
     let query: String
     @State private var filters = MobileIssueFilters()
+    @State private var reveal = MobileRevealGate() // skeleton to rows, in place (MobileSkeletonReveal.swift)
     @State private var savedViews = MobileIssueSavedView.load()
     @State private var selectedViewId: String?
     @State private var viewNamePrompt: (rename: MobileIssueSavedView?, name: String)?
@@ -224,8 +225,9 @@ struct MobileIssuesListContent: View {
                     } else {
                         // Les 8 dernières lignes demandent la page suivante en apparaissant.
                         let prefetchIds = Set(rows.suffix(8).map(\.id))
-                        ForEach(rows) { i in
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, i in
                             MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i).mobileZoomSource(.issue(i.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
+                                .mobileSkeletonReveal(index: index, gate: reveal) { MobileListSkeletonRow(index: index).padding(.horizontal, 16) }
                                 .buttonStyle(.plain)
                                 .onAppear { if prefetchIds.contains(i.id) { loadMore() } }
                         }
@@ -271,7 +273,7 @@ struct MobileIssuesListContent: View {
             return ("You're all caught up", "No open issues in these projects right now. New ones show up here.")
         }()
         if title.isEmpty {
-            MobileListSkeletonRows(a11y: "Loading issues").padding(.horizontal, 16) // [perf] pas de spinner plein écran
+            MobileListSkeletonRows(a11y: "Loading issues", gate: reveal).padding(.horizontal, 16) // [perf] pas de spinner plein écran
         } else {
             // [ui-mode] Shared empty state (FondationUI).
             FEmptyState(title, systemImage: loadError != nil ? "exclamationmark.triangle" : "smallcircle.filled.circle", message: detail,

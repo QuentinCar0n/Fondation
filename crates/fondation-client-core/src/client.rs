@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use crate::error::ClientError;
+use crate::ffi_types::ShellView;
+use crate::transport::{Credential, HttpTransport};
 use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -30,6 +32,15 @@ pub struct FondationClient {
     #[allow(dead_code)]
     platform: Platform,
     state: Mutex<ConnectionState>,
+    transport: Mutex<Option<Arc<HttpTransport>>>,
+    shell: Mutex<Option<ShellView>>,
+}
+
+/// SecureStore key of the paired device's client token.
+const CLIENT_TOKEN_KEY: &str = "client_token";
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 #[uniffi::export]
@@ -59,11 +70,59 @@ impl FondationClient {
                 logger,
             },
             state: Mutex::new(ConnectionState::Offline),
+            transport: Mutex::new(None),
+            shell: Mutex::new(None),
         }))
     }
 
     pub fn connection_state(&self) -> ConnectionState {
-        *self.state.lock().unwrap_or_else(|p| p.into_inner())
+        *lock(&self.state)
+    }
+
+    /// Points the client at a daemon, then loads the shell. `api_token` (tests, local Windows
+    /// app) wins; otherwise the client token kept in the `SecureStore` is used.
+    pub async fn attach(
+        &self,
+        base_url: String,
+        api_token: Option<String>,
+    ) -> Result<(), ClientError> {
+        let credential = match api_token {
+            Some(t) => Some(Credential::ApiToken(t)),
+            None => self
+                .platform
+                .secure_store
+                .get(CLIENT_TOKEN_KEY.into())
+                .map(Credential::ClientToken),
+        };
+        let transport = HttpTransport::new(&base_url, credential)?;
+        *lock(&self.transport) = Some(Arc::new(transport));
+        tracing::info!("attached to daemon");
+        self.refresh_shell().await
+    }
+
+    /// GET `/api/shell` and keeps the result for `shell()`.
+    pub async fn refresh_shell(&self) -> Result<(), ClientError> {
+        let transport = lock(&self.transport)
+            .clone()
+            .ok_or_else(|| ClientError::Network {
+                detail: "not attached".into(),
+            })?;
+        let handle = self.runtime.as_ref().map(|r| r.handle().clone());
+        let snapshot: fondation_protocol::ShellSnapshot = match handle {
+            Some(h) => h
+                .spawn(async move { transport.get_json("/api/shell").await })
+                .await
+                .map_err(|e| ClientError::Network {
+                    detail: format!("task: {e}"),
+                })??,
+            None => transport.get_json("/api/shell").await?,
+        };
+        *lock(&self.shell) = Some(ShellView::from(&snapshot));
+        Ok(())
+    }
+
+    pub fn shell(&self) -> Option<ShellView> {
+        lock(&self.shell).clone()
     }
 }
 

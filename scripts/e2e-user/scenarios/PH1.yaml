@@ -1,0 +1,41 @@
+id: PH1
+title: iPhone panel header on one line (Files, Changes, Terminal)
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20: the workspace panel had two header rows (the surface chip and Close,
+# then "Files <project>" with search and refresh). Now one line: the chip and + on the left, the
+# project as a quiet subtitle only when it fits, the surface's actions and Close as round 44 pt
+# buttons on the right. At accessibility sizes the surface's actions fold into a ⋯ menu.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "files", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.panel.chip", timeout_ms: 15000 }
+  - ios: { visible: "fd.panel.action.search", timeout_ms: 10000 }
+  - ios: { visible: "fd.panel.action.refresh" }
+  - ios: { visible: "fd.panel.close" }
+  - sleep: 800
+  - ios: { screenshot: "PH1-files-light" }
+  - ios: { tap: "fd.panel.action.search" }
+  - sleep: 800
+  - ios: { screenshot: "PH1-files-search-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1000
+  - ios: { screenshot: "PH1-files-search-dark" }
+  - ios: { tap: "fd.panel.action.search" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { visible: "fd.panel.more", timeout_ms: 5000 }
+  - ios: { screenshot: "PH1-files-ax5-dark" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "diff", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.panel.chip", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "PH1-changes-dark" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "terminal", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.panel.chip", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "PH1-terminal-dark" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

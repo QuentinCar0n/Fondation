@@ -282,7 +282,7 @@ struct MobileNativeRoot: View {
     private var chatsListPage: some View {
         // The pencil returns to the existing home draft.
         MobileChatsListScreen(store: store, onOpen: { path.append(.thread($0)) }, onCompose: compose,
-                              onClose: { focusHomeComposer = true; path = [] }, onSettings: showSettings)
+                              onClose: { path = [] }, onSettings: showSettings)
     }
 
     /// A screen pushed in the Chats stacks.

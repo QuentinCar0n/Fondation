@@ -147,6 +147,8 @@ async fn create_then_send<'a>(
         .await
         .map_err(|e| ClientError::PartialCreate {
             thread_id: thread_id.clone(),
+            run_id: run_id.clone(),
+            idempotency_key: key.clone(),
             detail: e.to_string(),
         })?;
     Ok(CreatedThread {
@@ -372,9 +374,20 @@ mod tests {
     #[test]
     fn a_failed_first_message_is_a_partial_create_with_the_thread_id() {
         let (out, calls) = run_create(2, SendOptions::default());
-        let Err(ClientError::PartialCreate { thread_id, .. }) = out else {
+        let Err(ClientError::PartialCreate {
+            thread_id,
+            run_id,
+            idempotency_key,
+            ..
+        }) = out
+        else {
             panic!("{out:?}");
         };
+        // The values to retry with are the ones the failed SendTurn carried.
+        assert!(
+            matches!(&calls[1].1, OrchestrationCommand::SendTurn { run_id: r, .. } if *r == run_id)
+        );
+        assert_eq!(calls[1].0, idempotency_key);
         assert_eq!(calls.len(), 2);
         assert!(
             matches!(&calls[0].1, OrchestrationCommand::CreateThread { thread_id: t, .. } if *t == thread_id)

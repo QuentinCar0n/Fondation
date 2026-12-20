@@ -44,10 +44,8 @@ Done in the CI pass (2026-12-19):
   socket path with a personal container id is gone. Without a `mcpServers.onepass` entry in
   `~/.claude.json`, Fondation starts OnePass's helper with no argument and the helper finds its
   own socket.
-- Tests, fixtures, samples and mockups: `Work`, `Personal`, `Team`, `Atlas`, `Acme` replace the
-  owner's account and project names. One sample is left in
-  `apple/Apps/FondationMobile/Sources/MobileUsageRing.swift` (a preview), which another change
-  in progress holds.
+- Tests, fixtures, samples, previews and mockups: `Work`, `Personal`, `Team`, `Atlas`, `Acme`
+  replace the owner's account and project names.
 
 Still to decide (functional, not changed tonight):
 

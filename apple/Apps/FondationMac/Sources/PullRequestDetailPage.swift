@@ -222,6 +222,8 @@ struct PullRequestDetailPage: View {
     var onBack: () -> Void
     /// Appelé après une écriture réussie (rafraîchit la liste).
     var onChanged: () -> Void = {}
+    /// False when the page header already shows the breadcrumb (ActivityBreadcrumb on the title line).
+    var showsBreadcrumb = true
 
     @State private var detail: PullRequestFullDetail?
     @State private var loading = false
@@ -307,8 +309,9 @@ struct PullRequestDetailPage: View {
 
     private var number: UInt64 { item.pr.number }
     /// URL du dépôt sur l'hôte (Open repository on host).
-    private var repoURL: URL? {
-        let u = detail?.url ?? item.pr.url
+    private var repoURL: URL? { Self.repoURL(fromPullRequestURL: detail?.url ?? item.pr.url) }
+    static func repoURL(_ item: AggregatedPullRequest) -> URL? { repoURL(fromPullRequestURL: item.pr.url) }
+    static func repoURL(fromPullRequestURL u: String) -> URL? {
         guard let r = u.range(of: "/pull/") else { return nil }
         return URL(string: String(u[..<r.lowerBound]))
     }
@@ -353,6 +356,14 @@ struct PullRequestDetailPage: View {
         let pr = detail.map { d in (d.title, d.state, d.isDraft, d.author, d.headRef, d.baseRef, d.url) }
             ?? (item.pr.title, item.pr.state, item.pr.isDraft, item.pr.author, item.pr.headRef, item.pr.baseRef, item.pr.url)
         return VStack(alignment: .leading, spacing: 10) {
+            if showsBreadcrumb { breadcrumbRow } else if busy || loading {
+                HStack { Spacer(); ProgressView().controlSize(.small) }
+            }
+            titleBlock(pr)
+        }
+    }
+
+    private var breadcrumbRow: some View {
             HStack(spacing: 6) {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
@@ -376,6 +387,10 @@ struct PullRequestDetailPage: View {
                 Spacer()
                 if busy || loading { ProgressView().controlSize(.small) }
             }
+    }
+
+    private func titleBlock(_ pr: (String, String, Bool, String, String, String, String)) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             if editingTitle {
                 HStack(spacing: 8) {
                     TextField("Pull request title", text: $titleDraft)

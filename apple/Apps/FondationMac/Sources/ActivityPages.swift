@@ -928,8 +928,8 @@ struct PullRequestsPage: View {
         Group {
             if let sel = selected {
                 VStack(spacing: 0) {
-                    ActivityDetailHeader(slots: headerSlots, title: "Pull requests")
-                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() })
+                    ActivityDetailHeader(slots: headerSlots, title: "Pull requests", crumb: .pullRequest(sel) { selected = nil })
+                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() }, showsBreadcrumb: false)
                 }
             } else {
                 VStack(spacing: 0) {
@@ -1341,22 +1341,6 @@ struct PullRequestsPage: View {
 }
 
 /// Barre de 44 pt du détail (le shell ne dessine plus d'en-tête sur ces pages).
-struct ActivityDetailHeader: View {
-    @Environment(\.colorScheme) private var scheme
-    var slots: ActivityHeaderSlots
-    let title: String
-    var body: some View {
-        HStack(spacing: 10) {
-            slots.leading
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
-            Spacer(minLength: 0)
-            slots.trailing
-        }
-        .padding(.leading, 20).padding(.trailing, 12)
-        .frame(height: ALC.bar)
-    }
-}
-
 enum PullRequestSpeedAction { case merge, close, ready, reopen }
 
 struct PullRequestActivityRow: View {
@@ -1580,9 +1564,9 @@ struct IssuesPage: View {
         Group {
             if let sel = selected {
                 VStack(spacing: 0) {
-                    ActivityDetailHeader(slots: headerSlots, title: "Issues")
+                    ActivityDetailHeader(slots: headerSlots, title: "Issues", crumb: .issue(sel) { selected = nil })
                     IssueDetailPage(store: store, item: sel, onBack: { selected = nil },
-                                    onStartThread: onStartThread, onChanged: { reload() })
+                                    onStartThread: onStartThread, onChanged: { reload() }, showsBreadcrumb: false)
                 }
             } else {
                 listBody

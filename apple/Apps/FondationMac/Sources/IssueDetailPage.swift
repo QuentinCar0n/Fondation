@@ -13,6 +13,8 @@ struct IssueDetailPage: View {
     /// "Start thread from issue" (nil : bouton masqué).
     var onStartThread: ((AggregatedIssue) -> Void)?
     var onChanged: () -> Void = {}
+    /// False when the page header already shows the breadcrumb (ActivityBreadcrumb on the title line).
+    var showsBreadcrumb = true
 
     @State private var detail: IssueFullDetail?
     @State private var loading = false
@@ -68,6 +70,14 @@ struct IssueDetailPage: View {
         let title = detail?.title ?? item.issue.title
         let open = detail?.isOpen ?? (item.issue.state.uppercased() == "OPEN")
         return VStack(alignment: .leading, spacing: 10) {
+            if showsBreadcrumb { breadcrumbRow } else if busy || loading {
+                HStack { Spacer(); ProgressView().controlSize(.small) }
+            }
+            titleBlock(title: title, open: open)
+        }
+    }
+
+    private var breadcrumbRow: some View {
             HStack(spacing: 6) {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
@@ -84,6 +94,10 @@ struct IssueDetailPage: View {
                 Spacer()
                 if busy || loading { ProgressView().controlSize(.small) }
             }
+    }
+
+    private func titleBlock(title: String, open: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             if editingTitle {
                 HStack(spacing: 8) {
                     TextField("Title", text: $titleDraft)

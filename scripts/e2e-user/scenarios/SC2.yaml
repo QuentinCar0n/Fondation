@@ -1,0 +1,69 @@
+id: SC2
+title: Mac thread does not jump while the reader scrolls up a long thread with tables and code blocks
+persona: P2
+lane: [nightly]
+devices: [mac]
+vars:
+  md: |
+    /echo ## Step report
+    Some text before a table, long enough to wrap on a narrow column and change height when the width changes.
+
+    | Screen | Before | After |
+    |---|---:|---:|
+    | Thread list | 180 ms | 42 ms |
+    | Diff | 95 ms | 31 ms |
+
+    ```python
+    def add(a, b):
+        total = a + b
+        return total
+    ```
+
+    - first point
+    - second point with **bold** and `code`
+
+    > A quote line to close the reply.
+steps:
+  - daemon: { create_thread: { title: "SC2 scroll up ${uid}" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 12 }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - daemon: { send: "${md}" }
+  - daemon: { settle: true }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }
+  - sleep: 1000
+  # Opens at its end.
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  # Scroll up in steady wheel steps: the render window adds earlier blocks near the top and lazy
+  # rows above are measured; the rows on screen must move by the wheel step only.
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 14, dy: 160, max_jump: 24 } }
+  - mac: { screenshot: "SC2-after-scroll-up" }
+  # The reader scrolled up: a new reply does not pull the view down.
+  - mac: { visible: "Scroll to end", timeout_ms: 3000 }
+  - daemon: { send: "/echo SC2 reply while reading" }
+  - daemon: { settle: true }
+  - sleep: 600
+  - mac: { visible: "Scroll to end", timeout_ms: 2000 }

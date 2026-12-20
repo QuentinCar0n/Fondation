@@ -1,0 +1,21 @@
+id: SC1
+title: Mac thread follows the end after a send on a long thread
+persona: P2
+lane: [nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "SC1 follow ${uid}" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 20 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { type: "fd.composer.field", text: "/echo SC1 tail message" }
+  - mac: { key: "return" }
+  - wait: { daemon: "count(items where kind.type == 'user_message' && kind.text == '/echo SC1 tail message') == 1", timeout_ms: 5000 }
+  - daemon: { settle: true }
+  - sleep: 800
+  # Still at the end: no "Scroll to end" button, the reply is in view.
+  - mac: { gone: "Scroll to end", timeout_ms: 2000 }
+  - mac: { screenshot: "SC1-after-send" }

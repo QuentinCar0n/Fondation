@@ -352,6 +352,10 @@ async function uiAction(name, drv, a, vars, mark) {
     r = { ok: !!got, value: last.value, error: `value of ${a.value} = ${JSON.stringify(last.value)}, expected ${JSON.stringify(a.equals)}` };
   } else if (a.screenshot !== undefined) r = await shot(name, drv, path.join(SHOTS, `${name}-${a.screenshot}.png`));
   else if (a.swipe !== undefined) r = await drv.swipe?.(a.on ?? null, a.swipe) ?? { ok: false, error: "swipe: iOS only" };
+  else if (a.scroll_probe !== undefined) {
+    const p = a.scroll_probe;
+    r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24) ?? { ok: false, error: "scroll_probe: Mac only" };
+  }
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });

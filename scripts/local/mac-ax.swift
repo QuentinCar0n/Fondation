@@ -318,6 +318,58 @@ func run(_ a: [String]) throws -> String {
     case "count":
         guard a.count > 1 else { throw Failure(code: 64, message: "usage: count <text>") }
         return String(findAll(a[1]).count)
+    case "scrollprobe":
+        // Scroll a list up in fixed wheel steps and measure how far each visible message moved
+        // (matched by its AX value, the item id). A steady scroll moves every row by the same
+        // amount each step; a row added or resized above the reader shows as a jump.
+        // usage: scrollprobe <container> <steps> <dy>; prints "max_jump=<pt> steps=<n> moves=<...>".
+        guard a.count > 3, let steps = Int(a[2]), let dy = Int(a[3]) else { throw Failure(code: 64, message: "usage: scrollprobe <container> <steps> <dy>") }
+        guard let view = find(a[1], nth: 0), let box = frame(view) else { throw Failure(code: 2, message: "not found") }
+        let center = CGPoint(x: box.midX, y: box.minY + box.height * 0.4)
+        try ensureOnTop(center)
+        glide(to: center)
+        usleep(300_000)
+        func rows() -> [String: CGFloat] {
+            var out: [String: CGFloat] = [:]
+            for id in ["=fd.message.user", "=fd.message.assistant"] {
+                for e in findAll(id) {
+                    guard let f = frame(e), f.height > 0, f.minY > box.minY + 20, f.minY < box.maxY - 220 else { continue }
+                    let v = valueText(e)
+                    if !v.isEmpty { out[v] = f.minY }
+                }
+            }
+            return out
+        }
+        func median(_ xs: [CGFloat]) -> CGFloat {
+            let s = xs.sorted()
+            return s.isEmpty ? 0 : s[s.count / 2]
+        }
+        var before = rows()
+        var stepMoves: [CGFloat] = []
+        var inStepJump: CGFloat = 0
+        for _ in 0..<steps {
+            // Four small wheel events, like a trackpad swipe, in pixels.
+            for _ in 0..<4 {
+                CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(dy / 4), wheel2: 0, wheel3: 0)?
+                    .post(tap: .cghidEventTap)
+                usleep(16_000)
+            }
+            usleep(450_000)
+            let after = rows()
+            let moves = before.compactMap { id, y in after[id].map { $0 - y } }
+            if !moves.isEmpty {
+                let m = median(moves)
+                stepMoves.append(m)
+                inStepJump = max(inStepJump, moves.map { abs($0 - m) }.max() ?? 0)
+            }
+            before = after
+        }
+        // Steps that moved (the top of the list stops the scroll): each should move like the others.
+        let moving = stepMoves.filter { $0 > CGFloat(dy) / 4 }
+        let typical = median(moving)
+        let acrossJump = moving.map { abs($0 - typical) }.max() ?? 0
+        let jump = max(inStepJump, acrossJump)
+        return "max_jump=\(n(jump)) steps=\(moving.count) moves=\(stepMoves.map { String(n($0)) }.joined(separator: ","))"
     case "windowid":
         // The largest on-screen window of the app. The first window in the list was sometimes a
         // hidden 500x500 one (SwiftUI keeps windows that are not shown): every capture of it was white.

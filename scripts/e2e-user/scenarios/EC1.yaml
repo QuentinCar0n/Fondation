@@ -1,0 +1,41 @@
+id: EC1
+title: Mac thread details card (right panel open) stays open while its rows are used, closes on Esc
+persona: P2
+lane: [nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "EC1 details ${uid}" } }
+  - daemon: { send: "/echo EC1" }
+  - daemon: { settle: true }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }
+  # Right panel open (Diff), then the details card opens under its toolbar button.
+  - mac: { key: "cmd+option+b" }
+  - mac: { visible: "fd.panel.newTab", timeout_ms: 3000 }
+  - mac: { key: "cmd+shift+b" }
+  - mac: { visible: "Run context", timeout_ms: 3000 }
+  - mac: { screenshot: "EC1-open" }
+  # Inner rows act in place: the card stays.
+  - mac: { tap: "fd.diff.open" }
+  - sleep: 500
+  - mac: { visible: "Run context", timeout_ms: 1500 }
+  - mac: { tap: "Choose editor" }
+  - mac: { visible: "Finder", timeout_ms: 2000 }
+  - mac: { key: "esc" }
+  - sleep: 400
+  - mac: { visible: "Run context", timeout_ms: 1500 }
+  - mac: { screenshot: "EC1-after-clicks" }
+  # Esc with nothing else open closes it.
+  - mac: { key: "esc" }
+  - mac: { gone: "Run context", timeout_ms: 2000 }
+  # Pinned, it stays open across a click outside, until unpinned.
+  - mac: { key: "cmd+shift+b" }
+  - mac: { visible: "Run context", timeout_ms: 3000 }
+  - mac: { press: "fd.envcard.pin" }
+  - mac: { tap: "fd.message.assistant" }
+  - sleep: 400
+  - mac: { visible: "Run context", timeout_ms: 1500 }
+  - mac: { screenshot: "EC1-pinned" }
+  - mac: { press: "fd.envcard.pin" }
+  - mac: { key: "esc" }
+  - mac: { gone: "Run context", timeout_ms: 2000 }

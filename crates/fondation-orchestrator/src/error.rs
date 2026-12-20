@@ -35,6 +35,9 @@ pub enum OrchestratorError {
     /// Archive of a running thread: the client must interrupt it first.
     #[error("This thread is working. Interrupt it first, then try again.")]
     ThreadWorking,
+    /// A new turn, queued turn or steer on an archived thread: archived threads are read-only.
+    #[error("thread_archived: This thread is archived. Unarchive it to continue.")]
+    ThreadArchived,
     /// A bot's home thread lives as long as its bot: settle and archive are refused.
     #[error("A bot's home thread cannot be settled or archived. Delete the bot instead.")]
     BotHomeThread,

@@ -46,7 +46,8 @@ private struct FakeMail {
         #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
     }
 
-    var reader: MailIndexReader { MailIndexReader(mailRoot: root) }
+    /// Never the real Internet Accounts database.
+    var reader: MailIndexReader { MailIndexReader(mailRoot: root, accountsDB: nil) }
 
     /// Writes `<id>.emlx` where Mail puts it for the INBOX of ACC1.
     func writeMessage(id: Int64, _ rfc822: String) throws {
@@ -225,3 +226,200 @@ private struct FakeMail {
     }
 }
 
+
+// MARK: Apple Mail for chat agents (accounts, filters, allow list, sending)
+
+extension FakeMail {
+    /// A second account (ACC2) with one inbox mail and one sent mail.
+    func addSecondAccount() throws {
+        var db: OpaquePointer?
+        #expect(sqlite3_open(root + "/V10/MailData/Envelope Index", &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+            INSERT INTO mailboxes VALUES (5, 'ews://ACC2/Inbox', 1), (6, 'ews://ACC2/Sent%20Items', 0),
+              (7, 'ews://ACC2/Receipts', 0), (8, 'ews://ACC2/Drafts', 0);
+            INSERT INTO addresses VALUES (4, 'boss@work.example', 'The Boss'), (5, 'me@work.example', 'Me at work');
+            INSERT INTO subjects VALUES (4, 'Quarterly report'), (5, 'Invoice 42');
+            INSERT INTO messages VALUES
+              (94000, 4, NULL, 4, NULL, 1799999000, 5, 0, 0, 0, 90),
+              (94001, 5, NULL, 4, NULL, 1799999500, 6, 1, 0, 0, 91),
+              (94002, 5, NULL, 4, NULL, 1799999600, 6, 1, 0, 0, 92),
+              (94003, 4, NULL, 5, NULL, 1799900000, 7, 1, 0, 0, 93);
+            """
+        #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    /// A fake Internet Accounts database naming ACC1.
+    func writeAccountsDB() -> String {
+        let path = root + "/Accounts4.sqlite"
+        var db: OpaquePointer?
+        #expect(sqlite3_open(path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+            CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER TEXT, ZACCOUNTDESCRIPTION TEXT, ZUSERNAME TEXT);
+            INSERT INTO ZACCOUNT VALUES (1, 'ACC1', 'Gmail', 'me@example.com'), (2, 'OTHER', 'iCloud', 'someone');
+            """
+        #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        return path
+    }
+}
+
+@Suite struct MailSearchTests {
+    @Test func filtersBySenderSubjectAndDates() throws {
+        let m = try FakeMail()
+        try m.addSecondAccount()
+        let r = MailIndexReader(mailRoot: m.root, accountsDB: nil)
+        let bySender = try r.search(MailFilter(scope: .all, from: "boss"))
+        #expect(bySender.mails.map(\.id) == [94000, 94003])
+        #expect(bySender.mails[0].account == "ACC2")
+        let bySubject = try r.search(MailFilter(scope: .all, subject: "invoice"))
+        #expect(bySubject.mails.map(\.id) == [94003])
+        let before = try r.search(MailFilter(scope: .all, beforeMs: 1_799_995_000_000))
+        #expect(before.mails.map(\.id) == [93974, 93970, 93972, 94003])
+        let window = try r.search(MailFilter(scope: .all, sinceMs: 1_799_990_000_000, beforeMs: 1_799_999_100_000))
+        #expect(window.mails.map(\.id) == [94000, 93974, 93970])
+    }
+
+    @Test func mailboxReplacesTheScope() throws {
+        let m = try FakeMail()
+        try m.addSecondAccount()
+        let r = MailIndexReader(mailRoot: m.root, accountsDB: nil)
+        let receipts = try r.search(MailFilter(scope: .inbox, mailbox: "receipts"))
+        #expect(receipts.mails.map(\.id) == [94003])
+        #expect(receipts.mails[0].mailbox == "Receipts")
+    }
+
+    @Test func allowListLimitsSearchReadAndAccounts() throws {
+        let m = try FakeMail()
+        try m.addSecondAccount()
+        let r = MailIndexReader(mailRoot: m.root, accountsDB: nil)
+        let only2 = try r.search(MailFilter(scope: .inbox, accounts: ["ACC2"]))
+        #expect(only2.mails.map(\.id) == [94000])
+        #expect(only2.unreadInInbox == 1)
+        let none = try r.search(MailFilter(scope: .all, accounts: []))
+        #expect(none.mails.isEmpty)
+        #expect(throws: MailError.notFound) { try r.read(id: 93968, maxChars: 500, allowed: ["ACC2"]) }
+        let ok = try r.read(id: 94000, maxChars: 500, allowed: ["ACC2"])
+        #expect(ok.account == "ACC2")
+        #expect(try r.accounts(allowed: ["ACC2"]).map(\.id) == ["ACC2"])
+    }
+
+    @Test func accountsNameFromInternetAccountsElseSentMailbox() throws {
+        let m = try FakeMail()
+        try m.addSecondAccount()
+        let r = MailIndexReader(mailRoot: m.root, accountsDB: m.writeAccountsDB())
+        let accounts = try r.accounts()
+        #expect(accounts.map(\.id) == ["ACC1", "ACC2"])
+        #expect(accounts[0].name == "Gmail")
+        #expect(accounts[0].address == "me@example.com")
+        // ACC2 is not in Internet Accounts: its address is the sender of its Sent Items.
+        #expect(accounts[1].name == "me@work.example")
+        #expect(accounts[1].address == "me@work.example")
+        // Inbox first, then by name; drafts, trash and junk left out.
+        #expect(accounts[1].mailboxes.map(\.path) == ["Inbox", "Receipts", "Sent Items"])
+        #expect(accounts[1].mailboxes[0].unread == 1)
+        #expect(accounts[0].mailboxes.map(\.path).contains("[Gmail]/Corbeille") == false)
+    }
+
+    @Test func readKeepsReplyTo() throws {
+        let m = try FakeMail()
+        try m.writeMessage(id: 93968, "From: Marc <marc@example.com>\r\nReply-To: list@example.com\r\nSubject: x\r\n\r\nHi\r\n")
+        let msg = try MailIndexReader(mailRoot: m.root, accountsDB: nil).read(id: 93968, maxChars: 500)
+        #expect(msg.replyTo == "list@example.com")
+        #expect(msg.account == "ACC1")
+        #expect(msg.body == "Hi")
+    }
+}
+
+/// Records what osascript would get.
+private final class SeenArgs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: [String] = []
+    func set(_ v: [String]) { lock.lock(); value = v; lock.unlock() }
+    func get() -> [String] { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+@Suite struct MailSenderTests {
+    @Test func valuesTravelAsArgvNeverInTheScript() throws {
+        let seen = SeenArgs()
+        let sender = MailSender { args in
+            seen.set(args)
+            return (0, "")
+        }
+        let evil = "\" & (do shell script \"rm -rf ~\") & \""
+        try sender.send(MailOutgoing(mode: .send, to: ["a@example.com", "b@example.com"], cc: ["c@example.com"],
+                                     subject: evil, body: "line1\nline2", sender: "me@example.com"))
+        let args = seen.get()
+        #expect(args[0] == "-e" && args[1] == MailSender.script && args[2] == "--")
+        #expect(Array(args[3...]) == ["send", "me@example.com", evil, "line1\nline2", "a@example.com\nb@example.com",
+                                      "c@example.com", ""])
+        #expect(!MailSender.script.contains("rm -rf"))
+    }
+
+    @Test func refusesBadMessagesBeforeRunningAnything() {
+        let sender = MailSender { _ in
+            Issue.record("must not run")
+            return (0, "")
+        }
+        #expect(throws: MailSendError.invalid("no_recipient")) {
+            try sender.send(MailOutgoing(mode: .send, to: [], subject: "s", body: "b"))
+        }
+        #expect(throws: MailSendError.invalid("bad_address")) {
+            try sender.send(MailOutgoing(mode: .send, to: ["Marc <m@example.com>"], subject: "s", body: "b"))
+        }
+        #expect(throws: MailSendError.invalid("bad_subject")) {
+            try sender.send(MailOutgoing(mode: .send, to: ["m@example.com"], subject: "a\nBcc: x@y.z", body: "b"))
+        }
+        let many = (0..<51).map { "p\($0)@example.com" }
+        #expect(throws: MailSendError.invalid("too_many_recipients")) {
+            try sender.send(MailOutgoing(mode: .send, to: many, subject: "s", body: "b"))
+        }
+        #expect(throws: MailSendError.invalid("body_too_long")) {
+            try sender.send(MailOutgoing(
+                mode: .send, to: ["m@example.com"], subject: "s", body: String(repeating: "x", count: 100_001)))
+        }
+    }
+
+    @Test func draftNeedsNoRecipient() throws {
+        let sender = MailSender { _ in (0, "") }
+        try sender.send(MailOutgoing(mode: .draft, to: [], subject: "s", body: "b"))
+    }
+
+    @Test func errorsKeepOnlyTheNumber() {
+        #expect(MailSender.classify(stderr: "execution error: Not authorized (-1743)\n") == .automationDenied)
+        #expect(MailSender.classify(stderr: "error: secret@x.com (-1728)") == .mailFailed("osascript_error -1728"))
+        #expect(MailSender.classify(stderr: "boom (secret)") == .mailFailed("osascript_error"))
+    }
+
+    @Test func sendRequestAnswers() async {
+        let denied = LocalDataRequests(sender: MailSender { _ in (1, "x (-1743)") })
+        let args: JSONValue = .object([
+            "mode": .string("send"), "to": .array([.string("a@example.com")]),
+            "subject": .string("Hi"), "body": .string("Body"),
+        ])
+        #expect(await denied.handle(tool: LocalDataRequests.mailSend, args: args)
+            == .failure(.permissionMissing, "mail_automation"))
+        let ok = LocalDataRequests(sender: MailSender { _ in (0, "") })
+        #expect(await ok.handle(tool: LocalDataRequests.mailSend, args: args) == .ok(.object(["sent": .bool(true)])))
+        #expect(await ok.handle(tool: LocalDataRequests.mailSend, args: .object(["mode": .string("x")]))
+            == .failure(.invalidArgs, "mode must be send or draft"))
+    }
+
+    @Test func accountsRequestHonorsTheAllowList() async throws {
+        let m = try FakeMail()
+        try m.addSecondAccount()
+        let requests = LocalDataRequests(mail: MailIndexReader(mailRoot: m.root, accountsDB: nil))
+        let reply = await requests.handle(
+            tool: LocalDataRequests.mailAccounts, args: .object(["accounts": .array([.string("ACC2")])]))
+        guard case .ok(let v) = reply, case .array(let list)? = v["accounts"] else {
+            Issue.record("unexpected \(reply)")
+            return
+        }
+        #expect(list.count == 1)
+        #expect(list[0]["id"]?.stringValue == "ACC2")
+        let read = await requests.handle(
+            tool: LocalDataRequests.mailRead,
+            args: .object(["id": .int(93968), "accounts": .array([.string("ACC2")])]))
+        #expect(read == .failure(.invalidArgs, "not_found"))
+    }
+}

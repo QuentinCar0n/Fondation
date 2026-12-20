@@ -16,6 +16,8 @@ public struct MailRow: Codable, Equatable, Sendable {
     public var mailbox: String
     /// Mail's own preview of the body, when it has one (at most 300 characters).
     public var snippet: String?
+    /// The account's id in Mail (the host part of the mailbox URL, a UUID for most accounts).
+    public var account: String = ""
 }
 
 public struct MailListResult: Codable, Equatable, Sendable {
@@ -42,6 +44,65 @@ public struct MailMessage: Codable, Equatable, Sendable {
     public var attachments: [String]
     /// False when Mail has not downloaded the message: `body` is then Mail's preview.
     public var downloaded: Bool
+    /// The account's id in Mail.
+    public var account: String = ""
+    /// The message's `Reply-To`, when it names one.
+    public var replyTo: String? = nil
+}
+
+/// One account of Mail, as far as its index knows it (`local_mail_accounts`).
+public struct MailAccount: Codable, Equatable, Sendable {
+    /// The host part of its mailbox URLs (`imap://<id>/INBOX`).
+    public var id: String
+    /// The account's description in Internet Accounts, else its address, else the id.
+    public var name: String
+    /// Its address: from Internet Accounts, else the sender most often seen in its Sent
+    /// mailbox. Nil when neither says.
+    public var address: String?
+    public var mailboxes: [MailboxInfo]
+}
+
+public struct MailboxInfo: Codable, Equatable, Sendable {
+    /// "INBOX", "[Gmail]/Sent Mail".
+    public var path: String
+    public var unread: Int64
+}
+
+/// What `search` keeps. Every field is optional but the scope.
+public struct MailFilter: Sendable, Equatable {
+    public var scope: MailScope = .inbox
+    /// Only these accounts (nil: every account). An empty set matches nothing.
+    public var accounts: Set<String>?
+    /// A mailbox path or its last component ("INBOX", "Receipts"), case ignored. Replaces the
+    /// scope when set.
+    public var mailbox: String?
+    /// Words of the sender's address or name.
+    public var from: String?
+    /// Words of the subject.
+    public var subject: String?
+    /// Words of the subject, the sender or Mail's preview.
+    public var query: String?
+    public var sinceMs: Int64?
+    public var beforeMs: Int64?
+    public var unreadOnly = false
+    public var limit = 20
+
+    public init(
+        scope: MailScope = .inbox, accounts: Set<String>? = nil, mailbox: String? = nil, from: String? = nil,
+        subject: String? = nil, query: String? = nil, sinceMs: Int64? = nil, beforeMs: Int64? = nil,
+        unreadOnly: Bool = false, limit: Int = 20
+    ) {
+        self.scope = scope
+        self.accounts = accounts
+        self.mailbox = mailbox
+        self.from = from
+        self.subject = subject
+        self.query = query
+        self.sinceMs = sinceMs
+        self.beforeMs = beforeMs
+        self.unreadOnly = unreadOnly
+        self.limit = limit
+    }
 }
 
 public enum MailScope: String, Sendable {
@@ -71,9 +132,18 @@ public final class MailIndexReader: Sendable {
 
     /// `~/Library/Mail`.
     public let mailRoot: String
+    /// Internet Accounts' database (`~/Library/Accounts/Accounts4.sqlite`): accounts' names
+    /// and addresses. Optional: without it the reader guesses from the Sent mailboxes.
+    public let accountsDB: String?
 
-    public init(mailRoot: String = MailIndexReader.defaultRoot) {
+    public init(mailRoot: String = MailIndexReader.defaultRoot, accountsDB: String? = MailIndexReader.defaultAccountsDB) {
         self.mailRoot = mailRoot
+        self.accountsDB = accountsDB
+    }
+
+    public static var defaultAccountsDB: String {
+        (FileManager.default.homeDirectoryForCurrentUser.path as NSString)
+            .appendingPathComponent("Library/Accounts/Accounts4.sqlite")
     }
 
     public static var defaultRoot: String {
@@ -137,6 +207,9 @@ public final class MailIndexReader: Sendable {
           AND m.date_received >= ?1 AND (?2 = 0 OR m.read = 0)
           AND (?3 IS NULL OR s.subject LIKE ?3 ESCAPE '\\' OR a.address LIKE ?3 ESCAPE '\\'
                OR a.comment LIKE ?3 ESCAPE '\\' OR su.summary LIKE ?3 ESCAPE '\\')
+          AND (?5 IS NULL OR a.address LIKE ?5 ESCAPE '\\' OR a.comment LIKE ?5 ESCAPE '\\')
+          AND (?6 IS NULL OR s.subject LIKE ?6 ESCAPE '\\')
+          AND (?7 = 0 OR m.date_received < ?7)
         ORDER BY m.date_received DESC LIMIT ?4
         """
 
@@ -148,23 +221,31 @@ public final class MailIndexReader: Sendable {
     public func list(scope: MailScope, unreadOnly: Bool, sinceMs: Int64?, query: String?, limit: Int)
         throws(MailError) -> MailListResult
     {
+        try search(MailFilter(scope: scope, query: query, sinceMs: sinceMs, unreadOnly: unreadOnly, limit: limit))
+    }
+
+    /// `list` with every filter: accounts, a mailbox, sender, subject, a date range.
+    public func search(_ filter: MailFilter) throws(MailError) -> MailListResult {
         let db = try open()
         defer { sqlite3_close_v2(db) }
-        let boxes = try mailboxes(db)
+        let boxes = try mailboxes(db).filter { Self.allowed($0.url, filter.accounts) }
+        let scope = filter.scope
         let unread = boxes.filter { Self.mailbox($0.url, in: .inbox) }.reduce(0) { $0 + $1.unread }
-        let ids = boxes.filter { Self.mailbox($0.url, in: scope) }.map { String($0.id) }
+        let mailboxName = filter.mailbox?.trimmingCharacters(in: .whitespaces) ?? ""
+        let named = !mailboxName.isEmpty
+        let picked = boxes.filter { named ? Self.mailbox($0.url, named: mailboxName) : Self.mailbox($0.url, in: scope) }
+        let ids = picked.map { String($0.id) }
         guard !ids.isEmpty else { return MailListResult(mails: [], unreadInInbox: unread) }
-        let bounded = min(max(limit, 1), Self.maxLimit)
+        let bounded = min(max(filter.limit, 1), Self.maxLimit)
         let sql = Self.listSQL.replacingOccurrences(of: "%MAILBOXES%", with: ids.joined(separator: ","))
         let stmt = try prepare(db, sql)
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int64(stmt, 1, (sinceMs ?? 0) / 1000)
-        sqlite3_bind_int64(stmt, 2, unreadOnly ? 1 : 0)
-        if let q = query?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
-            sqlite3_bind_text(stmt, 3, "%\(Self.escapeLike(q))%", -1, Self.transient)
-        } else {
-            sqlite3_bind_null(stmt, 3)
-        }
+        sqlite3_bind_int64(stmt, 1, (filter.sinceMs ?? 0) / 1000)
+        sqlite3_bind_int64(stmt, 2, filter.unreadOnly ? 1 : 0)
+        Self.bindLike(stmt, 3, filter.query)
+        Self.bindLike(stmt, 5, filter.from)
+        Self.bindLike(stmt, 6, filter.subject)
+        sqlite3_bind_int64(stmt, 7, max(0, (filter.beforeMs ?? 0) / 1000))
         // Duplicates (one mail under several Gmail labels) are dropped after the query.
         sqlite3_bind_int64(stmt, 4, Int64(bounded * 3 + 20))
 
@@ -184,10 +265,84 @@ public final class MailIndexReader: Sendable {
                     dateMs: sqlite3_column_int64(stmt, 5) * 1000,
                     unread: sqlite3_column_int64(stmt, 6) == 0,
                     flagged: sqlite3_column_int64(stmt, 7) != 0,
-                    mailbox: Self.shownMailbox(Self.string(stmt, 8) ?? "", scope: scope),
-                    snippet: Self.snippet(Self.string(stmt, 9))))
+                    mailbox: named
+                        ? Self.mailboxPath(Self.string(stmt, 8) ?? "")
+                        : Self.shownMailbox(Self.string(stmt, 8) ?? "", scope: scope),
+                    snippet: Self.snippet(Self.string(stmt, 9)),
+                    account: Self.urlParts(Self.string(stmt, 8) ?? "")?.account ?? ""))
         }
         return MailListResult(mails: rows, unreadInInbox: unread)
+    }
+
+    /// Accounts and their mailboxes (trash, junk and drafts left out), limited to `allowed`.
+    public func accounts(allowed: Set<String>? = nil) throws(MailError) -> [MailAccount] {
+        let db = try open()
+        defer { sqlite3_close_v2(db) }
+        var order: [String] = []
+        var byAccount: [String: [MailboxInfo]] = [:]
+        var sentIds: [String: [Int64]] = [:]
+        for b in try mailboxes(db) {
+            guard let account = Self.urlParts(b.url)?.account, Self.allowed(b.url, allowed) else { continue }
+            if byAccount[account] == nil {
+                order.append(account)
+                byAccount[account] = []
+            }
+            if Self.mailbox(b.url, in: .sent) { sentIds[account, default: []].append(b.id) }
+            if Self.mailbox(b.url, in: .all) {
+                byAccount[account]?.append(MailboxInfo(path: Self.mailboxPath(b.url), unread: b.unread))
+            }
+        }
+        let known = accountsDB.map(Self.internetAccounts(path:)) ?? [:]
+        return order.map { id in
+            let info = known[id]
+            let address = info?.address ?? sentAddress(db, mailboxes: sentIds[id] ?? [])
+            let name = [info?.name, address].compactMap { $0 }.first { !$0.isEmpty } ?? id
+            let boxes = (byAccount[id] ?? []).sorted { a, b in
+                let ai = a.path.uppercased() == "INBOX", bi = b.path.uppercased() == "INBOX"
+                return ai != bi ? ai : a.path.localizedStandardCompare(b.path) == .orderedAscending
+            }
+            return MailAccount(id: id, name: name, address: address, mailboxes: boxes)
+        }
+    }
+
+    static let sentAddressSQL = """
+        SELECT a.address, COUNT(*) AS n FROM messages m JOIN addresses a ON a.ROWID = m.sender
+        WHERE m.mailbox IN (%MAILBOXES%) AND m.deleted = 0 GROUP BY a.address ORDER BY n DESC LIMIT 1
+        """
+
+    /// The sender most often seen in an account's Sent mailboxes: the account's own address.
+    private func sentAddress(_ db: OpaquePointer, mailboxes ids: [Int64]) -> String? {
+        guard !ids.isEmpty else { return nil }
+        let sql = Self.sentAddressSQL.replacingOccurrences(
+            of: "%MAILBOXES%", with: ids.map(String.init).joined(separator: ","))
+        guard let stmt = try? prepare(db, sql) else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return Self.string(stmt, 0).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Internet Accounts' names and addresses by account id, read-only. Empty when the
+    /// database is absent or refused: the caller falls back to the Sent mailboxes.
+    static func internetAccounts(path: String) -> [String: (name: String?, address: String?)] {
+        guard readOpenErrno(path) == nil else { return [:] }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK, let db else {
+            if let db { sqlite3_close_v2(db) }
+            return [:]
+        }
+        defer { sqlite3_close_v2(db) }
+        sqlite3_busy_timeout(db, 1000)
+        var stmt: OpaquePointer?
+        let sql = "SELECT ZIDENTIFIER, ZACCOUNTDESCRIPTION, ZUSERNAME FROM ZACCOUNT"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [:] }
+        defer { sqlite3_finalize(stmt) }
+        var out: [String: (name: String?, address: String?)] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = string(stmt, 0), !id.isEmpty else { continue }
+            let user = string(stmt, 2)
+            out[id] = (string(stmt, 1), user?.contains("@") == true ? user : nil)
+        }
+        return out
     }
 
     private func mailboxes(_ db: OpaquePointer) throws(MailError) -> [(id: Int64, url: String, unread: Int64)] {
@@ -218,7 +373,8 @@ public final class MailIndexReader: Sendable {
         WHERE r.message = ?1 ORDER BY r.type, r.position
         """
 
-    public func read(id: Int64, maxChars: Int) throws(MailError) -> MailMessage {
+    /// One message. A message of an account outside `allowed` reads as not found.
+    public func read(id: Int64, maxChars: Int, allowed: Set<String>? = nil) throws(MailError) -> MailMessage {
         let db = try open()
         defer { sqlite3_close_v2(db) }
         let stmt = try prepare(db, Self.readSQL)
@@ -228,6 +384,7 @@ public final class MailIndexReader: Sendable {
         if rc == SQLITE_DONE { throw .notFound }
         guard rc == SQLITE_ROW else { throw error(rc) }
         let url = Self.string(stmt, 7) ?? ""
+        guard Self.allowed(url, allowed) else { throw .notFound }
         var message = MailMessage(
             id: id,
             from: Self.sender(address: Self.string(stmt, 1), name: Self.string(stmt, 2)),
@@ -236,7 +393,8 @@ public final class MailIndexReader: Sendable {
             dateMs: sqlite3_column_int64(stmt, 5) * 1000,
             mailbox: Self.mailboxPath(url),
             unread: sqlite3_column_int64(stmt, 6) == 0,
-            body: "", truncated: false, attachments: [], downloaded: false)
+            body: "", truncated: false, attachments: [], downloaded: false,
+            account: Self.urlParts(url)?.account ?? "")
         let summary = Self.string(stmt, 8)
 
         let rstmt = try prepare(db, Self.recipientsSQL)
@@ -258,6 +416,7 @@ public final class MailIndexReader: Sendable {
             let parsed = EmlxMessage.parse(emlx: data)
         {
             message.attachments = parsed.attachments
+            message.replyTo = parsed.replyTo
             if !parsed.text.isEmpty {
                 text = parsed.text
                 message.downloaded = !file.hasSuffix(".partial.emlx") || !parsed.text.isEmpty
@@ -323,6 +482,28 @@ public final class MailIndexReader: Sendable {
         case .inbox: return last == "inbox"
         case .sent: return sentWords.contains { last.contains($0) }
         case .all: return !excluded.contains { last.contains($0) }
+        }
+    }
+
+    /// A mailbox of an allowed account (nil: every account is allowed).
+    static func allowed(_ url: String, _ accounts: Set<String>?) -> Bool {
+        guard let accounts else { return true }
+        guard let account = urlParts(url)?.account else { return false }
+        return accounts.contains(account)
+    }
+
+    /// The mailbox whose path, or last component, is `name` (case ignored).
+    static func mailbox(_ url: String, named name: String) -> Bool {
+        let path = mailboxPath(url).lowercased()
+        let want = name.lowercased()
+        return path == want || path.split(separator: "/").last.map(String.init) == want
+    }
+
+    static func bindLike(_ stmt: OpaquePointer, _ index: Int32, _ value: String?) {
+        if let q = value?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
+            sqlite3_bind_text(stmt, index, "%\(escapeLike(q))%", -1, transient)
+        } else {
+            sqlite3_bind_null(stmt, index)
         }
     }
 

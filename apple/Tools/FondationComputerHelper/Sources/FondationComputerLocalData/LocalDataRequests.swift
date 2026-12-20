@@ -11,18 +11,29 @@ import Foundation
 public struct LocalDataRequests: Sendable {
     public static let mailList = "local_mail_list"
     public static let mailRead = "local_mail_read"
+    public static let mailAccounts = "local_mail_accounts"
+    /// Sends (or opens as a draft) one message through Mail.app. The daemon asks for a send
+    /// only after the person allowed it on the chat's approval card.
+    public static let mailSend = "local_mail_send"
     public static let calendarEvents = "local_calendar_events"
     public static let reminders = "local_reminders"
     public static let status = "local_status"
     public static let requestAccess = "local_request_access"
-    public static let tools: Set<String> = [mailList, mailRead, calendarEvents, reminders, status, requestAccess]
+    public static let tools: Set<String> = [
+        mailList, mailRead, mailAccounts, mailSend, calendarEvents, reminders, status, requestAccess,
+    ]
 
     private let mail: MailIndexReader
     private let calendar: CalendarReader
+    private let sender: MailSender
 
-    public init(mail: MailIndexReader = MailIndexReader(), calendar: CalendarReader = CalendarReader()) {
+    public init(
+        mail: MailIndexReader = MailIndexReader(), calendar: CalendarReader = CalendarReader(),
+        sender: MailSender = MailSender()
+    ) {
         self.mail = mail
         self.calendar = calendar
+        self.sender = sender
     }
 
     /// The router's extra handler: only these names, only from the daemon process (the same
@@ -52,6 +63,8 @@ public struct LocalDataRequests: Sendable {
         switch tool {
         case Self.mailList: return await offMain { self.mailList(args) }
         case Self.mailRead: return await offMain { self.mailRead(args) }
+        case Self.mailAccounts: return await offMain { self.mailAccounts(args) }
+        case Self.mailSend: return await offMain { self.mailSend(args) }
         case Self.calendarEvents: return await offMain { self.events(args) }
         case Self.reminders: return await reminderList(args)
         case Self.status: return .ok(statusValue(calendar: CalendarReader.status(.event), reminders: CalendarReader.status(.reminder)))
@@ -69,16 +82,29 @@ public struct LocalDataRequests: Sendable {
 
     // MARK: Mail
 
+    /// `accounts`: the allow list the daemon passes (absent: every account).
+    static func accounts(_ args: JSONValue) -> Set<String>? {
+        guard case .array(let list)? = args["accounts"] else { return nil }
+        return Set(list.compactMap(\.stringValue))
+    }
+
+    static func filter(_ args: JSONValue) -> MailFilter {
+        MailFilter(
+            scope: args["scope"]?.stringValue.flatMap(MailScope.init(rawValue:)) ?? .inbox,
+            accounts: accounts(args),
+            mailbox: args["mailbox"]?.stringValue,
+            from: args["from"]?.stringValue,
+            subject: args["subject"]?.stringValue,
+            query: args["query"]?.stringValue,
+            sinceMs: args["sinceMs"]?.int64Value,
+            beforeMs: args["beforeMs"]?.int64Value,
+            unreadOnly: args["unreadOnly"]?.boolValue ?? false,
+            limit: Int(clamping: args["limit"]?.int64Value ?? 20))
+    }
+
     private func mailList(_ args: JSONValue) -> RequestRouter.ExtraReply {
-        let scope = args["scope"]?.stringValue.flatMap(MailScope.init(rawValue:)) ?? .inbox
         do {
-            let result = try mail.list(
-                scope: scope,
-                unreadOnly: args["unreadOnly"]?.boolValue ?? false,
-                sinceMs: args["sinceMs"]?.int64Value,
-                query: args["query"]?.stringValue,
-                limit: Int(clamping: args["limit"]?.int64Value ?? 20))
-            return .ok(Self.json(result))
+            return .ok(Self.json(try mail.search(Self.filter(args))))
         } catch {
             return Self.reply(error)
         }
@@ -87,10 +113,45 @@ public struct LocalDataRequests: Sendable {
     private func mailRead(_ args: JSONValue) -> RequestRouter.ExtraReply {
         guard let id = args["id"]?.int64Value else { return .failure(.invalidArgs, "id must be an integer") }
         do {
-            let m = try mail.read(id: id, maxChars: Int(clamping: args["maxChars"]?.int64Value ?? 8000))
+            let m = try mail.read(
+                id: id, maxChars: Int(clamping: args["maxChars"]?.int64Value ?? 8000), allowed: Self.accounts(args))
             return .ok(Self.json(m))
         } catch {
             return Self.reply(error)
+        }
+    }
+
+    private func mailAccounts(_ args: JSONValue) -> RequestRouter.ExtraReply {
+        do {
+            return .ok(.object(["accounts": Self.json(try mail.accounts(allowed: Self.accounts(args)))]))
+        } catch {
+            return Self.reply(error)
+        }
+    }
+
+    static func outgoing(_ args: JSONValue) -> MailOutgoing? {
+        guard let mode = args["mode"]?.stringValue.flatMap(MailOutgoing.Mode.init(rawValue:)) else { return nil }
+        func list(_ key: String) -> [String] {
+            guard case .array(let a)? = args[key] else { return [] }
+            return a.compactMap(\.stringValue)
+        }
+        return MailOutgoing(
+            mode: mode, to: list("to"), cc: list("cc"), bcc: list("bcc"),
+            subject: args["subject"]?.stringValue ?? "", body: args["body"]?.stringValue ?? "",
+            sender: args["sender"]?.stringValue ?? "")
+    }
+
+    private func mailSend(_ args: JSONValue) -> RequestRouter.ExtraReply {
+        guard let message = Self.outgoing(args) else { return .failure(.invalidArgs, "mode must be send or draft") }
+        do {
+            try sender.send(message)
+            return .ok(.object([message.mode == .send ? "sent" : "drafted": .bool(true)]))
+        } catch {
+            switch error {
+            case .automationDenied: return .failure(.permissionMissing, "mail_automation")
+            case .invalid(let reason): return .failure(.invalidArgs, reason)
+            case .mailFailed(let reason): return .failure(.helperUnavailable, "mail_failed: \(reason)")
+            }
         }
     }
 

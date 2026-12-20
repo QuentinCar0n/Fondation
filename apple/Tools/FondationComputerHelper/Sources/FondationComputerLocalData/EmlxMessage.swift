@@ -6,6 +6,8 @@ import Foundation
 public struct EmlxMessage: Equatable, Sendable {
     public var text: String
     public var attachments: [String]
+    /// The top-level `Reply-To` address, when the message names one (where a reply goes).
+    public var replyTo: String? = nil
 
     /// `.emlx`: a first line with the message's byte count, the RFC 822 message, then Mail's
     /// plist. A file without that first line is read as a bare message.
@@ -25,7 +27,9 @@ public struct EmlxMessage: Equatable, Sendable {
         let part = MIMEPart(bytes: bytes)
         var attachments: [String] = []
         let text = part.text(attachments: &attachments)
-        return EmlxMessage(text: clean(text), attachments: attachments)
+        let replyTo = part.header("Reply-To").map(EncodedWords.decode)?.trimmingCharacters(in: .whitespaces)
+        return EmlxMessage(
+            text: clean(text), attachments: attachments, replyTo: replyTo?.isEmpty == false ? replyTo : nil)
     }
 
     /// Lines trimmed on the right, at most one blank line in a row.

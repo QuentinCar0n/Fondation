@@ -28,7 +28,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Fondation sends your bot's replies through Messages.</string>
+	<string>Fondation sends your bot's replies through Messages, and the emails you allow through Mail.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Your Fondation bots read your calendars to prepare your day and warn you about conflicts.</string>
 	<key>NSCalendarsUsageDescription</key>

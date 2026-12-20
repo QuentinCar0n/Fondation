@@ -101,8 +101,8 @@ Toute la logique client, sans aucune UI. Les apps restent minces : vues et view 
 - Observation : callback `ClientObserver` qui reçoit des événements fins : `ThreadListChanged`, `TimelineDelta { thread_id, .. }`, `ApprovalRequested`, `ConnectionStateChanged`, `NoticePosted`. Côté app : `Flow` en Kotlin, `IObservable` en C#, `AsyncStream` en Swift.
 - Callbacks fournies par chaque plateforme :
   - `SecureStore` : Android Keystore, Windows Credential Locker, plus tard Keychain.
-  - `PushTokenProvider` : FCM sur Android, WNS sur Windows, APNs plus tard.
   - `Logger` : vers logcat, ETW ou os_log.
+- Jeton de push : l'app le passe par `register_push_token(platform, token)` (FCM sur Android, WNS sur Windows, APNs plus tard), plutôt que par un callback.
 - Bindings générés, jamais modifiés à la main :
   - Kotlin : `uniffi-bindgen` officiel, dans `android/core-bindings`.
   - C# : `uniffi-bindgen-cs`, dans `windows/Fondation.Core`.

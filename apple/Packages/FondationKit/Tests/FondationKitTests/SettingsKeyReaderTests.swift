@@ -178,7 +178,7 @@ struct SettingsKeyReaderTests {
     /// sends them to the daemon KV under the names the daemon reads.
     @Test func worktreeSettingsReachTheDaemon() throws {
         let rust = try String(contentsOf: Self.appleRoot.deletingLastPathComponent()
-            .appendingPathComponent("crates/fondation-remote/src/worktree_repositories/settings.rs"), encoding: .utf8)
+            .appendingPathComponent("crates/fondation-runtime/src/thread/worktree_repositories/settings.rs"), encoding: .utf8)
         let sync = try String(contentsOf: Self.appleRoot.appendingPathComponent("Apps/FondationMac/Sources/MacSettingsSync.swift"), encoding: .utf8)
         let texts = try Self.readerTexts()
         let helpers = try Self.helpers()

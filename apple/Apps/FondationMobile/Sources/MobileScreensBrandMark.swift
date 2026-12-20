@@ -85,22 +85,55 @@ enum MobileGreeting {
         return (w?.isEmpty ?? true) ? nil : w
     }
 
-    /// Short form without a name, Claude style: "Evening, how are things?".
-    static func casual(hour: Int) -> String {
+    /// Short lines for the new chat (owner review 2026-12-20): calm, five words at most, no
+    /// exclamation, a few per part of the day. Lines that need a name only appear with one.
+    static func lines(hour: Int) -> [String] {
         switch hour {
-        case 5..<12: "Morning, how are things?"
-        case 12..<18: "Afternoon, how are things?"
-        default: "Evening, how are things?"
+        case 5..<12: ["What shall we build?", "Where shall we begin?", "Fresh start, fresh branch"]
+        case 12..<18: ["What are we making?", "Pick up where you left off", "What's next on the list?"]
+        case 18..<22: ["Ready when you are", "What's on your mind?", "A calm evening to build"]
+        default: ["Quiet night for shipping", "Still at it?", "One more thing?"]
         }
     }
 
+    /// The line for now: steady within the hour (it never flickers between visits), varied over
+    /// the day. With a first name, one visit in three greets by name ("Good evening, Alex").
     @MainActor static func text(now: Date = .now) -> String {
-        let hour = Calendar.current.component(.hour, from: now)
-        return firstName.map { "\(phrase(hour: hour)), \($0)" } ?? casual(hour: hour)
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: now)
+        let day = cal.ordinality(of: .day, in: .year, for: now) ?? 0
+        let seed = day * 24 + hour
+        if let name = firstName, seed % 3 == 0 { return "\(phrase(hour: hour)), \(name)" }
+        let pool = lines(hour: hour)
+        return pool[seed % pool.count]
     }
 }
 
-/// Hero of the home (new chat) screen: the greeting as one calm serif line that fades in. It shrinks while the keyboard is up.
+/// Type of the greeting (owner review 2026-12-20, no serif): SF Pro Display at a light weight,
+/// slightly tight, centred, or SF Pro Rounded at a regular weight for comparison
+/// (`-FONDATION_GREETING_STYLE rounded`, DEBUG).
+enum MobileGreetingStyle {
+    case display, rounded
+
+    @MainActor static var current: MobileGreetingStyle {
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "FONDATION_GREETING_STYLE") == "rounded" { return .rounded }
+        #endif
+        return .display
+    }
+
+    func font(keyboardUp: Bool) -> Font {
+        let style: Font.TextStyle = keyboardUp ? .title2 : .largeTitle
+        switch self {
+        case .display: return .system(style, design: .default, weight: .light)
+        case .rounded: return .system(style, design: .rounded, weight: .regular)
+        }
+    }
+
+    var tracking: CGFloat { self == .display ? -0.5 : -0.3 }
+}
+
+/// Hero of the home (new chat) screen: the greeting as one calm line that fades in. It shrinks while the keyboard is up.
 struct MobileNewChatHero: View {
     /// Shows the hero at rest, without the entrance (still renders).
     var still = false
@@ -115,14 +148,17 @@ struct MobileNewChatHero: View {
         // above the composer. The brand stays on the welcome, pairing and settings screens.
         VStack(spacing: 0) {
             Text(greeting)
-                .font(.scaled(keyboardUp ? 22 : 27, weight: .regular, design: .serif))
-                .kerning(-0.4)
-                .foregroundStyle(MStyle.fg.opacity(0.92))
+                .font(MobileGreetingStyle.current.font(keyboardUp: keyboardUp))
+                .tracking(MobileGreetingStyle.current.tracking)
+                .foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .lineSpacing(4)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 32)
+                // Scales with Dynamic Type up to AX3, where the layout still breathes.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 .accessibilityAddTraits(.isHeader)
         }
         // One element, the greeting: the breathing wordmark stayed in the tree now and then even
@@ -130,6 +166,7 @@ struct MobileNewChatHero: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(greeting)
         .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("fd.home.greeting")
         // Optical centre: a touch above the geometric middle of the free space.
         .padding(.bottom, keyboardUp ? 0 : 28)
         .opacity(appeared || still ? 1 : 0)
@@ -280,5 +317,62 @@ struct MobileWordmarkImage: View {
         guard let cg = renderer.cgImage else { return nil }
         cache[key] = cg
         return cg
+    }
+}
+
+/// The project of a new chat in its header (owner review 2026-12-20): only the project's icon, or a
+/// quiet folder glyph without one. A tap opens the picker: "No project" first, alone, then every
+/// project with its icon.
+struct MobileNewChatProjectButton: View {
+    private let project: Project?
+    private let projects: [Project]
+    let onPick: (String?) -> Void
+
+    init(project: Project?, projects: [Project], onPick: @escaping (String?) -> Void) {
+        self.project = project?.isNoProject == true ? nil : project
+        // The daemon's built-in "No project" is the entry at the top, never a second one.
+        self.projects = projects.filter { !$0.isNoProject }
+        self.onPick = onPick
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Project", selection: Binding(get: { project?.id }, set: { onPick($0) })) {
+                Section {
+                    Label("No project", systemImage: "tray").tag(String?.none)
+                }
+                Section {
+                    ForEach(projects) { p in
+                        Label {
+                            Text(p.name)
+                        } icon: {
+                            Image(uiImage: MobileProjectMenuIcon.image(projectId: p.id, name: p.name))
+                                .renderingMode(.original)
+                        }
+                        .tag(Optional(p.id))
+                    }
+                }
+            }
+        } label: {
+            Group {
+                if let p = project {
+                    ProjectIconView(projectId: p.id, name: p.name, size: 24)
+                } else {
+                    Image(systemName: "folder")
+                        .font(.scaled(15, weight: .regular))
+                        .foregroundStyle(MStyle.fg)
+                }
+            }
+            .frame(width: 36, height: 36)
+            .background(MStyle.fg.opacity(0.06), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+        }
+        .accessibilityLabel("Project: \(project?.name ?? "No project")")
+        .accessibilityHint("Opens the project picker")
+        .accessibilityIdentifier("fd.newchat.project")
+        .task(id: projects.map(\.id)) {
+            for p in projects { ProjectIconStore.shared.request(projectId: p.id, name: p.name) }
+        }
     }
 }

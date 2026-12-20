@@ -10,6 +10,9 @@ name: Release
 #   APPLE_API_ISSUER_ID                           notarization with an App Store Connect API key, and
 #                                                 the iOS TestFlight lane (skipped without them), or
 #   APPLE_ID, APPLE_APP_PASSWORD                  notarization with an app-specific password
+#   MAC_PROVISIONING_PROFILE_BASE64               optional: Developer ID provisioning profile for
+#                                                 com.ultra.fondation.mac (account capabilities, and the
+#                                                 same keychain as Xcode builds); signed without it otherwise
 # Local rehearsal without secrets: scripts/release/local-release.sh. See docs/release/RELEASING.md.
 
 on:
@@ -180,7 +183,14 @@ jobs:
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
         run: scripts/release/ci-import-certificate.sh
       - name: Sign app
-        run: scripts/release/sign-mac-app.sh out/Fondation.app
+        env:
+          MAC_PROVISIONING_PROFILE_BASE64: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          if [ -n "$MAC_PROVISIONING_PROFILE_BASE64" ]; then
+            export MAC_PROVISIONING_PROFILE="$RUNNER_TEMP/fondation-mac.provisionprofile"
+            printf '%s' "$MAC_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$MAC_PROVISIONING_PROFILE"
+          fi
+          scripts/release/sign-mac-app.sh out/Fondation.app
       - name: Notarization credentials
         id: notary
         if: env.HAS_CERT == 'true' && (env.HAS_NOTARY_KEY == 'true' || env.HAS_NOTARY_PASSWORD == 'true')

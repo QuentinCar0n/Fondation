@@ -190,3 +190,21 @@ import Testing
         #expect(UserDefaults.standard.string(forKey: key) == "advanced")
     }
 }
+
+@Suite struct AppNoticeBookRemoveRecentTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func removesOneRecentNoticeAndKeepsPending() {
+        var b = AppNoticeBook()
+        b.post(AppNotice(id: "a", kind: .deviceApproval, title: "A", createdAt: t0))
+        b.post(AppNotice(id: "b", kind: .deviceApproval, title: "B", createdAt: t0))
+        b.post(AppNotice(id: "c", kind: .deviceApproval, title: "C", createdAt: t0))
+        b.resolve("a", at: t0)
+        b.resolve("b", at: t0)
+        b.removeRecent("a")
+        #expect(b.recent.map(\.id) == ["b"])
+        // A request that still waits is not removed by a swipe on the recent list.
+        b.removeRecent("c")
+        #expect(b.pending.map(\.id) == ["c"])
+    }
+}

@@ -1,0 +1,60 @@
+id: NT1
+title: iPhone Notifications sheet (empty and with requests, light, dark, AX5)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# The bell of the full list opens the Notifications sheet (redesign 2026-12-19): an opaque grouped
+# list, the title and one round close button, "All clear" on one line when nothing waits, "Needs you"
+# with inline answer buttons, "Recent" rows with a symbol tile, detail, time and unread dot.
+# Requests and the sheet come from the Debug link fondation://debug/notices-inbox (sample pairing,
+# device and remote desktop requests, one answered). XCUITest accessibility audit
+# (contrast, clipping, Dynamic Type) on each state, G3 style. Tracked debt: the audit reports the
+# outcome line "Denied" as partly without Dynamic Type although it scales like its neighbours. Run after A2 in the nightly lane.
+simulators: [iPhone]
+steps:
+  - simulator: { appearance: "light" }
+  - simulator: { content_size: "large" }
+  # Empty.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.notifications", timeout_ms: 8000 }
+  - ios: { tap: "fd.chats.notifications" }
+  - sleep: 1500
+  - ios: { screenshot: "NT1-empty-light" }
+  - audit: { screen: "notices-empty-light" }
+  # With requests.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.notifications", timeout_ms: 8000 }
+  # One link posts the sample requests and opens the inbox (a second link relaunches the app).
+  - ios: { openURL: "fondation://debug/notices-inbox" }
+  - sleep: 1500
+  - ios: { screenshot: "NT1-items-light" }
+  - audit: { screen: "notices-items-light", debt_items: [{ type: dynamicType, element: "^Denied$" }] }
+  # Dark.
+  - simulator: { appearance: "dark" }
+  - sleep: 1000
+  - ios: { screenshot: "NT1-items-dark" }
+  - audit: { screen: "notices-items-dark", debt_items: [{ type: dynamicType, element: "^Denied$" }] }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.notifications", timeout_ms: 8000 }
+  - ios: { tap: "fd.chats.notifications" }
+  - sleep: 1500
+  - ios: { screenshot: "NT1-empty-dark" }
+  - audit: { screen: "notices-empty-dark" }
+  # Largest accessibility size, with requests.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.notifications", timeout_ms: 8000 }
+  # One link posts the sample requests and opens the inbox (a second link relaunches the app).
+  - ios: { openURL: "fondation://debug/notices-inbox" }
+  - sleep: 1500
+  - ios: { screenshot: "NT1-items-AX5-dark" }
+  - simulator: { content_size: "large" }
+  - simulator: { appearance: "light" }

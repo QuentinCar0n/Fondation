@@ -421,26 +421,8 @@ public struct NoticeSurfaceHost: View {
         .animation(.snappy(duration: 0.2), value: center.inboxPresented)
         #if os(iOS)
         .sheet(isPresented: $center.inboxPresented) {
-            NavigationStack {
-                NoticeInbox(center: center)
-                    .navigationTitle("Notifications")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Menu {
-                                Button("Mark all as read", systemImage: "envelope.open") { center.markAllRead() }
-                                Button("Clear recent", systemImage: "trash", role: .destructive) {
-                                    center.clearRecentNotices()
-                                    center.clearHistory()
-                                }
-                            } label: { Image(systemName: "ellipsis.circle") }
-                            .accessibilityLabel("More")
-                        }
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { center.inboxPresented = false } }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // Opaque grouped list, one round close button (NoticeInboxSheet.swift).
+            NoticeInboxSheet(center: center)
         }
         #endif
     }

@@ -49,6 +49,10 @@ struct MSDebugDeepLinks: ViewModifier {
                 // [notices] fondation://debug/notices posts sample requests; /inbox opens the inbox.
                 case "/notices": AppNoticeSources.postSamples()
                 case "/inbox": NoticeCenter.shared.inboxPresented = true
+                // Both at once: a second link relaunches the app and the samples live in memory (NT1).
+                case "/notices-inbox":
+                    AppNoticeSources.postSamples()
+                    NoticeCenter.shared.inboxPresented = true
                 // [ui-mode] fondation://debug/about opens About (simple / advanced toggle).
                 case "/about": about = true
                 default: break

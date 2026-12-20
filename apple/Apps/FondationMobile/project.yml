@@ -66,8 +66,8 @@ targets:
         FONDATION_DIAGNOSTICS_UPLOAD_URL: "https://fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io/diagnostics"
         # Version: single source is the VERSION file at the repository root
         # (scripts/release/bump-version.sh rewrites these two lines).
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "10099"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "20099"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: Fondation.entitlements
@@ -117,8 +117,8 @@ targets:
         E2E_BUNDLE_SUFFIX: ""
         PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX).widgets
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "10099"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "20099"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: Widgets/FondationWidgets.entitlements
@@ -157,8 +157,8 @@ targets:
         E2E_BUNDLE_SUFFIX: ""
         PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mobile$(E2E_BUNDLE_SUFFIX).notification-content
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "10099"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "20099"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: M968YV4J8W
         CODE_SIGN_ENTITLEMENTS: NotificationContent/FondationNotificationContent.entitlements

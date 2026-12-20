@@ -40,8 +40,8 @@ targets:
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         # Version: single source is the VERSION file at the repository root
         # (scripts/release/bump-version.sh rewrites these two lines).
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "10099"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "20099"
         # Sparkle keys (SUFeedURL, daily checks); SUPublicEDKey and the commit are stamped by the
         # post-build script from packaging/update-public-key.txt and git.
         INFOPLIST_FILE: InfoExtra.plist

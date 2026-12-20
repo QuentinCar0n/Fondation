@@ -1,6 +1,63 @@
 {
   "editions": [
     {
+      "version": "0.2.0",
+      "id": "2026-12-first-public",
+      "date": "2026-12-20",
+      "subtitle": "The first public version of Fondation: your coding agents on your Mac, with you from your iPhone and iPad.",
+      "highlight": {
+        "image": "WhatsNew/hero",
+        "symbol": "sparkles",
+        "title": "Welcome to Fondation 0.2",
+        "detail": "Several accounts, Jumpspace, extensions and usage limits, on the Mac and on the iPhone."
+      },
+      "items": [
+        {
+          "kind": "new",
+          "symbol": "person.2.circle",
+          "title": "Several accounts",
+          "detail": "Add more than one Claude or Codex account and pick the account for each new thread."
+        },
+        {
+          "kind": "new",
+          "symbol": "rectangle.on.rectangle",
+          "title": "Jumpspace",
+          "detail": "See and control your Mac screen from your iPhone or iPad. Turn it off in Settings > Extensions.",
+          "platforms": [
+            "ios"
+          ]
+        },
+        {
+          "kind": "new",
+          "symbol": "puzzlepiece.extension",
+          "title": "Extensions",
+          "detail": "Settings > Extensions lists the built-in extensions. Turn each one on or off."
+        },
+        {
+          "kind": "new",
+          "symbol": "gauge.with.dots.needle.33percent",
+          "title": "Usage limits",
+          "detail": "See how much of each agent's limits you have left, and resume threads automatically when a limit resets."
+        },
+        {
+          "kind": "new",
+          "symbol": "person.crop.circle.badge.checkmark",
+          "image": "WhatsNew/bots",
+          "title": "Bots",
+          "detail": "A bot works on your Mac on its own, asks before sensitive steps and stops the moment you say so."
+        },
+        {
+          "kind": "improved",
+          "symbol": "arrow.triangle.2.circlepath",
+          "title": "Automatic updates",
+          "detail": "Fondation checks for updates once a day and installs them only after checking their signature.",
+          "platforms": [
+            "mac"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "id": "2026-12-bots-visual",
       "date": "2026-12-18",

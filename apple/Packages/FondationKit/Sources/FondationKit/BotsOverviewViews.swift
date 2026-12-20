@@ -421,8 +421,10 @@ public struct BotsActivityList: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        // One element, as the bot cards: with `.combine` the title and the avatar's emoji still
-        // reached the accessibility audit as separate texts (clipped, low contrast: BOT1).
-        .accessibilityRepresentation { Text("\(item.title), \(item.botName) · \(BotJournalText.time(item.at, now: now))") }
+        // One element with a label: with `.combine` the title and the avatar's emoji still reached
+        // the accessibility audit as separate texts, and a represented Text was measured clipped
+        // in the short row (BOT1).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(item.botName) · \(BotJournalText.time(item.at, now: now))")
     }
 }

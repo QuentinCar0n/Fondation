@@ -84,7 +84,7 @@ impl TitleHook {
                 && state
                     .threads
                     .get(thread_id)
-                    .is_some_and(|t| thread_titles::is_generic_title(&t.title)) =>
+                    .is_some_and(|t| is_first_message(state, thread_id, &t.title, text)) =>
             {
                 TitleHook::FirstMessage(thread_id.clone(), text.clone())
             }
@@ -104,6 +104,21 @@ impl TitleHook {
             _ => TitleHook::None,
         }
     }
+}
+
+/// The thread has no message yet and still has a placeholder title: generic, or derived from this
+/// very message by the app that created it. A thread that already ran keeps its title unless it
+/// is still the generic one.
+fn is_first_message(state: &OrchestratorState, thread_id: &str, title: &str, text: &str) -> bool {
+    if thread_titles::is_generic_title(title) {
+        return true;
+    }
+    let fresh = !state.next_ordinal.contains_key(thread_id)
+        && state
+            .thread_runs
+            .get(thread_id)
+            .is_none_or(|r| r.is_empty());
+    fresh && thread_titles::is_seed_title(title, text)
 }
 
 /// Taken from the command before it is decided, used once its effects may run.
@@ -231,5 +246,32 @@ impl DispatchExecutor for RemoteDispatch {
             TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(&rt, &id),
             TitleHook::None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_chat_titled_by_its_first_message_gets_a_model_title() {
+        let mut state = OrchestratorState::default();
+        let msg = "Montre le plan /todo";
+        // The apps create the chat at the first message, titled with it (#22).
+        assert!(is_first_message(&state, "t1", "Montre le plan /todo", msg));
+        assert!(is_first_message(&state, "t1", "New thread", msg));
+        // A title the user chose is kept.
+        assert!(!is_first_message(
+            &state,
+            "t1",
+            "#12 Background agents",
+            msg
+        ));
+        // Once the thread has messages, only the generic title is replaced.
+        state.next_ordinal.insert("t1".into(), 4);
+        assert!(!is_first_message(&state, "t1", "Montre le plan", msg));
+        assert!(is_first_message(&state, "t1", "New thread", msg));
+        state.thread_runs.insert("t2".into(), vec!["r1".into()]);
+        assert!(!is_first_message(&state, "t2", "Montre le plan", msg));
     }
 }

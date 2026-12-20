@@ -1,7 +1,8 @@
 //! Thread titles written by a model (`textGenerationModelSelection`, also used for
 //! commit messages and pull request text).
 //!
-//! After the first user message of a thread that still has the generic "New thread" title, the
+//! After the first user message of a thread that still has a placeholder title (the generic
+//! "New thread", or the start of that message the apps title a new chat with, `is_seed_title`), the
 //! daemon asks a small model for a 3 to 6 word title, through the CLI the user is already signed
 //! in to (no API key): `claude -p` for Claude instances, `codex exec` for Codex instances. The
 //! call runs in the background and never blocks the turn. On any failure the title the
@@ -49,7 +50,34 @@ const CLAUDE_SMALL_MODEL: &str = "haiku";
 
 /// Titles the orchestrator gives a thread before its first message.
 pub fn is_generic_title(title: &str) -> bool {
-    matches!(title.trim(), "New thread" | "Nouveau thread" | "")
+    matches!(
+        title.trim(),
+        "New thread" | "Nouveau thread" | "New chat" | ""
+    )
+}
+
+/// A title a client gave the thread from its first message before sending it: the apps create
+/// the thread at the first message, titled with the start of that message (the iPhone and Mac
+/// composers) or with its attachment count, so the title is never "New thread". Such a title is
+/// a placeholder the model may replace; a title the user chose (an issue, a pull request) is not.
+pub fn is_seed_title(title: &str, first_message: &str) -> bool {
+    let title = title.trim();
+    if is_generic_title(title) {
+        return true;
+    }
+    if title == "1 attachment"
+        || title
+            .strip_suffix(" attachments")
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    {
+        return true;
+    }
+    let message: String = first_message
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    !title.is_empty() && message.starts_with(&title)
 }
 
 /// "Title generation model" setting.
@@ -743,5 +771,18 @@ mod tests {
         assert!(is_generic_title("New thread"));
         assert!(is_generic_title("Nouveau thread"));
         assert!(!is_generic_title("Fix bug"));
+    }
+
+    #[test]
+    fn seed_titles_from_the_first_message() {
+        let msg = "Montre le plan /todo\net la suite";
+        assert!(is_seed_title("Montre le plan /todo", msg));
+        assert!(is_seed_title("Montre le plan", msg));
+        assert!(is_seed_title("New chat", msg));
+        assert!(is_seed_title("2 attachments", ""));
+        assert!(is_seed_title("1 attachment", ""));
+        assert!(!is_seed_title("#12 Non-blocking main chat", msg));
+        assert!(!is_seed_title("Fix PR #4", msg));
+        assert!(!is_seed_title("x attachments", ""));
     }
 }

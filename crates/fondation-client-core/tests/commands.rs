@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use fondation_client_core::{
     ClientError, ClientEvent, ClientObserver, ConnectionState, FondationClient, LogLevel, Logger,
-    SecureStore, TimelineKind,
+    SecureStore, SendOptions, TimelineKind,
 };
 use serde_json::json;
 
@@ -112,23 +112,38 @@ fn finished_reply(c: &FondationClient, thread: &str) -> usize {
 async fn approve_unblocks_turn() {
     let (_daemon, c, events, _data) = setup().await;
     let thread = c
-        .create_thread("p1".into(), "replay".into(), "hello".into())
+        .create_thread(
+            "p1".into(),
+            "replay".into(),
+            "hello".into(),
+            None,
+            SendOptions::default(),
+        )
         .await
-        .unwrap();
+        .unwrap()
+        .thread_id;
     c.open_thread(thread.clone()).await.unwrap();
     wait_for("first reply", Duration::from_secs(10), || {
         finished_reply(&c, &thread) >= 1
     })
     .await;
 
-    c.send_message(thread.clone(), "please /approve this".into())
-        .await
-        .unwrap();
+    c.send_message(
+        thread.clone(),
+        "please /approve this".into(),
+        SendOptions::default(),
+    )
+    .await
+    .unwrap();
     wait_for("approval requested", Duration::from_secs(10), || {
         events.count(|e| matches!(e, ClientEvent::ApprovalRequested { .. })) >= 1
     })
     .await;
-    let (request_id, pending) = approval_of(&c, &thread).expect("approval card");
+    wait_for("approval card", Duration::from_secs(5), || {
+        approval_of(&c, &thread).is_some()
+    })
+    .await;
+    let (request_id, pending) = approval_of(&c, &thread).unwrap();
     assert!(pending);
 
     let replies = finished_reply(&c, &thread);
@@ -148,17 +163,24 @@ async fn approve_unblocks_turn() {
 #[tokio::test(flavor = "multi_thread")]
 async fn create_thread_then_message() {
     let (_daemon, c, _events, _data) = setup().await;
-    let thread = c
-        .create_thread("p1".into(), "replay".into(), "first".into())
+    let created = c
+        .create_thread(
+            "p1".into(),
+            "replay".into(),
+            "first".into(),
+            None,
+            SendOptions::default(),
+        )
         .await
         .unwrap();
+    let thread = created.thread_id.clone();
     c.open_thread(thread.clone()).await.unwrap();
     wait_for("first reply", Duration::from_secs(10), || {
         finished_reply(&c, &thread) >= 1
     })
     .await;
     let a = c
-        .send_message(thread.clone(), "second".into())
+        .send_message(thread.clone(), "second".into(), SendOptions::default())
         .await
         .unwrap();
     wait_for("second reply", Duration::from_secs(10), || {
@@ -166,11 +188,13 @@ async fn create_thread_then_message() {
     })
     .await;
     let b = c
-        .send_message(thread.clone(), "third".into())
+        .send_message(thread.clone(), "third".into(), SendOptions::default())
         .await
         .unwrap();
-    assert!(!a.is_empty() && !b.is_empty());
-    assert_ne!(a, b);
+    let runs = [&created.run_id, &a.run_id, &b.run_id];
+    assert!(runs.iter().all(|r| !r.is_empty()));
+    assert!(created.run_id != a.run_id && a.run_id != b.run_id && created.run_id != b.run_id);
+    assert!(a.idempotency_key != b.idempotency_key);
 
     c.refresh_shell().await.unwrap();
     let shell = c.shell().unwrap();
@@ -178,6 +202,81 @@ async fn create_thread_then_message() {
         shell.active_threads.iter().any(|t| t.id == thread),
         "{:?}",
         shell.active_threads
+    );
+    c.stop();
+}
+
+fn user_items(c: &FondationClient, thread: &str) -> usize {
+    c.timeline(thread.into())
+        .iter()
+        .filter(|i| i.kind == TimelineKind::User)
+        .count()
+}
+
+/// A retry with the values of the receipt is deduped by the daemon: one run, one user message.
+#[tokio::test(flavor = "multi_thread")]
+async fn retry_with_the_receipt_runs_once() {
+    let (_daemon, c, _events, _data) = setup().await;
+    let created = c
+        .create_thread(
+            "p1".into(),
+            "replay".into(),
+            "first".into(),
+            None,
+            SendOptions::default(),
+        )
+        .await
+        .unwrap();
+    let thread = created.thread_id.clone();
+    c.open_thread(thread.clone()).await.unwrap();
+    wait_for("first reply", Duration::from_secs(10), || {
+        finished_reply(&c, &thread) >= 1
+    })
+    .await;
+    let receipt = c
+        .send_message(thread.clone(), "once".into(), SendOptions::default())
+        .await
+        .unwrap();
+    wait_for("second reply", Duration::from_secs(10), || {
+        finished_reply(&c, &thread) >= 2
+    })
+    .await;
+    let retry = c
+        .send_message(
+            thread.clone(),
+            "once".into(),
+            SendOptions {
+                run_id: Some(receipt.run_id.clone()),
+                idempotency_key: Some(receipt.idempotency_key.clone()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(retry, receipt);
+    // Same for the creating call: its retry does not add a thread or a message.
+    let again = c
+        .create_thread(
+            "p1".into(),
+            "replay".into(),
+            "first".into(),
+            Some(created.thread_id.clone()),
+            SendOptions {
+                run_id: Some(created.run_id.clone()),
+                idempotency_key: Some(created.idempotency_key.clone()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(again, created);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    c.open_thread(thread.clone()).await.unwrap();
+    assert_eq!(
+        user_items(&c, &thread),
+        2,
+        "{:?}",
+        c.timeline(thread.clone())
     );
     c.stop();
 }
@@ -205,5 +304,9 @@ async fn dispatch_json_rejects_garbage() {
         .dispatch_json(json!({"type": "delete_thread", "thread_id": "x"}).to_string())
         .await
         .unwrap_err();
-    assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
+    // It reached the transport and failed on the connection, not on "not attached".
+    assert!(
+        matches!(&err, ClientError::Network { detail } if detail != "not attached"),
+        "{err:?}"
+    );
 }

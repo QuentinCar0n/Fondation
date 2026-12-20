@@ -72,8 +72,9 @@ struct Thread {
     touched: u64,
     refetching: bool,
     dirty: bool,
-    /// Truncations seen: a page fetched before one may list items it removed.
-    truncations: u64,
+    /// Value of `Timelines::truncation_gen` at the last truncation: a page fetched before it may
+    /// list items it removed.
+    last_truncation: u64,
     /// Page fetches since a frame last applied.
     streak: u32,
     next_fetch: Option<Instant>,
@@ -83,6 +84,9 @@ struct Thread {
 pub(crate) struct Timelines {
     threads: HashMap<String, Thread>,
     clock: u64,
+    /// Counts truncations of any thread and never resets (not on `clear`, not on re-track), so
+    /// a thread dropped and opened again cannot repeat an earlier `last_truncation`.
+    truncation_gen: u64,
 }
 
 /// The `request_id` of an approval card still waiting for a decision.
@@ -165,9 +169,9 @@ impl Timelines {
         self.threads.contains_key(thread_id)
     }
 
-    /// Truncations applied to an open thread so far.
-    pub fn truncations(&self, thread_id: &str) -> Option<u64> {
-        self.threads.get(thread_id).map(|t| t.truncations)
+    /// Generation of the last truncation of an open thread (0: none since it was opened).
+    pub fn truncation_mark(&self, thread_id: &str) -> Option<u64> {
+        self.threads.get(thread_id).map(|t| t.last_truncation)
     }
 
     /// Drops a thread whose first load failed (nothing was shown from it).
@@ -270,7 +274,8 @@ impl Timelines {
             t.items.retain(|_, e| e.ordinal < from_ordinal);
             out.changed = t.items.len() != before;
             // A page in flight may predate this truncation: it must be fetched once more.
-            t.truncations += 1;
+            self.truncation_gen += 1;
+            t.last_truncation = self.truncation_gen;
             if t.refetching {
                 t.dirty = true;
             }
@@ -429,7 +434,7 @@ impl FondationClient {
         let (new, truncations) = {
             let mut timelines = lock(&self.timelines);
             let new = timelines.track(&thread_id);
-            (new, timelines.truncations(&thread_id))
+            (new, timelines.truncation_mark(&thread_id))
         };
         match self.fetch_page(&thread_id).await {
             Ok((items, has_earlier)) => {
@@ -439,11 +444,9 @@ impl FondationClient {
                     timelines.merge_page(&thread_id, &items, has_earlier, !new);
                     // Evicted or dropped meanwhile (a racing `attach`): not open, say so.
                     if !timelines.is_open(&thread_id) {
-                        return Err(ClientError::Network {
-                            detail: "thread closed while it loaded".into(),
-                        });
+                        return Err(ClientError::ThreadClosed);
                     }
-                    timelines.truncations(&thread_id) != truncations
+                    timelines.truncation_mark(&thread_id) != truncations
                 };
                 if stale {
                     // A truncation arrived while the page was in flight: the page may still
@@ -827,14 +830,21 @@ mod tests {
     }
 
     #[test]
-    fn truncations_are_counted_for_open_threads_only() {
+    fn truncation_marks_never_repeat_across_a_re_track() {
         let mut t = Timelines::default();
-        assert_eq!(t.truncations("thr"), None);
+        assert_eq!(t.truncation_mark("thr"), None);
         t.track("thr");
-        assert_eq!(t.truncations("thr"), Some(0));
+        assert_eq!(t.truncation_mark("thr"), Some(0));
         t.apply_truncate("thr", 0);
+        let first = t.truncation_mark("thr").unwrap();
+        assert!(first > 0);
+        t.remove_thread("thr");
+        t.track("thr");
+        t.apply_truncate("thr", 0);
+        assert!(t.truncation_mark("thr").unwrap() > first);
+        // Other threads do not matter to this one's mark being different from before.
         t.apply_truncate("other", 0);
-        assert_eq!(t.truncations("thr"), Some(1));
+        assert!(t.truncation_mark("other").is_none());
     }
 
     #[test]

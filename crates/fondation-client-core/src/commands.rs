@@ -32,15 +32,21 @@ fn title_of(text: &str) -> String {
     }
 }
 
-fn send_turn(thread_id: String, run_id: String, text: String) -> OrchestrationCommand {
+fn send_turn(
+    thread_id: String,
+    run_id: String,
+    text: String,
+    model_id: Option<String>,
+    runtime_mode: Option<RuntimeMode>,
+) -> OrchestrationCommand {
     OrchestrationCommand::SendTurn {
         thread_id,
         run_id,
         text,
         attachments: Vec::new(),
-        model_id: None,
+        model_id,
         provider_instance_id: None,
-        runtime_mode: None,
+        runtime_mode,
         interaction_mode: None,
         model_options: None,
         sender: None,
@@ -55,47 +61,147 @@ fn decision(approve: bool) -> ApprovalDecision {
     }
 }
 
-#[uniffi::export]
-impl FondationClient {
-    /// Sends a message to a thread. Returns the id of the run it starts.
-    pub async fn send_message(
-        &self,
-        thread_id: String,
-        text: String,
-    ) -> Result<String, ClientError> {
-        let run_id = new_id("run");
-        self.dispatch(send_turn(thread_id, run_id.clone(), text))
-            .await?;
-        Ok(run_id)
-    }
+/// Options of a message. Ids left out are generated; pass the values of an earlier receipt to
+/// retry a call whose answer was lost: the daemon then dedupes it.
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct SendOptions {
+    pub run_id: Option<String>,
+    pub idempotency_key: Option<String>,
+    pub model_id: Option<String>,
+    /// "supervised", "auto_accept_edits", "auto" or "full_access". Unknown: "supervised".
+    /// Left out: a new thread gets "auto", a message to an existing thread keeps the thread's
+    /// own mode (it never raises it).
+    pub runtime_mode: Option<String>,
+}
 
-    /// Creates a thread in `project_id` on a provider instance and sends `text` as its first
-    /// message. Returns the thread id.
-    pub async fn create_thread(
-        &self,
-        project_id: String,
-        provider_instance_id: String,
-        text: String,
-    ) -> Result<String, ClientError> {
-        let thread_id = new_id("thr");
-        self.dispatch(OrchestrationCommand::CreateThread {
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SendReceipt {
+    pub run_id: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CreatedThread {
+    pub thread_id: String,
+    pub run_id: String,
+    pub idempotency_key: String,
+}
+
+/// The wire value of a picked mode, like `RuntimeModes.validated` of the Apple apps: one of the
+/// four modes unchanged, anything else "supervised" (never more access than asked).
+fn mode_of(picked: &str) -> RuntimeMode {
+    match picked {
+        "supervised" => RuntimeMode::Supervised,
+        "auto_accept_edits" => RuntimeMode::AutoAcceptEdits,
+        "auto" => RuntimeMode::Auto,
+        "full_access" => RuntimeMode::FullAccess,
+        _ => RuntimeMode::Supervised,
+    }
+}
+
+type Dispatched<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), ClientError>> + Send + 'a>>;
+
+/// Creates the thread (key `<key>:create`), then sends the first turn (key `<key>`). A failure of
+/// the second step is `PartialCreate`. `dispatch` is the transport, injected for tests.
+async fn create_then_send<'a>(
+    dispatch: impl Fn(String, OrchestrationCommand) -> Dispatched<'a>,
+    project_id: String,
+    provider_instance_id: String,
+    text: String,
+    thread_id: Option<String>,
+    options: SendOptions,
+) -> Result<CreatedThread, ClientError> {
+    let thread_id = thread_id.unwrap_or_else(|| new_id("thr"));
+    let run_id = options.run_id.unwrap_or_else(|| new_id("run"));
+    let key = options.idempotency_key.unwrap_or_else(new_key);
+    dispatch(
+        format!("{key}:create"),
+        OrchestrationCommand::CreateThread {
             thread_id: thread_id.clone(),
             project_id,
             title: title_of(&text),
             provider_instance_id,
-            model_id: None,
-            runtime_mode: RuntimeMode::default(),
+            model_id: options.model_id.clone(),
+            runtime_mode: options
+                .runtime_mode
+                .as_deref()
+                .map_or(RuntimeMode::Auto, mode_of),
             interaction_mode: InteractionMode::default(),
             use_worktree: false,
             base_branch: None,
             parent_thread_id: None,
             link_origin: None,
             is_side_chat: false,
+        },
+    )
+    .await?;
+    let turn = send_turn(
+        thread_id.clone(),
+        run_id.clone(),
+        text,
+        options.model_id,
+        options.runtime_mode.as_deref().map(mode_of),
+    );
+    dispatch(key.clone(), turn)
+        .await
+        .map_err(|e| ClientError::PartialCreate {
+            thread_id: thread_id.clone(),
+            detail: e.to_string(),
+        })?;
+    Ok(CreatedThread {
+        thread_id,
+        run_id,
+        idempotency_key: key,
+    })
+}
+
+#[uniffi::export]
+impl FondationClient {
+    /// Sends a message to a thread. To retry after an error, pass the receipt values (or the
+    /// ids you chose) in `options`: the daemon runs the message once.
+    pub async fn send_message(
+        &self,
+        thread_id: String,
+        text: String,
+        options: SendOptions,
+    ) -> Result<SendReceipt, ClientError> {
+        let run_id = options.run_id.unwrap_or_else(|| new_id("run"));
+        let key = options.idempotency_key.unwrap_or_else(new_key);
+        let turn = send_turn(
+            thread_id,
+            run_id.clone(),
+            text,
+            options.model_id,
+            options.runtime_mode.as_deref().map(mode_of),
+        );
+        self.dispatch_with_key(key.clone(), turn).await?;
+        Ok(SendReceipt {
+            run_id,
+            idempotency_key: key,
         })
-        .await?;
-        self.dispatch(send_turn(thread_id.clone(), new_id("run"), text))
-            .await?;
-        Ok(thread_id)
+    }
+
+    /// Creates a thread in `project_id` and sends `text` as its first message. `thread_id` and
+    /// `options` ids are generated when absent; pass them back to retry. When the thread exists
+    /// but the message failed: `PartialCreate`, then retry with `send_message` on that thread.
+    pub async fn create_thread(
+        &self,
+        project_id: String,
+        provider_instance_id: String,
+        text: String,
+        thread_id: Option<String>,
+        options: SendOptions,
+    ) -> Result<CreatedThread, ClientError> {
+        create_then_send(
+            |key, command| Box::pin(self.dispatch_owned(key, command)),
+            project_id,
+            provider_instance_id,
+            text,
+            thread_id,
+            options,
+        )
+        .await
     }
 
     /// Approves (once) or denies a pending approval request.
@@ -134,7 +240,7 @@ impl FondationClient {
     pub async fn interrupt(&self, thread_id: String) -> Result<(), ClientError> {
         self.dispatch(OrchestrationCommand::CancelRun {
             thread_id,
-            reason: "user".into(),
+            reason: "user_stop".into(),
         })
         .await
     }
@@ -153,6 +259,15 @@ impl FondationClient {
 }
 
 impl FondationClient {
+    /// `dispatch_with_key` as a boxed future (for `create_then_send`).
+    fn dispatch_owned(
+        &self,
+        key: String,
+        command: OrchestrationCommand,
+    ) -> impl std::future::Future<Output = Result<(), ClientError>> + Send + '_ {
+        self.dispatch_with_key(key, command)
+    }
+
     /// Sends `command` under a fresh idempotency key.
     pub(crate) async fn dispatch(&self, command: OrchestrationCommand) -> Result<(), ClientError> {
         self.dispatch_with_key(new_key(), command).await
@@ -204,6 +319,103 @@ mod tests {
         assert_eq!(title_of("  \n hello\nworld"), "hello");
         assert_eq!(title_of(""), "New thread");
         assert_eq!(title_of(&"é".repeat(100)).chars().count(), TITLE_MAX);
+    }
+
+    #[test]
+    fn modes_follow_the_apple_apps() {
+        assert_eq!(mode_of("auto_accept_edits"), RuntimeMode::AutoAcceptEdits);
+        assert_eq!(mode_of("full_access"), RuntimeMode::FullAccess);
+        assert_eq!(mode_of("auto"), RuntimeMode::Auto);
+        assert_eq!(mode_of("bogus"), RuntimeMode::Supervised);
+        assert_eq!(mode_of(""), RuntimeMode::Supervised);
+    }
+
+    fn net() -> ClientError {
+        ClientError::Network {
+            detail: "down".into(),
+        }
+    }
+
+    /// Runs `create_then_send` on a recorder that fails from the `fail_at`-th call on.
+    fn run_create(
+        fail_at: usize,
+        options: SendOptions,
+    ) -> (
+        Result<CreatedThread, ClientError>,
+        Vec<(String, OrchestrationCommand)>,
+    ) {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let l = log.clone();
+        let dispatch = move |key: String, c: OrchestrationCommand| -> Dispatched<'static> {
+            let n = {
+                let mut g = l.lock().unwrap();
+                g.push((key, c));
+                g.len()
+            };
+            Box::pin(async move { if n >= fail_at { Err(net()) } else { Ok(()) } })
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let out = rt.block_on(create_then_send(
+            dispatch,
+            "p".into(),
+            "replay".into(),
+            "hi".into(),
+            None,
+            options,
+        ));
+        let calls = log.lock().unwrap().clone();
+        (out, calls)
+    }
+
+    #[test]
+    fn a_failed_first_message_is_a_partial_create_with_the_thread_id() {
+        let (out, calls) = run_create(2, SendOptions::default());
+        let Err(ClientError::PartialCreate { thread_id, .. }) = out else {
+            panic!("{out:?}");
+        };
+        assert_eq!(calls.len(), 2);
+        assert!(
+            matches!(&calls[0].1, OrchestrationCommand::CreateThread { thread_id: t, .. } if *t == thread_id)
+        );
+        assert!(
+            matches!(&calls[1].1, OrchestrationCommand::SendTurn { thread_id: t, .. } if *t == thread_id)
+        );
+    }
+
+    #[test]
+    fn a_failed_create_is_a_plain_error_and_keys_are_derived() {
+        let (out, calls) = run_create(1, SendOptions::default());
+        assert!(matches!(out, Err(ClientError::Network { .. })));
+        assert_eq!(calls.len(), 1);
+        let opts = SendOptions {
+            idempotency_key: Some("k_x".into()),
+            run_id: Some("run_x".into()),
+            ..Default::default()
+        };
+        let (out, calls) = run_create(99, opts);
+        let made = out.unwrap();
+        assert_eq!(
+            (made.run_id.as_str(), made.idempotency_key.as_str()),
+            ("run_x", "k_x")
+        );
+        assert_eq!(calls[0].0, "k_x:create");
+        assert_eq!(calls[1].0, "k_x");
+    }
+
+    #[test]
+    fn new_threads_default_to_auto_and_unknown_modes_to_supervised() {
+        let mode = |o: SendOptions| match run_create(99, o).1.remove(0).1 {
+            OrchestrationCommand::CreateThread { runtime_mode, .. } => runtime_mode,
+            _ => unreachable!(),
+        };
+        assert_eq!(mode(SendOptions::default()), RuntimeMode::Auto);
+        let odd = SendOptions {
+            runtime_mode: Some("???".into()),
+            ..Default::default()
+        };
+        assert_eq!(mode(odd), RuntimeMode::Supervised);
     }
 
     #[test]

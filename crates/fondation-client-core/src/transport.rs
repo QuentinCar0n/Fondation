@@ -1,8 +1,10 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::connect::relay::{BRIDGE_HEADER, Tunnel};
 use crate::error::{ClientError, error_from_response};
 
 /// Bearer credential: the daemon's API token (tests, local Windows app) or a paired client token.
@@ -26,8 +28,15 @@ pub(crate) type WsStream =
 
 pub(crate) struct HttpTransport {
     base: String,
+    /// What `same_base` compares: the base URL, or the machine id of a Connect tunnel (whose
+    /// loopback port changes with every tunnel).
+    identity: String,
     credential: Option<Credential>,
     http: reqwest::Client,
+    /// Header every request through a Connect tunnel's loopback bridge must carry.
+    bridge_secret: Option<String>,
+    /// Keeps a Connect tunnel alive exactly as long as the transport that serves through it.
+    _tunnel: Option<Arc<Tunnel>>,
 }
 
 impl HttpTransport {
@@ -36,10 +45,44 @@ impl HttpTransport {
             .timeout(Duration::from_secs(8))
             .build()
             .map_err(net)?;
+        let base = base_url.trim_end_matches('/').to_string();
         Ok(Self {
-            base: base_url.trim_end_matches('/').to_string(),
+            identity: base.clone(),
+            base,
             credential,
             http,
+            bridge_secret: None,
+            _tunnel: None,
+        })
+    }
+
+    /// A transport that reaches the daemon through a Connect tunnel: plain HTTP and WebSocket
+    /// on the tunnel's loopback bridge, no bearer (the Noise channel and the device
+    /// certificate authenticate the peer), the bridge secret on every request. `identity`
+    /// names the machine, so attaching to it again is not "another daemon".
+    pub fn via_tunnel(tunnel: Arc<Tunnel>, identity: &str) -> Result<Self, ClientError> {
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+        let mut secret =
+            HeaderValue::from_str(tunnel.secret()).map_err(|_| ClientError::Network {
+                detail: "invalid tunnel secret".into(),
+            })?;
+        secret.set_sensitive(true);
+        let mut headers = HeaderMap::new();
+        headers.insert(HeaderName::from_static(BRIDGE_HEADER), secret);
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .default_headers(headers)
+            // The bridge is a loopback port: never through a system proxy.
+            .no_proxy()
+            .build()
+            .map_err(net)?;
+        Ok(Self {
+            base: format!("http://127.0.0.1:{}", tunnel.port()),
+            identity: identity.to_string(),
+            credential: None,
+            http,
+            bridge_secret: Some(tunnel.secret().to_string()),
+            _tunnel: Some(tunnel),
         })
     }
 
@@ -56,7 +99,7 @@ impl HttpTransport {
     }
 
     pub fn same_base(&self, other: &HttpTransport) -> bool {
-        self.base == other.base
+        self.identity == other.identity
     }
 
     /// Opens `/ws-json?stream_deltas=1` with the same credential as the HTTP calls.
@@ -80,6 +123,12 @@ impl HttpTransport {
                         detail: "invalid credential".into(),
                     })?;
             req.headers_mut().insert("Authorization", value);
+        }
+        if let Some(secret) = &self.bridge_secret {
+            let value = secret.parse().map_err(|_| ClientError::Network {
+                detail: "invalid tunnel secret".into(),
+            })?;
+            req.headers_mut().insert(BRIDGE_HEADER, value);
         }
         match tokio::time::timeout(
             Duration::from_secs(8),

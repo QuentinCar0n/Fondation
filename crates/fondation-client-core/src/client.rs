@@ -59,6 +59,7 @@ pub struct FondationClient {
     pub(crate) attach_gen: std::sync::atomic::AtomicU64,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
+    pub(crate) account: Arc<crate::connect::account::AccountAuth>,
 }
 
 /// The shell shown, and when it was last confirmed by a daemon (Unix ms).
@@ -119,6 +120,7 @@ impl FondationClient {
                 detail: format!("runtime: {e}"),
             })?;
         crate::logging::register(&logger);
+        let secure_store_for_account = Arc::clone(&secure_store);
         tracing::info!("client created");
         let cache = Cache::open(std::path::Path::new(&data_dir)).map(Arc::new);
         // The shell of the paired environment, shown before any connection.
@@ -170,6 +172,7 @@ impl FondationClient {
             attach_gen: std::sync::atomic::AtomicU64::new(0),
             timelines: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
+            account: crate::connect::account::AccountAuth::new(secure_store_for_account),
         }))
     }
 
@@ -194,59 +197,8 @@ impl FondationClient {
         let transport = HttpTransport::new(&base_url, credential)?;
         let key = self.cache_key_for(&base_url);
         // Before the first refresh after pairing, only the entry under the URL exists.
-        let wanted: Vec<String> =
-            [key.clone(), normalize(&base_url)]
-                .into_iter()
-                .fold(Vec::new(), |mut v, k| {
-                    if !v.contains(&k) {
-                        v.push(k);
-                    }
-                    v
-                });
-        let cached = self
-            .read_cache(move |c| wanted.iter().find_map(|k| c.load_shell(Some(k))))
-            .await
-            .flatten()
-            .map(|(_, view, at)| ShellState {
-                view: Some(view),
-                saved_at_ms: Some(at),
-            })
-            .unwrap_or_default();
-        // The old stream goes before the transport is swapped, so it cannot run on the new one.
-        // `Revoked` must not stick, or a later revoke goes unannounced; `start()` takes the
-        // state from here.
-        self.halt_stream();
-        {
-            let mut current = lock(&self.transport);
-            let mut slot = lock(&self.cache_key);
-            let key_changed = slot.as_deref() != Some(key.as_str());
-            match current.as_ref() {
-                Some(t) if t.same_base(&transport) => {
-                    if key_changed {
-                        self.attach_gen.fetch_add(1, SeqCst);
-                    }
-                }
-                Some(_) => {
-                    // Another daemon: its shell is not ours to show, its cached one is. The
-                    // generation moves first, so nothing started before can seed or save.
-                    self.attach_gen.fetch_add(1, SeqCst);
-                    *lock(&self.shell) = cached;
-                    lock(&self.timelines).clear();
-                }
-                // First attach: the shell loaded at start belongs to another key.
-                None if key_changed => {
-                    self.attach_gen.fetch_add(1, SeqCst);
-                    *lock(&self.shell) = cached;
-                    lock(&self.timelines).clear();
-                }
-                None => {}
-            }
-            *slot = Some(key);
-            *current = Some(Arc::new(transport));
-        }
-        self.transition(ConnectionState::Offline, None, true);
-        tracing::info!("attached to daemon");
-        self.refresh_shell().await
+        let wanted = vec![key.clone(), normalize(&base_url)];
+        self.attach_transport(transport, key, wanted).await
     }
 
     /// GET `/api/shell` and keeps the result for `shell()`.
@@ -294,6 +246,67 @@ impl FondationClient {
 }
 
 impl FondationClient {
+    /// The part of an attach that does not depend on how the daemon is reached: `key` is the
+    /// cache key of the daemon, `wanted` the cache keys to look the cached shell up under.
+    /// Replacing the transport drops the old one, and with it a Connect tunnel it owned.
+    pub(crate) async fn attach_transport(
+        &self,
+        transport: HttpTransport,
+        key: String,
+        wanted: Vec<String>,
+    ) -> Result<(), ClientError> {
+        let wanted = wanted.into_iter().fold(Vec::new(), |mut v, k| {
+            if !v.contains(&k) {
+                v.push(k);
+            }
+            v
+        });
+        let cached = self
+            .read_cache(move |c| wanted.iter().find_map(|k| c.load_shell(Some(k))))
+            .await
+            .flatten()
+            .map(|(_, view, at)| ShellState {
+                view: Some(view),
+                saved_at_ms: Some(at),
+            })
+            .unwrap_or_default();
+        // The old stream goes before the transport is swapped, so it cannot run on the new one.
+        // `Revoked` must not stick, or a later revoke goes unannounced; `start()` takes the
+        // state from here.
+        self.halt_stream();
+        {
+            let mut current = lock(&self.transport);
+            let mut slot = lock(&self.cache_key);
+            let key_changed = slot.as_deref() != Some(key.as_str());
+            match current.as_ref() {
+                Some(t) if t.same_base(&transport) => {
+                    if key_changed {
+                        self.attach_gen.fetch_add(1, SeqCst);
+                    }
+                }
+                Some(_) => {
+                    // Another daemon: its shell is not ours to show, its cached one is. The
+                    // generation moves first, so nothing started before can seed or save.
+                    self.attach_gen.fetch_add(1, SeqCst);
+                    *lock(&self.shell) = cached;
+                    lock(&self.timelines).clear();
+                }
+                // First attach: the shell loaded at start belongs to another key.
+                None if key_changed => {
+                    self.attach_gen.fetch_add(1, SeqCst);
+                    *lock(&self.shell) = cached;
+                    lock(&self.timelines).clear();
+                }
+                None => {}
+            }
+            *slot = Some(key);
+            *current = Some(Arc::new(transport));
+        }
+        self.transition(ConnectionState::Offline, None, true);
+        tracing::info!("attached to daemon");
+        self.refresh_shell().await
+    }
+
     /// Runs `fut` on the client's runtime, whatever runtime the caller is on.
     pub(crate) async fn run<T, F>(&self, fut: F) -> Result<T, ClientError>
     where

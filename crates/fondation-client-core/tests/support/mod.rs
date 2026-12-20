@@ -166,3 +166,5 @@ impl Drop for TestDaemon {
         }
     }
 }
+
+pub mod fake_connect;

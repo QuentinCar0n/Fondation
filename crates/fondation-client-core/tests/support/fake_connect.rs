@@ -1,0 +1,474 @@
+#![allow(dead_code)]
+//! An in-process stand-in for the Fondation account service and its relay, plus the daemon side
+//! of the Noise_IK channel and of the mux (ACKs and stream pipes), for the offline tests of the
+//! Connect path. It speaks what `services/account` and `cloud_relay.rs` speak; the live
+//! service is covered by `connect_e2e` (ignored by default).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use ed25519_dalek::{Signer, SigningKey};
+use parking_lot::Mutex;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{Notify, mpsc};
+
+pub fn b64(b: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(b)
+}
+pub fn unb64(s: &str) -> Vec<u8> {
+    URL_SAFE_NO_PAD.decode(s).unwrap()
+}
+pub fn sha(d: &[u8]) -> [u8; 32] {
+    Sha256::digest(d).into()
+}
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+pub fn device_id(sign: &[u8]) -> String {
+    format!("dev_{}", hex(&sha(sign)[..12]))
+}
+pub fn host_id(sign: &[u8]) -> String {
+    format!("host_{}", hex(&sha(sign)[..12]))
+}
+pub fn device_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Vec<u8> {
+    format!(
+        "fondation-device-cert/1\ndevice:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}",
+        b64(noise),
+        b64(sign)
+    )
+    .into_bytes()
+}
+pub fn host_cert(id: &str, noise: &[u8], sign: &[u8], issuer: &str) -> Vec<u8> {
+    format!(
+        "fondation-host-cert/1\nhost:{id}\nnoise:{}\nsign:{}\nissuer:{issuer}",
+        b64(noise),
+        b64(sign)
+    )
+    .into_bytes()
+}
+pub fn pop(purpose: &str, id: &str, nonce: &[u8]) -> Vec<u8> {
+    format!("fondation-pop/1\n{purpose}\n{id}\n{}", b64(nonce)).into_bytes()
+}
+
+struct ClientDevice {
+    id: String,
+    noise: Vec<u8>,
+    sign: Vec<u8>,
+}
+
+struct Inner {
+    root: SigningKey,
+    root_noise_pub: Vec<u8>,
+    host_sign: SigningKey,
+    host_noise: snow::Keypair,
+    daemon_addr: SocketAddr,
+    client: Mutex<Option<ClientDevice>>,
+    approved: AtomicBool,
+    /// Frames the fake "daemon" saw: ACKs received from the client and the largest count in them.
+    acks: AtomicUsize,
+    last_ack: Mutex<u64>,
+    links: AtomicUsize,
+    live_links: AtomicUsize,
+    kill: Notify,
+    /// Number of garbage ciphertexts to inject after the next handshake.
+    garbage: AtomicUsize,
+    forge_host_noise: AtomicBool,
+    pushes: Mutex<Vec<Value>>,
+    hello: Mutex<Vec<Value>>,
+}
+
+pub struct FakeConnect {
+    pub url: String,
+    inner: Arc<Inner>,
+}
+
+impl FakeConnect {
+    /// `daemon_addr`: where the fake daemon pipes mux streams (a listener that accepts the
+    /// requests of a paired device without a token, like the daemon's tunnel listener).
+    pub async fn start(daemon_addr: SocketAddr) -> Self {
+        let root = SigningKey::from_bytes(&rand::random());
+        let host_sign = SigningKey::from_bytes(&rand::random());
+        let host_noise = snow::Builder::new("Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap())
+            .generate_keypair()
+            .unwrap();
+        let root_noise = snow::Builder::new("Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap())
+            .generate_keypair()
+            .unwrap();
+        let inner = Arc::new(Inner {
+            root,
+            root_noise_pub: root_noise.public,
+            host_sign,
+            host_noise,
+            daemon_addr,
+            client: Mutex::new(None),
+            approved: AtomicBool::new(false),
+            acks: AtomicUsize::new(0),
+            last_ack: Mutex::new(0),
+            links: AtomicUsize::new(0),
+            live_links: AtomicUsize::new(0),
+            kill: Notify::new(),
+            garbage: AtomicUsize::new(0),
+            forge_host_noise: AtomicBool::new(false),
+            pushes: Mutex::new(Vec::new()),
+            hello: Mutex::new(Vec::new()),
+        });
+        let app = Router::new()
+            .route("/v1/auth/email/start", post(|| async { Json(json!({})) }))
+            .route("/v1/auth/email/verify", post(verify))
+            .route("/v1/auth/refresh", post(refresh))
+            .route("/v1/devices", get(devices))
+            .route("/v1/hosts", get(hosts))
+            .route("/v1/devices/push-token", post(push))
+            .route("/v1/relay/connect", get(relay))
+            .with_state(Arc::clone(&inner));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        Self {
+            url: format!("http://{addr}"),
+            inner,
+        }
+    }
+
+    pub fn host_id(&self) -> String {
+        host_id(&self.inner.host_sign.verifying_key().to_bytes())
+    }
+    pub fn links(&self) -> usize {
+        self.inner.links.load(SeqCst)
+    }
+    pub fn live_links(&self) -> usize {
+        self.inner.live_links.load(SeqCst)
+    }
+    pub fn acks(&self) -> usize {
+        self.inner.acks.load(SeqCst)
+    }
+    pub fn last_ack(&self) -> u64 {
+        *self.inner.last_ack.lock()
+    }
+    pub fn kill_links(&self) {
+        self.inner.kill.notify_waiters();
+    }
+    pub fn inject_garbage(&self, n: usize) {
+        self.inner.garbage.store(n, SeqCst);
+    }
+    pub fn forge_host_noise(&self) {
+        self.inner.forge_host_noise.store(true, SeqCst);
+    }
+    pub fn pushes(&self) -> Vec<Value> {
+        self.inner.pushes.lock().clone()
+    }
+    pub fn hellos(&self) -> Vec<Value> {
+        self.inner.hello.lock().clone()
+    }
+}
+
+fn session(i: &Inner, status: &str, n: u64) -> Value {
+    let c = i.client.lock();
+    json!({
+        "access_token": format!("access-{n}"), "refresh_token": "refresh", "expires_in": 900,
+        "account_id": "acc_1", "device_id": c.as_ref().map(|c| c.id.clone()).unwrap_or_default(),
+        "device_status": status,
+    })
+}
+
+async fn verify(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
+    let d = &b["device"];
+    let sign = unb64(d["sign_pub"].as_str().unwrap());
+    let noise = unb64(d["noise_pub"].as_str().unwrap());
+    let id = device_id(&sign);
+    // The proof of possession is bound to "<email>:<code>".
+    let credential = format!(
+        "{}:{}",
+        b["email"].as_str().unwrap(),
+        b["code"].as_str().unwrap().replace(' ', "")
+    );
+    let msg = pop("signin", &id, &sha(credential.as_bytes()));
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&sign.clone().try_into().unwrap()).unwrap();
+    let sig = ed25519_dalek::Signature::from_slice(&unb64(d["pop_sig"].as_str().unwrap())).unwrap();
+    if vk.verify_strict(&msg, &sig).is_err() || b["code"] != "1234 5678" {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{"code":"bad_code","message":"Wrong code."}})),
+        )
+            .into_response();
+    }
+    *i.client.lock() = Some(ClientDevice { id, noise, sign });
+    Json(session(&i, "pending", 1)).into_response()
+}
+
+async fn refresh(State(i): State<Arc<Inner>>, Json(b): Json<Value>) -> impl IntoResponse {
+    if b["refresh_token"] != "refresh" {
+        return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
+    }
+    i.approved.store(true, SeqCst);
+    Json(session(&i, "approved", 2)).into_response()
+}
+
+fn authed(h: &HeaderMap) -> bool {
+    h.get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("Bearer access-"))
+}
+
+fn entry(id: &str, noise: &[u8], sign: &[u8], issuer: &str, sig: &[u8]) -> Value {
+    json!({"id": id, "status": "approved", "issuer": issuer, "noise_pub": b64(noise),
+           "sign_pub": b64(sign), "cert_sig": b64(sig)})
+}
+
+async fn devices(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
+    if !authed(&h) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
+    }
+    let root_sign = i.root.verifying_key().to_bytes();
+    let root_id = device_id(&root_sign);
+    let mut list = vec![entry(
+        &root_id,
+        &i.root_noise_pub,
+        &root_sign,
+        &root_id,
+        &i.root
+            .sign(&device_cert(
+                &root_id,
+                &i.root_noise_pub,
+                &root_sign,
+                &root_id,
+            ))
+            .to_bytes(),
+    )];
+    if i.approved.load(SeqCst)
+        && let Some(c) = i.client.lock().as_ref()
+    {
+        let sig = i
+            .root
+            .sign(&device_cert(&c.id, &c.noise, &c.sign, &root_id));
+        let mut e = entry(&c.id, &c.noise, &c.sign, &root_id, &sig.to_bytes());
+        e["is_current"] = json!(true);
+        list.push(e);
+    }
+    Json(json!({"root_device_id": root_id, "devices": list})).into_response()
+}
+
+async fn hosts(State(i): State<Arc<Inner>>, h: HeaderMap) -> impl IntoResponse {
+    if !authed(&h) {
+        return (StatusCode::UNAUTHORIZED, Json(json!({}))).into_response();
+    }
+    if !i.approved.load(SeqCst) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":{"code":"device_pending","message":"Approve this device."}})),
+        )
+            .into_response();
+    }
+    let root_id = device_id(&i.root.verifying_key().to_bytes());
+    let sign = i.host_sign.verifying_key().to_bytes();
+    let id = host_id(&sign);
+    let sig = i
+        .root
+        .sign(&host_cert(&id, &i.host_noise.public, &sign, &root_id));
+    let shown_noise = if i.forge_host_noise.load(SeqCst) {
+        vec![9u8; 32]
+    } else {
+        i.host_noise.public.clone()
+    };
+    Json(json!({"hosts": [{
+        "id": id, "name": "fake-host", "online": true, "issuer": root_id,
+        "noise_pub": b64(&shown_noise), "sign_pub": b64(&sign), "cert_sig": b64(&sig.to_bytes()),
+    }]}))
+    .into_response()
+}
+
+async fn push(
+    State(i): State<Arc<Inner>>,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> impl IntoResponse {
+    if !authed(&h) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    i.pushes.lock().push(b);
+    Json(json!({"saved": true})).into_response()
+}
+
+async fn relay(
+    State(i): State<Arc<Inner>>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    let host = q.get("host").cloned().unwrap_or_default();
+    ws.on_upgrade(move |socket| async move {
+        i.live_links.fetch_add(1, SeqCst);
+        run_link(&i, socket, &host).await;
+        i.live_links.fetch_sub(1, SeqCst);
+    })
+}
+
+async fn run_link(i: &Arc<Inner>, mut ws: WebSocket, host: &str) {
+    let nonce: [u8; 32] = rand::random();
+    let _ = ws
+        .send(Message::Text(
+            json!({"type":"challenge","nonce":b64(&nonce)})
+                .to_string()
+                .into(),
+        ))
+        .await;
+    let Some(Ok(Message::Text(auth))) = ws.recv().await else {
+        return;
+    };
+    let auth: Value = serde_json::from_str(&auth).unwrap();
+    let (cid, csign, cnoise) = {
+        let c = i.client.lock();
+        let Some(c) = c.as_ref() else { return };
+        (c.id.clone(), c.sign.clone(), c.noise.clone())
+    };
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&csign.clone().try_into().unwrap()).unwrap();
+    let sig =
+        ed25519_dalek::Signature::from_slice(&unb64(auth["sig"].as_str().unwrap_or(""))).unwrap();
+    let good = auth["type"] == "auth"
+        && auth["token"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("access-"))
+        && vk
+            .verify_strict(&pop("relay-device", &cid, &nonce), &sig)
+            .is_ok();
+    if !good || host != host_id(&i.host_sign.verifying_key().to_bytes()) {
+        let _ = ws
+            .send(Message::Text(
+                json!({"type":"error","code":"auth_invalid"})
+                    .to_string()
+                    .into(),
+            ))
+            .await;
+        return;
+    }
+    let _ = ws
+        .send(Message::Text(json!({"type":"ready"}).to_string().into()))
+        .await;
+
+    // Noise_IK responder, as `answer_handshake` in the daemon.
+    let Some(Ok(Message::Binary(m1))) = ws.recv().await else {
+        return;
+    };
+    let prologue = format!("fondation-relay/1\n{host}\n{cid}");
+    let mut hs = snow::Builder::new("Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap())
+        .local_private_key(&i.host_noise.private)
+        .unwrap()
+        .prologue(prologue.as_bytes())
+        .unwrap()
+        .build_responder()
+        .unwrap();
+    let mut payload = vec![0u8; m1.len()];
+    let n = hs.read_message(&m1, &mut payload).unwrap();
+    assert_eq!(hs.get_remote_static().unwrap(), &cnoise[..]);
+    let hello: Value = serde_json::from_slice(&payload[..n]).unwrap();
+    i.hello.lock().push(hello);
+    i.links.fetch_add(1, SeqCst);
+    let reply = json!({"status":"ok","mux":2,"session":hex(&rand::random::<[u8;16]>()),
+                       "resumed":false,"rx":0,"host":"fake-host"})
+    .to_string();
+    let mut out = vec![0u8; reply.len() + 128];
+    let n = hs.write_message(reply.as_bytes(), &mut out).unwrap();
+    let _ = ws.send(Message::Binary(out[..n].to_vec().into())).await;
+    let mut t = hs.into_transport_mode().unwrap();
+
+    for _ in 0..i.garbage.swap(0, SeqCst) {
+        let _ = ws.send(Message::Binary(vec![0xAB; 40].into())).await;
+    }
+
+    // The mux: one TCP pipe to the daemon per stream.
+    let (frame_tx, mut frame_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let mut streams: std::collections::HashMap<u32, mpsc::UnboundedSender<Vec<u8>>> =
+        Default::default();
+    let mut rx_count = 0u64;
+    let mut since_ack = 0u32;
+    let seal = |t: &mut snow::TransportState, plain: &[u8]| {
+        let mut buf = vec![0u8; plain.len() + 64];
+        let n = t.write_message(plain, &mut buf).unwrap();
+        buf.truncate(n);
+        Message::Binary(buf.into())
+    };
+    loop {
+        tokio::select! {
+            _ = i.kill.notified() => return,
+            out = frame_rx.recv() => {
+                let Some(plain) = out else { return };
+                if ws.send(seal(&mut t, &plain)).await.is_err() { return }
+            }
+            msg = ws.recv() => {
+                let Some(Ok(Message::Binary(ct))) = msg else {
+                    if matches!(msg, Some(Ok(Message::Close(_))) | None | Some(Err(_))) { return }
+                    continue
+                };
+                let mut buf = vec![0u8; ct.len()];
+                let Ok(n) = t.read_message(&ct, &mut buf) else { return };
+                buf.truncate(n);
+                let kind = buf[0];
+                let sid = u32::from_be_bytes(buf[1..5].try_into().unwrap());
+                if kind == 5 {
+                    i.acks.fetch_add(1, SeqCst);
+                    *i.last_ack.lock() = u64::from_be_bytes(buf[5..13].try_into().unwrap());
+                    continue;
+                }
+                rx_count += 1;
+                since_ack += 1;
+                match kind {
+                    1 => {
+                        let Ok(tcp) = tokio::net::TcpStream::connect(i.daemon_addr).await else {
+                            let mut f = vec![3u8]; f.extend_from_slice(&sid.to_be_bytes());
+                            let _ = frame_tx.send(f);
+                            continue;
+                        };
+                        let (mut rd, mut wr) = tcp.into_split();
+                        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+                        streams.insert(sid, tx);
+                        tokio::spawn(async move {
+                            while let Some(c) = rx.recv().await {
+                                if wr.write_all(&c).await.is_err() { break }
+                            }
+                            let _ = wr.shutdown().await;
+                        });
+                        let ftx = frame_tx.clone();
+                        tokio::spawn(async move {
+                            let mut b = vec![0u8; 16 * 1024];
+                            loop {
+                                match rd.read(&mut b).await {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => {
+                                        let mut f = vec![2u8];
+                                        f.extend_from_slice(&sid.to_be_bytes());
+                                        f.extend_from_slice(&b[..n]);
+                                        if ftx.send(f).is_err() { return }
+                                    }
+                                }
+                            }
+                            let mut f = vec![3u8];
+                            f.extend_from_slice(&sid.to_be_bytes());
+                            let _ = ftx.send(f);
+                        });
+                    }
+                    2 => { if let Some(tx) = streams.get(&sid) { let _ = tx.send(buf[5..].to_vec()); } }
+                    3 => { streams.remove(&sid); }
+                    _ => {}
+                }
+                if since_ack >= 32 {
+                    since_ack = 0;
+                    let mut f = vec![5u8, 0, 0, 0, 0];
+                    f.extend_from_slice(&rx_count.to_be_bytes());
+                    let _ = frame_tx.send(f);
+                }
+            }
+        }
+    }
+}

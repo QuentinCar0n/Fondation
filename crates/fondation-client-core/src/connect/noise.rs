@@ -167,8 +167,8 @@ impl NoiseSession {
 
     /// Decrypts one message. Failures are NON-fatal here (a corrupt or injected message must not
     /// kill the session by itself), so the caller must drop the channel after N consecutive
-    /// failures, otherwise an attacker on the path could keep it limping forever. A bad tag, a truncated or oversized message is an error and does
-    /// not advance the nonce.
+    /// failures, otherwise an attacker on the path could keep it limping forever. A bad tag, a
+    /// truncated or oversized message is an error and does not advance the nonce.
     pub fn open(&mut self, cipher: &[u8]) -> Result<Vec<u8>, ClientError> {
         if cipher.len() < TAG_LEN || cipher.len() > MAX_MESSAGE {
             return Err(fail("noise message has a bad length"));

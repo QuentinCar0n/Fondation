@@ -574,7 +574,7 @@ mod tests {
         for n in 0..70u64 {
             cache.put_page("e", &format!("t{n}"), vec![item(n)]);
             // One write at a time: the cap applies to what is stored, not to a batch.
-            wait_until(|| !(cache.writes.load(SeqCst) <= n as usize));
+            wait_until(|| cache.writes.load(SeqCst) > n as usize);
         }
         drop(cache);
         assert_eq!(page_count(dir.path()), 64);
@@ -647,7 +647,7 @@ mod tests {
         let cache = Cache::open(dir.path()).unwrap();
         cache.put_shell("e", shell("a"), 1);
         // Wait until the first write is really on disk (the counter moves before the write).
-        wait_until(|| !(cache.load_shell(Some("e")).is_none()));
+        wait_until(|| cache.load_shell(Some("e")).is_some());
         // Damage the file, and make the directory read-only so the rebuild cannot delete it.
         std::fs::write(&path, vec![0x5Au8; 8192]).unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();

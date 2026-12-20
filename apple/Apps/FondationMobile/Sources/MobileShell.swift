@@ -820,6 +820,15 @@ struct MobileShellView: View {
         .frame(maxWidth: .infinity)
         .animation(MobileMotion.snappy, value: showsGitRow)
         .animation(MobileMotion.snappy, value: composerFocused)
+        // The project of a new chat: its icon in the header, which opens the picker (owner review
+        // 2026-12-20). The + menu no longer holds it on iPhone.
+        .toolbar {
+            if embeddedThreadId == nil && store.selectedThreadId == nil && !store.userProjects.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    MobileNewChatProjectButton(project: currentProject, projects: store.userProjects) { b1PickProject($0) }
+                }.withoutGlass()
+            }
+        }
     }
 
     private func padNewThreadContent(width: CGFloat) -> some View {
@@ -1254,10 +1263,13 @@ struct MobileShellView: View {
     /// What the + menu holds after the attachments: the project of a new chat, permissions, the
     /// thread's surfaces, compaction.
     @ViewBuilder private var composerPlusExtras: some View {
-        if store.selectedThreadId == nil, !store.userProjects.isEmpty {
-            Picker(selection: Binding(get: { currentProject?.id ?? "" }, set: { b1PickProject($0.isEmpty ? nil : $0) })) {
+        // iPad only: on iPhone the project is the icon in the new chat's header (MobileNewChatProjectButton).
+        if isPad, store.selectedThreadId == nil, !store.userProjects.isEmpty {
+            Picker(selection: Binding(get: { currentProject?.isNoProject == true ? "" : currentProject?.id ?? "" },
+                                      set: { b1PickProject($0.isEmpty ? nil : $0) })) {
                 Text("No project").tag("")
-                ForEach(store.userProjects) { p in Text(p.name).tag(p.id) }
+                // The daemon's built-in "No project" is the entry above, not a second one.
+                ForEach(store.userProjects.filter { !$0.isNoProject }) { p in Text(p.name).tag(p.id) }
             } label: { Label("Project", systemImage: "folder") }
             .pickerStyle(.menu)
         }

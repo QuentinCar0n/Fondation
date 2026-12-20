@@ -482,7 +482,7 @@ struct MobileSettingsTab: View {
     private var groups: [(String?, [Item])] {
         let live = store.isConnected
         return [
-            ("Connections", [Item(title: "Environments", icon: "desktopcomputer", enabled: true)]),
+            ("Computers", [Item(title: "Environments", icon: "desktopcomputer", enabled: true)]),
             (nil, [Item(title: "General", icon: "gearshape", enabled: true),
                    Item(title: "Appearance", icon: "paintbrush.pointed", enabled: true),
                    Item(title: "Thread rows", icon: "text.alignleft", enabled: true),
@@ -537,15 +537,13 @@ struct MobileSettingsTab: View {
                     Text("Settings").font(T3.heading(17, .semibold)).foregroundStyle(T3M.fg)
                         .accessibilityAddTraits(.isHeader)
                 }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
-                        .accessibilityLabel("Close")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    MobileScreensDetailLink(value: "About") {
-                        Image(systemName: "info").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg)
+                // One sheet, one close button, top right (About is a row of the list).
+                if !MobileScreensIPad.split(sizeClass) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
+                            .accessibilityLabel("Close")
+                            .accessibilityIdentifier("fd.settings.close")
                     }
-                    .accessibilityLabel("About")
                 }
             }
             // Recherche native cachée sous l'en-tête (tirer vers le bas), comme les Réglages d'iOS.
@@ -571,9 +569,20 @@ struct MobileSettingsPage: View {
             default: MobileSettingsDetail(store: store, title: title)
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(Self.displayTitle(title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+    }
+
+    /// One name per thing: routes keep their old titles (links, search, palette), the screen shows the new one.
+    static func displayTitle(_ route: String) -> String {
+        switch route {
+        case "Environments": "Computers"
+        case "Archive": "Archived chats"
+        case "Agents", "Customize": "AI accounts"
+        case "Projects": "Chats & projects"
+        default: route
+        }
     }
 }
 

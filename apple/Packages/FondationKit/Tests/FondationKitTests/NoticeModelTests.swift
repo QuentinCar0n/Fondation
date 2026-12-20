@@ -408,3 +408,37 @@ struct NoticeCenterTests {
         #expect(s.remoteReads(excluding: "me", since: ["t1": 950]).isEmpty)
     }
 }
+
+@Suite("Stale request notices")
+struct NoticeStaleAttentionTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    private func approval(_ thread: String) -> NoticeDraft {
+        NoticeDraft(key: NoticeKeys.attention(thread), occurrence: "awaiting_approval:r1:1", category: .approval,
+                    title: "Fix login", body: "Needs your approval", threadId: thread)
+    }
+
+    @Test func answeredElsewhereClearsAndWaitingStays() {
+        var e = NoticeEngine()
+        _ = e.submit(approval("t1"), preferences: .default, context: NoticeContext(appActive: false), now: t0)
+        _ = e.submit(approval("t2"), preferences: .default, context: NoticeContext(appActive: false), now: t0)
+        let threads = [
+            NoticeThreadState(id: "t1", title: "a", kind: "running"),
+            NoticeThreadState(id: "t2", title: "b", kind: "awaiting_approval", pendingApprovals: 1),
+        ]
+        #expect(NoticeThreadWatcher.staleAttention(open: e.history, threads: threads) == [NoticeKeys.attention("t1")])
+    }
+
+    @Test func aThreadGoneFromTheListClears() {
+        var e = NoticeEngine()
+        _ = e.submit(approval("t9"), preferences: .default, context: NoticeContext(appActive: false), now: t0)
+        #expect(NoticeThreadWatcher.staleAttention(open: e.history, threads: []) == [NoticeKeys.attention("t9")])
+    }
+
+    @Test func resolvedRecordsAreLeftAlone() {
+        var e = NoticeEngine()
+        _ = e.submit(approval("t1"), preferences: .default, context: NoticeContext(appActive: false), now: t0)
+        _ = e.resolve(key: NoticeKeys.attention("t1"))
+        #expect(NoticeThreadWatcher.staleAttention(open: e.history, threads: []).isEmpty)
+    }
+}

@@ -126,6 +126,12 @@ public final class NoticeCenter {
         save()
     }
 
+    /// Clears every open request notice whose thread no longer waits (`staleAttention`). Both apps
+    /// call it with each loaded thread list, so the bell and the inbox follow the daemon's state.
+    public func reconcileAttention(_ threads: [NoticeThreadState]) {
+        for key in NoticeThreadWatcher.staleAttention(open: engine.history, threads: threads) { resolve(key: key) }
+    }
+
     // MARK: User actions
 
     public func dismissBanner(_ key: String, dismissal: NoticeDismissal? = nil) {

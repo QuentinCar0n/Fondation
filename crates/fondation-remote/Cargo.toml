@@ -51,6 +51,10 @@ ed25519-dalek.workspace = true
 # Proof of presence (presence.rs): Secure Enclave P-256 ECDSA signatures from the devices.
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
+[target.'cfg(unix)'.dependencies]
+# Process signals (settings_extras.rs): kill(2) from the daemon itself, not a `kill` child.
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Fondation secrets vault (device connectors): generic passwords in the login Keychain.
 security-framework = "3"

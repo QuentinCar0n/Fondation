@@ -187,8 +187,8 @@ async fn api_signal(
     Json(b): Json<SignalBody>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     let sig = match b.signal.as_str() {
-        "SIGINT" => "INT",
-        "SIGKILL" => "KILL",
+        "SIGINT" => Signal::Int,
+        "SIGKILL" => Signal::Kill,
         _ => {
             return Err((
                 StatusCode::BAD_REQUEST,
@@ -207,16 +207,40 @@ async fn api_signal(
                 .into(),
         ));
     }
-    let ok = std::process::Command::new("kill")
-        .args(["-s", sig, &pid.to_string()])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if ok {
+    // kill(2) from this process, the parent: a `kill` child process is a sibling of the target,
+    // which a sandbox may forbid to signal, and the binary may be missing.
+    if send_signal(pid, sig) {
         Ok(Json(json!({ "pid": pid, "signal": b.signal })))
     } else {
         Err((StatusCode::CONFLICT, "Could not confirm signal".into()))
     }
+}
+
+#[derive(Clone, Copy)]
+enum Signal {
+    Int,
+    Kill,
+}
+
+#[cfg(unix)]
+fn send_signal(pid: u32, sig: Signal) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 1 {
+        return false;
+    }
+    let sig = match sig {
+        Signal::Int => libc::SIGINT,
+        Signal::Kill => libc::SIGKILL,
+    };
+    // SAFETY: kill(2) takes plain integers and touches no memory.
+    unsafe { libc::kill(pid, sig) == 0 }
+}
+
+#[cfg(not(unix))]
+fn send_signal(_pid: u32, _sig: Signal) -> bool {
+    false
 }
 
 #[derive(Deserialize)]

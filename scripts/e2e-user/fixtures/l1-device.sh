@@ -9,7 +9,9 @@
 # Only "iPhone" (never "iPhone Duo", which another lane may drive).
 set -u
 SIM=iPhone
-PORT=${L1_PORT:-47961}
+# Outside every lane's ports (daemon port .. port + 3, lanes 47930 and 47960): 47961 was the
+# iPhone Duo lane's command server, and Safari loaded its "not found" page instead of the tap page.
+PORT=${L1_PORT:-47925}
 BUILD=${E2E_BUILD_DIR:-/tmp/fd-e2e-build}
 
 booted() { xcrun simctl list devices | grep -q "^ *$SIM (.*(Booted)"; }

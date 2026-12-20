@@ -587,25 +587,25 @@ struct MobileEmbeddedChrome: ViewModifier {
                                 } label: {
                                     // An image, not Text(Image): as text, the symbol was exposed as a clipped "More"
                                     // (XCUITest audit, E2E G3).
-                                    Image(systemName: "ellipsis")
-                                        .font(.scaled(16, weight: .regular))
-                                        .foregroundStyle(MStyle.fg)
+                                    // One true circle, the same as the compose button beside it (MobileRoundBarButton.swift).
+                                    MobileRoundGlyph(symbol: "ellipsis")
                                 }
                                     .accessibilityLabel("Thread actions")
                                     .accessibilityIdentifier("fd.thread.menu") // E2E contract
                                     .accessibilityHint("Rename, pin, share, model, files, terminal, Git, archive and delete")
-                            }
+                            }.withoutGlass()
                         }
                         // iPhone : nouveau chat depuis un fil (retour sur l'accueil, style app Claude).
                         if !isDraft && !MobileScreensIPad.split(sizeClass) {
                             MobileToolbarGap()
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose") } label: {
-                                    MobileBarTextGlyph(symbol: "square.and.pencil", size: 15, weight: .medium)
+                                    MobileRoundGlyph.compose()
                                 }
+                                .buttonStyle(.plain)
                                 .accessibilityLabel("New chat")
                                 .accessibilityIdentifier("fd.sidebar.newThread") // E2E contract
-                            }
+                            }.withoutGlass()
                         }
                     }
                 }
@@ -627,22 +627,6 @@ struct MobileThreadToolbarGlyph: View {
             .foregroundStyle(MStyle.fg)
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
-    }
-}
-
-/// Symbol of a pushed screen's bar button, drawn as text (`Text(Image)`). A label that is an `Image`
-/// becomes a UIKit image item, which iOS 27 moves into the floating side bar on the iPhone Duo layout and
-/// which does not show there on the thread screen (nor does the system back button); a text item stays
-/// in the navigation bar and renders on every layout.
-struct MobileBarTextGlyph: View {
-    let symbol: String
-    var size: CGFloat = 16
-    var weight: Font.Weight = .regular
-
-    var body: some View {
-        Text(Image(systemName: symbol))
-            .font(.scaled(size, weight: weight))
-            .foregroundStyle(MStyle.fg)
     }
 }
 

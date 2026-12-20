@@ -33,19 +33,22 @@ struct MSHomeEntry: Identifiable, Hashable {
 }
 
 enum MSHomeIndex {
-    /// Navigation flow 2026-12-19: one Settings, three groups under the account card.
-    /// You: what is yours (AI accounts, computers, usage).
-    static let you: [MSHomeEntry] = [
+    /// Home redesign 2026-12-19: one Settings, three groups under the account (Account, App, More).
+    /// Account: what is yours (the Fondation account, AI accounts, usage, computers).
+    static let manageAccount = MSHomeEntry(title: "Manage account", icon: "person.crop.circle", route: "Fondation Account",
+                                           keywords: ["Fondation Account", "Profile", "Sign in", "Sign out", "Account"])
+    static let account: [MSHomeEntry] = [
+        manageAccount,
         .init(title: "AI accounts", icon: "sparkles", route: "Agents",
               keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Permissions", "Connectors", "Memory"]),
+        .init(title: "Usage & limits", icon: "chart.bar.xaxis", keywords: ["Usage", "Limits", "Plan"]),
         .init(title: "Computers", icon: "desktopcomputer", route: "Environments",
               keywords: ["Remote control", "Environments", "Machines", "Connections", "Fondation Connect", "Pairing"]),
-        .init(title: "Usage & limits", icon: "chart.bar.xaxis", keywords: ["Usage", "Limits", "Plan"]),
     ]
     /// App: how the app behaves.
     static let app: [MSHomeEntry] = [
-        .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud", "Open on launch"]),
         .init(title: "Notifications", icon: "bell"),
+        .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud", "Open on launch"]),
         .init(title: "Chats & projects", icon: "folder", route: "Projects", keywords: ["Projects", "Add project", "Project settings"]),
         .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
         .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived threads", "Restore"]),
@@ -54,9 +57,10 @@ enum MSHomeIndex {
     static let more: [MSHomeEntry] = [
         .init(title: "Advanced", icon: "slider.horizontal.3",
               keywords: ["Git & pull requests", "Browser & devices", "Automations & bots", "Data & storage", "Advanced settings"]),
-        .init(title: "About", icon: "info.circle", keywords: ["Version", "Licenses", "Privacy policy", "Help"]),
+        .init(title: "Help", icon: "questionmark.circle", keywords: ["Support", "Report a problem", "Contact", "Pairing", "Troubleshooting"]),
+        .init(title: "About", icon: "info.circle", keywords: ["Version", "Licenses", "Privacy policy"]),
     ]
-    static var main: [MSHomeEntry] { you + app + more }
+    static var main: [MSHomeEntry] { account + app + more }
 
     /// Les 4 sections ajoutées en mode avancé (plan, 3.2).
     static let advanced: [MSHomeEntry] = [
@@ -68,8 +72,6 @@ enum MSHomeIndex {
 
     /// Toutes les pages, pour la recherche. Les titres restent ceux des routes existantes.
     static let leaves: [MSHomeEntry] = main + advanced + [
-        .init(title: "Fondation Account", icon: "person.crop.circle"),
-        .init(title: "Help", icon: "questionmark.circle", keywords: ["Support", "Report a problem", "Contact", "Pairing", "Troubleshooting"]),
         .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
         .init(title: "Connectors", icon: "link", keywords: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]),
         .init(title: "Memory", icon: "externaldrive.badge.icloud", keywords: ["Conversation backup", "Back up now", "GitHub", "Repository", "MEMORY.md", "Exclude from backup"]),
@@ -128,25 +130,40 @@ struct MobileSettingsHome: View {
     @State private var account = AccountStore.shared
     @UIModeSetting private var uiMode
     @AppStorage("fondation.mobile.hiddenTabs") private var hiddenRaw = ""
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// iPhone: a page the account menu of the header opens.
+    @State private var heroPage: String?
+
+    private var phone: Bool { !MobileScreensIPad.split(sizeClass) }
+
+    /// Account group: the first row reads « Sign in » while signed out.
+    private var accountEntries: [MSHomeEntry] {
+        guard !account.isSignedIn else { return MSHomeIndex.account }
+        var e = MSHomeIndex.account
+        e[0] = MSHomeEntry(title: "Sign in", icon: "person.crop.circle", route: "Fondation Account")
+        return e
+    }
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
                 if q.isEmpty {
-                    accountCard
+                    // iPhone (home redesign, 2026-12-19): the account as a centred header; iPad keeps the card.
+                    if phone { hero } else { accountCard }
                     overflow
-                    group("You", MSHomeIndex.you)
+                    group("Account", accountEntries)
                     group("App", MSHomeIndex.app)
                     group("More", MSHomeIndex.more)
                 } else {
                     results(q)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 40)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, phone ? 96 : 40)
         }
         .scrollIndicators(.hidden)
         .background(T3M.screen.ignoresSafeArea())
+        .navigationDestination(item: $heroPage) { MobileSettingsPage(store: store, title: $0).modifier(MobileHidesDock()) }
         #if DEBUG
         // Captures : `-FONDATION_SETTINGS_PAGE "General"` ouvre une page au lancement (avec FONDATION_TAB=settings).
         .navigationDestination(item: $debugPage) { MobileSettingsPage(store: store, title: $0).modifier(MobileHidesDock()) }
@@ -176,6 +193,33 @@ struct MobileSettingsHome: View {
         guard account.isSignedIn, let p = account.profile else { return "" }
         let base = p.displayName.isEmpty ? p.email : p.displayName
         return T3.monogram(base)
+    }
+
+    /// iPhone header: the account picture, then its name with a chevron that opens the account menu
+    /// (manage or sign in, AI accounts).
+    private var hero: some View {
+        VStack(spacing: 12) {
+            MobileAccountPicture(size: 76)
+            Menu {
+                Button { heroPage = "Fondation Account" } label: {
+                    Label(account.isSignedIn ? "Manage account" : "Sign in", systemImage: "person.crop.circle")
+                }
+                Button { heroPage = "Agents" } label: { Label("AI accounts", systemImage: "sparkles") }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(displayName).font(.scaled(20, weight: .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(T3M.fg.opacity(0.7))
+                }
+                .foregroundStyle(T3M.fg)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Account, \(displayName)")
+            .accessibilityHint("Manage your Fondation account or your AI accounts")
+            .accessibilityIdentifier("fd.settings.account")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 2)
     }
 
     /// Carte du compte, seule en tête (plan, section 5) : ouvre le profil.

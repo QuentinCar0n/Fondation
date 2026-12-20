@@ -40,7 +40,7 @@ struct MobileShellView: View {
     @State private var showVoiceSettings = false // [w4]
     @State private var searchQuery = ""
     @State private var showSettled = true
-    @State private var permission = "full_access"
+    @State private var permission = "auto" // replaced by the thread mode or Settings > Default permissions
     @FocusState private var composerFocused: Bool
     @State private var showImporter = false
     @State private var showPhotoPicker = false
@@ -352,9 +352,11 @@ struct MobileShellView: View {
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
         // The picker starts from the open thread's own mode: the next send never escalates a
-        // Supervised thread to Full access (UI audit iOS #2).
-        .task(id: store.selectedThread?.id) {
+        // Supervised thread to Full access (UI audit iOS #2). A new chat starts from Settings >
+        // Default permissions, as on the Mac (ComposerThreadModeSync), never from Full access.
+        .task(id: "\(store.selectedThread?.id ?? "")|\(store.settings?.defaultRuntimeMode ?? "")") {
             if let mode = store.selectedThread?.runtimeMode { permission = mode }
+            else { permission = RuntimeModes.validated(store.settings?.defaultRuntimeMode ?? "auto") }
         }
         .modifier(MobileAppAccessSuggestionHost()) // [parity-w3] T3 suggestAppAccessForRemote
         .task(id: store.baseURL) { await MSManagedPolicy.shared.load(store) } // [parity-w3] pilotes autorisés du sélecteur

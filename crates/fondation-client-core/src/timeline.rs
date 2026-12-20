@@ -35,6 +35,10 @@ const REFETCH_MIN_INTERVAL: Duration = Duration::from_millis(500);
 /// Page fetches in a row (no frame applied in between) before waiting for the next snapshot.
 const REFETCH_STREAK: u32 = 3;
 
+/// `updated_at_ms` of an item shown from the cache: older than any real version, and dropped by
+/// the first page merged.
+const SEEDED: i64 = i64::MIN;
+
 /// A `stream_append` frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Append {
@@ -137,6 +141,33 @@ impl Thread {
 impl Timelines {
     pub fn clear(&mut self) {
         self.threads.clear();
+    }
+
+    /// Shows a cached page in a thread just tracked and still empty, until the fetched page
+    /// replaces it. Returns whether it was used.
+    pub fn seed(&mut self, thread_id: &str, items: Vec<TimelineItemView>) -> bool {
+        let Some(t) = self.threads.get_mut(thread_id) else {
+            return false;
+        };
+        if !t.items.is_empty() {
+            return false;
+        }
+        for i in items {
+            t.items.insert(
+                i.id,
+                Entry {
+                    ordinal: i.ordinal,
+                    updated_at_ms: SEEDED,
+                    // No spinner from a snapshot taken at some earlier time.
+                    shown: Described {
+                        kind: i.kind,
+                        text: i.text,
+                        streaming: false,
+                    },
+                },
+            );
+        }
+        true
     }
 
     fn touch(&mut self, thread_id: &str) {
@@ -309,6 +340,9 @@ impl Timelines {
         let Some(t) = self.threads.get_mut(thread_id) else {
             return out;
         };
+        let before = t.items.len();
+        t.items.retain(|_, e| e.updated_at_ms != SEEDED);
+        out.changed = t.items.len() != before;
         for item in items {
             t.put(item, announce, &mut out);
         }
@@ -447,6 +481,14 @@ impl FondationClient {
             let new = timelines.track(&thread_id);
             (new, timelines.truncation_mark(&thread_id))
         };
+        let key = lock(&self.cache_key).clone();
+        if new && let Some(key) = key {
+            // The last page seen shows at once (and offline); the fetched page replaces it.
+            let id = thread_id.clone();
+            if let Some(Some(items)) = self.read_cache(move |c| c.load_page(&key, &id)).await {
+                lock(&self.timelines).seed(&thread_id, items);
+            }
+        }
         match self.fetch_page(&thread_id).await {
             Ok((items, has_earlier)) => {
                 let stale = {
@@ -459,6 +501,7 @@ impl FondationClient {
                     }
                     timelines.truncation_mark(&thread_id) != truncations
                 };
+                self.cache_thread(&thread_id);
                 if stale {
                     // A truncation arrived while the page was in flight: the page may still
                     // list what it removed. One more run settles it.
@@ -528,8 +571,29 @@ impl FondationClient {
         resync
     }
 
+    /// Saves the page of an open thread (an unopened one has none to save: its row goes).
+    fn cache_thread(&self, thread_id: &str) {
+        let Some(cache) = self.cache.as_ref() else {
+            return;
+        };
+        let Some(key) = lock(&self.cache_key).clone() else {
+            return;
+        };
+        let items = {
+            let timelines = lock(&self.timelines);
+            timelines
+                .is_open(thread_id)
+                .then(|| timelines.view(thread_id))
+        };
+        match items {
+            Some(items) => cache.put_page(&key, thread_id, items),
+            None => cache.delete_page(thread_id),
+        }
+    }
+
     pub(crate) fn on_truncate(&self, thread_id: &str, from_ordinal: u64, epoch: u64) {
         let update = lock(&self.timelines).apply_truncate(thread_id, from_ordinal);
+        self.cache_thread(thread_id);
         self.publish(thread_id, update, epoch);
     }
 
@@ -538,6 +602,9 @@ impl FondationClient {
             changed: lock(&self.timelines).remove_thread(thread_id),
             ..Update::default()
         };
+        if let Some(cache) = self.cache.as_ref() {
+            cache.delete_page(thread_id);
+        }
         self.publish(thread_id, update, epoch);
     }
 
@@ -599,6 +666,7 @@ impl FondationClient {
                     |update| client.publish(&id, update, epoch),
                 )
                 .await;
+                client.cache_thread(&id);
             }
         });
     }

@@ -1368,6 +1368,7 @@ dependencies = [
  "fondation-store",
  "futures-util",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

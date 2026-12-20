@@ -16,6 +16,7 @@ path = "uniffi-bindgen.rs"
 fondation-protocol = { path = "../fondation-protocol" }
 fondation-auth = { path = "../fondation-auth" }
 uniffi.workspace = true
+rusqlite.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

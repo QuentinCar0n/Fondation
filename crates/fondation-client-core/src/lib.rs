@@ -1,6 +1,7 @@
 //! Fondation client core: shared Rust client exposed to Kotlin and C# through uniffi.
 
 mod backoff;
+mod cache;
 mod client;
 mod commands;
 mod error;

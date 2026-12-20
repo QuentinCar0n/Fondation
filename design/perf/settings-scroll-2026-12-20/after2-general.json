@@ -1,0 +1,45 @@
+{
+  "general" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 734,
+        "max" : 0.29999999999999999,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 734,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.69999999999999996
+    },
+    "scroll" : {
+      "content_height_pt" : 12489,
+      "fps" : 112.2,
+      "frame_ms" : {
+        "count" : 1347,
+        "max" : 81.200000000000003,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 1347,
+      "hitch_ratio_ms_per_s" : 64.799999999999997,
+      "hitches" : 49,
+      "hitches_over_16ms" : 11,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 2497,
+          "max" : 90.299999999999997,
+          "p50" : 6.7000000000000002,
+          "p95" : 8.9000000000000004
+        },
+        "passes" : 2497,
+        "passes_over_4ms" : 1308,
+        "passes_over_16ms" : 22,
+        "utilization_percent" : 91.700000000000003
+      },
+      "travelled_pt" : 17981,
+      "worst_frame_ms" : 81.200000000000003
+    }
+  },
+  "refresh_hz" : 120
+}

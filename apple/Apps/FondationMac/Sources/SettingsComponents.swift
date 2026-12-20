@@ -1,5 +1,6 @@
 import AppKit
 import FondationKit
+import Synchronization
 import SwiftUI
 
 // Briques visuelles partagées par toutes les pages Settings.
@@ -445,22 +446,6 @@ struct SBadge: View {
     var body: some View { FPill(text) }
 }
 
-/// Contrôle segmenté natif (2 ou 3 options courtes).
-struct SSegmented: View {
-    @Binding var value: String
-    let options: [(String, String)]
-    var label: String = ""
-    var body: some View {
-        Picker(label, selection: $value) {
-            ForEach(options, id: \.0) { o in Text(o.1).tag(o.0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityLabel(label)
-    }
-}
-
 /// Groupe de réglages façon Réglages système : titre de groupe (`FSectionHeader`, casse normale,
 /// secondaire), puis lignes dans un groupe arrondi (`FMetrics.cornerRadius`), séparées par des filets
 /// alignés sur le texte. À plat (`sSectionFlush`) : sans groupe, filets bord à bord.
@@ -560,7 +545,30 @@ struct SIconButton: View {
 /// paraît plus léger que AppKit à graisse égale ; on compense d'un cran fractionnaire.
 enum SFont {
     static let lighten: CGFloat = 0.1
+    /// Fonts already built, by size and weight: every Settings row asked for its fonts again each
+    /// time it came into view, and building an NSFont from a descriptor is slow (scroll profile).
+    private static let cache = Mutex<[FontKey: Font]>([:])
+    private struct FontKey: Hashable { let size: CGFloat; let weight: CGFloat }
+
     static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let key = FontKey(size: size, weight: weightValue(weight))
+        if let f = cache.withLock({ $0[key] }) { return f }
+        let f = build(size, weight)
+        cache.withLock { $0[key] = f }
+        return f
+    }
+
+    private static func weightValue(_ weight: Font.Weight) -> CGFloat {
+        switch weight {
+        case .medium: 1
+        case .semibold: 2
+        case .bold: 3
+        case .light: -1
+        default: 0
+        }
+    }
+
+    private static func build(_ size: CGFloat, _ weight: Font.Weight) -> Font {
         let w: CGFloat
         switch weight {
         case .medium: w = 0.23
@@ -581,8 +589,18 @@ struct SText: View {
     var size: CGFloat
     var weight: Font.Weight = .regular
     var lineHeight: CGFloat
+    /// Natural line height by font size, measured once: a new NSLayoutManager on every body was a
+    /// visible part of each row's cost while scrolling Settings.
+    private static let naturalHeights = Mutex<[CGFloat: CGFloat]>([:])
+    static func naturalLineHeight(_ size: CGFloat) -> CGFloat {
+        if let h = naturalHeights.withLock({ $0[size] }) { return h }
+        let h = NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: size))
+        naturalHeights.withLock { $0[size] = h }
+        return h
+    }
+
     var body: some View {
-        let natural = NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: size))
+        let natural = Self.naturalLineHeight(size)
         let extra = max(0, lineHeight - natural)
         Text(text).font(SFont.ui(size, weight))
             .lineSpacing(extra)

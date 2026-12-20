@@ -40,7 +40,7 @@ struct MacWorkingIndicatorPicker: View {
             Task { await store.pushTheme() }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
-                WorkingIndicatorPreview(style: shown, palette: palette)
+                SVisibleWorkingPreview(style: shown, palette: palette)
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                     .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -79,5 +79,26 @@ struct MacWorkingIndicatorPicker: View {
         .accessibilityLabel(sel ? "\(s.title) working indicator, selected" : "\(s.title) working indicator")
         .accessibilityHint(s.subtitle)
         .accessibilityAddTraits(sel ? [.isSelected] : [])
+    }
+}
+
+/// Live preview only while on screen: five previews ticking 30 times a second laid the whole
+/// Settings page out again on every tick, even scrolled far away (scroll profile). Off screen it
+/// shows the same row at rest, with the same size.
+struct SVisibleWorkingPreview: View {
+    let style: WorkingIndicatorStyle
+    let palette: AgentThinkingIndicator.Palette
+    @State private var onScreen = false
+    var body: some View {
+        Group {
+            if onScreen {
+                WorkingIndicatorPreview(style: style, palette: palette)
+            } else {
+                AgentWorkingRow(style: style, t: 0, elapsed: 12, tokens: style == .claude ? 380 + 12 * 41 : nil, seed: 3,
+                                palette: palette, fontSize: 12.5, animated: false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onScrollVisibilityChange(threshold: 0.01) { onScreen = $0 }
     }
 }

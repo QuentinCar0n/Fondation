@@ -58,17 +58,18 @@ struct KeybindingsSettingsPage: View {
         }
 
         let rows = filtered
+        let ctx = rowContext
         ForEach(KeybindingCatalog.groupTitles, id: \.id) { g in
             let groupRows = rows.filter { group(of: $0) == g.id }
             if !groupRows.isEmpty {
                 SSection(g.title) {
-                    // Rows built only when scrolled near: about a hundred rows, each with its menu,
-                    // popover anchor and keycaps, were laid out again on every scrolled frame of
-                    // the General page (design/perf/settings-scroll-2026-12-20.md). The divider is
-                    // the one SSection draws between rows.
-                    LazyVStack(spacing: 0) {
+                    // A plain stack on purpose: a lazy one inside the long General page made every
+                    // row that scrolled in or out lay the whole page out again. Rows share one
+                    // RowContext, so building them stays cheap (design/perf/settings-scroll-2026-12-20.md).
+                    // The divider is the one SSection draws between rows.
+                    VStack(spacing: 0) {
                         ForEach(Array(groupRows.enumerated()), id: \.element.id) { i, kb in
-                            row(kb)
+                            row(kb, ctx)
                             if i < groupRows.count - 1 {
                                 Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: 0.5)
                                     .padding(.horizontal, FMetrics.hPadding)
@@ -131,7 +132,7 @@ struct KeybindingsSettingsPage: View {
     }
 
     /// Conflits (`QY`/`jie`) : même raccourci, et clauses compatibles (vide, identiques).
-    private func conflicts(_ kb: Keybinding) -> [String] {
+    private func conflicts(_ kb: Keybinding, _ ctx: RowContext) -> [String] {
         guard !kb.shortcut.isEmpty else { return [] }
         let norm = KeybindingCatalog.glyphs(kb.shortcut)
         // Conflit seulement quand la clause `when` est la même (vide = "true"). Les défauts n'en montrent aucun.
@@ -145,7 +146,7 @@ struct KeybindingsSettingsPage: View {
             if n(a) == "false" || n(b) == "false" { return false }
             return n(a) == n(b)
         }
-        let labels = bindings.filter { $0.id != kb.id && !$0.shortcut.isEmpty && KeybindingCatalog.glyphs($0.shortcut) == norm && compatible($0.when, kb.when) }
+        let labels = (ctx.byGlyph[norm] ?? []).filter { $0.id != kb.id && compatible($0.when, kb.when) }
             .map { title($0) }
         return Array(Set(labels)).sorted()
     }
@@ -158,8 +159,8 @@ struct KeybindingsSettingsPage: View {
     }
 
     /// Variables que Fondation ne connaît pas.
-    private func unknownConditions(_ when: String) -> [String] {
-        let known = Set(whenVariables)
+    private func unknownConditions(_ when: String, _ ctx: RowContext) -> [String] {
+        let known = ctx.known
         return WhenExpr.identifiers(when).subtracting(["true", "false"]).filter { !known.contains($0) && !Self.runtimeVariables.contains($0) }.sorted()
     }
 
@@ -168,10 +169,24 @@ struct KeybindingsSettingsPage: View {
 
     // ── Ligne ──
 
-    private func row(_ kb: Keybinding) -> some View {
+    /// Worked out once per page update and shared by every row: each row used to parse every
+    /// binding and catalog condition again when it came into view (Settings scroll profile).
+    struct RowContext {
+        let known: Set<String>
+        let byGlyph: [String: [Keybinding]]
+    }
+
+    private var rowContext: RowContext {
+        RowContext(
+            known: Set(whenVariables),
+            byGlyph: Dictionary(grouping: bindings.filter { !$0.shortcut.isEmpty }, by: { KeybindingCatalog.glyphs($0.shortcut) })
+        )
+    }
+
+    private func row(_ kb: Keybinding, _ ctx: RowContext) -> some View {
         let name = title(kb)
         let custom = isCustom(kb)
-        let clash = conflicts(kb)
+        let clash = conflicts(kb, ctx)
         return SHover { hovering in
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -193,7 +208,7 @@ struct KeybindingsSettingsPage: View {
                         Text(conflictText(clash)).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
                             .help("The most recent matching binding wins when both conditions can apply.")
                     }
-                    let unknown = unknownConditions(kb.when)
+                    let unknown = unknownConditions(kb.when, ctx)
                     if !unknown.isEmpty {
                         let conditions = unknown.joined(separator: ", ")
                         Text(unknown.count == 1 ? "Unknown condition: \(unknown[0])" : "Unknown conditions: \(conditions)")

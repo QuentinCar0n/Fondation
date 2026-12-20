@@ -58,9 +58,53 @@ General is better but still not smooth. Not shipped, measured:
   estimate (the scroll bar jumps). Search jumps to a row inside a section not yet built would stop at the
   section.
 
-## Next step (needs a decision)
+## Second pass: General under target (same day)
 
-The remaining cost is the native controls of Appearance, Chat and Voice on the same 12,500 pt page.
-Options: split the advanced General page back into separate pages (each about 1,500 to 5,000 pt, all
-smooth today), or draw the short segmented choices (`SSegmented`) in SwiftUI instead of a native
-`NSSegmentedControl` (look to be matched), or make each section's rows lazy like Keybindings.
+Decision from the owner's side: keep the page structure (no split), draw `SSegmented` in SwiftUI, make
+Appearance, Chat and Voice rows lazy, keep the root a plain stack. Target: General under about 60 hitches
+per pass and p95 under 20 ms, no other page worse.
+
+What the measurements showed (each line is one bench pass, General page, 120 Hz):
+
+1. SwiftUI `SSegmented` plus lazy rows in every Appearance, Chat and Voice section: no gain
+   (382 hitches against 356). Lazy section rows were even harmful once Keybindings was a plain stack
+   again (357 hitches, 450 ms spikes): **not shipped**.
+2. Each page of the group alone scrolls with 0 to 4 hitches. Together they reach 380. Appearance plus
+   Keybindings alone already gives 238. The cost is not a control count: a lazy container that changes
+   its children while scrolling (Keybindings rows coming into view, the 30 fps previews of the
+   Working indicator cards in a `LazyVGrid`) makes SwiftUI lay the whole page out again, and that pass
+   costs in proportion to every view on the page.
+3. The five Working indicator previews tick 30 times a second while visible. In a plain stack they never
+   stop (no `onDisappear` while scrolling), so the whole page was laid out again 30 times a second even
+   scrolled far away (452 hitches in that configuration).
+4. Building a Keybindings row parsed every binding and every catalog condition again (`whenVariables`
+   and conflict lookup per row), `SText` made a new `NSLayoutManager` per body and `SFont.ui` built a
+   new `NSFont` from a descriptor per call.
+5. Upper bounds with same-size stand-ins: removing every native switch saves about 25 hitches, every
+   native popup about 35. The native segmented control costs 70 to 230 hitches against about 40 for the
+   SwiftUI one in the final configuration.
+
+Changes:
+
+- `SSegmented` drawn in SwiftUI with the native metrics read off renders (24 pt, equal segments,
+  5.5 pt corners, 12 pt padding, track and inactive fills, 1 pt separators hidden next to the selection,
+  selection in the tint when the window is key and gray otherwise, press and hover feedback, focus ring
+  and left/right arrows with Full Keyboard Access, VoiceOver tab group with the selected trait).
+  Pixel diff of every Settings render against the native control: only antialiasing inside the control.
+- Keybindings rows back in a plain stack, with one `RowContext` (known condition variables, bindings by
+  shortcut) shared by every row.
+- `SFont.ui` and `SText` cache what they measure (`Mutex`, by size and weight).
+- Working indicator previews animate only while on screen (`onScrollVisibilityChange`); off screen the
+  same row is shown at rest, same size.
+
+Results (Release perf build, one pass down and up at 1500 pt/s):
+
+| Page | Hitches 0ec5cfe1 | after | p95 ms 0ec5cfe1 | after | worst frame 0ec5cfe1 | after |
+|---|---|---|---|---|---|---|
+| General (advanced) | 348 to 361 | 45 to 51 | 26.4 to 27.3 | 8.3 | 74 to 76 ms | 50 to 81 ms |
+| Agents | 0 | 0 to 1 | 8.3 | 8.3 | 8.3 | 16.7 |
+| Others | 0 to 2 | 0 to 1 | 8.3 | 8.3 | 16.7 | 16.7 |
+
+The remaining hitches are single frames (16.7 ms) plus one or two spikes per pass when Appearance's
+theme cards come into view. Raw JSON: `before2.json`, `after2.json` (all pages) and `after2-general.json`.
+Runs where the scroll did not start (`travelled_pt` 0) are discarded.

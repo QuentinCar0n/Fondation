@@ -763,7 +763,7 @@ async fn async_main() {
             // First: a turn resumed below starts in its thread's worktree, so that worktree
             // must already sit at its final path. Resuming first started the agent in the old,
             // just-moved folder and the turn failed ("Can't access working directory").
-            fondation_remote::worktree_migration::migrate_legacy_worktrees(&rt);
+            fondation_remote::worktree_migration::migrate_legacy_worktrees(rt.core());
             fondation_remote::boot_recovery::reconcile_interrupted_runs(&rt);
             // SIGTERM and SIGINT run the clean shutdown below, not the browser's exit handler.
             fondation_remote::restart_resume::claim_exit_signals();

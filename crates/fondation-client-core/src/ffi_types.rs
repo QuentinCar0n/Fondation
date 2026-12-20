@@ -1,4 +1,4 @@
-use fondation_protocol::{Project, ShellSnapshot, ThreadSummary};
+use fondation_protocol::{Project, ShellSnapshot, ThreadSummary, TurnItem, TurnItemKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ProjectView {
@@ -60,6 +60,71 @@ impl From<&ShellSnapshot> for ShellView {
             projects: s.projects.iter().map(ProjectView::from).collect(),
             active_threads: s.active_threads.iter().map(ThreadView::from).collect(),
             settled_count: s.settled_count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TimelineKind {
+    User,
+    Assistant,
+    Tool,
+    Approval { request_id: String },
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TimelineItemView {
+    pub id: String,
+    pub ordinal: u64,
+    pub kind: TimelineKind,
+    pub text: String,
+}
+
+/// The kind and the text a timeline shows for `kind`.
+pub(crate) fn describe(kind: &TurnItemKind) -> (TimelineKind, String) {
+    use TurnItemKind as K;
+    match kind {
+        K::UserMessage { text, .. } => (TimelineKind::User, text.clone()),
+        K::AssistantMessage { text, .. } => (TimelineKind::Assistant, text.clone()),
+        K::Reasoning { text, .. } => (TimelineKind::Other, text.clone()),
+        K::ProposedPlan { markdown, .. } => (TimelineKind::Other, markdown.clone()),
+        K::CommandExecution { command, .. } => (TimelineKind::Tool, command.clone()),
+        K::FileChange { path, .. } => (TimelineKind::Tool, path.clone()),
+        K::FileSearch { query, .. } | K::WebSearch { query, .. } => {
+            (TimelineKind::Tool, query.clone())
+        }
+        K::DynamicTool { name, summary, .. } => (
+            TimelineKind::Tool,
+            if summary.is_empty() {
+                name.clone()
+            } else {
+                summary.clone()
+            },
+        ),
+        K::ApprovalRequest {
+            request_id,
+            title,
+            command,
+            ..
+        } => (
+            TimelineKind::Approval {
+                request_id: request_id.clone(),
+            },
+            command.clone().unwrap_or_else(|| title.clone()),
+        ),
+        _ => (TimelineKind::Other, String::new()),
+    }
+}
+
+impl From<&TurnItem> for TimelineItemView {
+    fn from(i: &TurnItem) -> Self {
+        let (kind, text) = describe(&i.kind);
+        Self {
+            id: i.id.clone(),
+            ordinal: i.ordinal,
+            kind,
+            text,
         }
     }
 }

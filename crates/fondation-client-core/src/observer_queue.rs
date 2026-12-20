@@ -3,7 +3,8 @@
 //! Producers (the stream loop, error paths) never wait: `push` takes a lock for a few
 //! instructions. A dedicated thread delivers, so a slow callback only delays later events, and
 //! a panic in the callback is caught and does not end delivery. When the queue is full, a
-//! `ShellChanged` merges with the one already waiting, otherwise the oldest event that is not a
+//! `ShellChanged` merges with the one already waiting (a `TimelineDelta` always merges with the
+//! one of its thread), otherwise the oldest event that is not a
 //! `ConnectionStateChanged` is dropped while there is room; when only states fill the queue,
 //! consecutive states coalesce (the latest wins), so the queue never exceeds its capacity.
 
@@ -63,6 +64,11 @@ impl ObserverQueue {
     pub fn push(&self, event: ClientEvent) {
         let mut inner = self.lock();
         if inner.closed {
+            return;
+        }
+        // One pending `TimelineDelta` per thread is enough: the app reads the timeline when it
+        // is delivered, and sees everything applied so far.
+        if matches!(event, ClientEvent::TimelineDelta { .. }) && inner.events.contains(&event) {
             return;
         }
         if inner.events.len() >= self.capacity {
@@ -207,6 +213,26 @@ mod tests {
                 notice(3)
             ]
         );
+        q.close();
+    }
+
+    #[test]
+    fn timeline_deltas_merge_per_thread_even_when_not_full() {
+        let (g, started) = gate(false);
+        let q = ObserverQueue::spawn_with_capacity(g.clone(), 8);
+        q.push(notice(0)); // taken by the worker, which then blocks
+        started.recv_timeout(Duration::from_secs(5)).unwrap();
+        let delta = |t: &str| ClientEvent::TimelineDelta {
+            thread_id: t.into(),
+        };
+        for _ in 0..100 {
+            q.push(delta("a"));
+        }
+        q.push(delta("b"));
+        q.push(delta("a"));
+        release(&g);
+        let got = wait_len(&g, 3);
+        assert_eq!(got, vec![notice(0), delta("a"), delta("b")]);
         q.close();
     }
 

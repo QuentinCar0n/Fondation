@@ -10,11 +10,11 @@ steps:
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }
   # Right panel open (Diff), then the details card opens under its toolbar button.
-  - mac: { press: "Toggle right panel", optional: true }
+  - mac: { tap: "Toggle right panel", optional: true }
   - mac: { visible: "fd.panel.newTab", timeout_ms: 3000 }
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }
-  - mac: { press: "Toggle thread details panel" }
+  - mac: { tap: "Toggle thread details panel" }
   - mac: { visible: "Run context", timeout_ms: 3000 }
   - mac: { screenshot: "EC1-open" }
   # Inner rows act in place: the card stays.
@@ -31,13 +31,13 @@ steps:
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }
   # Pinned, it stays open across a click outside, until unpinned.
-  - mac: { press: "Toggle thread details panel" }
+  - mac: { tap: "Toggle thread details panel" }
   - mac: { visible: "Run context", timeout_ms: 3000 }
-  - mac: { press: "fd.envcard.pin" }
+  - mac: { tap: "fd.envcard.pin" }
   - mac: { tap: "fd.message.assistant" }
   - sleep: 400
   - mac: { visible: "Run context", timeout_ms: 1500 }
   - mac: { screenshot: "EC1-pinned" }
-  - mac: { press: "fd.envcard.pin" }
+  - mac: { tap: "fd.envcard.pin" }
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }

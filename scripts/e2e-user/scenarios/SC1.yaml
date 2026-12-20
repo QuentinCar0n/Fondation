@@ -13,7 +13,7 @@ steps:
   - mac: { gone: "Scroll to end", timeout_ms: 3000 }
   - mac: { type: "fd.composer.field", text: "SC1 tail message" }
   - mac: { key: "return" }
-  - wait: { daemon: "count(items where kind.type == 'user_message' && kind.text == 'SC1 tail message') == 1", timeout_ms: 5000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text=='SC1 tail message') == 1", timeout_ms: 5000 }
   - daemon: { settle: true }
   - sleep: 800
   # Still at the end: no "Scroll to end" button, the reply is in view.

@@ -270,6 +270,9 @@ async fn retry_with_the_receipt_runs_once() {
         .await
         .unwrap();
     assert_eq!(again, created);
+    // Intentional fixed wait: this is a negative check (no extra run may appear), so there is
+    // no event to wait for; 500 ms lets a wrongly accepted duplicate reach the daemon and
+    // the timeline before it is reloaded and counted.
     tokio::time::sleep(Duration::from_millis(500)).await;
     c.open_thread(thread.clone()).await.unwrap();
     assert_eq!(

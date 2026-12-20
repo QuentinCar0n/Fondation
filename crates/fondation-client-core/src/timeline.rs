@@ -150,7 +150,18 @@ impl Timelines {
     /// Starts keeping `thread_id`. Returns whether it was new.
     pub fn track(&mut self, thread_id: &str) -> bool {
         let new = !self.threads.contains_key(thread_id);
-        self.threads.entry(thread_id.to_string()).or_default();
+        if new {
+            // A fresh mark, never seen before: a thread dropped and opened again while a page
+            // loads always differs from what that load started with.
+            self.truncation_gen += 1;
+            self.threads.insert(
+                thread_id.to_string(),
+                Thread {
+                    last_truncation: self.truncation_gen,
+                    ..Thread::default()
+                },
+            );
+        }
         self.touch(thread_id);
         if self.threads.len() > MAX_OPEN
             && let Some(oldest) = self
@@ -834,14 +845,19 @@ mod tests {
         let mut t = Timelines::default();
         assert_eq!(t.truncation_mark("thr"), None);
         t.track("thr");
-        assert_eq!(t.truncation_mark("thr"), Some(0));
+        let opened = t.truncation_mark("thr").unwrap();
+        t.track("thr"); // already open: unchanged
+        assert_eq!(t.truncation_mark("thr"), Some(opened));
         t.apply_truncate("thr", 0);
         let first = t.truncation_mark("thr").unwrap();
-        assert!(first > 0);
+        assert!(first > opened);
+        // Dropped and opened again (no truncation in between): still a new mark.
         t.remove_thread("thr");
         t.track("thr");
+        let again = t.truncation_mark("thr").unwrap();
+        assert!(again > first);
         t.apply_truncate("thr", 0);
-        assert!(t.truncation_mark("thr").unwrap() > first);
+        assert!(t.truncation_mark("thr").unwrap() > again);
         // Other threads do not matter to this one's mark being different from before.
         t.apply_truncate("other", 0);
         assert!(t.truncation_mark("other").is_none());

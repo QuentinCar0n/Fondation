@@ -1,0 +1,66 @@
+id: BOT1
+title: Bots page on iPhone, empty then with bots, in light, dark and a large text size
+persona: P1
+lane: [visual]
+devices: [ios]
+# The Bots page redesign (2026-12-19): with no bot, the drawn mark, one headline, three short lines
+# and one "Create a bot" button; with bots, one rich card per bot (face, status with its dot,
+# channels, last activity, next run) and the quiet activity list under the cards. The empty shots
+# come first, on the fresh bench daemon; then three bots are made as in J1. Audited in light and dark.
+steps:
+  # Empty, light then dark, then a large text size.
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.bots.create", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-empty-light" }
+  - audit: { screen: "bots-empty-light", debt: [dynamicType] }
+  - simulator: { appearance: "dark" }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-empty-dark" }
+  - audit: { screen: "bots-empty-dark", debt: [dynamicType] }
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.bots.create", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-empty-ax5" }
+  - simulator: { content_size: "large" }
+  # The New bot flow from the empty state.
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.bots.create", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "BOT1-new-light" }
+  # Three bots: Scout did things today, Ops waits for an approval, Atlas is paused.
+  - daemon: { post: "/api/bots", body: { name: "Scout", avatar: "🦊", template: "empty", mode: "full_access", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: scout }
+  - daemon: { post: "/api/bots", body: { name: "Ops", avatar: "🛠️", template: "empty", mode: "supervised", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: ops }
+  - daemon: { post: "/api/bots", body: { name: "Atlas", avatar: "🌍", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: atlas }
+  - daemon: { post: "/api/bots/${scout.json.id}/inbox", body: { body: "/echo Shipped the release notes" } }
+  - sleep: 1500
+  - daemon: { post: "/api/bots/${scout.json.id}/inbox", body: { body: "/echo Triaged 12 new issues" } }
+  - sleep: 1500
+  - daemon: { post: "/api/bots/${ops.json.id}/inbox", body: { body: "/echo Rotated the staging logs" } }
+  - sleep: 1500
+  - daemon: { post: "/api/bots/${ops.json.id}/inbox", body: { body: "/approve push the hotfix to main" } }
+  - daemon: { post: "/api/bots/${atlas.json.id}/pause", body: {}, optional: true }
+  - sleep: 4000
+  # With bots, light then dark, then a large text size.
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.bots.card.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 2500
+  - ios: { screenshot: "BOT1-list-light" }
+  - audit: { screen: "bots-list-light", debt: [dynamicType] }
+  - ios: { swipe: "up", optional: true }
+  - sleep: 800
+  - ios: { screenshot: "BOT1-list-light-2" }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.bots.card.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 2500
+  - ios: { screenshot: "BOT1-list-dark" }
+  - audit: { screen: "bots-list-dark", debt: [dynamicType] }
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.bots.card.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "BOT1-list-ax5" }
+  - simulator: { content_size: "large" }

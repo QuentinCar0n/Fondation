@@ -17,6 +17,8 @@ struct MobileBotsList: View {
     /// The Mac did not answer the last load: the list is unknown, not empty.
     @State private var loadFailed = false
     @State private var notices = MobileBotNotices.shared
+    /// Channels each bot listens on (Telegram, iMessage), read once per bot for its card.
+    @State private var channels: [String: [BotChannelKind]] = [:]
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -32,17 +34,21 @@ struct MobileBotsList: View {
                 if store.bots.isEmpty {
                     emptyState
                 } else {
-                    // One solid card per bot (data visual language): face, status, activity bars, done today.
+                    // One rich card per bot (data visual language): face, status, channels, last
+                    // activity, next run. Then the quiet activity of every bot.
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: DataMetrics.gridSpacing)],
                               spacing: DataMetrics.gridSpacing) {
                         ForEach(store.bots) { bot in
                             Button { MobileScreens.push(.bot(id: bot.id)) } label: {
-                                MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store))
+                                MobileBotRow(store: store, bot: bot, waiting: MobileBotsData.waiting(bot, store: store),
+                                             channels: channels[bot.id] ?? [.app])
                                     .mobileZoomSource(.bot(bot.id), cornerRadius: DataMetrics.cardRadius, background: DataSurface.card(scheme)) // [motion]
                             }
                             .buttonStyle(DataCardPressStyle())
+                            .accessibilityIdentifier("fd.bots.card.\(bot.id)")
                         }
                     }
+                    BotsActivityList(items: activity).padding(.top, 10)
                 }
             }
             .padding(.horizontal, DataMetrics.pageMargin)
@@ -73,6 +79,7 @@ struct MobileBotsList: View {
             }
         }
         .refreshable { loadFailed = !(await store.refreshBotsReporting()) }
+        .task(id: store.bots.map(\.id)) { await loadChannels() }
         .sheet(isPresented: $showNewBot) {
             MobileNewBotSheet(store: store) { bot in
                 showNewBot = false
@@ -83,6 +90,27 @@ struct MobileBotsList: View {
             }
         }
         .overlay(alignment: .bottom) { MobileBotNoticeView(notices: notices) }
+    }
+
+    /// The newest things the bots did, from their Today feeds.
+    private var activity: [BotActivityItem] {
+        let proactive = BotProactiveStore.shared
+        return BotActivityItem.recent(store.bots.map { bot in
+            (bot, BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status))
+        })
+    }
+
+    /// The channels of every bot, for the glyphs of its card. A bot whose channels cannot be read
+    /// shows the app alone, never a channel it may not have.
+    private func loadChannels() async {
+        for bot in store.bots where channels[bot.id] == nil {
+            var kinds: [BotChannelKind] = [.app]
+            if case .success(let view) = await store.botChannels(botId: bot.id) {
+                if view.telegram?.enabled == true { kinds.append(.telegram) }
+                if view.imessage?.enabled == true { kinds.append(.imessage) }
+            }
+            channels[bot.id] = kinds
+        }
     }
 
     /// "Stop all" is always on top of the list; during a global stop it becomes "Resume all".
@@ -192,63 +220,29 @@ struct MobileBotsList: View {
             }
             .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
         } else {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Image(systemName: "person.2.badge.gearshape.fill")
-                        .font(.scaled(26, weight: .medium))
-                        .foregroundStyle(MStyle.primary)
-                        .frame(width: 56, height: 56)
-                        .background(MStyle.primary.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityHidden(true)
-                    Text("Put a bot to work").font(.scaled(24, weight: .bold)).foregroundStyle(MStyle.fg)
-                    Text("A bot runs on your Mac on its own, and you stay in control from here.")
-                        .font(.scaled(15)).foregroundStyle(MStyle.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    feature("tray.full", "Works from its inbox", "Tasks from you, a schedule, Telegram or iMessage.")
-                    feature("macwindow", "Uses your Mac's apps", "It clicks, types and reads the screen like you would.")
-                    feature("hand.raised", "Asks before it acts", "Approve sensitive steps from your iPhone or the Mac.")
-                }
-                MobileBotWideButton(title: "Create a bot", icon: "plus", tint: MStyle.primary) { showNewBot = true }
-            }
-            .padding(20)
-            .dataCardSurface(scheme)
+            // The drawn mark, one headline, three short lines and one button (BotsOverviewViews.swift).
+            BotsEmptyHero { showNewBot = true }
+                .tint(MStyle.primary)
+                .padding(.top, 12)
         }
-    }
-
-    private func feature(_ icon: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg)
-                .frame(width: 36, height: 36)
-                .background(MStyle.fg.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text(detail).font(.scaled(13)).foregroundStyle(MStyle.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
-/// One bot in the list as a solid card: the mascot, name, status word (with the reason of a block),
-/// the activity of the last hours, what it did today, chevron.
+/// One bot in the list as a rich card: the mascot, name, status with its dot (with the reason of a
+/// block), the channels it listens on, its last activity and its next scheduled run, chevron.
 struct MobileBotRow: View {
     @Bindable var store: FondationStoreViewModel
     let bot: Bot
     let waiting: Int
+    var channels: [BotChannelKind] = [.app]
 
     var body: some View {
         let word = BotStatusWord.of(bot, waiting: waiting > 0, allStopped: store.botsStopped)
         let proactive = BotProactiveStore.shared
         let digest = BotDayDigest(feed: proactive.feed(bot.id), needsYou: proactive.needsYou(bot.id), status: bot.status,
                                   waitingElsewhere: waiting)
-        BotSummaryCard(bot: bot, statusText: word.label, needsYou: word.isNeedsYou, working: word == .working,
-                       digest: digest, size: .wide, detail: blockDetail)
-            .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+        BotOverviewCard(bot: bot, word: word, digest: digest,
+                        channels: channels + (digest.nextRunAt != nil ? [.schedule] : []), detail: blockDetail)
             .accessibilityAddTraits(.isButton)
     }
 

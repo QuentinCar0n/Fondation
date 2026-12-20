@@ -47,7 +47,13 @@ EOF
   nohup python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$dir" </dev/null >"$root/l1-http.log" 2>&1 &
   echo $! > "$root/l1-http.pid"
   for _ in $(seq 1 50); do curl -sf "http://127.0.0.1:$PORT/tap.html" >/dev/null && break; sleep 0.1; done
+  # A fresh Safari: the daemon binds its device session to the newest running app (pid order) at
+  # the first rotation, and an older Safari lost to Calendar, which iOS had started in the
+  # background, so the panel brought Calendar forward (gate-2, L1 in the shared iPhone lane).
+  xcrun simctl terminate "$SIM" com.apple.mobilesafari 2>/dev/null
   xcrun simctl openurl "$SIM" "http://127.0.0.1:$PORT/tap.html"
+  # Safari has the page once it asked for it (the curl above is the first request).
+  for _ in $(seq 1 100); do [ "$(grep -c 'GET /tap.html' "$root/l1-http.log")" -ge 2 ] && break; sleep 0.2; done
   ;;
 tap)
   fx=$2 fy=$3 aspect=$4
@@ -66,16 +72,21 @@ taphit)
   hits() { grep -c 'GET /hit/' "$root/l1-http.log"; }
   # Safari drops the first touch on a page it just loaded or turned: a tap that reports nothing
   # is tried once more. A tap reported in another quadrant fails at once (wrong mapping).
-  for try in 1 2; do
+  # Safari also lays the page out again a moment after the simulator turned: a tap reported with
+  # the old shape (tall for wide, or the reverse) is tried again after a pause (gate-2, L1).
+  for try in 1 2 3; do
     before=$(hits)
     "$0" tap "$fx" "$fy" "$aspect" >/dev/null || exit 1
     for _ in $(seq 1 40); do
       [ "$(hits)" -gt "$before" ] && break
       sleep 0.1
     done
-    [ "$(hits)" -gt "$before" ] && break
+    last=$(grep -o 'GET /hit/[a-z-]*' "$root/l1-http.log" | tail -1 | sed 's|GET /hit/||')
+    if [ "$(hits)" -gt "$before" ]; then
+      [ "${last##*-}" = "${want##*-}" ] && break
+      sleep 1.5
+    fi
   done
-  last=$(grep -o 'GET /hit/[a-z-]*' "$root/l1-http.log" | tail -1 | sed 's|GET /hit/||')
   [ "$(hits)" -gt "${before:-0}" ] && [ "$last" = "$want" ] && { echo "$last (try $try)"; exit 0; }
   echo "page reported '${last:-nothing}' after the tap, expected '$want'" >&2
   exit 1
@@ -85,6 +96,13 @@ teardown)
   [ -f "$root/l1-http.pid" ] && kill "$(cat "$root/l1-http.pid")" 2>/dev/null
   rm -f "$root/l1-http.pid"
   xcrun simctl ui "$SIM" appearance light 2>/dev/null
+  # Back to portrait: an attempt that failed in landscape left the simulator turned, and the next
+  # attempt's first (portrait) tap then reported a wide page (gate-2, L1).
+  udid=$(xcrun simctl list devices | sed -n "s/^ *$SIM (\([0-9A-F-]*\)) (Booted).*/\1/p" | head -1)
+  if [ -n "$udid" ]; then
+    curl -sf -m 30 -X POST -H "Authorization: Bearer $(cat "$token")" -H 'Content-Type: application/json' \
+      -d '{"type":"key","key":"portrait"}' "$daemon/api/devices/$udid/input" >/dev/null 2>&1
+  fi
   [ -f "$root/L1-booted" ] || exit 0
   # The agent-device XCTest runner (xcodebuild) boots its simulator again when it dies: stop
   # the bench daemon's agent-device first, then shut the simulator down.

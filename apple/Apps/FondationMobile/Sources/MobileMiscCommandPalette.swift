@@ -74,10 +74,10 @@ struct MobileCommandPalette: View {
             Item(id: "settings", kind: .action, title: "Open settings", icon: "gearshape", terms: ["preferences", "configuration"], action: .tab("settings")),
             Item(id: "appearance", kind: .action, title: "Appearance", icon: "paintbrush.pointed", terms: ["theme", "colors", "dark", "light"], action: .settings("Appearance")),
             Item(id: "threadRows", kind: .action, title: "Thread rows", icon: "text.alignleft", terms: ["customize", "layout", "sidebar", "card", "branch", "worktree", "environment", "row height"], action: .settings("Thread rows")),
-            Item(id: "environments", kind: .action, title: "Manage environments", icon: "desktopcomputer", terms: ["connections", "server", "remote"], action: .settings("Environments")),
+            Item(id: "environments", kind: .action, title: "Computers", icon: "desktopcomputer", terms: ["connections", "server", "remote"], action: .settings("Environments")),
             Item(id: "scheduledTasks", kind: .action, title: "Scheduled tasks", icon: "clock", terms: ["schedule", "automations", "recurring"], action: .settings("Scheduled tasks")),
             Item(id: "usage", kind: .action, title: "Usage", icon: "chart.bar.xaxis", terms: ["limits", "accounts", "quota"], action: .tab("usage")),
-            Item(id: "archive", kind: .action, title: uiMode == .advanced ? "Archived threads" : "Archived chats", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
+            Item(id: "archive", kind: .action, title: "Archived chats", icon: "archivebox", terms: ["restore", "history"], action: .settings("Archive")),
             Item(id: "workflows", kind: .action, title: "Workflows", icon: "point.3.connected.trianglepath.dotted", terms: ["runs", "questions", "needs you"], action: .settings("Workflows")),
         ]
         // [w4] T3 toggleBoringSidebar : bascule le réglage Labs « Boring sidebar (group by project) ».

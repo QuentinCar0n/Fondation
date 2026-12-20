@@ -487,7 +487,7 @@ struct MobileSettingsSheet: View {
 
     private var form: some View {
             Form {
-                Section("Connections") {
+                Section("Computers") {
                     Button { showQRScanner = true } label: {
                         Label("Scan pairing QR code", systemImage: "qrcode.viewfinder")
                     }

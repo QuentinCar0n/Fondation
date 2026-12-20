@@ -225,12 +225,12 @@ struct MobileScreensAddProject: View {
                     Text("Environment unavailable").font(.scaled(18, weight: .bold)).foregroundStyle(T3M.fg)
                     Text("Start or reconnect an environment before adding a project.").font(.scaled(14)).foregroundStyle(T3M.muted)
                         .multilineTextAlignment(.center)
-                    Button("Add environment") { addEnvironment = true }.buttonStyle(.bordered)
+                    Button("Add computer") { addEnvironment = true }.buttonStyle(.bordered)
                 }
                 .frame(maxWidth: .infinity).padding(.top, 80)
             } else {
                 if !store.isConnected {
-                    MobileAddSection(title: "Environments") {
+                    MobileAddSection(title: "Computers") {
                         MobileAddRow(icon: "desktopcomputer", title: envName, subtitle: "Disconnected", trailing: "checkmark", disabled: true, separator: false)
                     }
                 }

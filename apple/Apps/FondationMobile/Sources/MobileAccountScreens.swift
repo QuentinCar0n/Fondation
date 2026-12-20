@@ -321,7 +321,7 @@ struct MobileAccountProfile: View {
 
     private var machines: some View {
         let list = AccountMachines.merge(hosts: account.hosts, devices: account.devices)
-        return MSSection("Machines", trailing: { hostCounter }) {
+        return MSSection("Computers", trailing: { hostCounter }) {
             if let err = account.hostsLoadError {
                 MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load machines", description: err) {
                     Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))

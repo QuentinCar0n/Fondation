@@ -668,7 +668,7 @@ struct MSIndexList: View {
         let overflow = MobileNavigationTabsSettings.entries.filter { hidden.contains($0.id) }.map { Item(title: $0.id, icon: $0.icon) }
         return [
             (nil, overflow),
-            ("Connections", [Item(title: "Fondation Account", icon: "globe", value: MobileAccountPresentation.settingsValue(AccountStore.shared)),
+            ("Computers", [Item(title: "Fondation Account", icon: "globe", value: MobileAccountPresentation.settingsValue(AccountStore.shared)),
                              Item(title: "Environments", icon: "desktopcomputer", value: store.shell == nil ? "0" : "1"),
                              Item(title: "Notifications", icon: "bell.badge")]),
             (nil, [Item(title: "General", icon: "gearshape"), Item(title: "Appearance", icon: "paintbrush"),

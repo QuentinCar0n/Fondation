@@ -83,7 +83,7 @@ struct MobileScreensWorkspaceEmptyDetail: View {
                     Text("Add an environment to load projects and start coding sessions.")
                         .font(.scaled(16)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
                     Button(action: onAddConnection) {
-                        Label("Add environment", systemImage: "plus").font(.scaled(16, weight: .bold)).foregroundStyle(.white)
+                        Label("Add computer", systemImage: "plus").font(.scaled(16, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 20).padding(.vertical, 14)
                             .background(T3M.primary, in: Capsule())
                     }
@@ -349,7 +349,7 @@ struct MobileScreensSidebarListEmpty: View {
                 .padding(.horizontal, 8).padding(.vertical, 16)
             if state == .noEnvironment, let onAddEnvironment {
                 Button(action: onAddEnvironment) {
-                    Label("Add environment", systemImage: "plus").font(.scaled(14, weight: .semibold)).foregroundStyle(.white)
+                    Label("Add computer", systemImage: "plus").font(.scaled(14, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 8)
                         .background(T3M.primary, in: Capsule())
                 }

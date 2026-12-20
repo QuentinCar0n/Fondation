@@ -95,11 +95,11 @@ struct MobileThreadBUnavailableScreen: View {
             switch reason {
             case .unknownEnvironment:
                 message(title: "Environment not added", detail: "Add it to open this thread.") {
-                    button("Add environment", primary: true) { MobileScreens.push(.environments) }
+                    button("Add computer", primary: true) { MobileScreens.push(.environments) }
                 }
             case .unsupported:
                 message(title: "Client not supported", detail: "Use compatible versions of the app and server to connect.") {
-                    button("Connections", primary: true) { MobileScreens.push(.environments) }
+                    button("Computers", primary: true) { MobileScreens.push(.environments) }
                 }
             case .switchedOff(let env, let url):
                 // Design review IOS-1: "switched off" reads as "Paused in Fondation", Turn on as Resume.
@@ -114,7 +114,7 @@ struct MobileThreadBUnavailableScreen: View {
                         MobileThreadBRouteState.shared.notFound.remove(threadId)
                         Task { @MainActor in await store.loadThread(threadId, includeDiff: false); busy = false }
                     }
-                    button("Connections", primary: false) { MobileScreens.push(.environments) }
+                    button("Computers", primary: false) { MobileScreens.push(.environments) }
                 }
             }
         }

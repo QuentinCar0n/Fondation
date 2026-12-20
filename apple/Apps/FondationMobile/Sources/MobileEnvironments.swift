@@ -153,7 +153,7 @@ struct MobileEnvironmentsScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(systemName: "plus") }
                     .tint(T3M.fg)
-                    .accessibilityLabel("Add environment")
+                    .accessibilityLabel("Add computer")
             }
         }
         .onAppear { envs.syncCurrent(url: store.baseURL, label: liveName) }
@@ -191,7 +191,7 @@ struct MobileEnvironmentsScreen: View {
                     .background(T3M.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 Text("Connect your Mac to start coding from here.")
                     .font(.scaled(14)).foregroundStyle(T3M.muted).multilineTextAlignment(.center)
-                Button("Add environment") { adding = true }
+                Button("Add computer") { adding = true }
                     .fAccentProminentButton(glass: false)
                     .padding(.top, 4)
             }
@@ -423,7 +423,7 @@ struct MobileAddEnvironmentSheet: View {
                 .padding(20)
             }
             .background(T3M.screen.ignoresSafeArea())
-            .navigationTitle(linkedLabel.map { "Connect to \($0)" } ?? "Add environment")
+            .navigationTitle(linkedLabel.map { "Connect to \($0)" } ?? "Add computer")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { if address.isEmpty, let a = linkedAddress { address = a } }
             .toolbar {
@@ -437,7 +437,7 @@ struct MobileAddEnvironmentSheet: View {
                         }
                     }
                     .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || connecting)
-                    .accessibilityLabel(connecting ? "Connecting" : "Add environment")
+                    .accessibilityLabel(connecting ? "Connecting" : "Add computer")
                 }
             }
             .mobileScreensCameraGate($scanning) // [ios-screens] Camera access needed

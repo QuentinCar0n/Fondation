@@ -87,8 +87,8 @@ async fn the_daemon_environment_never_picks_the_account() {
         Some(home.join(".claude"))
     );
 
-    let account = ClaudeCliAdapter::new("claude-augura", Some(bin))
-        .with_config_dir_from_args(&["CLAUDE_CONFIG_DIR=/tmp/acct-augura".into()]);
+    let account = ClaudeCliAdapter::new("claude-work", Some(bin))
+        .with_config_dir_from_args(&["CLAUDE_CONFIG_DIR=/tmp/acct-work".into()]);
     let env = seen_env(&dir.0, &account).await;
-    assert_eq!(env["CLAUDE_CONFIG_DIR"], "/tmp/acct-augura", "{env}");
+    assert_eq!(env["CLAUDE_CONFIG_DIR"], "/tmp/acct-work", "{env}");
 }

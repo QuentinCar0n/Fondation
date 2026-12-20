@@ -198,7 +198,7 @@ pub fn spawn(
         if !waiting {
             return;
         }
-        // The account's own name ("Claude SKA"), else the adapter's, else the instance id.
+        // The account's own name ("Claude Personal"), else the adapter's, else the instance id.
         let label = rt
             .store
             .list_provider_configs()

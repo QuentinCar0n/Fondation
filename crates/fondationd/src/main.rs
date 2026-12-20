@@ -526,7 +526,7 @@ fn init_runtime(data_dir: &Path, port: u16) -> Arc<FondationRuntime> {
     rt
 }
 
-/// Claude accounts another desktop agent app already knows ("Claude", "Claude Augura"), created
+/// Claude accounts another desktop agent app already knows ("Claude", "Claude Work"), created
 /// once.
 fn seed_known_claude_accounts(store: &FondationStore) {
     let Some(home) = std::env::var_os("HOME")

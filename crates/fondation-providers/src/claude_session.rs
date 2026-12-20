@@ -656,13 +656,13 @@ mod tests {
             Some(1),
             Some("Not logged in · Please run /login"),
             "",
-            Some(Path::new("/tmp/acct-augura")),
+            Some(Path::new("/tmp/acct-work")),
         );
         assert_eq!(f.code, "auth");
-        assert!(f.message.contains("/tmp/acct-augura"), "{}", f.message);
+        assert!(f.message.contains("/tmp/acct-work"), "{}", f.message);
         assert!(
             f.message
-                .contains("CLAUDE_CONFIG_DIR=/tmp/acct-augura claude /login"),
+                .contains("CLAUDE_CONFIG_DIR=/tmp/acct-work claude /login"),
             "{}",
             f.message
         );

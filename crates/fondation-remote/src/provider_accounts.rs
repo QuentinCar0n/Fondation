@@ -38,7 +38,7 @@ pub fn claude_dir(cfg: &ProviderInstanceConfig, home: &Path) -> PathBuf {
     }
 }
 
-/// `claudeAgent_claude_augura` gives `claude-augura`, `claudeAgent_team` gives `claude-team`.
+/// `claudeAgent_claude_work` gives `claude-work`, `claudeAgent_team` gives `claude-team`.
 pub(crate) fn instance_id_for_source(source_id: &str) -> String {
     if source_id == "claudeAgent" {
         return "claude-default".into();
@@ -95,7 +95,7 @@ fn claude_config(
 }
 
 /// Instances to create: the Claude accounts of the imported settings when present, else "Claude" on `~/.claude`
-/// and "Claude Augura" when `~/.claude-augura` exists.
+/// plus one account per extra Claude Code folder (`~/.claude-work` gives "Claude Work").
 pub fn seed_candidates(
     home: &Path,
     source_settings: Option<&Value>,
@@ -138,16 +138,64 @@ pub fn seed_candidates(
     }
     if out.is_empty() {
         out.push(claude_config("claude-default".into(), "Claude", None, None));
-        if home.join(".claude-augura").is_dir() {
+        for (suffix, label) in extra_claude_dirs(home) {
             out.push(claude_config(
-                "claude-augura".into(),
-                "Claude Augura",
-                Some("~/.claude-augura"),
-                Some("#05980c"),
+                format!("claude-{suffix}"),
+                &label,
+                Some(&format!("~/.claude-{suffix}")),
+                None,
             ));
         }
     }
     out
+}
+
+/// Most extra Claude folders the seed picks up, so a crowded home stays readable.
+const MAX_EXTRA_DIRS: usize = 8;
+
+/// Extra Claude Code folders in the home: `~/.claude-<name>` that holds a `.claude.json`, the file
+/// Claude Code writes in its config folder. Other tools' `~/.claude-*` folders have none and are
+/// skipped. Returns the lowercase name and its label (`~/.claude-work` gives `work`, "Claude Work"),
+/// sorted by name.
+fn extra_claude_dirs(home: &Path) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, String)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let suffix = name.strip_prefix(".claude-")?;
+            let valid = !suffix.is_empty()
+                && suffix.len() <= 48
+                && suffix
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+                && suffix != "default";
+            if !valid || !e.path().join(".claude.json").is_file() {
+                return None;
+            }
+            Some((suffix.to_string(), format!("Claude {}", label_for(suffix))))
+        })
+        .collect();
+    out.sort();
+    out.truncate(MAX_EXTRA_DIRS);
+    out
+}
+
+/// `work` gives "Work", `team-b` gives "Team B".
+fn label_for(suffix: &str) -> String {
+    suffix
+        .split(['-', '_'])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Creates the missing Claude accounts once. An account already saved under the same id or on
@@ -256,8 +304,8 @@ mod tests {
         let home = PathBuf::from("/nonexistent-home");
         let source = json!({"providerInstances": {
             "claudeAgent": {"driver": "claudeAgent", "displayName": "Claude"},
-            "claudeAgent_claude_augura": {"driver": "claudeAgent", "displayName": "Claude Augura",
-                "accentColor": "#05980c", "enabled": true, "config": {"homePath": "~/.claude-augura"}},
+            "claudeAgent_claude_work": {"driver": "claudeAgent", "displayName": "Claude Work",
+                "accentColor": "#05980c", "enabled": true, "config": {"homePath": "~/.claude-work"}},
             "codex": {"driver": "codex"},
             "claudeAgent_off": {"driver": "claudeAgent", "enabled": false, "config": {"homePath": "~/.x"}}
         }});
@@ -267,11 +315,11 @@ mod tests {
         assert_eq!(c[0].label, "Claude");
         assert!(c[0].args.is_empty());
         assert_eq!(c[0].appearance.accent_color, None);
-        assert_eq!(c[1].instance_id, "claude-augura");
-        assert_eq!(c[1].label, "Claude Augura");
+        assert_eq!(c[1].instance_id, "claude-work");
+        assert_eq!(c[1].label, "Claude Work");
         assert_eq!(
             c[1].args,
-            vec!["CLAUDE_CONFIG_DIR=~/.claude-augura".to_string()]
+            vec!["CLAUDE_CONFIG_DIR=~/.claude-work".to_string()]
         );
         assert_eq!(c[1].appearance.accent_color.as_deref(), Some("#05980c"));
     }
@@ -280,20 +328,56 @@ mod tests {
     fn seed_runs_once_and_skips_taken_folders() {
         let dir = std::env::temp_dir().join(format!("fondation-seed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("home/.claude-augura")).unwrap();
+        std::fs::create_dir_all(dir.join("home/.claude-work")).unwrap();
+        std::fs::write(dir.join("home/.claude-work/.claude.json"), "{}").unwrap();
         let store = FondationStore::open(&dir.join("data")).unwrap();
-        // Already an account on ~/.claude-augura under another id.
-        let mine = claude_config(
-            "claude-work".into(),
-            "Work",
-            Some("~/.claude-augura/"),
-            None,
-        );
+        // Already an account on ~/.claude-work under another id.
+        let mine = claude_config("claude-mine".into(), "Mine", Some("~/.claude-work/"), None);
         store.upsert_provider_config(&mine, 1).unwrap();
         let created = seed_claude_accounts(&store, &dir.join("home"), 2);
         assert_eq!(created, vec!["claude-default".to_string()]);
         store.delete_provider_config("claude-default").unwrap();
         assert!(seed_claude_accounts(&store, &dir.join("home"), 3).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extra_claude_code_folders_are_detected_by_their_config_file() {
+        let dir = std::env::temp_dir().join(format!("fondation-extra-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (name, claude_code) in [
+            (".claude-personal", true),
+            (".claude-team-b", true),
+            (".claude-some-tool", false),
+            (".claude-Upper", true),
+            (".claude-default", true),
+        ] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            if claude_code {
+                std::fs::write(dir.join(name).join(".claude.json"), "{}").unwrap();
+            }
+        }
+        let c = seed_candidates(&dir, None);
+        let got: Vec<(&str, &str, Vec<String>)> = c
+            .iter()
+            .map(|c| (c.instance_id.as_str(), c.label.as_str(), c.args.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("claude-default", "Claude", vec![]),
+                (
+                    "claude-personal",
+                    "Claude Personal",
+                    vec!["CLAUDE_CONFIG_DIR=~/.claude-personal".to_string()]
+                ),
+                (
+                    "claude-team-b",
+                    "Claude Team B",
+                    vec!["CLAUDE_CONFIG_DIR=~/.claude-team-b".to_string()]
+                ),
+            ]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

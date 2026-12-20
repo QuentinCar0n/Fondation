@@ -1632,8 +1632,8 @@ mod tests {
     #[test]
     fn limit_cards_take_instance_name_and_color() {
         let acc = LimitAccount {
-            key: "claude-augura".into(),
-            label: "Claude Augura".into(),
+            key: "claude-work".into(),
+            label: "Claude Work".into(),
             plan: None,
             windows: vec![],
             observed_at_ms: 0,
@@ -1642,15 +1642,15 @@ mod tests {
             error: None,
         };
         let mut report = LimitsReport {
-            pools: vec![pool("claude", "claude-augura", "Claude Augura", acc)],
+            pools: vec![pool("claude", "claude-work", "Claude Work", acc)],
             ..Default::default()
         };
         let cfg = fondation_protocol::ProviderInstanceConfig {
-            instance_id: "claude-augura".into(),
+            instance_id: "claude-work".into(),
             label: "Pro".into(),
             driver_kind: "claude".into(),
             binary_path: None,
-            args: vec!["CLAUDE_CONFIG_DIR=~/.claude-augura".into()],
+            args: vec!["CLAUDE_CONFIG_DIR=~/.claude-work".into()],
             default_model: None,
             enabled: true,
             appearance: fondation_protocol::ProviderAppearance {
@@ -1667,7 +1667,7 @@ mod tests {
         assert_eq!(p.badge_text.as_deref(), Some("PR"));
         let v = serde_json::to_value(p).unwrap();
         assert_eq!(v["font_design"], "serif");
-        assert_eq!(v["instance_id"], "claude-augura");
+        assert_eq!(v["instance_id"], "claude-work");
     }
 
     #[test]
@@ -1724,35 +1724,35 @@ mod tests {
     #[test]
     fn claude_targets_give_every_instance_its_own_card() {
         let home =
-            std::env::temp_dir().join(format!("fondation-limits-ska-{}", std::process::id()));
+            std::env::temp_dir().join(format!("fondation-limits-personal-{}", std::process::id()));
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         // Saved order (instance id), like the store returns it.
         let configs = vec![
             claude_cfg(
-                "claude-augura",
-                "Claude Augura",
-                &["CLAUDE_CONFIG_DIR=~/.claude-augura"],
+                "claude-work",
+                "Claude Work",
+                &["CLAUDE_CONFIG_DIR=~/.claude-work"],
                 true,
             ),
             claude_cfg("claude-default", "Claude", &[], true),
             claude_cfg("claude-off", "Off", &[], false),
-            claude_cfg("claude-ska", "Claude SKA", &[], true),
+            claude_cfg("claude-personal", "Claude Personal", &[], true),
         ];
         let legacy = json!({"providerInstances": {
-            "claudeAgent_claude_augura": {"driver": "claudeAgent", "displayName": "Claude Augura",
-                                          "config": {"homePath": "~/.claude-augura"}},
-            "claudeAgent_claude_ska": {"driver": "claudeAgent", "displayName": "Claude SKA"}
+            "claudeAgent_claude_work": {"driver": "claudeAgent", "displayName": "Claude Work",
+                                          "config": {"homePath": "~/.claude-work"}},
+            "claudeAgent_claude_personal": {"driver": "claudeAgent", "displayName": "Claude Personal"}
         }});
         let t = claude_targets(&home, &configs, Some(&legacy));
         let _ = std::fs::remove_dir_all(&home);
         let keys: Vec<&str> = t.iter().map(|t| t.key.as_str()).collect();
-        assert_eq!(keys, ["claude-default", "claude-ska", "claude-augura"]);
-        assert_eq!(t[1].label, "Claude SKA");
+        assert_eq!(keys, ["claude-default", "claude-personal", "claude-work"]);
+        assert_eq!(t[1].label, "Claude Personal");
         // Same account as the default card: one read, two cards.
         assert_eq!(t[0].config_dir, None);
         assert_eq!(t[1].config_dir, None);
         let fp = accounts_fingerprint(&home, &configs);
-        assert!(fp.contains("claude-ska="));
+        assert!(fp.contains("claude-personal="));
     }
 
     fn claude_target(key: &str, label: &str, dir: Option<&str>) -> ClaudeTarget {
@@ -1818,23 +1818,23 @@ mod tests {
 
     #[test]
     fn claude_cards_on_the_same_folder_warn_instead_of_copying_bars() {
-        // The live setup: "Claude SKA" has no CLAUDE_CONFIG_DIR, so it reads ~/.claude too.
+        // The live setup: "Claude Personal" has no CLAUDE_CONFIG_DIR, so it reads ~/.claude too.
         let targets = [
             claude_target("claude-default", "Claude", None),
-            claude_target("claude-ska", "Claude SKA", None),
-            claude_target("claude-augura", "Claude Augura", Some("/h/.claude-augura")),
+            claude_target("claude-personal", "Claude Personal", None),
+            claude_target("claude-work", "Claude Work", Some("/h/.claude-work")),
         ];
         let reads = [
-            claude_read(None, 54.0, identity(Some("acct-ska"), "tok-1")),
+            claude_read(None, 54.0, identity(Some("acct-personal"), "tok-1")),
             claude_read(
-                Some("/h/.claude-augura"),
+                Some("/h/.claude-work"),
                 7.0,
-                identity(Some("acct-augura"), "tok-2"),
+                identity(Some("acct-work"), "tok-2"),
             ),
         ];
         let pools = claude_pools(&targets, &reads);
         let keys: Vec<&str> = pools.iter().map(|p| p.key.as_str()).collect();
-        assert_eq!(keys, ["claude-default", "claude-ska", "claude-augura"]);
+        assert_eq!(keys, ["claude-default", "claude-personal", "claude-work"]);
         assert_eq!(pools[0].same_account_as, None);
         assert_eq!(pools[0].accounts[0].windows[0].used_percent, 54.0);
         assert_eq!(pools[1].same_account_as.as_deref(), Some("claude-default"));
@@ -1842,7 +1842,7 @@ mod tests {
         let warning = pools[1].accounts[0].error.as_deref().unwrap();
         assert!(warning.contains("Same Claude sign-in as Claude"));
         assert!(warning.contains("CLAUDE_CONFIG_DIR"));
-        assert_eq!(pools[1].accounts[0].key, "claude-ska");
+        assert_eq!(pools[1].accounts[0].key, "claude-personal");
         assert_eq!(pools[2].same_account_as, None);
         assert_eq!(pools[2].accounts[0].windows[0].used_percent, 7.0);
     }
@@ -1851,21 +1851,25 @@ mod tests {
     fn claude_cards_in_two_folders_on_one_account_warn() {
         let targets = [
             claude_target("claude-default", "Claude", None),
-            claude_target("claude-ska", "Claude SKA", Some("/h/.claude-ska")),
-            claude_target("claude-augura", "Claude Augura", Some("/h/.claude-augura")),
+            claude_target(
+                "claude-personal",
+                "Claude Personal",
+                Some("/h/.claude-personal"),
+            ),
+            claude_target("claude-work", "Claude Work", Some("/h/.claude-work")),
         ];
         let reads = [
-            claude_read(None, 54.0, identity(Some("acct-ska"), "tok-1")),
+            claude_read(None, 54.0, identity(Some("acct-personal"), "tok-1")),
             // Separate folder and token, same account and organization.
             claude_read(
-                Some("/h/.claude-ska"),
+                Some("/h/.claude-personal"),
                 54.0,
-                identity(Some("acct-ska"), "tok-3"),
+                identity(Some("acct-personal"), "tok-3"),
             ),
             claude_read(
-                Some("/h/.claude-augura"),
+                Some("/h/.claude-work"),
                 7.0,
-                identity(Some("acct-augura"), "tok-2"),
+                identity(Some("acct-work"), "tok-2"),
             ),
         ];
         let pools = claude_pools(&targets, &reads);
@@ -1904,8 +1908,8 @@ mod tests {
             std::env::temp_dir().join(format!("fondation-limits-cache-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let acc = LimitAccount {
-            key: "claude-ska".into(),
-            label: "Claude SKA".into(),
+            key: "claude-personal".into(),
+            label: "Claude Personal".into(),
             plan: Some("Claude Max".into()),
             windows: vec![LimitWindow {
                 id: "session".into(),
@@ -1921,10 +1925,10 @@ mod tests {
         };
         let entry = CachedLimits {
             version: LIMITS_CACHE_VERSION,
-            accounts: "claude-ska=".into(),
+            accounts: "claude-personal=".into(),
             observed_ms: 5,
             report: LimitsReport {
-                pools: vec![pool("claude", "claude-ska", "Claude SKA", acc)],
+                pools: vec![pool("claude", "claude-personal", "Claude Personal", acc)],
                 observed_at_ms: Some(5),
                 ..Default::default()
             },
@@ -1932,7 +1936,7 @@ mod tests {
         save_cached(&dir, &entry);
         let back = load_cached(&dir).expect("cache file");
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(back.accounts, "claude-ska=");
+        assert_eq!(back.accounts, "claude-personal=");
         assert_eq!(back.report, entry.report);
     }
 

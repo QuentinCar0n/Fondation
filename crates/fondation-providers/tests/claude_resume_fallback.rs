@@ -357,13 +357,13 @@ async fn resume_refusal_without_retry_success_shows_the_cli_error() {
 
 #[test]
 fn instance_args_set_the_config_dir_and_never_reach_the_cli() {
-    // `CLAUDE_CONFIG_DIR=~/.claude-augura` in a Claude instance's args is the account folder
+    // `CLAUDE_CONFIG_DIR=~/.claude-work` in a Claude instance's args is the account folder
     // (an environment variable of the CLI), not a positional argument.
     let dir = fondation_providers::claude_config_dir_from_args(&[
-        "CLAUDE_CONFIG_DIR=~/.claude-augura".to_string(),
+        "CLAUDE_CONFIG_DIR=~/.claude-work".to_string(),
     ])
     .expect("config dir");
-    assert!(dir.ends_with(".claude-augura"), "{dir:?}");
+    assert!(dir.ends_with(".claude-work"), "{dir:?}");
     assert!(!dir.to_string_lossy().starts_with('~'), "{dir:?}");
 }
 
@@ -379,7 +379,7 @@ async fn account_folder_is_passed_as_environment_not_argument() {
     let bin = fake(&dir.0);
     std::fs::write(&bin, script).unwrap();
     let arg = account(&dir.0, true);
-    let adapter = ClaudeCliAdapter::new("claude-augura", Some(bin))
+    let adapter = ClaudeCliAdapter::new("claude-work", Some(bin))
         .with_config_dir_from_args(std::slice::from_ref(&arg));
     let (calls, events) = turn(&dir.0, &adapter, request(&dir.0, Some("known-sid"), None)).await;
     assert!(completed(&events), "{events:?}");

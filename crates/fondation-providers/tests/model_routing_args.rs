@@ -208,21 +208,21 @@ async fn claude_second_account_runs_with_its_config_dir() {
     let bin = fake(&dir.0, "claude");
     let reg = ProviderRegistry::default();
     reg.register_from_config(&ProviderInstanceConfig {
-        instance_id: "claude-augura".into(),
-        label: "Claude Augura".into(),
+        instance_id: "claude-work".into(),
+        label: "Claude Work".into(),
         driver_kind: "claude".into(),
         binary_path: Some(bin.display().to_string()),
-        args: vec!["CLAUDE_CONFIG_DIR=~/.claude-augura".into()],
+        args: vec!["CLAUDE_CONFIG_DIR=~/.claude-work".into()],
         default_model: None,
         enabled: true,
         appearance: Default::default(),
     });
-    let augura = reg.get("claude-augura").expect("registered");
-    // The picker key `claude-augura|claude-sonnet-5-5` reaches the adapter split or whole: same CLI call.
-    for model in ["claude-sonnet-5-5", "claude-augura|claude-sonnet-5-5"] {
+    let work = reg.get("claude-work").expect("registered");
+    // The picker key `claude-work|claude-sonnet-5-5` reaches the adapter split or whole: same CLI call.
+    for model in ["claude-sonnet-5-5", "claude-work|claude-sonnet-5-5"] {
         let r = turn(
             &dir.0,
-            augura.as_ref(),
+            work.as_ref(),
             request(&dir.0, Some(model), effort("high")),
         )
         .await;
@@ -234,7 +234,7 @@ async fn claude_second_account_runs_with_its_config_dir() {
         );
         assert_eq!(flag(&a, "--effort").as_deref(), Some("high"));
         let home = std::env::var("HOME").unwrap();
-        assert_eq!(config_dir(&r), Some(format!("{home}/.claude-augura")));
+        assert_eq!(config_dir(&r), Some(format!("{home}/.claude-work")));
     }
 }
 

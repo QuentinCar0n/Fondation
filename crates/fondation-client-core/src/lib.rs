@@ -4,6 +4,7 @@ mod backoff;
 mod cache;
 mod client;
 mod commands;
+mod connect;
 mod error;
 mod ffi_types;
 mod logging;

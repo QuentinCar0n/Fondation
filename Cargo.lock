@@ -1371,6 +1371,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "snow",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1379,6 +1380,7 @@ dependencies = [
  "tracing-subscriber",
  "uniffi",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

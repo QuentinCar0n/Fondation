@@ -1,4 +1,5 @@
 import FondationKit
+import AppKit
 import SwiftUI
 
 /// The thread details card while the right panel is open: it opens under its toolbar button, over the
@@ -11,8 +12,12 @@ struct EnvCardPeek<Card: View>: View {
     @Binding var open: Bool
     let buttonFrame: CGRect
     let hostFrame: CGRect
+    /// Closes the card's own menu (editor, branch) if one is open; true when it did. Esc then closes
+    /// that menu only, the card stays.
+    let closeMenu: () -> Bool
     @ViewBuilder let card: () -> Card
     @SceneStorage("fondation.envCardPinned") private var pinned = false
+    @State private var escape = EscapeMonitor()
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -23,10 +28,12 @@ struct EnvCardPeek<Card: View>: View {
                 .onTapGesture { open = false }
                 .accessibilityHidden(true)
         }
-        Button("") { open = false }
-            .keyboardShortcut(.cancelAction)
-            .opacity(0)
+        // Esc through a key monitor, not a `.cancelAction` button: the window holds other cancel buttons
+        // (the popover host's), and SwiftUI then sends Esc to only one of them.
+        Color.clear
             .frame(width: 0, height: 0)
+            .onAppear { escape.install { if !closeMenu() { open = false } } }
+            .onDisappear { escape.remove() }
         // Top right corner 7 pt under the button, right edge on its own (the card rises above the top
         // of the content area, never cut by the bar).
         let anchored = buttonFrame != .zero && hostFrame != .zero
@@ -57,5 +64,26 @@ struct EnvCardPeek<Card: View>: View {
         .help(pinned ? "Unpin: close on a click outside" : "Pin: keep open")
         .accessibilityLabel(pinned ? "Unpin thread details" : "Pin thread details")
         .accessibilityIdentifier("fd.envcard.pin")
+    }
+}
+
+/// Esc in the window that was key when the card opened: runs `action` and swallows the key.
+@MainActor final class EscapeMonitor {
+    private var token: Any?
+
+    func install(_ action: @escaping @MainActor () -> Void) {
+        remove()
+        let window = NSApp.keyWindow
+        token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53, event.window === window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return event }
+            MainActor.assumeIsolated { action() }
+            return nil
+        }
+    }
+
+    func remove() {
+        if let token { NSEvent.removeMonitor(token) }
+        token = nil
     }
 }

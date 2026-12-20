@@ -2187,7 +2187,8 @@ struct FondationMacRootView: View {
                         .padding(.trailing, 12)
                 } else if envCardPeek && showRightPanel && columnPage == nil && page != .bot && !showNoProjectsHero {
                     // Panneau droit ouvert : la carte s'ouvre sous son bouton (EnvCardPeek.swift), épinglable.
-                    EnvCardPeek(open: $envCardPeek, buttonFrame: envCardButtonFrame, hostFrame: envCardHostFrame) { environmentCard }
+                    EnvCardPeek(open: $envCardPeek, buttonFrame: envCardButtonFrame, hostFrame: envCardHostFrame,
+                                closeMenu: { let m = popovers.editor || popovers.envBranch; popovers.editor = false; popovers.envBranch = false; return m }) { environmentCard }
                 }
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { envCardHostFrame = $0 }

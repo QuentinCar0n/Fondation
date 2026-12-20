@@ -62,8 +62,10 @@ export class IOSDriver {
   /// later). An app uninstalled and installed in that window never gets a notification data provider
   /// in SpringBoard: its notifications are saved ("pipelineState: pending") but never shown, no banner
   /// and nothing in Notification Center, until the next boot. Wait for that first load before
-  /// `resetApp` reinstalls the app.
-  async waitNotificationSources(since, timeoutMs = 90_000) {
+  /// `resetApp` reinstalls the app. About 15 s on a quiet Mac, but two simulators booting while
+  /// other sessions build (load average above 30) passed 90 s on 2026-12-19 and stopped the whole
+  /// nightly before its first scenario: wait up to 4 min.
+  async waitNotificationSources(since, timeoutMs = 240_000) {
     const pad = (n) => String(n).padStart(2, "0");
     const start = `${since.getFullYear()}-${pad(since.getMonth() + 1)}-${pad(since.getDate())} ${pad(since.getHours())}:${pad(since.getMinutes())}:${pad(since.getSeconds())}`;
     const deadline = Date.now() + timeoutMs;

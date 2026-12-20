@@ -46,10 +46,10 @@ Groupe de ressources dédié `fondation-dev`, région westus3. Rien d'autre de l
 
 | VM | Image | Taille | Disque | Rôle |
 |---|---|---|---|---|
-| `fondev-linux` | Ubuntu 24.04 LTS | Standard_D8s_v5 (8 vCPU, 32 Gio) | 256 Gio SSD premium | Cœur Rust, Android SDK et NDK, cargo-ndk, émulateur Android sous KVM, tests du cœur contre `fondationd` |
-| `fondev-win` | Windows 11 Pro | Standard_D8s_v5 | 256 Gio SSD premium | Rust `x86_64-pc-windows-msvc`, VS Build Tools, Windows App SDK, .NET 9, portage du démon, tests UI WinUI |
+| `fondev-linux` | Ubuntu 24.04 LTS | Standard_D8s_v4 (8 vCPU, 32 Gio) | 256 Gio SSD premium | Cœur Rust, Android SDK et NDK, cargo-ndk, émulateur Android sous KVM, tests du cœur contre `fondationd` |
+| `fondev-win` | Windows 11 Pro | Standard_D8s_v4 | 256 Gio SSD premium | Rust `x86_64-pc-windows-msvc`, VS Build Tools, Windows App SDK, .NET 9, portage du démon, tests UI WinUI |
 
-La série Dsv5 accepte la virtualisation imbriquée, ce que l'émulateur Android exige.
+La série Dsv4 accepte la virtualisation imbriquée, ce que l'émulateur Android exige.
 
 ### 3.2 Réseau et accès
 
@@ -70,7 +70,7 @@ La série Dsv5 accepte la virtualisation imbriquée, ce que l'émulateur Android
 
 ### 3.5 Risque
 
-Le quota Dsv5 en westus3 n'est pas vérifié. Première tâche du plan : vérifier le quota. Si westus3 refuse, basculer en centralus (accepte déjà la série B pour Postgres, voir `services/account/infra/README.md`).
+Le quota Dsv4 en westus3 n'est pas vérifié. Première tâche du plan : vérifier le quota. Si westus3 refuse, basculer en centralus (accepte déjà la série B pour Postgres, voir `services/account/infra/README.md`).
 
 ### 3.6 Vérification
 

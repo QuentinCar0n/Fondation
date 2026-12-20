@@ -56,6 +56,12 @@ extension FondationStoreViewModel {
 
     /// Relance immédiate de la connexion.
     func retryConnectionNow() {
+        // Over Fondation Connect, Retry also repairs the tunnel: its loopback listener is bound
+        // again and a new link opens (the session resumes). Restarting only the sync loop left
+        // a dead listener in place, so Retry never helped.
+        if baseURL.host() == "127.0.0.1", let port = baseURL.port {
+            AccountStore.shared.repairTunnel(port: port, reconnect: true)
+        }
         reconnect(to: baseURL)
     }
 }

@@ -58,8 +58,6 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     static let directTimeout: TimeInterval = 1.5
     static let directPingEvery: TimeInterval = 5
     static let ackDelay: TimeInterval = 0.15
-    /// Back from a suspension this long, the loopback listener is bound again (see `resume`).
-    static let rebindListenerAfterSilence: TimeInterval = 30
 
     private enum Link {
         case relay(URLSessionWebSocketTask)
@@ -117,6 +115,12 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     private var upgradeTimer: DispatchSourceTimer?
     /// When the current link went online.
     private var onlineAt: Date?
+    /// Longest suspension seen (late keepalive tick) since the listener was last bound.
+    private var longestSuspension: TimeInterval = 0
+    /// When the app went to the background (`suspend()`), cleared by `resume()`.
+    private var backgroundedAt: Date?
+    /// Last listener repair asked by the app (`repair`), to space them out.
+    private var lastRepair: Date?
 
     private struct PathInfo: Equatable {
         var satisfied: Bool
@@ -216,6 +220,30 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     /// Reconnects now (after approval, or on demand).
     public func reconnect() { q.async { guard !self.stopped else { return }; self.backoff.reset(); self.connect() } }
 
+    /// The app went to the background: `resume()` measures the suspension from here.
+    public func suspend() { q.async { self.backgroundedAt = Date() } }
+
+    /// The app could not reach this tunnel. `reconnect` (Retry): bind the loopback listener
+    /// again and open a new link now (the mux session resumes, streams survive). Without it
+    /// (requests refused while the link is online): bind the listener again, at most once per
+    /// `RelayLinkPolicy.listenerRepairInterval`. Either way the app recovers without a relaunch.
+    public func repair(reconnect: Bool) {
+        q.async {
+            guard !self.stopped else { return }
+            if !reconnect {
+                let since = self.lastRepair.map { Date().timeIntervalSince($0) }
+                guard RelayLinkPolicy.repairsListener(linkOnline: self.phase == .online, sinceLastRepair: since) else { return }
+            }
+            self.lastRepair = Date()
+            self.log("repair reconnect=\(reconnect) phase=\(self.phase) link=\(self.linkKind.rawValue)")
+            FondationLog.attempt(.network, "relay.listener.rebind_on_repair") { try self.bindListener(fallbackToAnyPort: false) }
+            if reconnect {
+                self.backoff.reset()
+                self.connect()
+            }
+        }
+    }
+
     /// The app came back to the foreground: rebind the listener if iOS killed it, and make
     /// sure the link is alive (a quick ping), reconnecting at once if it is not.
     public func resume() {
@@ -225,8 +253,14 @@ public final class AccountRelayTunnel: @unchecked Sendable {
             // After a long suspension iOS may have reclaimed the listening socket without telling
             // the listener (15 Dec: tunnel online in 0.8 s, yet no request from the app reached
             // it for 28 min). Binding the same port again is cheap and keeps open streams.
+            // The suspension is measured apart from the link: a late keepalive tick can replace
+            // an expired link just before this runs, and then the link looks fresh (20 Dec).
             let silent = Date().timeIntervalSince(self.lastRx)
-            if self.listener == nil || silent > Self.rebindListenerAfterSilence {
+            let background = self.backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
+            let suspendedFor = max(self.longestSuspension, background)
+            self.backgroundedAt = nil
+            if RelayLinkPolicy.rebindListenerOnResume(listenerBound: self.listener != nil, sinceRx: silent, suspendedFor: suspendedFor) {
+                self.log("listener rebind on resume (suspended \(Int(suspendedFor)) s, silent \(Int(silent)) s)")
                 FondationLog.attempt(.network, "relay.listener.rebind_on_resume") { try self.bindListener(fallbackToAnyPort: false) }
             }
             switch self.phase {
@@ -293,6 +327,7 @@ public final class AccountRelayTunnel: @unchecked Sendable {
     private func bindListener(fallbackToAnyPort: Bool) throws {
         listener?.cancel()
         listener = nil
+        longestSuspension = 0
         let wanted = port != 0 ? port : Self.preferredPort(for: target.hostID)
         func make(_ p: NWEndpoint.Port) throws -> NWListener {
             let params = NWParameters.tcp
@@ -864,7 +899,9 @@ public final class AccountRelayTunnel: @unchecked Sendable {
             let now = Date()
             let gap = now.timeIntervalSince(self.lastTick)
             self.lastTick = now
-            self.probe(RelayLinkPolicy.reason(forTickGap: gap, every: every))
+            let reason = RelayLinkPolicy.reason(forTickGap: gap, every: every)
+            if reason == .wake { self.longestSuspension = max(self.longestSuspension, gap) }
+            self.probe(reason)
         }
         t.resume()
         pinger = t

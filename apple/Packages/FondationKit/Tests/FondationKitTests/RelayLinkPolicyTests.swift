@@ -6,6 +6,29 @@ import Testing
 @Suite struct RelayLinkPolicyTests {
     typealias P = RelayLinkPolicy
 
+    /// 20 Dec, real iPhone: 160 s in the background, the late keepalive tick replaced the
+    /// expired LAN link 0.3 s before the app became active, so `resume()` saw 133 ms of silence
+    /// and kept a loopback listener iOS had reclaimed. Every request was refused ("Mac is
+    /// offline") while the tunnel said online. The suspension, not the silence, decides.
+    @Test func aLongSuspensionRebindsTheListenerEvenWhenTheLinkLooksFresh() {
+        #expect(P.rebindListenerOnResume(listenerBound: true, sinceRx: 0.133, suspendedFor: 160))
+        #expect(P.rebindListenerOnResume(listenerBound: true, sinceRx: 0.133, suspendedFor: P.listenerSuspectAfterSuspension))
+        // Old rule still holds: a silent link or a missing listener rebinds too.
+        #expect(P.rebindListenerOnResume(listenerBound: true, sinceRx: 45, suspendedFor: 0))
+        #expect(P.rebindListenerOnResume(listenerBound: false, sinceRx: 0, suspendedFor: 0))
+        // A quick trip through the app switcher keeps the listener (and its open streams).
+        #expect(!P.rebindListenerOnResume(listenerBound: true, sinceRx: 2, suspendedFor: 4))
+    }
+
+    /// Requests refused while the link is online repair the listener at once, then at most
+    /// every `listenerRepairInterval`; a tunnel still connecting is left to finish its attempt.
+    @Test func refusedRequestsRepairTheListenerSpacedOut() {
+        #expect(P.repairsListener(linkOnline: true, sinceLastRepair: nil))
+        #expect(!P.repairsListener(linkOnline: true, sinceLastRepair: 3))
+        #expect(P.repairsListener(linkOnline: true, sinceLastRepair: P.listenerRepairInterval))
+        #expect(!P.repairsListener(linkOnline: false, sinceLastRepair: nil))
+    }
+
     @Test func lateKeepaliveIsAWake() {
         #expect(P.reason(forTickGap: 10.2, every: 10) == .keepalive)
         #expect(P.reason(forTickGap: 17, every: 10) == .keepalive)

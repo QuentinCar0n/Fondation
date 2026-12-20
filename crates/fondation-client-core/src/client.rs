@@ -48,6 +48,7 @@ pub struct FondationClient {
     pub(crate) stream_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
     shell: Mutex<Option<ShellView>>,
+    pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
 }
 
@@ -107,6 +108,7 @@ impl FondationClient {
             state: Mutex::new(ConnectionState::Offline),
             transport: Mutex::new(None),
             shell: Mutex::new(None),
+            timelines: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
         }))
     }
@@ -138,6 +140,7 @@ impl FondationClient {
             let mut current = lock(&self.transport);
             if current.as_ref().is_some_and(|t| !t.same_base(&transport)) {
                 *lock(&self.shell) = None; // another daemon: its shell is not ours to show
+                lock(&self.timelines).clear();
             }
             *current = Some(Arc::new(transport));
         }

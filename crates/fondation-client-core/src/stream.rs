@@ -17,6 +17,7 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::backoff::{Backoff, random_unit};
 use crate::client::{ClientEvent, ConnectionState, FondationClient, lock};
 use crate::error::ClientError;
+use crate::timeline::Append;
 
 /// Protocol versions this client understands (`PROTOCOL_VERSION` is 2).
 const SUPPORTED: std::ops::RangeInclusive<u64> = 1..=2;
@@ -125,6 +126,10 @@ enum Effect {
     /// A project or thread changed: the shell is stale.
     ReloadShell,
     Notice(String),
+    /// A whole timeline item (new or updated).
+    Item(Box<fondation_protocol::TurnItem>),
+    /// Text appended to a streaming reply.
+    Append(Append),
     Revoked,
     Ignore,
 }
@@ -151,15 +156,35 @@ fn classify(frame: &Value) -> Effect {
                         Effect::Ignore
                     }
                 }
+                Some("turn_item_upserted") => {
+                    match serde_json::from_value::<fondation_protocol::DomainEvent>(event.clone()) {
+                        Ok(fondation_protocol::DomainEvent::TurnItemUpserted(item)) => {
+                            Effect::Item(Box::new(item))
+                        }
+                        _ => Effect::Ignore,
+                    }
+                }
                 Some(
                     "project_upserted" | "project_deleted" | "thread_upserted" | "thread_deleted",
                 ) => Effect::ReloadShell,
                 _ => Effect::Ignore,
             }
         }
+        Some("stream_append") => parse_append(payload).map_or(Effect::Ignore, Effect::Append),
         Some("error") if payload["code"] == "client_revoked" => Effect::Revoked,
         _ => Effect::Ignore,
     }
+}
+
+fn parse_append(p: &Value) -> Option<Append> {
+    Some(Append {
+        thread_id: p["thread_id"].as_str()?.to_string(),
+        item_id: p["item_id"].as_str()?.to_string(),
+        updated_at_ms: p["updated_at_ms"].as_i64()?,
+        offset: p["offset"].as_u64()?,
+        len: p["len"].as_u64()?,
+        text: p["text"].as_str()?.to_string(),
+    })
 }
 
 type ReloadFuture = Pin<Box<dyn Future<Output = Result<(), ClientError>> + Send>>;
@@ -300,7 +325,11 @@ where
                                 client.transition(ConnectionState::Online, Some(epoch), false);
                                 stable_at.get_or_insert(Instant::now() + STABLE_AFTER);
                                 reloader.mark();
+                                // Frames of the dropped connection are gone: reconcile.
+                                client.refetch_open_threads(epoch);
                             }
+                            Effect::Item(item) => client.on_item(&item, epoch),
+                            Effect::Append(append) => client.on_append(&append, epoch),
                             Effect::ReloadShell => reloader.mark(),
                             Effect::Notice(message) => {
                                 client.emit_live(ClientEvent::NoticePosted { message }, epoch)
@@ -373,6 +402,32 @@ mod tests {
         let other =
             json!({"protocol_version":2,"payload":{"frame":"error","code":"pty","message":""}});
         assert_eq!(classify(&other), Effect::Ignore);
+    }
+
+    #[test]
+    fn timeline_frames_map_to_effects() {
+        let append = json!({"protocol_version":2,"request_id":null,"payload":{
+            "frame":"stream_append","seq":3,"thread_id":"t1","item_id":"i1","run_id":"r1",
+            "ordinal":4,"updated_at_ms":9,"offset":2,"text":"llo","len":5,"version":1}});
+        assert_eq!(
+            classify(&append),
+            Effect::Append(Append {
+                thread_id: "t1".into(),
+                item_id: "i1".into(),
+                updated_at_ms: 9,
+                offset: 2,
+                len: 5,
+                text: "llo".into()
+            })
+        );
+        let broken = json!({"protocol_version":2,"payload":{"frame":"stream_append","seq":3}});
+        assert_eq!(classify(&broken), Effect::Ignore);
+        let upsert = delta(
+            json!({"type":"turn_item_upserted","id":"i1","thread_id":"t1",
+            "run_id":"r1","ordinal":4,"created_at_ms":1,"updated_at_ms":9,
+            "kind":{"type":"assistant_message","text":"Hi","streaming":true}}),
+        );
+        assert!(matches!(classify(&upsert), Effect::Item(i) if i.id == "i1" && i.ordinal == 4));
     }
 
     #[test]

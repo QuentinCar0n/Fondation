@@ -9,11 +9,12 @@ mod observer_queue;
 mod pairing;
 mod platform;
 mod stream;
+mod timeline;
 mod transport;
 
 pub use client::{ClientEvent, ConnectionState, FondationClient};
 pub use error::ClientError;
-pub use ffi_types::{ProjectView, ShellView, ThreadView};
+pub use ffi_types::{ProjectView, ShellView, ThreadView, TimelineItemView, TimelineKind};
 pub use pairing::PairOutcome;
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};
 

@@ -198,8 +198,10 @@ struct NoticeRecentRow: View {
                     Text(detail)
                         .font(.subheadline)
                         .foregroundStyle(FStyle.fgMuted(scheme))
-                        // Two lines at most: a cut sentence reads as clipped text (accessibility audit).
-                        .lineLimit(typeSize.isAccessibilitySize ? 6 : 2)
+                        // The whole sentence, at its full height: a cut or squeezed line reads as
+                        // clipped text in the accessibility audit (host-pressure notice, NT1).
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Circle()
                     .fill(unread ? Color.blue : Color.clear)

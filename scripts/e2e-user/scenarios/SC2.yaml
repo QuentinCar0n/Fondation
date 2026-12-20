@@ -28,29 +28,29 @@ steps:
   - daemon: { send: "/echo turn 1" }
   - daemon: { settle: true }
   - daemon: { seed_turns: 12 }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 1." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 2." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 3." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 4." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 5." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 6." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 7." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 8." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 9." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 10." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 11." }
   - daemon: { settle: true }
-  - daemon: { send: "${md}" }
+  - daemon: { send: "${md}\n\nReply 12." }
   - daemon: { settle: true }
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.message.assistant", timeout_ms: 5000 }

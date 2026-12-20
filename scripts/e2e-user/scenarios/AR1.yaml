@@ -18,7 +18,7 @@ steps:
   # The daemon is the gate: no client can bypass it.
   - daemon: { post: "/api/dispatch", body: { idempotency_key: "ar1_${uid}", command: { type: "send_turn", thread_id: "${thread}", run_id: "run_ar1_${uid}", text: "should be refused", attachments: [] } }, optional: true, as: refused }
   - check: "vars.refused.status >= 400 && vars.refused.text.includes('thread_archived')"
-  - check: "count(items where kind.type == 'user_message' && kind.text == 'should be refused') == 0"
+  - check: "count(items where kind=='user_message' && text=='should be refused') == 0"
   - ios: { tap: "fd.thread.unarchive" }
   - ios: { visible: "fd.composer.field", timeout_ms: 5000 }
   - wait: { daemon: "thread.archived_at_ms == null", timeout_ms: 5000 }

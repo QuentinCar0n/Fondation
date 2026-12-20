@@ -8,6 +8,32 @@ import UIKit
 // arrêt de toutes les sessions.
 
 /// Permissions du helper sur le Mac.
+/// One helper permission the remote desktop needs on the Mac.
+public enum DesktopPermissionKind: String, CaseIterable, Sendable, Identifiable {
+    case screenRecording, accessibility
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .screenRecording: "Screen Recording"
+        case .accessibility: "Accessibility"
+        }
+    }
+
+    /// Where the person at the Mac turns it on.
+    public var settingsPath: String {
+        "System Settings > Privacy & Security > \(title) > Fondation Computer Helper"
+    }
+
+    /// What it is for, in a few words.
+    public var purpose: String {
+        switch self {
+        case .screenRecording: "To show the Mac's screen"
+        case .accessibility: "To move the pointer and type"
+        }
+    }
+}
+
 public struct DesktopPermissions: Codable, Sendable, Equatable {
     public var screenRecording: Bool
     public var accessibility: Bool
@@ -36,6 +62,11 @@ public struct DesktopPermissions: Codable, Sendable, Equatable {
     }
 
     public var allGranted: Bool { screenRecording && accessibility }
+
+    /// The permissions still off, Screen Recording first.
+    public var missing: [DesktopPermissionKind] {
+        (screenRecording ? [] : [.screenRecording]) + (accessibility ? [] : [.accessibility])
+    }
 }
 
 /// Session en cours (`/api/desktop/status`).

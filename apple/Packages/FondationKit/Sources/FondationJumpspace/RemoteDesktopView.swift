@@ -103,6 +103,8 @@ public struct RemoteDesktopView: View {
     @State private var keyboardShown = false
     @State private var sticky: Set<DesktopModifier> = []
     @State private var quality: DesktopQuality?
+    /// E2E hook: the permissions card without a stream (DesktopPermissionsCard.testPermissions).
+    @State private var testPermissions = false
     @Environment(\.scenePhase) private var scenePhase
 
     public init(store: FondationStoreViewModel, onClose: @escaping () -> Void) {
@@ -113,7 +115,9 @@ public struct RemoteDesktopView: View {
     public var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let stream {
+            if testPermissions {
+                DesktopPermissionsCard(store: store, onGranted: { testPermissions = false; startStream() }, onClose: close)
+            } else if let stream {
                 GeometryReader { geo in
                     let vp = viewport(geo.size, stream)
                     let r = vp.rect
@@ -141,11 +145,13 @@ public struct RemoteDesktopView: View {
         .persistentSystemOverlays(.hidden)
         #endif
         .task {
-            if stream == nil {
-                let s = store.desktopStream()
-                stream = s
-                s.start()
+            #if DEBUG
+            if UserDefaults.standard.string(forKey: "FONDATION_TEST_DESKTOP_PERMISSIONS") != nil, stream == nil {
+                testPermissions = true
+                return
             }
+            #endif
+            startStream()
         }
         .onDisappear { stream?.stop() }
         .onChange(of: scenePhase) { _, phase in
@@ -225,6 +231,9 @@ public struct RemoteDesktopView: View {
             if !s.hasVideo { statusCard(icon: nil, text: "Starting the screen…") }
         case .locked:
             statusCard(icon: "lock", text: "The Mac is locked.")
+        case .ended(.permissionMissing):
+            // Actionable: what is off, where, "Show on Mac", and the stream once it's on.
+            DesktopPermissionsCard(store: store, onGranted: { s.retry() }, onClose: close)
         case .ended(let r):
             VStack(spacing: 12) {
                 Image(systemName: icon(r)).font(.system(size: 28)).foregroundStyle(.white.opacity(0.85))
@@ -445,6 +454,13 @@ public struct RemoteDesktopView: View {
             .frame(width: 44, height: 36)
             .contentShape(Rectangle())
             .accessibilityLabel(title)
+    }
+
+    private func startStream() {
+        guard stream == nil else { return }
+        let s = store.desktopStream()
+        stream = s
+        s.start()
     }
 
     private func close() {

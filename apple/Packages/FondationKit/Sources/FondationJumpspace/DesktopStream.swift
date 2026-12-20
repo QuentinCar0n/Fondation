@@ -46,7 +46,7 @@ public final class DesktopStream {
             switch self {
             case .disabled: "Remote desktop is off on this Mac. Turn it on in Fondation Settings on the Mac."
             case .unavailable: "The Mac helper is not running."
-            case .permissionMissing: "The Mac needs Screen Recording and Accessibility for Fondation's helper."
+            case .permissionMissing: "Fondation Computer Helper needs Screen Recording and Accessibility on the Mac."
             case .denied: "Your Mac declined the request."
             case .noAnswer: "No one answered on your Mac. Make sure someone is at the Mac, then ask again."
             case .notAllowed: "This device is no longer allowed to control your Mac. Ask again to send a new request."

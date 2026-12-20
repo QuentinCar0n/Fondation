@@ -1,0 +1,45 @@
+id: DS1
+title: iPhone remote desktop without the Mac permissions, actionable, and the stream once granted
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20: "Permissions needed on the Mac" was a dead end with one Close button.
+# Now the card lists each permission still off and where to turn it on (System Settings > Privacy
+# & Security > Screen Recording > Fondation Computer Helper), "Show on Mac" brings the Mac app to
+# Settings > Remote desktop with its guided setup (POST /api/desktop/setup/show), and the card reads
+# the status every 2 s: once granted, the stream starts by itself. The Mac without permissions is a
+# test hook.
+steps:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { put: "/api/extensions/dev.fondation.jumpspace", body: { enabled: true }, optional: true }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_TEST_DESKTOP_PERMISSIONS", "screen", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.desktop.permissions.show", timeout_ms: 15000 }
+  - ios: { visible: "fd.desktop.permissions.screenRecording" }
+  - ios: { count: "fd.desktop.permissions.accessibility", equals: 0 }
+  - sleep: 800
+  - ios: { screenshot: "DS1-permissions-dark" }
+  - ios: { tap: "fd.desktop.permissions.show" }
+  # The bench has no Mac app: either "Opened on your Mac" (the daemon took it) or the quiet line
+  # "Open Fondation on your Mac, then Settings > Remote desktop".
+  - sleep: 1500
+  - ios: { screenshot: "DS1-shown-on-mac-dark" }
+  - simulator: { appearance: "light" }
+  - sleep: 800
+  - ios: { screenshot: "DS1-permissions-light" }
+  - ios: { tap: "fd.desktop.permissions.close" }
+  - ios: { gone: "fd.desktop.permissions.show", timeout_ms: 5000 }
+  # Both missing, then granted on the Mac after 6 s: the card gives way to the stream by itself.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_TEST_DESKTOP_PERMISSIONS", "both", "-FONDATION_TEST_DESKTOP_GRANT_AFTER_S", "6", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.desktop.permissions.accessibility", timeout_ms: 15000 }
+  - ios: { screenshot: "DS1-both-missing-light" }
+  - ios: { gone: "fd.desktop.permissions.show", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "DS1-granted-stream-light" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_TEST_DESKTOP_PERMISSIONS", "both", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.desktop.permissions.show", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "DS1-permissions-ax5" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

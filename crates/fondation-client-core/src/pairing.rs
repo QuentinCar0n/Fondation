@@ -1,0 +1,101 @@
+//! Pairing links, pending device approval and revocation.
+
+use std::sync::Arc;
+
+use fondation_auth::PairingPayload;
+use serde_json::{Value, json};
+
+use crate::client::{ConnectionState, FondationClient, lock};
+use crate::error::ClientError;
+use crate::transport::{Credential, HttpTransport};
+
+/// SecureStore keys.
+pub(crate) const CURRENT_ENDPOINT_KEY: &str = "current_endpoint";
+pub(crate) const CURRENT_ENV_KEY: &str = "current_env";
+
+pub(crate) fn token_key(env: &str) -> String {
+    format!("client_token:{env}")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PairOutcome {
+    Paired { client_id: String },
+    PendingApproval { request_id: String, verification_code: String },
+}
+
+/// A pairing waiting for the Mac's approval. The one-time secret stays in memory only.
+pub(crate) struct PendingPairing {
+    payload: PairingPayload,
+    request_id: String,
+}
+
+fn net(detail: &str) -> ClientError {
+    ClientError::Network { detail: detail.into() }
+}
+
+#[uniffi::export]
+impl FondationClient {
+    /// Redeems a `fondation://pair?...#secret=...` link.
+    pub async fn pair(&self, link: String) -> Result<PairOutcome, ClientError> {
+        let payload = PairingPayload::parse_uri(link.trim())
+            .map_err(|_| ClientError::Server { code: 400, message: "invalid pairing link".into() })?;
+        self.exchange(payload, None).await
+    }
+
+    /// Polls a pairing that answered `PendingApproval`.
+    pub async fn resume_pairing(&self, request_id: String) -> Result<PairOutcome, ClientError> {
+        let payload = match lock(&self.pending_pairing).as_ref() {
+            Some(p) if p.request_id == request_id => p.payload.clone(),
+            _ => return Err(net("no pending pairing for this request")),
+        };
+        self.exchange(payload, Some(request_id)).await
+    }
+}
+
+impl FondationClient {
+    async fn exchange(
+        &self,
+        payload: PairingPayload,
+        request_id: Option<String>,
+    ) -> Result<PairOutcome, ClientError> {
+        let transport = HttpTransport::new(&payload.endpoint, None)?;
+        let mut body = json!({ "secret": payload.secret });
+        if let Some(id) = &request_id {
+            body["request_id"] = json!(id);
+        }
+        let resp: Value = self
+            .run(async move { transport.post_json("/api/pair/exchange", &body).await })
+            .await?;
+        if let Some(token) = resp.get("token").and_then(Value::as_str) {
+            let client_id = resp
+                .get("client_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let store = &self.platform.secure_store;
+            store.set(token_key(&payload.environment_id), token.to_string());
+            store.set(CURRENT_ENDPOINT_KEY.into(), payload.endpoint.clone());
+            store.set(CURRENT_ENV_KEY.into(), payload.environment_id.clone());
+            let t = HttpTransport::new(
+                &payload.endpoint,
+                Some(Credential::ClientToken(token.to_string())),
+            )?;
+            *lock(&self.transport) = Some(Arc::new(t));
+            *lock(&self.pending_pairing) = None;
+            *lock(&self.state) = ConnectionState::Offline;
+            tracing::info!("paired");
+            return Ok(PairOutcome::Paired { client_id });
+        }
+        let field = |k: &str| resp.get(k).and_then(Value::as_str).map(str::to_string);
+        match (field("request_id"), field("verification_code")) {
+            (Some(request_id), Some(verification_code)) => {
+                *lock(&self.pending_pairing) = Some(PendingPairing {
+                    payload,
+                    request_id: request_id.clone(),
+                });
+                Ok(PairOutcome::PendingApproval { request_id, verification_code })
+            }
+            _ => Err(net("unexpected pairing response")),
+        }
+    }
+}

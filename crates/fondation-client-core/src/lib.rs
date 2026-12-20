@@ -4,12 +4,14 @@ mod client;
 mod error;
 mod ffi_types;
 mod logging;
+mod pairing;
 mod platform;
 mod transport;
 
 pub use client::{ClientEvent, ConnectionState, FondationClient};
 pub use error::ClientError;
 pub use ffi_types::{ProjectView, ShellView, ThreadView};
+pub use pairing::PairOutcome;
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};
 
 uniffi::setup_scaffolding!();

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use crate::error::ClientError;
 use crate::ffi_types::ShellView;
 use crate::transport::{Credential, HttpTransport};
+use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
 use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -29,17 +30,14 @@ pub struct FondationClient {
     runtime: Option<tokio::runtime::Runtime>,
     #[allow(dead_code)]
     data_dir: String,
-    #[allow(dead_code)]
-    platform: Platform,
-    state: Mutex<ConnectionState>,
-    transport: Mutex<Option<Arc<HttpTransport>>>,
+    pub(crate) platform: Platform,
+    pub(crate) state: Mutex<ConnectionState>,
+    pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
     shell: Mutex<Option<ShellView>>,
+    pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
 }
 
-/// SecureStore key of the paired device's client token.
-const CLIENT_TOKEN_KEY: &str = "client_token";
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -72,6 +70,7 @@ impl FondationClient {
             state: Mutex::new(ConnectionState::Offline),
             transport: Mutex::new(None),
             shell: Mutex::new(None),
+            pending_pairing: Mutex::new(None),
         }))
     }
 
@@ -88,11 +87,7 @@ impl FondationClient {
     ) -> Result<(), ClientError> {
         let credential = match api_token {
             Some(t) => Some(Credential::ApiToken(t)),
-            None => self
-                .platform
-                .secure_store
-                .get(CLIENT_TOKEN_KEY.into())
-                .map(Credential::ClientToken),
+            None => self.stored_credential(&base_url),
         };
         let transport = HttpTransport::new(&base_url, credential)?;
         *lock(&self.transport) = Some(Arc::new(transport));
@@ -107,22 +102,65 @@ impl FondationClient {
             .ok_or_else(|| ClientError::Network {
                 detail: "not attached".into(),
             })?;
-        let handle = self.runtime.as_ref().map(|r| r.handle().clone());
-        let snapshot: fondation_protocol::ShellSnapshot = match handle {
-            Some(h) => h
-                .spawn(async move { transport.get_json("/api/shell").await })
-                .await
-                .map_err(|e| ClientError::Network {
-                    detail: format!("task: {e}"),
-                })??,
-            None => transport.get_json("/api/shell").await?,
-        };
+        let snapshot: fondation_protocol::ShellSnapshot = self
+            .run(async move { transport.get_json("/api/shell").await })
+            .await
+            .inspect_err(|e| self.note_error(e))?;
         *lock(&self.shell) = Some(ShellView::from(&snapshot));
         Ok(())
     }
 
     pub fn shell(&self) -> Option<ShellView> {
         lock(&self.shell).clone()
+    }
+}
+
+impl FondationClient {
+    /// Runs `fut` on the client's runtime, whatever runtime the caller is on.
+    pub(crate) async fn run<T, F>(&self, fut: F) -> Result<T, ClientError>
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        match self.runtime.as_ref() {
+            Some(rt) => rt.handle().spawn(fut).await.map_err(|e| ClientError::Network {
+                detail: format!("task: {e}"),
+            })?,
+            None => fut.await,
+        }
+    }
+
+    /// The client token of the current environment, when `base_url` is the paired endpoint.
+    fn stored_credential(&self, base_url: &str) -> Option<Credential> {
+        let store = &self.platform.secure_store;
+        let endpoint = store.get(CURRENT_ENDPOINT_KEY.into())?;
+        if endpoint.trim_end_matches('/') != base_url.trim_end_matches('/') {
+            return None;
+        }
+        let env = store.get(CURRENT_ENV_KEY.into())?;
+        store.get(token_key(&env)).map(Credential::ClientToken)
+    }
+
+    /// Every error answer goes through here: a revoked token is wiped and announced once.
+    pub(crate) fn note_error(&self, err: &ClientError) {
+        if !matches!(err, ClientError::Revoked) {
+            return;
+        }
+        {
+            let mut state = lock(&self.state);
+            if *state == ConnectionState::Revoked {
+                return;
+            }
+            *state = ConnectionState::Revoked;
+        }
+        let store = &self.platform.secure_store;
+        if let Some(env) = store.get(CURRENT_ENV_KEY.into()) {
+            store.remove(token_key(&env));
+        }
+        tracing::warn!("device revoked");
+        self.platform.observer.on_event(ClientEvent::ConnectionStateChanged {
+            state: ConnectionState::Revoked,
+        });
     }
 }
 

@@ -1,0 +1,33 @@
+id: ACC1
+title: iPhone account in the full list bar (signed in, signed out, sign-in sheet), light and dark
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Owner review 2026-12-20: the full list bar shows the account picture (photo, else initials) in a
+# 44 pt round glass button that opens Settings; signed out, a neutral person glyph opens sign-in.
+# Never the e-mail. No typing, so it runs even when the composer cannot take the keyboard.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_TEST_ACCOUNT_NAME", "Maya Lin", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 1200
+  - ios: { screenshot: "ACC1-signed-in-light" }
+  - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  - ios: { tap: "fd.settings.close" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1200
+  - ios: { screenshot: "ACC1-signed-in-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 1200
+  - ios: { screenshot: "ACC1-signed-out-dark" }
+  - simulator: { appearance: "light" }
+  - sleep: 1200
+  - ios: { screenshot: "ACC1-signed-out-light" }
+  - audit: { screen: "account-bar-light", debt: [dynamicType] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
+  - ios: { visible: "fd.account.signin.settings", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "ACC1-signin-sheet-light" }
+  - ios: { tap: "Cancel" }

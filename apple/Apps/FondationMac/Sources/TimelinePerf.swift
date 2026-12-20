@@ -220,3 +220,28 @@ enum TimelineFollow {
         phase == .interacting || phase == .decelerating || phase == .tracking
     }
 }
+
+/// Keeps what the reader looks at in place while rows above it change: the render window adding
+/// earlier blocks near the top (`TimelineTailWindow.showMore`), a lazy row measured at another height
+/// than its estimate, an image or code block above settling its size. Before, content size changes
+/// kept the offset (top anchor), so each of those moved the text under the reader, most often while
+/// scrolling up. The scroll position is the top visible row (`scrollTargetLayout` on the stack).
+/// The id lives outside the view state: a new top row does not rebuild the root view. It is kept per
+/// thread, so a thread opened again starts at its end (initial anchor), not at an old row.
+@MainActor
+final class TimelineReaderAnchor {
+    static let shared = TimelineReaderAnchor()
+    private var threadId: String?
+    private var id: String?
+
+    func binding(_ threadId: String?) -> Binding<String?> {
+        Binding(get: { self.threadId == threadId ? self.id : nil },
+                set: { self.threadId = threadId; self.id = $0 })
+    }
+}
+
+extension View {
+    @ViewBuilder func timelineKeepsReaderPosition(threadId: String?) -> some View {
+        if ChatPerfFlags.legacy { self } else { scrollPosition(id: TimelineReaderAnchor.shared.binding(threadId), anchor: .top) }
+    }
+}

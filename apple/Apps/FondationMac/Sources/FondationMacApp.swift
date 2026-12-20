@@ -2386,7 +2386,7 @@ struct FondationMacRootView: View {
                     // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
                     Color.clear.frame(height: max(1, floatingComposerInset + 12)).id("bottom")
                 }
-                .frame(width: max(0, width - 8), alignment: .leading)
+                .scrollTargetLayout().frame(width: max(0, width - 8), alignment: .leading)
                 .padding(.leading, left + 4)
                 .padding(.vertical, 16)
                 .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
@@ -2435,7 +2435,7 @@ struct FondationMacRootView: View {
             if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
         }
         .onScrollPhaseChange { _, phase in timelineUserScrolling = TimelineFollow.isUserScrolling(phase) }
-        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
+        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true; TimelineReaderAnchor.shared.binding(nil).wrappedValue = nil }
         // A message sent from here: back to the end and follow the reply.
         .onChange(of: store.lastLocalSend) { _, send in
             guard !ChatPerfFlags.legacy, let send, send.threadId == shownPage?.thread.id else { return }
@@ -2449,7 +2449,7 @@ struct FondationMacRootView: View {
             guard near, let id = shownPage?.thread.id else { return }
             TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: id)
         }
-        .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators)
+        .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators).timelineKeepsReaderPosition(threadId: shownPage?.thread.id)
     }
 
     /// Environment every timeline row reads, set on each row of the AppKit timeline (its rows are hosted

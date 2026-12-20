@@ -210,6 +210,19 @@ public actor MarkdownImageLoader {
 
     private nonisolated let decodedRef = UncheckedBox(NSCache<NSString, MarkdownDecodedImage>())
 
+    /// Pixel sizes already learned (meta or decoded image), by source: a row rebuilt while scrolling
+    /// reserves the image's real height at once instead of a 4:3 box that then grows or shrinks.
+    private nonisolated let sizesRef = UncheckedBox(NSCache<NSString, MarkdownKnownSize>())
+
+    public nonisolated func knownPixelSize(_ source: MarkdownMediaSource, host: MarkdownMediaHost?) -> CGSize? {
+        sizesRef.value.object(forKey: Self.metaKey(source, host: host) as NSString)?.size
+    }
+
+    public nonisolated func rememberPixelSize(_ size: CGSize, _ source: MarkdownMediaSource, host: MarkdownMediaHost?) {
+        guard size.width > 0, size.height > 0 else { return }
+        sizesRef.value.setObject(MarkdownKnownSize(size), forKey: Self.metaKey(source, host: host) as NSString)
+    }
+
     /// Forgets what failed or may be stale for `source`, before a retry.
     public func forget(_ source: MarkdownMediaSource, host: MarkdownMediaHost?) {
         metas[Self.metaKey(source, host: host)] = nil
@@ -414,6 +427,11 @@ public actor MarkdownImageLoader {
 }
 
 /// A reference that crosses isolation domains; only for thread-safe types (NSCache).
+final class MarkdownKnownSize: NSObject, @unchecked Sendable {
+    let size: CGSize
+    init(_ size: CGSize) { self.size = size }
+}
+
 final class UncheckedBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }

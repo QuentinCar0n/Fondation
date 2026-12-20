@@ -131,11 +131,13 @@ public struct BotsEmptyHero: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .dataCardSurface(scheme)
             Button(action: onCreate) {
+                // The theme accent with its readable label (white or ink, at least 4.5:1): white on
+                // the light dark-mode indigo failed the contrast audit.
                 Label("Create a bot", systemImage: "plus")
                     .font(.system(.body, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(FStyle.onAccent(scheme))
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Capsule().fill(Color.accentColor))
+                    .background(Capsule().fill(FStyle.accent(scheme)))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -239,8 +241,9 @@ public struct BotOverviewCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .dataCardSurface(scheme)
         .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
+        // One element in place of the drawn card: with `children: .ignore` alone, the emoji badge
+        // and the status texts still reached the accessibility audit as separate elements.
+        .accessibilityRepresentation { Text(spoken) }
     }
 
     private var header: some View {
@@ -266,19 +269,27 @@ public struct BotOverviewCard: View {
         }
     }
 
+    /// The status word, then "· 2 done today" when it fits on the line; never cut in the middle.
     private var status: some View {
+        ViewThatFits(in: .horizontal) {
+            statusLine(done: true)
+            statusLine(done: false)
+        }
+    }
+
+    private func statusLine(done: Bool) -> some View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(Self.statusText(word))
                 .font(.system(.subheadline, weight: word.isNeedsYou ? .semibold : .medium))
                 .foregroundStyle(word.isNeedsYou ? BotStyle.amber : DataSurface.secondary(scheme))
-                .lineLimit(1)
+                .fixedSize()
                 .botShimmer(word == .working)
-            if digest.doneCount > 0 {
+            if done, digest.doneCount > 0 {
                 Text("· \(digest.doneCount) done today")
                     .font(.system(.subheadline))
                     .foregroundStyle(DataSurface.secondary(scheme))
-                    .lineLimit(1)
+                    .fixedSize()
                     .monospacedDigit()
             }
         }
@@ -287,8 +298,10 @@ public struct BotOverviewCard: View {
     private var channelIcons: some View {
         HStack(spacing: 6) {
             ForEach(channels) { c in
+                // A fixed size: the glyph sits in a fixed 26 pt disc and the card says the channels
+                // in words to VoiceOver; at accessibility sizes a scaled glyph spilled out of the disc.
                 Image(systemName: c.symbol)
-                    .font(.system(.caption, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(DataSurface.inset(scheme)))

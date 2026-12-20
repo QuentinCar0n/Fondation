@@ -146,15 +146,17 @@ struct MobileBotsList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Button { stopAll() } label: {
                         HStack(spacing: 6) {
-                            if busy { ProgressView().tint(FondationPalette.diffRed) } else {
+                            if busy { ProgressView().tint(.white) } else {
                                 Image(systemName: "stop.fill").font(.scaled(11, weight: .bold))
                             }
                             Text("Stop all").font(.scaled(14, weight: .semibold))
                         }
-                        .foregroundStyle(FondationPalette.diffRed)
+                        // White on a deep red (#B00010, 7.4:1): red text on a pale red wash failed the
+                        // contrast audit (E2E BOT1).
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
-                        .background(FondationPalette.diffRed.opacity(0.16), in: Capsule())
+                        .background(FStyle.hex(0xB00010), in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)

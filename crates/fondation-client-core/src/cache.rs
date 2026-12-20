@@ -476,6 +476,15 @@ mod tests {
             .unwrap()
     }
 
+    /// Polls `cond` until it holds, failing the test after 10 s instead of spinning forever.
+    fn wait_until(cond: impl Fn() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !cond() {
+            assert!(std::time::Instant::now() < deadline, "timed out waiting");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
     const HEADER: &[u8] = b"SQLite format 3\0";
 
     #[test]
@@ -565,9 +574,7 @@ mod tests {
         for n in 0..70u64 {
             cache.put_page("e", &format!("t{n}"), vec![item(n)]);
             // One write at a time: the cap applies to what is stored, not to a batch.
-            while cache.writes.load(SeqCst) <= n as usize {
-                std::thread::yield_now();
-            }
+            wait_until(|| !(cache.writes.load(SeqCst) <= n as usize));
         }
         drop(cache);
         assert_eq!(page_count(dir.path()), 64);
@@ -593,9 +600,7 @@ mod tests {
         let path = dir.path().join(FILE_NAME);
         let cache = Cache::open(dir.path()).unwrap();
         cache.put_shell("e", shell("a"), 1);
-        while cache.writes.load(SeqCst) < 1 {
-            std::thread::yield_now();
-        }
+        wait_until(|| !(cache.writes.load(SeqCst) < 1));
         std::fs::write(&path, vec![0x5Au8; 8192]).unwrap();
         cache.put_shell("e", shell("b"), 2);
         drop(cache);
@@ -642,9 +647,7 @@ mod tests {
         let cache = Cache::open(dir.path()).unwrap();
         cache.put_shell("e", shell("a"), 1);
         // Wait until the first write is really on disk (the counter moves before the write).
-        while cache.load_shell(Some("e")).is_none() {
-            std::thread::yield_now();
-        }
+        wait_until(|| !(cache.load_shell(Some("e")).is_none()));
         // Damage the file, and make the directory read-only so the rebuild cannot delete it.
         std::fs::write(&path, vec![0x5Au8; 8192]).unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -655,9 +658,7 @@ mod tests {
             return;
         }
         cache.put_shell("e", shell("b"), 2);
-        while cache.writes.load(SeqCst) < 2 {
-            std::thread::yield_now();
-        }
+        wait_until(|| !(cache.writes.load(SeqCst) < 2));
         // Give the writer time to finish the failed rebuild, then queue more.
         std::thread::sleep(std::time::Duration::from_millis(200));
         for n in 3..6 {

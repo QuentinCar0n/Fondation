@@ -24,6 +24,7 @@ pub enum PairOutcome {
 }
 
 /// A pairing waiting for the Mac's approval. The one-time secret stays in memory only.
+/// Only one pending pairing is supported: a new `pair` replaces it.
 pub(crate) struct PendingPairing {
     payload: PairingPayload,
     request_id: String,
@@ -35,6 +36,7 @@ fn net(detail: &str) -> ClientError {
 
 #[uniffi::export]
 impl FondationClient {
+    /// The link's endpoint is trusted as given (plain http over tailscale, by design).
     /// Redeems a `fondation://pair?...#secret=...` link.
     pub async fn pair(&self, link: String) -> Result<PairOutcome, ClientError> {
         let payload = PairingPayload::parse_uri(link.trim())
@@ -63,15 +65,24 @@ impl FondationClient {
         if let Some(id) = &request_id {
             body["request_id"] = json!(id);
         }
-        let resp: Value = self
+        let resp: Result<Value, ClientError> = self
             .run(async move { transport.post_json("/api/pair/exchange", &body).await })
-            .await?;
+            .await;
+        let resp = match resp {
+            Ok(v) => v,
+            Err(e) => {
+                // Anything but a network blip ends this pairing (denied, expired, bad link).
+                if !matches!(e, ClientError::Network { .. }) {
+                    *lock(&self.pending_pairing) = None;
+                }
+                return Err(e);
+            }
+        };
         if let Some(token) = resp.get("token").and_then(Value::as_str) {
-            let client_id = resp
-                .get("client_id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
+            let Some(client_id) = resp.get("client_id").and_then(Value::as_str) else {
+                return Err(net("unexpected pairing response"));
+            };
+            let client_id = client_id.to_string();
             let store = &self.platform.secure_store;
             store.set(token_key(&payload.environment_id), token.to_string());
             store.set(CURRENT_ENDPOINT_KEY.into(), payload.endpoint.clone());

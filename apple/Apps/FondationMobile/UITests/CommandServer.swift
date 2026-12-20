@@ -451,6 +451,15 @@ final class CommandServer: XCTestCase {
             // G3: accessibility audit of the current screen. Issues are collected (handler returns true,
             // so none fails the test) and the answer is ok:false when there is at least one.
             var issues: [[String: Any]] = []
+            // A system alert over the app (the notifications permission prompt that a fresh
+            // pairing raises) makes the app inactive, and the audit then fails with "Invalid
+            // target app <pid>" (code -902, NT1). Answer it as a user of the bench would: Allow.
+            let springboardAllow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+            if springboardAllow.waitForExistence(timeout: 1) {
+                springboardAllow.tap()
+                _ = app.wait(for: .runningForeground, timeout: 5)
+                Thread.sleep(forTimeInterval: 0.5)
+            }
             // A list row that scrolled under the floating tab bar is measured through the bar's
             // blur and fails contrast, though nobody reads text there (it scrolls out from under
             // the bar). G3 failed on the last row of a long chat list this way. Contrast issues of
@@ -481,19 +490,7 @@ final class CommandServer: XCTestCase {
                                "description": issue.compactDescription])
                 return true
             }
-            do {
-                try app.performAccessibilityAudit(for: .all, handler)
-            } catch let e as NSError where e.code == -902 || e.localizedDescription.contains("Invalid target app") {
-                // "Invalid target app <pid>": openURL relaunched the app and the audit still aimed
-                // at the old process (NT1 failed its first audit after the debug link every time).
-                let fresh = XCUIApplication()
-                fresh.launchArguments = app.launchArguments
-                fresh.launchEnvironment = app.launchEnvironment
-                fresh.activate()
-                app = fresh
-                issues.removeAll()
-                try app.performAccessibilityAudit(for: .all, handler)
-            }
+            try app.performAccessibilityAudit(for: .all, handler)
             if !issues.isEmpty { throw AuditFailure(issues: issues) }
             return [[String: Any]]()
 

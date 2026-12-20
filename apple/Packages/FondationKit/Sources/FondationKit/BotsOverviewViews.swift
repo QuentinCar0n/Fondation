@@ -421,10 +421,11 @@ public struct BotsActivityList: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        // One element with a label: with `.combine` the title and the avatar's emoji still reached
-        // the accessibility audit as separate texts, and a represented Text was measured clipped
-        // in the short row (BOT1).
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(item.botName) · \(BotJournalText.time(item.at, now: now))")
+        // One element and no drawn text behind it: with `.combine` or `.ignore` the title, the
+        // time and the avatar's emoji still reached the accessibility audit as separate texts, and
+        // a represented Text was measured clipped in the short row (BOT1).
+        .accessibilityRepresentation {
+            Color.clear.accessibilityElement().accessibilityLabel("\(item.title), \(item.botName) · \(BotJournalText.time(item.at, now: now))")
+        }
     }
 }

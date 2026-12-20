@@ -1,0 +1,14 @@
+#cloud-config
+# fondev-linux: Tailscale from the official repository, joined with a one-shot auth key.
+# __TS_AUTHKEY__ is replaced by main.bicep at deploy time; the key is never stored in the repo.
+package_update: true
+packages:
+  - curl
+  - gnupg
+runcmd:
+  - curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+  - curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list
+  - apt-get update
+  - apt-get install -y tailscale
+  - systemctl enable --now tailscaled
+  - tailscale up --authkey=__TS_AUTHKEY__ --hostname=fondev-linux --ssh

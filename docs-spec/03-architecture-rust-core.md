@@ -6,15 +6,15 @@ Spécification technique complète du workspace Cargo partagé entre le daemon s
 
 ## 1. Budgets durs & Contraintes de conception
 
-| Métrique | T3 Code mesuré (M5 Max) | Budget dur Rust | Mécanisme garantissant le budget |
-| --- | --- | --- | --- |
-| RAM daemon à vide (0 thread) | 186 Mo footprint (234 Mo RSS) | **< 15 Mo** | Zéro VM JS/GC, allocations bornées, `jemalloc` ou allocateur système |
-| RAM daemon (10 threads actifs) | Non bornée (OOM `#49821` 7,9 Go) | **< 60 Mo** (hors agents) | Ring buffers bornés (`CommandOutputHub`), caches LRU stricts |
-| Cold start daemon → prêt | ~945 ms | **< 50 ms** (UI totale < 150 ms) | Binaire natif statique, index SQLite sans scan complet |
-| CPU au repos (60 s) | 1,7 % d'un cœur | **~0 %** (< 0,05 %) | Zéro polling timer ; purement événementiel (`kqueue` / `notify` / `tokio`) |
-| Taille binaire serveur | 546 Mo (bundle Electron) | **< 15 Mo** | LTO + `strip = true` + `opt-level = "z"` ou `"s"` |
-| Latence token → frame client | Non bornée | **< 8 ms** (120 Hz) | Trames binaires `postcard`, zéro double sérialisation JSON |
-| Blocage boucle réseau sous charge disque | 12–46 s (`#52369`, `#49934`) | **0 ms** | SQLite, `gix`, FS et `spawn` isolés sur pools `spawn_blocking` dédiés |
+| Métrique | Budget dur Rust | Mécanisme garantissant le budget |
+| --- | --- | --- |
+| RAM daemon à vide (0 thread) | **< 15 Mo** | Zéro VM JS/GC, allocations bornées, `jemalloc` ou allocateur système |
+| RAM daemon (10 threads actifs) | **< 60 Mo** (hors agents) | Ring buffers bornés (`CommandOutputHub`), caches LRU stricts |
+| Cold start daemon → prêt | **< 50 ms** (UI totale < 150 ms) | Binaire natif statique, index SQLite sans scan complet |
+| CPU au repos (60 s) | **~0 %** (< 0,05 %) | Zéro polling timer ; purement événementiel (`kqueue` / `notify` / `tokio`) |
+| Taille binaire serveur | **< 15 Mo** | LTO + `strip = true` + `opt-level = "z"` ou `"s"` |
+| Latence token → frame client | **< 8 ms** (120 Hz) | Trames binaires `postcard`, zéro double sérialisation JSON |
+| Blocage boucle réseau sous charge disque | **0 ms** | SQLite, `gix`, FS et `spawn` isolés sur pools `spawn_blocking` dédiés |
 
 ---
 
@@ -51,7 +51,7 @@ fondation-workspace/
 
 ## 3. Orchestration pure & Machine à états blindée (`fondation-orchestrator`)
 
-Reprend le modèle `Orchestrator` → `EventSink` → `EffectWorker` de T3 en corrigeant ses classes de bugs historiques (`#54098`, `#53746`, `#44729`, `#53949`, `#54104`) grâce au typage exhaustif Rust.
+Modèle `Orchestrator` → `EventSink` → `EffectWorker`, avec un typage exhaustif Rust qui écarte par construction les classes de bugs connues de ce modèle (tour bloqué, double compaction, checkpoint perdu).
 
 ### 3.1 Boucle de décision
 ```rust
@@ -68,7 +68,7 @@ pub fn decide(state: &ThreadState, cmd: Command, now: Timestamp) -> Result<Decis
 - **Transaction SQLite unique (`EventSink`) :** écrit `events` + met à jour les tables `proj_*` + enregistre `command_receipt` (idempotence) + insère `outbox_effects`, puis commit et diffuse les deltas sur le bus `tokio::sync::broadcast`.
 - **Exécution isolée (`EffectWorker`) :** une *lane* ordonnée par `ThreadId` dépile les `outbox_effects` après commit et renvoie les résultats sous forme de nouvelles commandes. Au redémarrage, les effets liés à un PID provider disparu sont **clôturés proprement** (tous les outils, sous-agents et requêtes en attente passent en état terminal) et jamais rejoués à l'aveugle.
 
-### 3.2 Machine à états d'un Run (élimination des bugs T3)
+### 3.2 Machine à états d'un Run (élimination des classes de bugs)
 ```rust
 pub enum RunState {
     Starting { phase: StartupPhase, turn_started: bool },
@@ -95,7 +95,7 @@ pub enum RunState {
 
 ## 4. Schéma SQLite WAL propre (`fondation-store`)
 
-Fini les 136 migrations et la coexistence V1/V2 (64 tables) de T3. `fondation-store` démarre sur **~22 tables normalisées**, toutes en mode `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`, et **exécutées exclusivement sur un pool dédié** (1 writer sérialisé + N readers en pool) :
+`fondation-store` démarre sur **~22 tables normalisées**, toutes en mode `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`, et **exécutées exclusivement sur un pool dédié** (1 writer sérialisé + N readers en pool) :
 
 - **Journal & Idempotence :** `events` (fenêtre bornée par thread, purge asynchrone), `command_receipts`, `outbox_effects`.
 - **Projections cœur :** `proj_environments`, `proj_projects`, `proj_worktrees`, `proj_threads` (avec `parent_thread_id`, `link_origin`, `settled_at`, `snoozed_until`, `last_seq`), `proj_runs`, `proj_turn_items` (index `(thread_id, ordinal)` pour pagination bornée & gaps), `proj_plans`, `proj_checkpoints`, `proj_runtime_requests`, `proj_subagents`, `proj_provider_sessions`, `proj_context_handoffs`.
@@ -117,7 +117,7 @@ Fini les 136 migrations et la coexistence V1/V2 (64 tables) de T3. `fondation-st
   - **Migration de connexion QUIC** : passage Wi-Fi ↔ 5G sans coupure ni reconnexion complète (`max_idle_timeout = 30s` sur profil mobile, `keep_alive = 10s`).
 
 ### 5.2 Encodage & Wire Budgets
-- Trames binaires `postcard` + compression `zstd` (seuil > 512 octets) : **-60 à -80 % d'octets** par rapport au JSON de T3.
+- Trames binaires `postcard` + compression `zstd` (seuil > 512 octets) : **-60 à -80 % d'octets** par rapport à un protocole JSON.
 - Négociation de version & capacités à l'ouverture (`ClientHello` / `ServerHello`).
 - **`subscribeShell` incrémental :** envoie uniquement les threads actifs/non archivés + curseur `seq_id`. Reprise par deltas stricts.
 - **`subscribeThread` borné + gaps :** charge les N derniers items (ex. 80 items ou 256 Ko max). Saut vers un résultat `tantivy` renvoie une tranche détachée avec marqueur `Gap { from_ord, to_ord }`.
@@ -169,4 +169,4 @@ Fini les 136 migrations et la coexistence V1/V2 (64 tables) de T3. `fondation-st
   - `FondationClient::connect(env_id)`, `disconnect()`, `on_app_foreground()`, `on_network_change()`
   - `dispatch(command)` (retourne un reçu immédiat)
   - Flux typés (`AsyncStream` Swift) : `shell_updates()`, `thread_updates(thread_id)`, `command_output(cmd_id)`, `terminal_grid(term_id)`, `diff_updates(thread_id)`
-  - Helpers purs : recherche locale `tantivy` (Mac), parsing diff structuré, highlight syntaxique (`tree-sitter` en Rust partagé entre Mac et iOS — remplace `T3Highlights` C++ de Nitro !).
+  - Helpers purs : recherche locale `tantivy` (Mac), parsing diff structuré, highlight syntaxique (`tree-sitter` en Rust partagé entre Mac et iOS).

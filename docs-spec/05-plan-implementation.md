@@ -11,7 +11,7 @@ Document directeur d'architecture et d'exécution pour construire **Fondation Ul
 ```mermaid
 flowchart TB
     subgraph APPLE["Couche Clients Natifs Apple (Swift 6 / SwiftUI / AppKit / UIKit)"]
-        MAC["FondationMac (macOS)\nSidebar Liquid Glass + T3 Inset Sheet\n7 Surfaces + Pop-outs + Apple Speech"]
+        MAC["FondationMac (macOS)\nSidebar Liquid Glass + Inset Sheet\n7 Surfaces + Pop-outs + Apple Speech"]
         IOS["FondationMobile (iOS / iPadOS)\nFirst-frame Cache + Live Activities\nWidgets + Share Ext + Trackpad iPad"]
         WATCH["FondationWatch (watchOS)\nApprobation 1-tap + Complication"]
     end
@@ -280,7 +280,7 @@ CREATE TABLE assets (
 
 | Tâche | Livrable | Critère de validation |
 | --- | --- | --- |
-| **0.1** Mesures manquantes T3 Code | Compléter [brainstorm-t3code-rust.md](../brainstorm-t3code-rust.md) (relance à chaud, 10 threads actifs, streaming, gros diff) | Tableau de référence complet sur le même Mac M5 Max |
+| **0.1** Mesures de référence | Mesurer relance à chaud, 10 threads actifs, streaming, gros diff | Tableau de référence complet sur le même Mac M5 Max |
 | **0.2** Init workspace Cargo | `Cargo.toml` + squelettes des 11 crates + `fondation-provider-replay` | `cargo check --workspace` < 15 s, binaire release `fondationd` < 5 Mo |
 | **0.3** Harnais CI de performance | `bench/server_bench` (idle RAM, cold start, scaling 10 threads, soak 5 min) + `bench/wire_bench` | CI échoue si RAM idle > 15 Mo ou cold start > 50 ms |
 | **0.4** Pipeline Rust → Swift | `scripts/build-xcframework.sh` + `FondationKit` SPM + app SwiftUI minimale Mac & iOS | Appel `FondationClient::version()` réussi sur macOS arm64 et iOS Simulator |
@@ -289,7 +289,7 @@ CREATE TABLE assets (
 
 ### Jalon 1 (MVP) — Daily Driver Local Mac + Compagnon iPhone LAN (Semaines 3–8)
 
-**Objectif :** remplacer T3 Code sur un workflow réel Claude Code sur Mac, avec approbation en direct depuis l'iPhone en LAN, et prouver les gains de performance face à T3.
+**Objectif :** tenir un workflow réel Claude Code sur Mac, avec approbation en direct depuis l'iPhone en LAN, et prouver les budgets de performance.
 
 | Semaine | Bloc | Contenu exact | Validation |
 | --- | --- | --- | --- |
@@ -297,8 +297,8 @@ CREATE TABLE assets (
 | **S4** | **Daemon, Auth & Replay** | `fondationd` HTTP/WS (`axum`), `fondation-auth` (Ed25519, QR code LAN TLS épinglé, 18 scopes, tickets WS), `EffectWorker` par lane, `CommandOutputHub` RAM, adapter **Replay** | 10 threads Replay concurrents < 30 Mo RSS, 0 ms de gel réseau |
 | **S5** | **Claude Code & Git Diff** | Adapter natif **Claude Code** (`claude -p --input-format stream-json --output-format stream-json`), `fondation-git` (`gix` status/diff/branches), capture des approbations & questions | Conversation complète Claude + diff live + arrêt propre (*Early Stop*) |
 | **S6** | **`fondation-client-core`** | Superviseur connexion unique, cache SQLite local, pagination bornée + gaps, `tree-sitter` highlight, bindings UniFFI Swift `AsyncStream` | Reconnexion auto après redémarrage daemon sans perte de delta |
-| **S7** | **`FondationMac` (SwiftUI)** | Layout validé ([mockup-t3.html](./mockup-t3.html)) : **sidebar transparente Liquid Glass** + feuille opaque Sombre/Warm Paper, timeline virtualisée 120 fps, composer Steer/Queue, cartes Approbation/Plan/Question, panneau droit Diff + Files, helper `fondationd` embarqué | RAM client < 80 Mo, cold start total < 150 ms, 120 fps sur 10k messages |
-| **S8** | **`FondationMobile` (iOS MVP) & Bench** | Appairage QR caméra sur LAN, accueil orienté approbations (swipe 1 geste), vue Chat + Diff, premier frame instantané depuis cache, **comparatif chiffré complet Fondation Ultra vs T3 Code** | Approbation iPhone → Mac < 50 ms en LAN ; rapport A/B publié |
+| **S7** | **`FondationMac` (SwiftUI)** | Layout validé : **sidebar transparente Liquid Glass** + feuille opaque Sombre/Warm Paper, timeline virtualisée 120 fps, composer Steer/Queue, cartes Approbation/Plan/Question, panneau droit Diff + Files, helper `fondationd` embarqué | RAM client < 80 Mo, cold start total < 150 ms, 120 fps sur 10k messages |
+| **S8** | **`FondationMobile` (iOS MVP) & Bench** | Appairage QR caméra sur LAN, accueil orienté approbations (swipe 1 geste), vue Chat + Diff, premier frame instantané depuis cache, **rapport chiffré complet des budgets de performance** | Approbation iPhone → Mac < 50 ms en LAN ; rapport A/B publié |
 
 ---
 
@@ -336,4 +336,4 @@ CREATE TABLE assets (
 | **Performances `LazyVStack` SwiftUI sur 10 000+ messages** | Saccades au scroll ou pics RAM | Pré-mesure des blocs + bascule vers `NSTableView` (macOS) / `UICollectionView` (iOS) wrappés dans `NSViewRepresentable` / `UIViewRepresentable` si la cible 120 fps n'est pas tenue |
 | **Surcharge FFI Rust ↔ Swift à haute fréquence** | Latence sur streaming tokens ou grille terminal | Batching côté Rust par frame (8 ms / 120 Hz) avant de franchir la frontière UniFFI : au plus 120 appels FFI/seconde par vue active |
 | **Sandbox App Store vs exécution locale (`fondationd`)** | macOS App Store interdit le spawn libre de CLIs (`claude`, `git`, `ssh`) | Distribution macOS **hors App Store** (signée + notarisée Apple Developer ID + Sparkle + Homebrew Cask) ; App Store réservé à **iOS / iPadOS / watchOS** (clients réseau purs, 100 % conformes) |
-| **Dérive fonctionnelle par rapport aux nouveautés T3** | Oubli d'une feature utile ajoutée sur `pingdotgg/t3code` | Script d'inventaire automatisé sur commit SHA épinglé pour produire un `diff` trimestriel des nouveaux RPC / outils MCP / réglages upstream |
+| **Dérive fonctionnelle** | Backlog piloté par des listes de fonctionnalités plutôt que par l'usage réel | Revue trimestrielle des tâches utilisateur prioritaires et des modules inutilisés |

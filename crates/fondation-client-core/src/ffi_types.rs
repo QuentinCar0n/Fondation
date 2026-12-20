@@ -1,13 +1,14 @@
 use fondation_protocol::{Project, ShellSnapshot, ThreadSummary, TurnItem, TurnItemKind};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ProjectView {
     pub id: String,
     pub name: String,
     pub root_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ThreadView {
     pub id: String,
     pub project_id: Option<String>,
@@ -16,7 +17,7 @@ pub struct ThreadView {
     pub updated_at_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ShellView {
     pub environment_name: String,
     pub projects: Vec<ProjectView>,
@@ -64,7 +65,7 @@ impl From<&ShellSnapshot> for ShellView {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum TimelineKind {
     User,
     Assistant,
@@ -82,7 +83,7 @@ pub enum TimelineKind {
     Other,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct TimelineItemView {
     pub id: String,
     pub ordinal: u64,

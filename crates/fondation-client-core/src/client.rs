@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use crate::cache::Cache;
 use crate::error::ClientError;
 use crate::ffi_types::ShellView;
 use crate::observer_queue::ObserverQueue;
@@ -48,6 +49,10 @@ pub struct FondationClient {
     pub(crate) stream_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) transport: Mutex<Option<Arc<HttpTransport>>>,
     shell: Mutex<Option<ShellView>>,
+    pub(crate) cache: Option<Arc<Cache>>,
+    /// Cache key of the daemon the client is attached to (or last cached): the paired
+    /// environment, else the base URL. Set together with the transport.
+    pub(crate) cache_key: Mutex<Option<String>>,
     pub(crate) timelines: Mutex<crate::timeline::Timelines>,
     pub(crate) pending_pairing: Mutex<Option<crate::pairing::PendingPairing>>,
 }
@@ -69,6 +74,10 @@ impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
+}
+
+fn normalize(url: &str) -> String {
+    url.trim_end_matches('/').to_string()
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -93,6 +102,18 @@ impl FondationClient {
             })?;
         crate::logging::register(&logger);
         tracing::info!("client created");
+        let cache = Cache::open(std::path::Path::new(&data_dir)).map(Arc::new);
+        // The shell of the paired environment, shown before any connection.
+        let wanted = secure_store.get(CURRENT_ENV_KEY.into()).or_else(|| {
+            secure_store
+                .get(CURRENT_ENDPOINT_KEY.into())
+                .map(|e| normalize(&e))
+        });
+        let (cache_key, shell) = match cache.as_ref().and_then(|c| c.load_shell(wanted.as_deref()))
+        {
+            Some((key, shell)) => (Some(key), Some(shell)),
+            None => (wanted, None),
+        };
         Ok(Arc::new_cyclic(|me| Self {
             me: me.clone(),
             runtime: Some(runtime),
@@ -107,7 +128,9 @@ impl FondationClient {
             },
             state: Mutex::new(ConnectionState::Offline),
             transport: Mutex::new(None),
-            shell: Mutex::new(None),
+            shell: Mutex::new(shell),
+            cache,
+            cache_key: Mutex::new(cache_key),
             timelines: Mutex::new(Default::default()),
             pending_pairing: Mutex::new(None),
         }))
@@ -132,16 +155,33 @@ impl FondationClient {
             None => self.stored_credential(&base_url),
         };
         let transport = HttpTransport::new(&base_url, credential)?;
+        let key = self.cache_key_for(&base_url);
+        let cached = self
+            .read_cache({
+                let key = key.clone();
+                move |c| c.load_shell(Some(&key)).map(|(_, s)| s)
+            })
+            .await
+            .flatten();
         // The old stream goes before the transport is swapped, so it cannot run on the new one.
         // `Revoked` must not stick, or a later revoke goes unannounced; `start()` takes the
         // state from here.
         self.halt_stream();
         {
             let mut current = lock(&self.transport);
-            if current.as_ref().is_some_and(|t| !t.same_base(&transport)) {
-                *lock(&self.shell) = None; // another daemon: its shell is not ours to show
-                lock(&self.timelines).clear();
+            let mut slot = lock(&self.cache_key);
+            match current.as_ref() {
+                Some(t) if t.same_base(&transport) => {}
+                Some(_) => {
+                    // Another daemon: its shell is not ours to show, its cached one is.
+                    *lock(&self.shell) = cached;
+                    lock(&self.timelines).clear();
+                }
+                // First attach: the shell loaded at start belongs to another key.
+                None if slot.as_deref() != Some(key.as_str()) => *lock(&self.shell) = cached,
+                None => {}
             }
+            *slot = Some(key);
             *current = Some(Arc::new(transport));
         }
         self.transition(ConnectionState::Offline, None, true);
@@ -151,15 +191,21 @@ impl FondationClient {
 
     /// GET `/api/shell` and keeps the result for `shell()`.
     pub async fn refresh_shell(&self) -> Result<(), ClientError> {
-        let transport = lock(&self.transport)
-            .clone()
-            .ok_or_else(|| ClientError::Network {
+        let (transport, key) = {
+            let current = lock(&self.transport);
+            let transport = current.clone().ok_or_else(|| ClientError::Network {
                 detail: "not attached".into(),
             })?;
+            (transport, lock(&self.cache_key).clone())
+        };
         let snapshot: fondation_protocol::ShellSnapshot = self
             .authed(async move { transport.get_json("/api/shell").await })
             .await?;
-        *lock(&self.shell) = Some(ShellView::from(&snapshot));
+        let view = ShellView::from(&snapshot);
+        *lock(&self.shell) = Some(view.clone());
+        if let (Some(cache), Some(key)) = (&self.cache, key) {
+            cache.put_shell(&key, view);
+        }
         Ok(())
     }
 
@@ -197,6 +243,31 @@ impl FondationClient {
         F: std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         self.run(fut).await.inspect_err(|e| self.note_error(e))
+    }
+
+    /// Cache key for a daemon: the paired environment when `base_url` is the paired endpoint,
+    /// else the base URL.
+    fn cache_key_for(&self, base_url: &str) -> String {
+        let store = &self.platform.secure_store;
+        let base = normalize(base_url);
+        let paired = store
+            .get(CURRENT_ENDPOINT_KEY.into())
+            .is_some_and(|e| normalize(&e) == base);
+        paired
+            .then(|| store.get(CURRENT_ENV_KEY.into()))
+            .flatten()
+            .unwrap_or(base)
+    }
+
+    /// Runs a cache read on a blocking thread of the client's runtime. `None` without a cache.
+    pub(crate) async fn read_cache<T, F>(&self, f: F) -> Option<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Cache) -> T + Send + 'static,
+    {
+        let cache = Arc::clone(self.cache.as_ref()?);
+        let rt = self.runtime.as_ref()?;
+        rt.handle().spawn_blocking(move || f(&cache)).await.ok()
     }
 
     /// The client token of the current environment, when `base_url` is the paired endpoint.

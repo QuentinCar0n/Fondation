@@ -5,8 +5,8 @@ lane: [visual]
 devices: [ios]
 # The Bots page redesign (2026-12-19): with no bot, the drawn mark, one headline, three short lines
 # and one "Create a bot" button (pinned at the bottom at accessibility sizes); with bots, a summary
-# with a quiet menu holding "Stop all bots", one rich card per bot (face, status with its dot,
-# channels, last activity, next run only when one is scheduled) and the quiet activity list. The empty shots
+# with a quiet menu holding "Stop all bots", then one inset row per bot (small face, name, one status
+# line, chevron; owner review 2026-12-20: channels, activity and runs live on the bot's page). The empty shots
 # come first, on the fresh bench daemon; then three bots are made as in J1. Audited in light and dark.
 steps:
   # Empty, light then dark, then a large text size.
@@ -26,6 +26,11 @@ steps:
   - sleep: 1000
   - ios: { screenshot: "BOT1-empty-ax5" }
   - simulator: { content_size: "large" }
+  # The full chat list without bots: the strip is one round "+" (New bot) under "Bots ›".
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.bots.new", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-strip-empty-light" }
   # The New bot flow from the empty state.
   - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
   - ios: { tap: "fd.bots.create", timeout_ms: 15000 }
@@ -69,7 +74,31 @@ steps:
   - ios: { visible: "fd.bots.card.${scout.json.id}", timeout_ms: 15000 }
   - sleep: 2000
   - ios: { screenshot: "BOT1-list-ax5" }
+  # The full chat list (owner review 2026-12-20): the bots as a strip of mascots, one row that
+  # scrolls sideways, with and without the short names (to compare), the circles one size at AX5.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.bot.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "BOT1-strip-ax5" }
   - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.bot.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "BOT1-strip-names-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-strip-names-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_BOTS_STRIP_NAMES", "0", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.bot.${scout.json.id}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "BOT1-strip-icons-dark" }
+  - simulator: { appearance: "light" }
+  - sleep: 1000
+  - ios: { screenshot: "BOT1-strip-icons-light" }
+  # A tap on a mascot opens that bot's page.
+  - ios: { tap: "fd.chats.bot.${ops.json.id}" }
+  - sleep: 2000
+  - ios: { screenshot: "BOT1-strip-open-bot" }
 teardown:
   # Leave no bot behind: a retry starts from the empty page again (it timed out on "Create a bot"
   # with the first try's three bots still there), and later scenarios see no bot either.

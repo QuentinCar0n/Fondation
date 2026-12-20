@@ -297,24 +297,10 @@ struct MobileChatsDestinations: View {
     let onSearch: () -> Void
     @State private var desktop = MobileRemoteDesktop.shared
 
-    /// Amber when a bot needs you, green while one works, red when all are stopped; else no dot.
-    private var botsStatus: (color: Color, label: String)? {
-        if store.botsStopped { return (FondationPalette.diffRed, "All stopped") }
-        let words = store.bots.map {
-            BotStatusWord.of($0, waiting: MobileBotsData.waiting($0, store: store) > 0, allStopped: false)
-        }
-        if words.contains(.needsYou) { return (FStatus.needsYouColor, "Needs you") }
-        if words.contains(.working) { return (BotStatus.working.color, "Working") }
-        return nil
-    }
-
     var body: some View {
-        // Bots (owner review 2026-12-20): one quiet row, the count and a status dot. No strip of
-        // cards here; New bot and the bots themselves live on the Bots page.
-        MobileChatsDestinationRow(icon: "sparkles", title: "Bots", value: store.bots.isEmpty ? nil : "\(store.bots.count)",
-                                  status: botsStatus, identifier: "fd.chats.more.bots") {
-            MobileScreens.push(.bots()) // New bot is the + of the Bots page
-        }
+        // Bots (owner review 2026-12-20): their mascots in one sideways row, a tap opens a bot,
+        // "Bots ›" opens the full page (MobileBotsAvatarStrip.swift).
+        MobileBotsAvatarStrip(store: store)
         .task(id: store.baseURL) { await store.refreshBots() }
         .task { BotProactiveStore.shared.startPolling(store: store) }
         MobileChatsDestinationRow(icon: "heart.text.square", title: "Health", identifier: "fd.chats.more.health") {

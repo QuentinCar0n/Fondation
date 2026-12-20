@@ -1,20 +1,19 @@
 # Spécification Serveur, Protocole & Remote (`fondationd`)
 
-Basé sur l'analyse directe de `pingdotgg/t3code` (`apps/server`, `packages/contracts`, `packages/client-runtime`, `docs/internals/01–09`, `16`).
-Objectif : spécifier l'intégralité du comportement serveur de T3 Code et son équivalent cible en Rust (`fondationd`), dans le respect des budgets de performance (`< 15 Mo` RAM au repos, `< 60 Mo` pour 10 threads actifs, `~0 %` CPU au repos, démarrage `< 150 ms`).
+Objectif : spécifier l'intégralité du comportement serveur de Fondation (`fondationd`, en Rust), dans le respect des budgets de performance (`< 15 Mo` RAM au repos, `< 60 Mo` pour 10 threads actifs, `~0 %` CPU au repos, démarrage `< 150 ms`).
 
 ---
 
 ## 1. Frontières de responsabilité (Ownership)
 
-Principe fondamental hérité de T3 Code : **l'exécution reste toujours sur l'environnement qui possède le workspace**. Un client distant (desktop, web, mobile) ne substitue jamais son système de fichiers, ses identifiants d'agents ou son état local à ceux de l'environnement.
+Principe fondamental : **l'exécution reste toujours sur l'environnement qui possède le workspace**. Un client distant (desktop, web, mobile) ne substitue jamais son système de fichiers, ses identifiants d'agents ou son état local à ceux de l'environnement.
 
-| Couche | T3 Code actuel | Cible Rust (`Fondation Ultra`) |
-| --- | --- | --- |
-| **Serveur / Environnement** | `apps/server` (Node 26, Effect, SQLite) | `fondationd` — binaire unique Rust (`tokio`, `axum`, `rusqlite`) |
-| **Contrats filaires** | `packages/contracts` (Effect Schema, JSON sur WS) | `fondation-protocol` (types Rust + encodage binaire `postcard` / `rkyv`, fallback JSON/SSE pour compatibilité ou debug) |
-| **Runtime client partagé** | `packages/client-runtime` (TypeScript, reconnect/sync) | `fondation-client-core` (crate Rust exportée via UniFFI vers Swift/Kotlin et WASM vers Web) |
-| **Stockage durable** | `~/.t3/userdata/statev2.sqlite` + `settings.json` | `~/.fondation/userdata/state.sqlite` (WAL, index stricts, aucun scan linéaire au démarrage) |
+| Couche | Cible Rust (`Fondation Ultra`) |
+| --- | --- |
+| **Serveur / Environnement** | `fondationd` — binaire unique Rust (`tokio`, `axum`, `rusqlite`) |
+| **Contrats filaires** | `fondation-protocol` (types Rust + encodage binaire `postcard` / `rkyv`, fallback JSON/SSE pour compatibilité ou debug) |
+| **Runtime client partagé** | `fondation-client-core` (crate Rust exportée via UniFFI vers Swift/Kotlin et WASM vers Web) |
+| **Stockage durable** | `~/.fondation/userdata/state.sqlite` (WAL, index stricts, aucun scan linéaire au démarrage) |
 
 ### Propriété des réglages (`Settings ownership`)
 - **Préférences client** (thème, raccourcis locaux, disposition UI) : stockées sur le client.
@@ -26,7 +25,7 @@ Principe fondamental hérité de T3 Code : **l'exécution reste toujours sur l'e
 
 ## 2. Moteur d'orchestration événementielle (Event-Sourced)
 
-T3 Code utilise `orchestration-v2`, dont le modèle est sain et intégralement conservé dans `fondationd` :
+`fondationd` repose sur une orchestration événementielle :
 
 ```mermaid
 flowchart LR
@@ -60,10 +59,10 @@ flowchart LR
 
 ## 3. Protocole filaire & API RPC (Catalogue complet)
 
-Dans T3 Code, les clients parlent au serveur via WebSocket (RPC bidirectionnel + streams d'abonnements) et HTTP (auth, assets signés, upload de pièces jointes, tunnel de preview, OAuth MCP).
+Les clients parlent au serveur via WebSocket (RPC bidirectionnel + streams d'abonnements) et HTTP (auth, assets signés, upload de pièces jointes, tunnel de preview, OAuth MCP).
 
 ### Domaines RPC à couvrir
-| Domaine | Méthodes clés (T3 Code `WS_METHODS` + `ORCHESTRATION_V2`) |
+| Domaine | Méthodes clés |
 | --- | --- |
 | **Orchestration** | `dispatchCommand`, `launchThread`, `forceStopThread`, `stopWorkflow`, `getThreadProjection`, `getThreadFamily`, `getThreadTitles`, `getThreadLinkMetadata`, `getWorktreeThreadIds`, `getArchivedShellSnapshot`, `getOlderSettledThreads`, `getTurnItem`, `getTurnDiff`, `getFullThreadDiff`, `getNativeChildWork`, `getWorkflowScript`, `searchThreads`, `searchThread`, `searchThreadStream` |
 | **Subscriptions live** | `subscribeShell` (navigation incrémentale), `subscribeThread` (timeline d'un thread + curseur), `subscribeCommandOutput` (sortie brute uniquement si ligne dépliée), `subscribePromptSuggestion` (prédictions de prompt), `subscribeVcsStatus`, `subscribeProjectClones` |
@@ -82,7 +81,7 @@ Dans T3 Code, les clients parlent au serveur via WebSocket (RPC bidirectionnel +
 | **Serveur, Santé & Quotas** | `server.{probe, getConfig, getSettings, updateSettings, refreshProviders, updateProvider, updateServer*, commitDesktopUpdate, upsertKeybinding, removeKeybinding, getDatabaseStorage, reclaimDatabaseSpace, runStorageCleanup, getTraceDiagnostics, getProcessDiagnostics, getHostResources, getProcessResourceHistory, getResourceTelemetryHistory, getUsageSummary, refreshUsageRates, prepareTriage, signalProcess, reportClientActivity}` |
 
 ### Règles strictes d'efficacité filaire (Wire Budgets)
-Ces invariants de T3 Code (`16_performance-regressions.md`) deviennent des contraintes natives de `fondationd` :
+Ces invariants sont des contraintes natives de `fondationd` :
 - **Aucun snapshot complet après l'abonnement initial :** uniquement des deltas ordonnés par curseur de séquence.
 - **Shell incrémental partiel :** `subscribeShell` n'envoie que les threads actifs de navigation (exclut archives, sous-agents inactifs et vieux threads settled). Une ligne absente ne signifie jamais que le thread est supprimé.
 - **Fenêtres bornées + sauts avec « gaps » :** l'ouverture à froid et la pagination bornent octets et lignes avant décodage. Sauter loin dans l'historique renvoie la page cible avec un marqueur de `gap` (`detach`), sans charger tout l'intervalle.
@@ -108,7 +107,7 @@ Ces invariants de T3 Code (`16_performance-regressions.md`) deviennent des contr
 - **Principaux non standards :**
   - **Guest links :** jetons HMAC liés à un partage de thread unique, jamais dans `SessionStore` (impossible d'appeler RPC/WS/MCP).
   - **MCP clients externes (`/mcp`) :** OAuth PKCE stateless, plafonnés par un niveau lecture seule ou un mode runtime maximal.
-  - **Commandes de layout (`t3.json` / `fondation.json`) & scripts projet :** exigent une approbation explicite du texte exact par un humain (`terminal:operate`), jamais par un agent ; ignorés en dessous de Full access.
+  - **Commandes de layout (`fondation.json`) & scripts projet :** exigent une approbation explicite du texte exact par un humain (`terminal:operate`), jamais par un agent ; ignorés en dessous de Full access.
   - **Push hooks Git en dessous de Full access :** désactivés (`-c core.hooksPath=/dev/null` + `hook.<name>.enabled=false`) sauf approbation humaine par digest exact des fichiers/commandes de hooks à chaque push.
 - **Politique gérée (Admin / Enterprise `managedPolicy`) :** permet de plafonner `maxRuntimeMode`, restreindre les providers/relais ou bloquer certains scripts.
 
@@ -118,13 +117,13 @@ Ces invariants de T3 Code (`16_performance-regressions.md`) deviennent des contr
 
 L'identité d'un environnement (`EnvironmentId`) est indépendante de sa route réseau.
 
-| Mode de connexion | T3 Code actuel | Cible `Fondation Ultra` |
-| --- | --- | --- |
-| **Local / LAN** | HTTP/WS direct, appairage par QR code / lien | Idem + découverte mDNS/Bonjour optionnelle, QR Ed25519 |
-| **Tailscale** | `packages/tailscale` expose l'endpoint, auth gérée par le serveur | Idem, zéro compte requis |
-| **SSH** | `packages/ssh` lance ou détecte le serveur distant + tunnel | Tunnel SSH natif (`russh` ou CLI `ssh`), respect de la propriété du process |
-| **Relais Cloud** | T3 Connect (Clerk + Cloudflare Workers + `cloudflared` post-quantique + DPoP bootstrap + Durable Object pour webhooks offline) | Relais léger sans compte obligatoire (clé Ed25519), chiffrement bout-en-bout (Noise / MLS) pour que le relais reste aveugle, notifications push APNs, inbox webhook optionnelle |
-| **Transport mobile** | WebSocket + reconnexion `client-runtime` (probe + course de socket au réveil mobile) | WebSocket au MVP, puis **QUIC (`quinn`)** pour migration Wi-Fi/5G instantanée sans head-of-line blocking |
+| Mode de connexion | Cible `Fondation Ultra` |
+| --- | --- |
+| **Local / LAN** | Idem + découverte mDNS/Bonjour optionnelle, QR Ed25519 |
+| **Tailscale** | Idem, zéro compte requis |
+| **SSH** | Tunnel SSH natif (`russh` ou CLI `ssh`), respect de la propriété du process |
+| **Relais Cloud** | Relais léger sans compte obligatoire (clé Ed25519), chiffrement bout-en-bout (Noise / MLS) pour que le relais reste aveugle, notifications push APNs, inbox webhook optionnelle |
+| **Transport mobile** | WebSocket au MVP, puis **QUIC (`quinn`)** pour migration Wi-Fi/5G instantanée sans head-of-line blocking |
 
 ### Multi-machines : Peer Links & Handoff portable
 - **Peer links :** un environnement se connecte au `/mcp` d'un autre environnement comme client OAuth. Les appels transférés ne peuvent que **rétrécir** les permissions (`Mode-Limit`). Les threads créés par un lien non-Full-Access portent un tampon immuable `linkOrigin` les empêchant de toucher aux réglages, projets ou autres threads.
@@ -136,13 +135,12 @@ L'identité d'un environnement (`EnvironmentId`) est indépendante de sa route r
 ## 6. Sous-systèmes serveur clés
 
 ### 6.1 Terminaux intégrés
-- **T3 Code :** `node-pty` + `libghostty-vt` (émulation VT) / flux terminal vers client.
 - **Cible `fondationd` :** `portable-pty` + parser VT côté serveur (`vte` ou `alacritty_terminal` / `libghostty-vt`), envoi de **diffs de grille d'écran** (dirty rows/cells) au client au lieu du flux brut, avec modes `attach` (interactif) et `observe` (lecture seule).
 
 ### 6.2 Git, Worktrees, Checkpoints & Forges
-- **Worktrees par thread :** création/nettoyage isolés, support des projets multi-dossiers (`t3.json` / `fondation.json`), copie/setup automatique approuvé.
+- **Worktrees par thread :** création/nettoyage isolés, support des projets multi-dossiers (`fondation.json`), copie/setup automatique approuvé.
 - **Checkpoints :** refs Git cachées `refs/fondation/checkpoints/<thread>/<n>` (n'ajoutent aucun commit à la branche utilisateur). Le rollback vérifie **d'abord** que le provider sait rembobiner sa conversation avant de toucher au disque.
-- **Forges supportées dans T3 Code :** GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, GitCafe, Cursor Origin, TanStack Source (stack de PR, checks CI, commentaires de review, guide de review généré par IA, état « files viewed »).
+- **Forges visées :** GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, GitCafe, Cursor Origin, TanStack Source (stack de PR, checks CI, commentaires de review, guide de review généré par IA, état « files viewed »).
 - **Issue trackers :** Linear, Jira, GitHub/GitLab Issues (liés aux threads).
 - **Cible `fondationd` :** `gix` (gitoxide) pour les lectures ultra-rapides (status, diffs, refs, branches) + CLI `git` pour les opérations d'écriture complexes (worktree, push avec garde-fous hooks, rebase) au début.
 
@@ -157,11 +155,11 @@ L'identité d'un environnement (`EnvironmentId`) est indépendante de sa route r
 - **Preview Web & Loopback tunnel :** navigateur partagé automatisable par les agents (`preview_*`), avec proxy SOCKS5 fixe en desktop pour tunneler `localhost` distant sans jamais retomber sur le `localhost` local du client.
 - **Devices (iOS Simulator / Android Emulator) :** flux écran + actions (`device_*`) sur la machine locale ou un hôte Mac SSH distant.
 - **Rendu HTML & Visuels :** rendu sandboxé d'HTML/graphiques inline (`html_preview` / `html_render`).
-- **Observabilité & Sonde native :** `native/resource-monitor` (déjà en Rust dans T3 Code !), traces OpenTelemetry asynchrones avec rotation, historique CPU/RAM par process et alertes de pression hôte dans la sidebar.
+- **Observabilité & Sonde native :** sonde de ressources native en Rust, traces OpenTelemetry asynchrones avec rotation, historique CPU/RAM par process et alertes de pression hôte dans la sidebar.
 
 ## 7. File d'attente des messages et questions à plusieurs volets
 
-### 7.1 File d'attente (T3 `ThreadQueueControl`, `ThreadQueueSheet`)
+### 7.1 File d'attente
 
 Envoyer pendant un tour : commande `queue_turn` sur `POST /api/dispatch`
 (`{ "type": "queue_turn", "thread_id", "run_id", "text", "attachments": [AssetRef], "sender"? }`).
@@ -180,7 +178,7 @@ elle reste en pause (`is_held`) jusqu'à « Resume queue ». Routes (`crates/fon
 FondationKit : `loadTurnQueue`, `editQueuedTurn`, `removeQueuedTurn`, `moveQueuedTurn`, `sendQueuedTurnNow`,
 `resumeTurnQueue` (`FondationAPI+TurnQueue.swift`).
 
-### 7.2 Questions à plusieurs volets (T3 `pendingUserInput.questions`, `multiSelect`)
+### 7.2 Questions à plusieurs volets (`questions`, `multiSelect`)
 
 L'item `user_input_request` garde `prompt` / `options` / `multi_select` pour une question simple et ajoute :
 
@@ -200,7 +198,7 @@ L'item `user_input_request` garde `prompt` / `options` / `multi_select` pour une
 Champs facultatifs absents du JSON quand ils sont vides : un ancien client relit l'item sans changement.
 
 - Répondre : `{ "type": "respond_user_input", "thread_id", "request_id", "answer": "", "answers": { id: string | [string] } }`.
-  Le daemon vérifie comme T3 `buildPendingUserInputAnswers` (`fondation_protocol::validate_user_input_answers`) :
+  Le daemon vérifie (`fondation_protocol::validate_user_input_answers`) :
   question requise sans réponse, option inconnue, texte libre refusé (`allow_custom_answer: false`), plusieurs
   options pour un choix simple, moins de `min_selections` cases. Refus : HTTP 400 `invalid answer: ...`.
   L'agent lit un bloc par question (`question\nréponse`, « None selected » pour un choix multiple vide).

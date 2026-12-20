@@ -1,6 +1,6 @@
 # Spécification Providers, Agents & Orchestration MCP
 
-Basé sur l'analyse directe de `pingdotgg/t3code` (`packages/provider-*`, `apps/server/src/provider/*`, `apps/server/src/mcp/*`, `docs/internals/03_providers.md`, `docs/user/permission-modes.md`, `docs/user/providers-*.md`).
+Spécification des providers d'agents de Fondation, de leurs modes de permission et du serveur MCP injecté.
 
 ---
 
@@ -40,24 +40,24 @@ Chaque adapter expose une structure de capacités inspirée d'`OrchestrationV2Pr
 
 ---
 
-## 3. Catalogue complet des Providers T3 Code & Stratégie Rust
+## 3. Catalogue complet des Providers & Stratégie Rust
 
-T3 Code supporte **10 drivers dédiés + tout agent ACP** (via le registre ACP ou commande locale) :
+Fondation vise **10 drivers dédiés + tout agent ACP** (via le registre ACP ou commande locale) :
 
-| Provider | Protocole natif dans T3 Code | Stratégie cible en Rust (`fondationd`) |
-| --- | --- | --- |
-| **Claude Code** | Driver dédié (`ClaudeDriver.ts`, SDK / CLI `claude`, skills, lecture usage/historique) | **Natifs Rust (MVP) :** pilotage direct CLI `claude -p --input-format stream-json --output-format stream-json` + injection MCP + lecture usage/sessions locales |
-| **Codex** | `effect-codex-app-server` + `CodexDriver.ts` (JSON-RPC stdio `codex app-server`, profils ChatGPT, usage) | **Natifs Rust (Phase 2) :** client JSON-RPC stdio direct sur `codex app-server` (zéro Node) |
-| **ACP générique & ACP Registry** | `provider-acp` + `effect-acp` + `provider-acp-registry` (JSON-RPC stdio strictement conforme à la spec ACP) | **Natifs Rust (Phase 2) :** un seul client ACP Rust strict (zéro workaround vendeur), installation/gestion d'agents du registre |
-| **OpenCode** | `provider-opencode` (serveur HTTP/SSE local) | **Natifs Rust (Phase 3) :** client HTTP/SSE `reqwest` direct |
-| **Antigravity** | `AntigravityDriver.ts` (ACP dédié + skills + lecteur d'usage) | **Natifs Rust (Phase 3) :** profil ACP dédié sur le moteur ACP Rust |
-| **Cursor** | `provider-cursor` (`@cursor/sdk` TS) | **Sidecar Node optionnel** (lancé à la demande uniquement si l'utilisateur active Cursor) ou ACP si exposé |
-| **Grok Build** | Driver dédié + sandbox SDK | Client CLI/ACP Rust ou sidecar optionnel |
-| **Kiro** | `provider-kiro` (modes Supervised / Full access, revue de fichiers en fin de tour) | Client CLI/ACP Rust |
-| **Pi** | `provider-pi` (référence d'architecture modulaire dans T3) | Client CLI/ACP Rust |
-| **Muse Code** | `provider-muse` (pas d'Auto-accept edits) | Client CLI/ACP Rust |
-| **fx** | `provider-fx` (pas d'Auto-accept edits, Full access >= 0.0.14) | Client CLI/ACP Rust |
-| **Replay / Evalbot (dev)** | Provider scripté déterministe sans coût API | **Indispensable en Rust dès le MVP** pour les tests de non-régression, benchmarks CI et tests UI déterministes |
+| Provider | Stratégie cible en Rust (`fondationd`) |
+| --- | --- |
+| **Claude Code** | **Natifs Rust (MVP) :** pilotage direct CLI `claude -p --input-format stream-json --output-format stream-json` + injection MCP + lecture usage/sessions locales |
+| **Codex** | **Natifs Rust (Phase 2) :** client JSON-RPC stdio direct sur `codex app-server` (zéro Node) |
+| **ACP générique & ACP Registry** | **Natifs Rust (Phase 2) :** un seul client ACP Rust strict (zéro workaround vendeur), installation/gestion d'agents du registre |
+| **OpenCode** | **Natifs Rust (Phase 3) :** client HTTP/SSE `reqwest` direct |
+| **Antigravity** | **Natifs Rust (Phase 3) :** profil ACP dédié sur le moteur ACP Rust |
+| **Cursor** | **Sidecar Node optionnel** (lancé à la demande uniquement si l'utilisateur active Cursor) ou ACP si exposé |
+| **Grok Build** | Client CLI/ACP Rust ou sidecar optionnel |
+| **Kiro** | Client CLI/ACP Rust |
+| **Pi** | Client CLI/ACP Rust |
+| **Muse Code** | Client CLI/ACP Rust |
+| **fx** | Client CLI/ACP Rust |
+| **Replay / Evalbot (dev)** | **Indispensable en Rust dès le MVP** pour les tests de non-régression, benchmarks CI et tests UI déterministes |
 
 ### Catalogue de modèles (`model-manifest.json`)
 - Embarqué dans le binaire `fondationd` pour un démarrage 100 % hors ligne, mis à jour en arrière-plan depuis une source distante selon `updatedAt`.
@@ -94,16 +94,16 @@ Indépendants des permissions :
 
 `fondationd` injecte dans chaque thread un serveur MCP authentifié permettant à **n'importe quel agent** (Claude, Codex, ACP, ou agent externe connecté via OAuth PKCE sur `/mcp`) de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
 
-### Les 16 toolkits MCP de T3 Code à spécifier
+### Les 16 toolkits MCP à spécifier
 | Toolkit | Rôle & outils exposés |
 | --- | --- |
 | `orchestrator` | `orchestrator_capabilities`, `delegate_task` (délégation multi-provider, worktree isolé, mode async/sync), `task_status`, `task_cancel` |
-| `thread` | `t3_thread_launch`, `create_threads`, `t3_thread_read`, `t3_thread_send`, `t3_thread_organize` (settle/archive), `t3_thread_handoff` |
+| `thread` | `fondation_thread_launch`, `create_threads`, `fondation_thread_read`, `fondation_thread_send`, `fondation_thread_organize` (settle/archive), `fondation_thread_handoff` |
 | `project` | Lecture/création/configuration de projets, workspaces multi-dossiers |
 | `worktree` | Création/inspection/nettoyage de worktrees Git |
 | `pullRequests` | Création, lecture, checks CI, logs CI, relance CI, reviews, liaison PR ↔ thread, watch/unwatch |
 | `issues` | Lecture, création, liaison d'issues (GitHub, Linear, Jira) |
-| `environment` | `t3_environment_links`, `t3_environment_link`, `t3_mcp_server_update`, gestion des machines liées |
+| `environment` | `fondation_environment_links`, `fondation_environment_link`, `fondation_mcp_server_update`, gestion des machines liées |
 | `preview` & `previewControls` | Navigateur partagé (`preview_status`, `preview_open`, `preview_snapshot`, `preview_evaluate`, capture/actions) |
 | `device` | Simulateur iOS / Émulateur Android (`device_list`, `device_open`, `device_screenshot`) |
 | `html` | Visuels & graphiques inline (`html_preview`, `html_render`) |

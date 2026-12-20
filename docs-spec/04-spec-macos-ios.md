@@ -2,7 +2,7 @@
 
 Spécification complète des clients natifs Apple construits au-dessus de **`fondation-client-core`** (Rust via UniFFI), sans Electron, sans Chromium embarqué et sans React Native.
 
-Direction visuelle validée : **ergonomie & structure T3 Code + sidebar gauche transparente native macOS (Liquid Glass / `NSVisualEffectView`) + feuille de contenu opaque arrondie + palette sobre Anthropic** ([mockup-t3.html](./mockup-t3.html) · [Sombre](./mockup-t3.png) · [Clair](./mockup-t3-light.png)).
+Direction visuelle validée : **ergonomie multi-surfaces + sidebar gauche transparente native macOS (Liquid Glass / `NSVisualEffectView`) + feuille de contenu opaque arrondie + palette sobre Anthropic**.
 
 ---
 
@@ -28,9 +28,9 @@ apple/
 ```
 
 ### Règles de performance Apple (budgets durs)
-- **RAM Desktop au repos :** **< 80 Mo** (vs ~270 Mo Electron + GPU sur T3 Code).
+- **RAM Desktop au repos :** **< 80 Mo** (une app Electron équivalente occupe ~270 Mo avec le GPU).
 - **Lancement à froid → premier frame utilisable :** **< 150 ms** sur Mac et iOS.
-- **Premier commit instantané (leçon de `apps/mobile-nitro`) :** l'état en cache SQLite de `fondation-client-core` est chargé avant le premier `body` SwiftUI — jamais d'écran blanc ni de double construction au démarrage.
+- **Premier commit instantané :** l'état en cache SQLite de `fondation-client-core` est chargé avant le premier `body` SwiftUI — jamais d'écran blanc ni de double construction au démarrage.
 - **Scroll 120 fps (ProMotion) :** sur les longs threads (10 000+ messages) et gros diffs (40+ fichiers), utilisation de vues virtualisées à hauteur pré-calculée (`NSTableView` / `UICollectionView` wrappées si `LazyVStack` plafonne) + support natif des **gaps** (`detach`).
 - **Zéro animation GPU permanente :** pas de `TimelineView` continu en arrière-plan ; indicateurs discrets pilotés par événements.
 - **Accessibilité & i18n gratuits :** High Contrast, VoiceOver, Dynamic Type, RTL (arabe/hébreu) et navigation clavier gérés nativement par AppKit/UIKit/SwiftUI.
@@ -48,7 +48,7 @@ apple/
 
 ### 2.2 Anatomie exacte des zones macOS
 
-#### A. Sidebar gauche transparente (Style T3)
+#### A. Sidebar gauche transparente 
 - En-tête : titre app + bouton bascule thème / réglages rapides.
 - Barre de recherche rapide (`⌘K` ouvre la palette globale `tantivy`) + icônes *Nouveau projet* / *Nouveau thread* (`⌘N`).
 - Projets avec **monogramme 2 lettres** (`FU`, `OS`, `RL`), liste de threads avec statuts discrets à droite (`Working` bleu, `✓ Done` vert, `11m` gris, badge ambre si approbation en attente).
@@ -62,7 +62,7 @@ apple/
 - **Flux de conversation :**
   - Prose éditoriale nette (`14 pt`, interligne `1.65`), blocs de code colorés par `tree-sitter` (zéro WebView), citations de fichiers cliquables (clic → ouvre dans le panneau droit ; clic droit → *Ouvrir dans le Diff* ou *Ouvrir dans l'éditeur*).
   - Bulles utilisateur sobres alignées à droite (`#1E1E1C` sombre / `#EFECE4` clair).
-  - Séquence d'exécution sobre façon T3 (`Working for 16s` + ligne fine + lignes compactes cliquables : `Tasks 3/4`, `>_ Running cargo test ›`). Déplier une commande souscrit en direct au `CommandOutputHub`.
+  - Séquence d'exécution sobre (`Working for 16s` + ligne fine + lignes compactes cliquables : `Tasks 3/4`, `>_ Running cargo test ›`). Déplier une commande souscrit en direct au `CommandOutputHub`.
   - Cartes natives pour : **Approbation** (incluant sous-agents et **push hooks Git** avec digest), **Questions QCM** (`1–9` au clavier + réponse libre fermant bien la carte — résout `#54045`), **Plan (`proposed_plan`)**, **Demande de secret** (sélecteur Keychain/1Password), **Checkpoint** (`Diff` / `Revert`), **Visuels HTML** (`WKWebView` sandboxé léger).
 - **Composer (bas) :**
   - Pile de messages en file (**Queue**, réordonnable/supprimable) affichée discrètement au-dessus si non vide ; mode **Steer** par défaut pendant un tour actif.
@@ -90,7 +90,7 @@ Barre d'onglets avec bouton **`+`** ouvrant le menu rapide des 7 surfaces (avec 
 
 ## 3. Spécification iOS & iPadOS (`FondationMobile`)
 
-Construit en **SwiftUI + UIKit** 100 % natif (remplace à la fois `apps/mobile` et `apps/mobile-nitro`).
+Construit en **SwiftUI + UIKit** 100 % natif.
 
 ### 3.1 Navigation & Écrans clés
 - **iPhone :** `NavigationStack` + barre d'onglets ultra-sobre (`Threads`, `Triage`, `PRs`, `Réglages`).

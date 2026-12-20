@@ -1,18 +1,17 @@
 # Spécification Produit, Surfaces & Design UI (Codex × Anthropic)
 
-Spécification complète de l'expérience utilisateur et des 4 surfaces clients (Desktop, Mobile, Web, CLI) reprenant l'ensemble fonctionnel de T3 Code (`apps/web`, `apps/desktop`, `apps/mobile`, `apps/mobile-nitro`, `docs/user/*`), avec :
+Spécification complète de l'expérience utilisateur et des 4 surfaces clients (Desktop, Mobile, Web, CLI), avec :
 - **Ergonomie & structure du chat inspirées d'OpenAI Codex** (centre de commande multi-agents, timeline structurée à nœuds riches compacts, panneau droit de diff/review avec commentaires inline, composer Steer/Queue + prédictions `Tab`).
 - **Direction visuelle & palette de couleurs inspirées d'Anthropic / Claude** (surfaces papier chaudes / charbon chaud, accent terracotta, typographie éditoriale apaisée, contraste net et reposant sur de longues sessions).
 
-### Direction UI retenue : T3 Code + Sidebar transparente macOS (Liquid Glass)
-- **Direction retenue (`Fondation Ultra`)** : ergonomie et structure de **T3 Code** (monogrames projet, minimap verticale, carte flottante Environment/Git, étapes `Working for Xs`, panneau droit multi-surfaces `+ Browser / Terminal / Files / Diff / PR / Device / Side chat`), associée à une **sidebar gauche transparente native macOS** (`NavigationSplitView` / `.sidebar` / `NSVisualEffectView` Liquid Glass) encadrant un panneau de contenu opaque arrondi (*inset sheet*) aux teintes Anthropic (charbon profond `#0D0D0C` en sombre, papier chaud `#FAF9F5` en clair, terracotta `#D97757` chirurgicale sur l'action d'envoi).
-  - Prototype interactif : [mockup-t3.html](./mockup-t3.html) · [Sombre PNG](./mockup-t3.png) · [Clair PNG](./mockup-t3-light.png)
+### Direction UI retenue : multi-surfaces + Sidebar transparente macOS (Liquid Glass)
+- **Direction retenue (`Fondation Ultra`)** : ergonomie et structure multi-surfaces (monogrames projet, minimap verticale, carte flottante Environment/Git, étapes `Working for Xs`, panneau droit multi-surfaces `+ Browser / Terminal / Files / Diff / PR / Device / Side chat`), associée à une **sidebar gauche transparente native macOS** (`NavigationSplitView` / `.sidebar` / `NSVisualEffectView` Liquid Glass) encadrant un panneau de contenu opaque arrondi (*inset sheet*) aux teintes Anthropic (charbon profond `#0D0D0C` en sombre, papier chaud `#FAF9F5` en clair, terracotta `#D97757` chirurgicale sur l'action d'envoi).
 - Références comparatives conservées :
   - Style Codex : [mockup-codex.html](./mockup-codex.html) · [PNG](./mockup-codex.png)
   - Style Claude Code : [mockup-claude.html](./mockup-claude.html) · [PNG](./mockup-claude.png)
 
 ### Principe directeur : Sobriété monochrome (mesurée sur les vraies apps)
-- **Quasi-monochrome par défaut :** les vraies apps Codex (`#171716` / `#1E1D1C`), Claude Code (`#191918` / `#252524`) et T3 Code (`#000000` / `#060606`) n'utilisent presque aucune couleur vive dans le chrome ; la terracotta (`#D97757`) reste un accent chirurgical (anneau actif, avatar, ou bouton d'envoi unique).
+- **Quasi-monochrome par défaut :** les vraies apps Codex (`#171716` / `#1E1D1C`) et Claude Code (`#191918` / `#252524`) n'utilisent presque aucune couleur vive dans le chrome ; la terracotta (`#D97757`) reste un accent chirurgical (anneau actif, avatar, ou bouton d'envoi unique).
 - **Un seul en-tête silencieux par colonne :** titre + 2–3 icônes discrètes, aucun gros bouton coloré dans la barre du haut.
 - **Étapes d'outils en texte nu :** simples lignes discrètes (`Explored`, `Ran …`, `Worked for 1m 18s ›`) sans boîtes ni badges superflus.
 
@@ -46,7 +45,7 @@ L'interface bannit les blancs cliniques (`#FFFFFF`) et les noirs bleutés froids
 - **Titres / Hero vide :** Serif éditoriale chaude (`New York` / `Iowan Old Style` / `Georgia`) — un clin d'œil discret à Claude sur l'écran d'accueil et les titres de plans.
 - **UI & Corps de conversation :** Sans-serif système (`SF Pro Text` sur Apple, `Inter` sur Web/Linux), interligne aéré (`1.55`), largeur de lecture confortable (`max-width: 760px` centré dans la zone chat).
 - **Code, Diffs, Branches, Commandes :** Monospace nette (`SF Mono` / `JetBrains Mono`) avec ligatures optionnelles et numéros de ligne alignés à droite (`tabular-nums`).
-- **Zéro animation GPU permanente :** conformément aux invariants de T3 Code (`10_web-ui.md`), aucune animation CSS infinie lourde ne tourne en arrière-plan ; les transitions d'état sont courtes (`120–160 ms`, ease-out) et les indicateurs actifs utilisent des mises à jour légères sans repaint global.
+- **Zéro animation GPU permanente :** aucune animation CSS infinie lourde ne tourne en arrière-plan ; les transitions d'état sont courtes (`120–160 ms`, ease-out) et les indicateurs actifs utilisent des mises à jour légères sans repaint global.
 
 ---
 
@@ -84,7 +83,7 @@ Disposition en **3 colonnes redimensionnables** + barre d'état discrète, enti�
 ```
 
 ### 2.1 Barre latérale gauche — Centre de commande multi-agents
-- **Hiérarchie Environnement → Projet → Worktree / Thread :** reflète l'isolation réelle par worktree (inspiration Codex) et la nature multi-machines de T3 Code (Mac local + VPS + machines Tailscale).
+- **Hiérarchie Environnement → Projet → Worktree / Thread :** reflète l'isolation réelle par worktree (inspiration Codex) et la nature multi-machines de Fondation (Mac local + VPS + machines Tailscale).
 - **Statuts en un coup d'œil :**
   - Point **terracotta** : agent en train de travailler (`running`).
   - Triangle **ambre** : approbation, question ou secret en attente (`waiting_input`), avec compteur.
@@ -145,7 +144,7 @@ S'ouvre/se ferme instantanément (`⌘\`), mémorisé par thread :
 ## 3. Spécification des autres Surfaces Clients
 
 ### 3.1 Application Mobile (iOS / Android) & Apple Watch
-S'appuie sur le même cœur Rust (`fondation-client-core` via UniFFI) et une UI 100 % native (SwiftUI sur iOS / Jetpack Compose sur Android), en évitant la surcharge de React Native tout en reprenant les bonnes pratiques de `apps/mobile-nitro` :
+S'appuie sur le même cœur Rust (`fondation-client-core` via UniFFI) et une UI 100 % native (SwiftUI sur iOS / Jetpack Compose sur Android), en évitant la surcharge de React Native :
 - **Premier écran au premier commit :** l'état en cache s'affiche instantanément au lancement sans écran blanc ni double rendu.
 - **Écran d'accueil orienté action :** bannière « En attente d'approbation » en haut, puis threads regroupés par environnement/projet.
 - **Approbation en un geste :** swipe rapide ou notification interactive (iOS Lock Screen & **Apple Watch**) pour approuver/refuser une commande en 1 seconde sans déverrouiller le Mac.

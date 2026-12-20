@@ -329,13 +329,13 @@ func run(_ a: [String]) throws -> String {
         try ensureOnTop(center)
         glide(to: center)
         usleep(300_000)
-        func rows() -> [String: CGFloat] {
-            var out: [String: CGFloat] = [:]
+        // Rows are matched by AX element identity (a message group keeps its element while it lives).
+        func rows() -> [(AXUIElement, CGFloat)] {
+            var out: [(AXUIElement, CGFloat)] = []
             for id in ["=fd.message.user", "=fd.message.assistant"] {
                 for e in findAll(id) {
                     guard let f = frame(e), f.height > 0, f.minY > box.minY + 20, f.minY < box.maxY - 220 else { continue }
-                    let v = valueText(e)
-                    if !v.isEmpty { out[v] = f.minY }
+                    out.append((e, f.minY))
                 }
             }
             return out
@@ -356,7 +356,7 @@ func run(_ a: [String]) throws -> String {
             }
             usleep(450_000)
             let after = rows()
-            let moves = before.compactMap { id, y in after[id].map { $0 - y } }
+            let moves = before.compactMap { e, y in after.first(where: { CFEqual($0.0, e) }).map { $0.1 - y } }
             if !moves.isEmpty {
                 let m = median(moves)
                 stepMoves.append(m)

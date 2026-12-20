@@ -1,0 +1,465 @@
+{
+  "about" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 782,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 782,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.69999999999999996
+    },
+    "scroll" : {
+      "content_height_pt" : 1441,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 100,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 100,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 297,
+          "max" : 1.6000000000000001,
+          "p50" : 0,
+          "p95" : 1.2
+        },
+        "passes" : 297,
+        "passes_over_4ms" : 0,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 13.699999999999999
+      },
+      "travelled_pt" : 1216,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "account" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 741,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0
+      },
+      "passes" : 741,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.5
+    },
+    "scroll" : {
+      "content_height_pt" : 2002,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 1,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 1,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 5,
+          "max" : 6.2999999999999998,
+          "p50" : 0,
+          "p95" : 6.2999999999999998
+        },
+        "passes" : 5,
+        "passes_over_4ms" : 1,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 211.69999999999999
+      },
+      "travelled_pt" : 0,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "agents" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 736,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0
+      },
+      "passes" : 736,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.5
+    },
+    "scroll" : {
+      "content_height_pt" : 5874,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 809,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 809,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 2395,
+          "max" : 9,
+          "p50" : 0,
+          "p95" : 5
+        },
+        "passes" : 2395,
+        "passes_over_4ms" : 616,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 54.700000000000003
+      },
+      "travelled_pt" : 10082,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "automations" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 774,
+        "max" : 24.699999999999999,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 774,
+      "passes_over_4ms" : 1,
+      "passes_over_16ms" : 1,
+      "utilization_percent" : 1.6000000000000001
+    },
+    "scroll" : {
+      "content_height_pt" : 1339,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 84,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 84,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 246,
+          "max" : 6,
+          "p50" : 0,
+          "p95" : 1.8
+        },
+        "passes" : 246,
+        "passes_over_4ms" : 1,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 16.800000000000001
+      },
+      "travelled_pt" : 1012,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "browser-and-devices" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 760,
+        "max" : 12.699999999999999,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 760,
+      "passes_over_4ms" : 3,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 1.6000000000000001
+    },
+    "scroll" : {
+      "content_height_pt" : 2410,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 255,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 255,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 730,
+          "max" : 13.4,
+          "p50" : 0,
+          "p95" : 3
+        },
+        "passes" : 730,
+        "passes_over_4ms" : 4,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 27.5
+      },
+      "travelled_pt" : 3154,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "data" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 745,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 745,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.80000000000000004
+    },
+    "scroll" : {
+      "content_height_pt" : 936,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 19,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 19,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 53,
+          "max" : 4.2000000000000002,
+          "p50" : 0,
+          "p95" : 3.2999999999999998
+        },
+        "passes" : 53,
+        "passes_over_4ms" : 1,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 26.600000000000001
+      },
+      "travelled_pt" : 206,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "extensions" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 782,
+        "max" : 19.800000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 782,
+      "passes_over_4ms" : 3,
+      "passes_over_16ms" : 1,
+      "utilization_percent" : 2
+    },
+    "scroll" : {
+      "content_height_pt" : 845,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 4,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 4,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 15,
+          "max" : 2.7000000000000002,
+          "p50" : 0,
+          "p95" : 2.7000000000000002
+        },
+        "passes" : 15,
+        "passes_over_4ms" : 0,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 18.5
+      },
+      "travelled_pt" : 24,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "general" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 784,
+        "max" : 0.80000000000000004,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 784,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.69999999999999996
+    },
+    "scroll" : {
+      "content_height_pt" : 13251,
+      "fps" : 71,
+      "frame_ms" : {
+        "count" : 852,
+        "max" : 74.400000000000006,
+        "p50" : 9.1999999999999993,
+        "p95" : 27.300000000000001
+      },
+      "frames" : 852,
+      "hitch_ratio_ms_per_s" : 393.5,
+      "hitches" : 348,
+      "hitches_over_16ms" : 68,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 1776,
+          "max" : 74.400000000000006,
+          "p50" : 0,
+          "p95" : 22.899999999999999
+        },
+        "passes" : 1776,
+        "passes_over_4ms" : 675,
+        "passes_over_16ms" : 236,
+        "utilization_percent" : 85.599999999999994
+      },
+      "travelled_pt" : 18007,
+      "worst_frame_ms" : 74.400000000000006
+    }
+  },
+  "git-pull-requests" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 770,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 770,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.90000000000000002
+    },
+    "scroll" : {
+      "content_height_pt" : 2757,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 310,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 310,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 894,
+          "max" : 9.8000000000000007,
+          "p50" : 0,
+          "p95" : 3.2000000000000002
+        },
+        "passes" : 894,
+        "passes_over_4ms" : 15,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 30.300000000000001
+      },
+      "travelled_pt" : 3848,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "notifications" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 774,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0
+      },
+      "passes" : 774,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.5
+    },
+    "scroll" : {
+      "content_height_pt" : 1035,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 35,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 35,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 104,
+          "max" : 1.6000000000000001,
+          "p50" : 0,
+          "p95" : 1.3999999999999999
+        },
+        "passes" : 104,
+        "passes_over_4ms" : 0,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 15.199999999999999
+      },
+      "travelled_pt" : 404,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "projects" : {
+    "idle_main_busy" : {
+      "busy_ms" : {
+        "count" : 771,
+        "max" : 0.10000000000000001,
+        "p50" : 0,
+        "p95" : 0.10000000000000001
+      },
+      "passes" : 771,
+      "passes_over_4ms" : 0,
+      "passes_over_16ms" : 0,
+      "utilization_percent" : 0.69999999999999996
+    },
+    "scroll" : {
+      "content_height_pt" : 777,
+      "fps" : 120,
+      "frame_ms" : {
+        "count" : 1,
+        "max" : 8.3000000000000007,
+        "p50" : 8.3000000000000007,
+        "p95" : 8.3000000000000007
+      },
+      "frames" : 1,
+      "hitch_ratio_ms_per_s" : 0,
+      "hitches" : 0,
+      "hitches_over_16ms" : 0,
+      "main_busy" : {
+        "busy_ms" : {
+          "count" : 3,
+          "max" : 0.10000000000000001,
+          "p50" : 0.10000000000000001,
+          "p95" : 0.10000000000000001
+        },
+        "passes" : 3,
+        "passes_over_4ms" : 0,
+        "passes_over_16ms" : 0,
+        "utilization_percent" : 2.6000000000000001
+      },
+      "travelled_pt" : 0,
+      "worst_frame_ms" : 8.3000000000000007
+    }
+  },
+  "refresh_hz" : 120
+}

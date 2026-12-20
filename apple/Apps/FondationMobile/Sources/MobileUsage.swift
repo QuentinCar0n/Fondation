@@ -40,6 +40,21 @@ struct MobileUsageScreen: View {
         .init(value: "limits", label: "Limits", accessibility: "Limits"),
     ]
 
+    /// Starts from the cached report of this environment and period, so a visit draws the totals and the
+    /// chart on its first frame instead of a scanning placeholder that then jumps to the content.
+    init(store: FondationStoreViewModel, embedded: Bool = false) {
+        _store = Bindable(store)
+        self.embedded = embedded
+        let defaults = UserDefaults.standard
+        let days = defaults.object(forKey: "mobile.usage.days") as? Int ?? 30
+        let agents = defaults.string(forKey: "activity.usage.agentConsent") == "allowed"
+        let key = MobileUsageCache.key(base: store.baseURL, days: days, agents: agents)
+        if let cached = MobileUsageCache.read(key) {
+            _report = State(initialValue: cached)
+            _reportKey = State(initialValue: key)
+        }
+    }
+
     var body: some View {
         // Opened from Settings (hidden Usage tab, search): the settings stack already gives the bar.
         if embedded { page } else { NavigationStack { page } }
@@ -149,10 +164,13 @@ struct MobileUsageScreen: View {
                 if r.pending == true {
                     withAnimation(MobileMotion.snappy) { scan = r.progress }
                 } else {
-                    withAnimation(MobileMotion.snappy) {
-                        report = r
-                        scan = nil
+                    // Same totals as on screen (cache, or a refresh that found nothing new): no update.
+                    if report != r {
+                        // The first report replaces the scanning placeholder with a fade; later ones
+                        // only roll the figures (their own content transitions).
+                        if report == nil { withAnimation(MobileMotion.snappy) { report = r } } else { report = r }
                     }
+                    scan = nil
                     error = nil
                     MobileUsageCache.write(r, key: key)
                 }
@@ -730,16 +748,23 @@ enum MobileUsageCache {
         "\(base.host() ?? "local")-\(base.port ?? 0)-\(days)-\(agents ? "a" : "n")"
     }
 
-    static func read(_ key: String) -> UsageReport? {
-        guard let url = dir?.appendingPathComponent("\(key).json"), let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(UsageReport.self, from: data)
+    /// Reports already read or written during this launch: a visit to the tab reads no file.
+    @MainActor private static var memory: [String: UsageReport] = [:]
+
+    @MainActor static func read(_ key: String) -> UsageReport? {
+        if let r = memory[key] { return r }
+        guard let url = dir?.appendingPathComponent("\(key).json"), let data = try? Data(contentsOf: url),
+              let r = try? JSONDecoder().decode(UsageReport.self, from: data) else { return nil }
+        memory[key] = r
+        return r
     }
 
-    static func write(_ report: UsageReport, key: String) {
-        guard let dir else { return }
+    @MainActor static func write(_ report: UsageReport, key: String) {
         var r = report
         r.refreshing = nil
         r.progress = nil
+        memory[key] = r
+        guard let dir else { return }
         guard let data = try? JSONEncoder().encode(r) else { return }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? data.write(to: dir.appendingPathComponent("\(key).json"), options: .atomic)

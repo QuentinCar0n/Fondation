@@ -137,9 +137,9 @@ final class MobileUsageStore {
     #if DEBUG
     static var fixtureMode: String? { UserDefaults.standard.string(forKey: "FONDATION_USAGE_FIXTURE") }
 
-    private static func applyFixture() -> Bool {
-        guard let mode = fixtureMode else { return false }
-        let store = shared
+    /// Fixture answer of GET /api/usage/limits, also served to the Limits screen.
+    static func fixtureData() -> Data? {
+        guard let mode = fixtureMode else { return nil }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         func w(_ id: String, _ label: String, _ used: Double, _ mins: Int, _ resetIn: Int64) -> String {
             #"{"id":"\#(id)","label":"\#(label)","used_percent":\#(mode == "calm" ? (used * 0.55).rounded() : used),"window_minutes":\#(mins),"resets_at_ms":\#(now + resetIn * 60_000)}"#
@@ -159,7 +159,13 @@ final class MobileUsageStore {
             \(w("secondary", "Weekly", 37, 10080, 6 * 1440))]}]}
         ]}
         """
-        guard let r = try? JSONDecoder().decode(Report.self, from: Data(json.utf8)) else { return false }
+        return Data(json.utf8)
+    }
+
+    private static func applyFixture() -> Bool {
+        guard let mode = fixtureMode, let data = fixtureData() else { return false }
+        let store = shared
+        guard let r = try? JSONDecoder().decode(Report.self, from: data) else { return false }
         store.pools = providers(r.pools)
         store.observedAt = r.observedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? Date()
         store.failure = mode == "offline" ? "The request timed out." : nil

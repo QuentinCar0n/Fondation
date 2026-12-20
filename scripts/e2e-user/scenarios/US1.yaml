@@ -1,0 +1,53 @@
+id: US1
+title: iPhone Usage tab opens calmly (cached limits drawn at once, bars do not refill on each visit)
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Motion check of the Usage tab (2026-12-19 report: "the animation when we open the Usage tab is very
+# bad"). Run after A2 in the nightly lane (paired iPhone). The limits come from the Debug fixture
+# (-FONDATION_USAGE_FIXTURE 1), answered after a network-like delay. First visit of a fresh install: placeholder, then the cards fade in once. Every
+# later visit, warm (tab switch) or cold (relaunch, values from the device cache): the cards and their
+# bars are there on the first frame, nothing slides or refills. Read the run video frame by frame.
+simulators: [iPhone]
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_USAGE_FIXTURE", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  # The account button opens the full list, with the tab bar (Chats, PR / Issues, Usage).
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "PR / Issues", timeout_ms: 8000 }
+  - sleep: 1000
+  # First visit.
+  - ios: { tap: "Usage" }
+  - ios: { visible: "Session", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "US1-usage-first" }
+  # Warm visits: back to Chats and again, three times.
+  - ios: { tap: "Chats" }
+  - sleep: 1000
+  - ios: { tap: "Usage" }
+  - sleep: 400
+  - ios: { screenshot: "US1-usage-warm-400ms" }
+  - sleep: 1100
+  - ios: { tap: "Chats" }
+  - sleep: 1000
+  - ios: { tap: "Usage" }
+  - sleep: 1500
+  - ios: { tap: "PR / Issues" }
+  - sleep: 1000
+  - ios: { tap: "Usage" }
+  - sleep: 1500
+  # Cold visit: relaunch, the limits come from the device cache.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_USAGE_FIXTURE", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  # The account button opens the full list, with the tab bar (Chats, PR / Issues, Usage).
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "PR / Issues", timeout_ms: 8000 }
+  - sleep: 1000
+  - ios: { tap: "Usage" }
+  - sleep: 150
+  - ios: { screenshot: "US1-usage-cold-150ms" }
+  - ios: { visible: "Session", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "US1-usage-cold" }

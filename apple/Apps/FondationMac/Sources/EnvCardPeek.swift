@@ -1,0 +1,61 @@
+import FondationKit
+import SwiftUI
+
+/// The thread details card while the right panel is open: it opens under its toolbar button, over the
+/// thread, like a popover. Drawn in the window tree (not an NSPopover) so its own menus (branch,
+/// editor) still go through `fPopoverHost`.
+///
+/// Its rows act in place: the card closes only on Esc, a click outside it, or the toolbar button. The
+/// pin in its corner keeps it open across clicks outside until unpinned, remembered per window.
+struct EnvCardPeek<Card: View>: View {
+    @Binding var open: Bool
+    let buttonFrame: CGRect
+    let hostFrame: CGRect
+    @ViewBuilder let card: () -> Card
+    @SceneStorage("fondation.envCardPinned") private var pinned = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if !pinned {
+            // Outside the card: a click closes it.
+            Color.black.opacity(0.001)
+                .contentShape(Rectangle())
+                .onTapGesture { open = false }
+                .accessibilityHidden(true)
+        }
+        Button("") { open = false }
+            .keyboardShortcut(.cancelAction)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+        // Top right corner 7 pt under the button, right edge on its own (the card rises above the top
+        // of the content area, never cut by the bar).
+        let anchored = buttonFrame != .zero && hostFrame != .zero
+        let top = anchored ? buttonFrame.maxY + 7 - hostFrame.minY : 6
+        let trailing = anchored ? max(8, hostFrame.maxX - buttonFrame.maxX) : 12
+        card()
+            .overlay(alignment: .topTrailing) { pin.offset(x: 8, y: -8) }
+            .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.16), radius: 18, y: 10)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 2, y: 1)
+            .padding(.trailing, trailing)
+            .offset(y: top)
+            .transition(.opacity.combined(with: .offset(y: -4)))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("fd.envcard.peek")
+    }
+
+    private var pin: some View {
+        Button { pinned.toggle() } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(pinned ? Color.accentColor : FStyle.fgMuted(scheme))
+                .frame(width: 22, height: 22)
+                .background(.regularMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(FStyle.divider(scheme), lineWidth: 0.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(pinned ? "Unpin: close on a click outside" : "Pin: keep open")
+        .accessibilityLabel(pinned ? "Unpin thread details" : "Pin thread details")
+        .accessibilityIdentifier("fd.envcard.pin")
+    }
+}

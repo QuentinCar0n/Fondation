@@ -245,11 +245,14 @@ struct MobileFileNavigator: View {
     @State private var hits: [FileEntry]?
     @State private var more = false
     @FocusState private var searchFocused: Bool
+    @Environment(\.mobilePanelHeader) private var panelHeader
     private static let searchLimit = 50
+    /// iPhone panel: search and refresh go to the panel's one header line.
+    private var inPanelHeader: Bool { panelHeader != nil && showsTitleBar }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if !inPanelHeader { header }
             if searching { searchField.padding(.horizontal, 16).padding(.bottom, 8) }
             Group {
                 switch state {
@@ -264,6 +267,8 @@ struct MobileFileNavigator: View {
         // iPhone: the panel header already says "Files"; the tree root keeps one inline header and no
         // navigation bar (the file viewer pushed above shows its own bar and back button).
         .toolbar(showsTitleBar ? .hidden : .automatic, for: .navigationBar)
+        .onChange(of: searching, initial: true) { _, _ in publishHeader() }
+        .onDisappear { panelHeader?.clear(owner: "files") }
         // Le projet peut arriver après le premier rendu (shell encore en chargement) : on recharge alors.
         .task(id: "\(api.base.absoluteString)|\(api.projectId)") { children = [:]; await reload() }
         .task(id: query) {
@@ -298,6 +303,12 @@ struct MobileFileNavigator: View {
         .padding(.leading, 16).padding(.trailing, 13).padding(.vertical, 6)
     }
 
+    private func publishHeader() {
+        guard inPanelHeader else { return }
+        panelHeader?.set([MobilePanelAction(id: "search", systemImage: "magnifyingglass", label: "Search files", selected: searching) { toggleSearch() },
+                          MobilePanelAction(id: "refresh", systemImage: "arrow.clockwise", label: "Refresh files") { Task { await reload() } }],
+                         subtitle: projectName, owner: "files")
+    }
     private func toggleSearch() {
         if searching { query = ""; searching = false } else { searching = true; searchFocused = true }
     }
@@ -1478,19 +1489,6 @@ extension View {
     @ViewBuilder
     func filesGlassProminentButton() -> some View {
         fAccentProminentButton()
-    }
-}
-
-/// Several glass controls side by side merge into one group (GlassEffectContainer on iOS 26).
-struct FilesGlassGroup<Content: View>: View {
-    var spacing: CGFloat = 8
-    @ViewBuilder var content: Content
-    var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { HStack(spacing: spacing) { content } }
-        } else {
-            HStack(spacing: spacing) { content }
-        }
     }
 }
 

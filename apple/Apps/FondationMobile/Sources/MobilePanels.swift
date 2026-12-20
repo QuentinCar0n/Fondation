@@ -269,9 +269,28 @@ struct MobileRightPanel: View {
     let onQuote: (String) -> Void
     /// [ios-screens] Volet inspecteur ancré de la vue partagée iPad : bouton "Close inspector" (AppBar.tsx:304).
     var docked = false
+    /// iPhone: the surface's actions (search, refresh) live in the one header line.
+    @State private var headerActions = MobilePanelHeaderActions()
+    private var phone: Bool { UIDevice.current.userInterfaceIdiom != .pad }
 
     var body: some View {
         VStack(spacing: 0) {
+            if phone {
+                MobilePanelHeaderBar(surface: $surface, host: headerActions, onClose: onClose)
+            } else {
+                padHeader
+            }
+            surfaceContent
+                .environment(\.mobilePanelHeader, phone ? headerActions : nil)
+        }
+        .task(id: store.selectedThreadId) {
+            if let tid = store.selectedThreadId { await store.refreshDiff(threadId: tid) }
+            if let pid = store.activeProject?.id { await store.refreshProjectContext(projectId: pid) }
+        }
+    }
+
+    /// iPad: chip, +, and the panel buttons.
+    private var padHeader: some View {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     FIcon(name: surface.icon, size: 13, color: FStyle.fg(scheme))
@@ -312,7 +331,9 @@ struct MobileRightPanel: View {
             .padding(.leading, 8)
             .padding(.trailing, 13)
             .frame(height: 52)
+    }
 
+    private var surfaceContent: some View {
             // Isoler la largeur : une surface plus large que le tiroir ne doit pas élargir l'en-tête.
             GeometryReader { g in
             Group {
@@ -338,11 +359,6 @@ struct MobileRightPanel: View {
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
             .clipped()
             }
-        }
-        .task(id: store.selectedThreadId) {
-            if let tid = store.selectedThreadId { await store.refreshDiff(threadId: tid) }
-            if let pid = store.activeProject?.id { await store.refreshProjectContext(projectId: pid) }
-        }
     }
 }
 

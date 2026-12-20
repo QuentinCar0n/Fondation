@@ -1397,6 +1397,7 @@ dependencies = [
  "fondation-update",
  "fondation-usage",
  "futures-util",
+ "libc",
  "parking_lot 0.12.5",
  "rand 0.8.8",
  "regex",

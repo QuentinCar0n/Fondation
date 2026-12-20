@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/fondation-protocol",
+    "crates/fondation-client-core",
     "crates/fondation-auth",
     "crates/fondation-orchestrator",
     "crates/fondation-store",
@@ -66,6 +67,7 @@ parking_lot = "0.12"
 dirs = "6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 sha2 = "0.10"
+uniffi = { version = "=0.28.3", features = ["tokio", "cli"] }
 
 [profile.dev]
 # Line tables are enough for backtraces and keep target/ several times smaller than full

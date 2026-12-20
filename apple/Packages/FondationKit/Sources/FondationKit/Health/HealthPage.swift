@@ -156,7 +156,10 @@ public struct HealthPage: View {
                         Label("Showing sample data", systemImage: "info.circle")
                             .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                     }
-                    if let e = model.error {
+                    if model.macUnreachable {
+                        // Mac away: this iPhone's data and the last synced state, one quiet line.
+                        HealthUpdatedNote(updatedAtMs: model.updatedAtMs)
+                    } else if let e = model.error {
                         DataErrorState(e) { Task { await model.load(nil) } }
                     }
                     switch tab {
@@ -308,5 +311,29 @@ struct HealthFootnote: View {
         .font(DataType.caption)
         .foregroundStyle(DataSurface.secondary(scheme))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Updated 10:42 · Syncs with your Mac when it's back": the Mac cannot be reached, the page shows
+/// what this iPhone has.
+struct HealthUpdatedNote: View {
+    let updatedAtMs: Int64?
+    @Environment(\.colorScheme) private var scheme
+
+    private var text: String {
+        let tail = "Syncs with your Mac when it's back"
+        guard let ms = updatedAtMs else { return tail }
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        let when = Calendar.current.isDateInToday(date)
+            ? date.formatted(date: .omitted, time: .shortened)
+            : date.formatted(date: .abbreviated, time: .shortened)
+        return "Updated \(when) · \(tail)"
+    }
+
+    var body: some View {
+        Label(text, systemImage: "clock.arrow.circlepath")
+            .font(DataType.caption)
+            .foregroundStyle(DataSurface.secondary(scheme))
+            .accessibilityIdentifier("fd.health.updated")
     }
 }

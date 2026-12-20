@@ -10,6 +10,14 @@ struct MobileHealthScreen: View {
     @Bindable var store: FondationStoreViewModel
     @State private var model = HealthModel.shared
 
+    init(store: FondationStoreViewModel) {
+        self.store = store
+        // The last state stays on this iPhone: Health renders at once, with or without a Mac.
+        if let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            HealthModel.shared.configureCache(dir.appendingPathComponent("health-snapshot.json"))
+        }
+    }
+
     var body: some View {
         HealthPage(model: model, platform: .phone, chats: store.healthChats,
                    onAsk: { title, message in

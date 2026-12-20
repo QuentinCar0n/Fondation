@@ -294,7 +294,7 @@ function pickScenarios(all) {
 }
 
 // ── Context ─────────────────────────────────────────────────────────────────────────────────
-const ctx = { extraDaemons: [], benchThreads: new Set(), daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), pids: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
+const ctx = { iosPaired: false, a2Pending: false, extraDaemons: [], benchThreads: new Set(), daemon: null, mac: null, ios: null, proxy: null, seed: null, crashBaseline: new Set(), pids: new Set(), perf: { sla: [], first_char: [], open_thread: [], memory: [] } };
 
 function subst(v, vars) {
   if (typeof v === "string") {
@@ -809,7 +809,13 @@ async function runScenario(s, attempt) {
     // Every scenario starts in portrait: G5 rotates on purpose, and the Mac Device tab (L1) can
     // rotate the shared simulator. A landscape leftover made G3 sample the wrong pixels.
     await ctx.ios.cmd({ op: "rotate", orientation: "portrait" }).catch(() => {});
+    // Pairing lane: the iPhone must be paired to this lane's daemon. Without it every step timed
+    // out on the welcome screen (AR1, NAV1 and G3 under --only, or after a simulator left
+    // unpaired): pair it again here, or fail at once with the reason.
+    const why = needsPairedIos(s) ? await ensureIosPaired(s.id, attempt) : null;
+    if (why) return { status: "FAIL", blocking: ctx.a2Pending, reason: `iPhone not paired to the bench daemon: ${why}` };
   }
+  let passed = false;
   const evidence = [];
   try {
     for (const [i, step] of [...(s.setup ?? []), ...(s.steps ?? []), ...(s.checks ?? [])].entries()) {
@@ -823,6 +829,7 @@ async function runScenario(s, attempt) {
     journal({ scenario: s.id, attempt, invariants: inv });
     if (inv.some((p) => p.blocking)) return { status: "FAIL", blocking: true, reason: inv.map((p) => p.what).join(", "), evidence };
     if (inv.length) evidence.push(...inv.map((p) => `warning: ${p.what} ${short(p.evidence)}`));
+    passed = true;
     return { status: "PASS", evidence, vars };
   } catch (e) {
     journal({ scenario: s.id, attempt, error: String(e.stack ?? e) });
@@ -848,14 +855,69 @@ async function runScenario(s, attempt) {
       }
     }
     if (e.blocked) return { status: "BLOCKED", reason: e.message };
+    // A timeout on the welcome screen is a lost pairing, not a missing element: say so.
+    if (needsPairedIos(s) && await iosOnWelcome()) {
+      ctx.iosPaired = false;
+      return { status: "FAIL", blocking: !!e.blocking, reason: `iPhone not paired (welcome screen shown): ${e.message}`, evidence: [...evidence, ...shot] };
+    }
     return { status: "FAIL", blocking: !!e.blocking, reason: e.message, evidence: [...evidence, ...shot] };
   } finally {
+    // A2 pairs the iPhone to this daemon; the other pairing variants (A3, A4, E6, A10) leave it
+    // read-only, paired elsewhere or unpaired: the next iPhone scenario pairs it again.
+    if (s.mode === "pairing" && ctx.ios) ctx.iosPaired = s.id === "A2" && passed;
+    if (s.id === "A2") ctx.a2Pending = false;
     for (const step of s.teardown ?? []) {
       try { await runStep(step, vars, state); } catch (e) { journal({ scenario: s.id, teardown: step, error: e.message }); }
     }
     for (const d of [ctx.mac]) await d?.esc?.().catch(() => {});
   }
 }
+// ── Pairing lane: the iPhone stays paired ─────────────────────────────────────────────────────
+/// An iPhone scenario that talks to the daemon through the app's saved pairing. Not the pairing
+/// variants themselves, and not a scenario whose every launch points the app at the daemon
+/// (`-FONDATION_DAEMON_URL`, A11): those connect on their own.
+function needsPairedIos(s) {
+  if (!O.pairing || O.device || !ctx.ios || s.mode === "pairing") return false;
+  const devices = (s.devices ?? ["mac", "ios"]).filter((d) => !(new Set(s.optional_devices ?? []).has(d) && !(d === "mac" ? ctx.mac : ctx.ios)));
+  if (!devices.includes("ios")) return false;
+  const iosSteps = [...(s.setup ?? []), ...(s.steps ?? [])].filter((st) => st.ios || st.both);
+  const launches = iosSteps.filter((st) => st.ios?.launch);
+  const selfConnected = launches.length > 0 && iosSteps[0]?.ios?.launch
+    && launches.every((st) => Array.isArray(st.ios.launch) && st.ios.launch.includes("-FONDATION_DAEMON_URL"));
+  return !selfConnected;
+}
+
+async function iosOnWelcome() {
+  const q = async (id) => (await ctx.ios.cmd({ op: "query", id }).catch(() => null))?.value?.exists;
+  return !!(await q("fd.onboarding.welcome") || await q("fd.pair.manualField"));
+}
+
+/// Null when the iPhone is paired to this lane's daemon (pairing it again when needed), else why not.
+async function ensureIosPaired(id, attempt) {
+  if (ctx.iosPaired && !(await iosOnWelcome())) return null;
+  // A2 is still to come in this run: it pairs from the fresh install, and a pairing made here
+  // would change what it tests.
+  if (ctx.a2Pending) return "A2 (real pairing) has not run yet on this lane";
+  const t = Date.now();
+  try {
+    // The bench default: links pair at once (A2 turns the Mac approval on for itself only).
+    await ctx.daemon.setSettings({ device_approval: "never" });
+    const label = `e2e-iphone-auto-${uid()}`;
+    const link = await ctx.daemon.pairingLink({ scopes: "all", label });
+    const o = await ctx.ios.openURL(link.uri);
+    if (!o.ok) return `auto pairing: openURL failed (${o.error})`;
+    const found = await waitFor(async () => ((await ctx.daemon.get("/api/pair/clients")).json?.clients ?? []).find((c) => c.label === label), 15_000, 200);
+    if (!found) return "auto pairing: the app did not redeem the pairing link within 15 s";
+    await ctx.ios.launch([]);
+    const up = await ctx.ios.wait("fd.chats.avatar", 15_000);
+    if (!up.ok) return `auto pairing: paired, but no chat screen after the relaunch (${up.error ?? "timeout"})`;
+  } catch (e) { return `auto pairing: ${e.message}`; }
+  ctx.iosPaired = true;
+  journal({ scenario: id, attempt, event: "ios_auto_paired", ms: Date.now() - t });
+  say(`  iPhone was not paired to the bench daemon: paired again in ${Date.now() - t} ms`);
+  return null;
+}
+
 // A decision is an object ({ deny: { feedback } }), not text: shown as JSON.
 const short40 = (v) => (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 40);
 const short = (v) => { if (v === undefined) return undefined; const s = typeof v === "string" ? v : JSON.stringify(v); return s && s.length > 300 ? s.slice(0, 300) + "…" : s; };
@@ -1385,6 +1447,7 @@ async function main() {
     } else {
       scenarios = pickScenarios(loadScenarios());
     }
+    ctx.a2Pending = O.pairing && scenarios.some((s) => s.id === "A2");
     for (const s of scenarios) {
       for (let rep = 0; rep < O.repeat; rep++) {
         say(`▶ ${s.id} ${s.title ?? ""}${O.repeat > 1 ? ` (${rep + 1}/${O.repeat})` : ""}`);

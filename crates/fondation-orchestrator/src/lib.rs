@@ -720,6 +720,10 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            // Archived threads are read-only on every client: the daemon is the gate.
+            if thread.archived_at_ms.is_some() {
+                return Err(OrchestratorError::ThreadArchived);
+            }
             // A run id already used on this thread (a send-now racing the queue drain): a second
             // run under it would have its events swallowed by the first run's receipts.
             if current_run_id(&thread.run_state) == Some(run_id.as_str()) {
@@ -961,6 +965,9 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if thread.archived_at_ms.is_some() {
+                return Err(OrchestratorError::ThreadArchived);
+            }
 
             // If thread is idle/settled/finished, execute immediately via SendTurn logic.
             let is_idle = matches!(
@@ -1020,6 +1027,9 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if thread.archived_at_ms.is_some() {
+                return Err(OrchestratorError::ThreadArchived);
+            }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let mut d = Decision::new(Some(thread_id.clone()));
 
@@ -2976,6 +2986,59 @@ mod tests {
         let d = decide(&s, archive(false), 5000).unwrap();
         apply(&mut s, &d);
         assert_eq!(s.threads["t1"].archived_at_ms, None);
+    }
+
+    #[test]
+    fn archived_thread_refuses_send_queue_and_steer() {
+        let mut s = base_state();
+        let mut t = s.threads["t1"].clone();
+        t.archived_at_ms = Some(1500);
+        s.threads.insert("t1".into(), t);
+        let send = OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        };
+        assert_eq!(
+            decide(&s, send.clone(), 2000).err(),
+            Some(OrchestratorError::ThreadArchived)
+        );
+        let queue = OrchestrationCommand::QueueTurn {
+            thread_id: "t1".into(),
+            run_id: "r2".into(),
+            text: "later".into(),
+            attachments: vec![],
+            sender: None,
+        };
+        assert_eq!(
+            decide(&s, queue, 2001).err(),
+            Some(OrchestratorError::ThreadArchived)
+        );
+        let steer = OrchestrationCommand::SteerRun {
+            thread_id: "t1".into(),
+            steer_id: "s1".into(),
+            text: "steer".into(),
+            decline_pending_request: false,
+        };
+        assert_eq!(
+            decide(&s, steer, 2002).err(),
+            Some(OrchestratorError::ThreadArchived)
+        );
+        // Unarchive, then the same send goes through.
+        let unarchive = OrchestrationCommand::ArchiveThread {
+            thread_id: "t1".into(),
+            archived: false,
+        };
+        let d = decide(&s, unarchive, 3000).unwrap();
+        apply(&mut s, &d);
+        assert!(decide(&s, send, 3001).is_ok());
     }
 
     #[test]

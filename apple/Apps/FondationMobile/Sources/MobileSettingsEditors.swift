@@ -36,7 +36,7 @@ struct MobileThreadRowsSettings: View {
                     }
                     .accessibilityLabel("Randomize")
                 }
-                Picker("Environments", selection: $several) {
+                Picker("Computers", selection: $several) {
                     Text("One environment").tag(false)
                     Text("Multiple environments").tag(true)
                 }

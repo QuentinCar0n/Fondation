@@ -427,7 +427,7 @@ struct MobileScreensLinkSeveralSheet: View {
                                     .buttonStyle(.bordered)
                             }
                         }
-                        MSSection("Machines") {
+                        MSSection("Computers") {
                             ForEach(Array(machines.enumerated()), id: \.element.id) { i, m in
                                 if i > 0 { MSSeparator() }
                                 machineRow(m)

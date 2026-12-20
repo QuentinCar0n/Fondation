@@ -1102,7 +1102,7 @@ struct FondationMacRootView: View {
             }
         }
         if !store.archivedThreadIds.isEmpty {
-            ArchiveShelfButton(title: "Archived", icon: "archivebox", count: store.archivedThreadIds.count) { openSettings(.archive) }
+            ArchiveShelfButton(title: "Archived chats", icon: "archivebox", count: store.archivedThreadIds.count) { openSettings(.archive) }
         }
     }
 

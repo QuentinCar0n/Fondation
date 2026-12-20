@@ -33,10 +33,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             }
         }
         switch self {
-        case .environments: return "Remote control"
+        // One name per thing in both modes (navigation flow 2026-12-19): Computers, Archived chats.
+        case .environments: return "Computers"
         case .sharing: return "Security and login"
         case .maintenance: return "Storage and diagnostics"
-        case .archive: return "Data controls"
+        case .archive: return "Archived chats"
         case .connect: return "Account"
         case .tools: return "MCP servers"
         default: return rawValue

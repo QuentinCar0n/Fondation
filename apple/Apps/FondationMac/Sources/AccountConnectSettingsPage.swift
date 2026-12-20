@@ -385,7 +385,7 @@ struct AccountConnectSettingsPage: View {
     // MARK: Machines (registered servers and app installs, merged)
 
     @ViewBuilder private var machinesSection: some View {
-        SSection("Machines", accessory: { hostCounter }) {
+        SSection("Computers", accessory: { hostCounter }) {
             if let notice = account.connectNotice {
                 SRow(notice) { SSmallButton("Dismiss") { account.connectNotice = nil } }
             }

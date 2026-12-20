@@ -510,7 +510,7 @@ struct SidebarAccountMenu: View {
             VStack(spacing: 0) {
                 row(.account, symbol: "person.crop.circle", title: uiMode == .advanced ? "Account settings" : "Account")
                 if uiMode == .advanced {
-                    row(.machines, symbol: "server.rack", title: "Machines") { machinesTrailing }
+                    row(.machines, symbol: "server.rack", title: "Computers") { machinesTrailing }
                 }
                 row(.usage, symbol: "gauge.with.dots.needle.33percent", title: "Usage") { usageTrailing }
                 row(.settings, symbol: "gearshape", title: "Settings") { shortcut("⌘,") }

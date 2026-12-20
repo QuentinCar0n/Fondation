@@ -466,7 +466,7 @@ struct AddEnvironmentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add environment").font(.system(size: 16, weight: .semibold))
+            Text("Add computer").font(.system(size: 16, weight: .semibold))
             Picker("Connection", selection: $mode) {
                 Text("Remote link").tag("link")
                 Text("SSH").tag("ssh")
@@ -477,7 +477,7 @@ struct AddEnvironmentSheet: View {
             HStack {
                 Spacer()
                 SButton("Cancel") { onDone() }
-                SButton(busy ? "Adding…" : "Add environment", prominent: true) { submit() }.disabled(busy || !canSubmit)
+                SButton(busy ? "Adding…" : "Add computer", prominent: true) { submit() }.disabled(busy || !canSubmit)
             }
         }
         .padding(20).frame(width: 480)

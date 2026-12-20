@@ -16,6 +16,8 @@ struct MobileSettingsDetail: View {
         switch title {
         // Les 6 sections et les 4 sections avancées (MobileSettingsHome.swift, plan section 3).
         case "Account": MobileSettingsAccountSection(store: store)
+        case "Usage & limits": MobileUsageScreen(store: store, embedded: true)
+        case "Advanced": MobileSettingsAdvancedHome(store: store)
         case "General": MobileGeneralSettings(store: store)
         case "Agents": MobileSettingsAgentsSection(store: store)
         case "Projects": MobileSettingsProjectsSection(store: store)

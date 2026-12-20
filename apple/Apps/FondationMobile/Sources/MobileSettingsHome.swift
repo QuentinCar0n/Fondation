@@ -33,15 +33,30 @@ struct MSHomeEntry: Identifiable, Hashable {
 }
 
 enum MSHomeIndex {
-    /// Les 6 sections du mode simple, même ordre et mêmes icônes que le Mac (plan, 3.1).
-    static let main: [MSHomeEntry] = [
-        .init(title: "Account", icon: "person.crop.circle", keywords: ["Profile", "Sign in", "Sign out", "Computers", "Usage"]),
-        .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud"]),
-        .init(title: "Notifications", icon: "bell"),
-        .init(title: "Agents", icon: "sparkles", keywords: ["AI providers", "Permissions", "Connectors", "Memory"]),
-        .init(title: "Projects", icon: "folder", keywords: ["Add project", "Archived chats", "Archive"]),
-        .init(title: "About", icon: "info.circle", keywords: ["Version", "Licenses", "Privacy policy", "Advanced settings"]),
+    /// Navigation flow 2026-12-19: one Settings, three groups under the account card.
+    /// You: what is yours (AI accounts, computers, usage).
+    static let you: [MSHomeEntry] = [
+        .init(title: "AI accounts", icon: "sparkles", route: "Agents",
+              keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Permissions", "Connectors", "Memory"]),
+        .init(title: "Computers", icon: "desktopcomputer", route: "Environments",
+              keywords: ["Remote control", "Environments", "Machines", "Connections", "Fondation Connect", "Pairing"]),
+        .init(title: "Usage & limits", icon: "chart.bar.xaxis", keywords: ["Usage", "Limits", "Plan"]),
     ]
+    /// App: how the app behaves.
+    static let app: [MSHomeEntry] = [
+        .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud", "Open on launch"]),
+        .init(title: "Notifications", icon: "bell"),
+        .init(title: "Chats & projects", icon: "folder", route: "Projects", keywords: ["Projects", "Add project", "Project settings"]),
+        .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
+        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived threads", "Restore"]),
+    ]
+    /// More: the rest.
+    static let more: [MSHomeEntry] = [
+        .init(title: "Advanced", icon: "slider.horizontal.3",
+              keywords: ["Git & pull requests", "Browser & devices", "Automations & bots", "Data & storage", "Advanced settings"]),
+        .init(title: "About", icon: "info.circle", keywords: ["Version", "Licenses", "Privacy policy", "Help"]),
+    ]
+    static var main: [MSHomeEntry] { you + app + more }
 
     /// Les 4 sections ajoutées en mode avancé (plan, 3.2).
     static let advanced: [MSHomeEntry] = [
@@ -55,14 +70,11 @@ enum MSHomeIndex {
     static let leaves: [MSHomeEntry] = main + advanced + [
         .init(title: "Fondation Account", icon: "person.crop.circle"),
         .init(title: "Help", icon: "questionmark.circle", keywords: ["Support", "Report a problem", "Contact", "Pairing", "Troubleshooting"]),
-        .init(title: "Computers", icon: "desktopcomputer", route: "Environments", keywords: ["Remote control", "Environments", "Machines", "Fondation Connect"]),
-        .init(title: "Usage", icon: "chart.bar.xaxis", keywords: ["Limits", "Plan"]),
         .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
         .init(title: "Connectors", icon: "link", keywords: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]),
         .init(title: "Memory", icon: "externaldrive.badge.icloud", keywords: ["Conversation backup", "Back up now", "GitHub", "Repository", "MEMORY.md", "Exclude from backup"]),
         .init(title: "Appearance", icon: "paintbrush", keywords: ["Theme", "Claude", "Codex", "T3", "Color scheme", "Font", "Text size"]),
         .init(title: "Voice", icon: "mic", keywords: ["Dictation", "Read aloud", "Speech"]),
-        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived threads", "Restore"]),
         .init(title: "Skills", icon: "wand.and.stars", advanced: true),
         .init(title: "MCP servers", icon: "puzzlepiece.extension", advanced: true),
         .init(title: "Widgets", icon: "square.grid.2x2", keywords: ["Home Screen", "Templates", "Make your own widgets"], advanced: true),
@@ -80,7 +92,6 @@ enum MSHomeIndex {
         .init(title: "Crash reports", icon: "stethoscope", route: "Crash Reports", advanced: true),
         .init(title: "Maintenance", icon: "arrow.clockwise", keywords: ["Updates", "Keep awake"], advanced: true),
         .init(title: "Labs", icon: "flask", advanced: true),
-        .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
     ]
 
     /// Recherche des réglages (T3 `filterSettingsSections`) : titre de la page, ses mots-clés et ceux de
@@ -125,13 +136,9 @@ struct MobileSettingsHome: View {
                 if q.isEmpty {
                     accountCard
                     overflow
-                    MSHomeCard { rows(MSHomeIndex.main) }
-                    if uiMode == .advanced {
-                        VStack(alignment: .leading, spacing: 8) {
-                            MSHeader("Advanced")
-                            MSHomeCard { rows(MSHomeIndex.advanced) }
-                        }
-                    }
+                    group("You", MSHomeIndex.you)
+                    group("App", MSHomeIndex.app)
+                    group("More", MSHomeIndex.more)
                 } else {
                     results(q)
                 }
@@ -210,6 +217,13 @@ struct MobileSettingsHome: View {
     }
 
     // ── Lignes ──
+
+    private func group(_ title: String, _ items: [MSHomeEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MSHeader(title)
+            MSHomeCard { rows(items) }
+        }
+    }
 
     @ViewBuilder private func rows(_ items: [MSHomeEntry], flagAdvanced: Bool = false) -> some View {
         ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
@@ -403,7 +417,7 @@ struct MobileSettingsAgentsSection: View {
     @Bindable var store: FondationStoreViewModel
     var body: some View {
         MobileCustomizeScreen(store: store)
-            .msPageChrome("Agents")
+            .msPageChrome("AI accounts")
     }
 }
 
@@ -452,7 +466,7 @@ struct MobileSettingsProjectsSection: View {
                 }
             }
         }
-        .msPageChrome("Projects")
+        .msPageChrome("Chats & projects")
     }
 }
 
@@ -494,12 +508,31 @@ struct MobileSettingsAdvancedSection: View {
     }
 }
 
+/// Settings > More > Advanced: the four advanced sections (Git & pull requests, Browser & devices,
+/// Automations & bots, Data & storage) and Help, always reachable here whatever the interface mode.
+struct MobileSettingsAdvancedHome: View {
+    @Bindable var store: FondationStoreViewModel
+    var body: some View {
+        MSPage(spacing: 21) {
+            MSSection {
+                ForEach(Array(MSHomeIndex.advanced.enumerated()), id: \.element.id) { i, e in
+                    MSSectionLink(store: store, icon: e.icon, label: e.title, route: e.target, separated: i > 0)
+                }
+            }
+            MSSection {
+                MSSectionLink(store: store, icon: "questionmark.circle", label: "Help", route: "Help")
+            }
+        }
+        .msPageChrome("Advanced")
+    }
+}
+
 /// Anciennes pages de groupe : leur titre ouvre la section qui reprend leur contenu.
 enum MSLegacyRoutes {
     static func section(for title: String) -> String? {
         switch title {
         case "Workspace": "Projects"
-        case "Security and login": "Account"
+        case "Security and login", "Account": "Fondation Account"
         case "Remote control": "Environments"
         case "Storage", "Diagnostics": "Data & storage"
         case "Data controls": "Projects"

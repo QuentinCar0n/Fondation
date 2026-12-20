@@ -68,6 +68,17 @@ struct TimelineFailureRowTests {
         #expect(FondationStoreViewModel.retryOutcome(status: 200) == .started)
         #expect(FondationStoreViewModel.retryOutcome(status: 404) == .unsupported)
         #expect(FondationStoreViewModel.retryOutcome(status: 409) == .refused)
+        // Issue #6: the daemon's stop (backoff, attempts cap, no account) is said; a double tap is not.
+        #expect(FondationStoreViewModel.retryRefusalIsShown(status: 429))
+        #expect(FondationStoreViewModel.retryRefusalIsShown(status: 422))
+        #expect(!FondationStoreViewModel.retryRefusalIsShown(status: 409))
+        #expect(FondationStoreViewModel.actionFailureMessage(status: 429, body: Data("Stopped after 5 failed attempts.".utf8))
+                == "Stopped after 5 failed attempts.")
+    }
+
+    @Test func aMissingAccountOffersAnotherAccount() {
+        #expect(TimelineFailureRow.suggestsSwitch(code: "provider_not_found"))
+        #expect(TimelineFailureRow.suggestsSwitch(code: "account_not_found"))
     }
 
     @Test func stepsOfTheFailedRunsKeepTheStreakAndLeaveWithIt() {

@@ -4,6 +4,23 @@ import Testing
 import FondationWidgetCore
 
 @Suite struct AccentPaletteTests {
+    /// Issue #6: Retry on the failure row must stand out from the page in light and dark, whatever
+    /// the accent (a near-black accent on the dark page was almost invisible).
+    @Test func retryFillStandsOutFromThePageInLightAndDark() {
+        let accents: [UInt32] = [0x6B000F, 0x0E0E10, 0x1F1F22, 0xFFFFFF, 0xF2F2F7, 0x4F46E5, 0xDB2777, 0x05980C]
+            + AccentPalette.all.flatMap { [$0.dark, $0.light] }
+        for dark in [true, false] {
+            let page = AccentMath.pageBackground(dark: dark)
+            for accent in accents {
+                let fill = AccentMath.controlFill(accent, on: page)
+                #expect(AccentMath.contrast(fill, page) >= 3, "accent \(String(accent, radix: 16)) dark=\(dark)")
+                #expect(AccentMath.contrast(AccentMath.bestOn(fill), fill) >= 4.5, "label on \(String(fill, radix: 16))")
+            }
+        }
+        // A readable accent is kept as is.
+        #expect(AccentMath.controlFill(0x4F46E5, on: 0xFFFFFF) == 0x4F46E5)
+    }
+
     @Test func legacyIDsResolveToClosestPalette() {
         #expect(AccentPalette.resolve("iris")?.id == "amethyst")
         #expect(AccentPalette.resolve("t3code")?.id == "indigo")

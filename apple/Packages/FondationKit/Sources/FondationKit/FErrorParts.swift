@@ -9,10 +9,11 @@ import UIKit
 // borderless toggle, the raw text in a monospaced box with Copy. Used by FInlineError and
 // TimelineFailureRow so both read the same on the Mac and iOS.
 
-/// "Retry": small prominent button.
+/// "Retry": small prominent button, always readable against the page (`AccentMath.controlFill`).
 public struct FErrorRetryButton: View {
     let title: String
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     public init(_ title: String = "Retry", action: @escaping () -> Void) {
         self.title = title
@@ -20,8 +21,9 @@ public struct FErrorRetryButton: View {
     }
 
     public var body: some View {
+        let fill = AccentMath.controlFill(FStyle.accentHex(scheme), on: AccentMath.pageBackground(dark: scheme == .dark))
         Button(title, action: action)
-            .fAccentProminentButton(glass: false)
+            .fProminentButton(fill: fill, glass: false)
             .controlSize(.small)
             .fixedSize()
     }

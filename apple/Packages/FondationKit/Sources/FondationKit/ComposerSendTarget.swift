@@ -29,6 +29,12 @@ public enum ComposerSendTarget {
     ) -> Target {
         let key = pickedModel.flatMap { $0.isEmpty || $0 == "Default" ? nil : $0 }
         let model = key.map { split($0).model }
+        // A thread on an instance the daemon does not have (a removed account, a test agent such as
+        // `replay`, issue #6) sends what the picker shows, like a draft: never the missing instance.
+        if let threadProvider, isMissing(threadProvider, in: providers) {
+            let picked = key.flatMap { provider(of: $0, in: providers) }
+            return Target(provider: picked ?? draftProvider, model: picked == nil ? nil : model)
+        }
         guard let threadProvider else {
             return Target(provider: key.flatMap { provider(of: $0, in: providers) } ?? draftProvider, model: model)
         }
@@ -68,9 +74,15 @@ public enum ComposerSendTarget {
         providers: [ProviderInstanceStatus]
     ) -> String? {
         if pickedExplicitly, let picked { return picked }
-        guard let threadProvider else { return picked }
+        guard let threadProvider, !isMissing(threadProvider, in: providers) else { return picked }
         if let threadModel, !threadModel.isEmpty { return key(instance: threadProvider, model: threadModel, providers: providers) }
         return providers.first { $0.instanceId == threadProvider }?.defaultModel ?? picked
+    }
+
+    /// The daemon lists providers and `instance` is not one of them. An empty list (not loaded
+    /// yet) says nothing.
+    public static func isMissing(_ instance: String, in providers: [ProviderInstanceStatus]) -> Bool {
+        !providers.isEmpty && !providers.contains { $0.instanceId == instance }
     }
 
     /// Provider disponible qui sert ce modèle : liste de modèles du démon, puis famille par préfixe.

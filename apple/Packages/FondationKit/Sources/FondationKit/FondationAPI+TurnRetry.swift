@@ -21,9 +21,14 @@ public extension FondationStoreViewModel {
         req.timeoutInterval = 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data("{}".utf8)
-        guard let (_, resp) = try? await session.data(for: req),
+        guard let (body, resp) = try? await session.data(for: req),
               let http = resp as? HTTPURLResponse else { return .refused }
         let outcome = Self.retryOutcome(status: http.statusCode)
+        // The daemon stopped the retries (too fast, too many, or no account to run on): say why,
+        // once, instead of a Retry that silently does nothing (issue #6).
+        if Self.retryRefusalIsShown(status: http.statusCode) {
+            reportActionFailure("Retry stopped", status: http.statusCode, body: body, envelope: nil)
+        }
         if outcome == .started {
             if threadId == sideChatThreadId { await loadSideChat(threadId) } else { await loadThread(threadId, includeDiff: false, select: false) }
         }
@@ -37,6 +42,12 @@ public extension FondationStoreViewModel {
         case 404, 405: .unsupported
         default: .refused
         }
+    }
+
+    /// 422 (no account to run on) and 429 (backoff, attempts cap) carry a reason worth showing;
+    /// a 409 is a double tap or a turn already running, which needs nothing.
+    nonisolated static func retryRefusalIsShown(status: Int) -> Bool {
+        status == 422 || status == 429
     }
 
     /// Retry of a failed turn from the timeline: the daemon's retry, else (older daemon) the

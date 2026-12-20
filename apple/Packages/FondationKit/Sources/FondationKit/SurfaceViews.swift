@@ -4274,7 +4274,7 @@ public struct SideChatView: View {
                 tid = await store.createThread(
                     projectId: pid,
                     title: String((msg.isEmpty ? files.first?.filename ?? "Side chat" : msg).prefix(48)),
-                    provider: store.settings?.defaultProviderInstanceId ?? "replay",
+                    provider: store.settings?.defaultProviderInstanceId ?? "claude-default",
                     isSideChat: true,
                     parentThreadId: store.selectedThreadId
                 )

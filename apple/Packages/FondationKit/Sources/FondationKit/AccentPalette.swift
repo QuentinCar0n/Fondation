@@ -94,6 +94,17 @@ public enum AccentMath {
         contrast(bg, preferred) >= 4.5 ? preferred : bestOn(bg)
     }
 
+    /// Fill of a button that must stand out from the page `bg`: the accent when it reaches 3:1
+    /// against it (WCAG non-text contrast), else white on a dark page and ink on a light one.
+    /// A dark accent on a dark page made the failure row's Retry almost invisible (issue #6).
+    public static func controlFill(_ accent: UInt32, on bg: UInt32) -> UInt32 {
+        contrast(accent, bg) >= 3 ? accent : bestOn(bg)
+    }
+
+    /// Page background `controlFill` measures against: the darkest and lightest surfaces the
+    /// feed sits on.
+    public static func pageBackground(dark: Bool) -> UInt32 { dark ? 0x1C1C1E : 0xFFFFFF }
+
     /// Mélange linéaire `a` vers `b` (t = 0 donne `a`).
     public static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
         let (ar, ag, ab) = channels(a), (br, bg, bb) = channels(b)

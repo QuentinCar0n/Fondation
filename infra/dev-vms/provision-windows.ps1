@@ -1,6 +1,7 @@
 # Provisionnement idempotent de fondev-win (Windows 11 Pro), lance par `az vm run-command` (compte SYSTEM).
 # Voie directe (sans winget, peu fiable sous SYSTEM) : installeurs officiels telecharges puis lances en mode silencieux.
-# La cle Tailscale n'est jamais dans ce texte : elle arrive par le parametre protege TS_AUTHKEY (facultatif).
+# La cle Tailscale n'est jamais dans ce texte : elle arrive par le parametre protege TS_AUTHKEY (facultatif, argument nomme ou variable d'environnement).
+param([string]$TS_AUTHKEY)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -129,14 +130,22 @@ if (-not (Test-Path 'C:\Program Files\Tailscale\tailscale.exe')) {
 Add-MachinePath 'C:\Program Files\Tailscale'
 Set-Service -Name Tailscale -StartupType Automatic
 Start-Service -Name Tailscale
-if ($env:TS_AUTHKEY) {
+$key = if ($TS_AUTHKEY) { $TS_AUTHKEY } else { $env:TS_AUTHKEY }
+if ($key) {
+    Log 'cle Tailscale fournie'
     $ts = 'C:\Program Files\Tailscale\tailscale.exe'
-    $status = & $ts status 2>&1 | Out-String
-    if ($status -match 'Logged out|NeedsLogin|Tailscale is stopped') {
-        Run $ts "up --authkey=$($env:TS_AUTHKEY) --hostname=fondev-win --unattended" | Out-Null
+    $state = ''
+    for ($i = 1; $i -le 10; $i++) {
+        try { $state = (& $ts status --json 2>$null | Out-String | ConvertFrom-Json).BackendState } catch { $state = '' }
+        if ($state -and $state -ne 'Starting') { break }
+        Start-Sleep -Seconds 3
+    }
+    Log "etat Tailscale : $state"
+    if ($state -ne 'Running') {
+        Run $ts "up --authkey=$key --hostname=fondev-win --unattended" | Out-Null
     } else { Log 'Tailscale deja connecte' }
 } else {
-    Log 'TS_AUTHKEY vide : tailscale up non lance'
+    Log 'aucune cle Tailscale : tailscale up non lance'
 }
 
 # 7. OpenSSH Server (demarrage automatique).

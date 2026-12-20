@@ -2145,6 +2145,9 @@ struct FondationMacRootView: View {
                                         .padding(.leading, left)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.bottom, 6)
+                                    if let sid = store.selectedThreadId, store.isThreadArchived(sid) { // read-only (thread_archived)
+                                        ArchivedThreadComposerBar { await store.unarchiveFromThread(sid) }.frame(width: width).padding(.leading, left).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 20)
+                                    } else {
                                     ComposerShell(cx: cx, store: store, width: width, prompt: promptBinding) { composerCore() }
                                         .frame(width: width)
                                         .padding(.leading, left)
@@ -2154,6 +2157,7 @@ struct FondationMacRootView: View {
                                         ComposerContextRow(thread: thread)
                                             .frame(width: width).padding(.leading, left)
                                             .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                                    }
                                     }
                                 }
                                 .background(alignment: .bottom) {

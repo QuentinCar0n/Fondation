@@ -2189,6 +2189,10 @@ struct MobileShellView: View {
                     EmptyView() // [threads-B] a moved thread's copy is read-only (ThreadHandoffCard)
                 } else if BotRoomState.shared.room?.isRoom(threadId: threadId) == true {
                     MobileBotsRoomBar() // [bots] the team room is read-only (409 room_read_only)
+                } else if store.isThreadArchived(threadId) {
+                    // Archived (here or on another device): read-only, the daemon refuses a turn.
+                    ArchivedThreadComposerBar(fontSize: 15) { await store.unarchiveFromThread(threadId) }
+                        .padding(.bottom, 8)
                 } else {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.

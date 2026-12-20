@@ -95,8 +95,8 @@ struct MobileLandingToolbar: ToolbarContent {
         }.withoutGlass()
         if NoticeCenter.shared.needsYouCount > 0 {
             ToolbarItem(placement: .topBarTrailing) {
-                NoticeInboxButton(size: 17)
-            }
+                MobileRoundBell()
+            }.withoutGlass()
         }
     }
 }
@@ -197,18 +197,17 @@ struct MobileChatsPageToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button(action: onSettings) {
-                Image(systemName: "gearshape").font(.scaled(17, weight: .regular)).foregroundStyle(MStyle.fg)
-            }
-            .accessibilityLabel("Settings")
-            .accessibilityHint("Opens settings and your Fondation account.")
-            .accessibilityIdentifier("fd.settings.open")
-        }
+            Button(action: onSettings) { MobileRoundGlyph(symbol: "gearshape", weight: .regular) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                .accessibilityHint("Opens settings and your Fondation account.")
+                .accessibilityIdentifier("fd.settings.open")
+        }.withoutGlass()
         if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarLeading) }
         ToolbarItem(placement: .topBarLeading) {
-            NoticeInboxButton(size: 17)
+            MobileRoundBell()
                 .accessibilityIdentifier("fd.chats.notifications")
-        }
+        }.withoutGlass()
         ToolbarItem(placement: .principal) {
             Text(MobileAccountName.current)
                 .font(.scaled(17, weight: .semibold))
@@ -217,13 +216,12 @@ struct MobileChatsPageToolbar: ToolbarContent {
                 .accessibilityAddTraits(.isHeader)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button(action: onClose) {
-                Image(systemName: "arrow.right").font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg)
-            }
-            .accessibilityLabel("New chat")
-            .accessibilityHint("Returns to the new chat screen.")
-            .accessibilityIdentifier("fd.chats.list.close")
-        }
+            Button(action: onClose) { MobileRoundGlyph(symbol: "arrow.right") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("New chat")
+                .accessibilityHint("Returns to the new chat screen.")
+                .accessibilityIdentifier("fd.chats.list.close")
+        }.withoutGlass()
     }
 }
 

@@ -538,10 +538,11 @@ struct MobileSettingsTab: View {
                 // One sheet, one close button, top left (home redesign, 2026-12-19).
                 if !MobileScreensIPad.split(sizeClass) {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg) }
+                        Button(action: onClose) { MobileRoundGlyph(symbol: "xmark", size: 15, weight: .semibold) }
+                            .buttonStyle(.plain)
                             .accessibilityLabel("Close")
                             .accessibilityIdentifier("fd.settings.close")
-                    }
+                    }.withoutGlass()
                 }
             }
             // iPhone: a floating search field docked at the bottom; iPad: the native field under the header.

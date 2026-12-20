@@ -32,6 +32,13 @@ if [ -n "${MAC_PROVISIONING_PROFILE:-}" ]; then
 else
   rm -f "$APP/Contents/embedded.provisionprofile"
   echo "no MAC_PROVISIONING_PROFILE: account capabilities off (Sign in with Apple, associated domains)"
+  # Without keychain-access-groups the app keeps Fondation Connect secrets in the login keychain
+  # (AccountKeychain, legacy backend). An app signed with a profile (Xcode builds) keeps them in
+  # the data protection keychain instead, which this build cannot read: switching one Mac from
+  # one kind of build to the other signs its account out (Start over, then sign in again).
+  if [ "$ID" != "-" ]; then
+    echo "warning: no keychain-access-groups: Fondation Connect secrets saved by a profile-signed build (Xcode) are not readable by this app" >&2
+  fi
 fi
 FLAGS=(--force --options runtime --sign "$ID")
 [ "$ID" != "-" ] && FLAGS+=(--timestamp)

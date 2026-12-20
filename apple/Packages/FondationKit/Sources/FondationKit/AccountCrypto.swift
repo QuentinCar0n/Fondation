@@ -204,6 +204,15 @@ public enum AccountUnavailableReason: Equatable, Sendable {
 
     public var title: String { "Account unavailable" }
 
+    /// The keychain status behind the reason, when there is one (logs only).
+    public var status: OSStatus? {
+        switch self {
+        case .locked(let s), .accessDenied(let s), .keychainError(let s): return s
+        case .missingEntitlement: return errSecMissingEntitlement
+        default: return nil
+        }
+    }
+
     /// One or two sentences for the account bar menu and the account screens.
     public var explanation: String {
         switch self {

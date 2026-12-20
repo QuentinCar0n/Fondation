@@ -114,6 +114,19 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         return Change(drafts: drafts, resolved: resolved)
     }
 
+    /// Open request notices (approval, question) whose thread no longer waits: answered on another
+    /// device, answered while the app was closed, or the thread left the list. The watcher only sees
+    /// transitions, so a request kept in the saved history from an earlier launch (the Mac primes its
+    /// watcher from the current list) stayed open and the bell counted it forever ("16 waiting").
+    public static func staleAttention(open records: [NoticeRecord], threads: [NoticeThreadState]) -> [String] {
+        let waiting = Set(threads.filter { $0.isAwaiting || $0.pendingApprovals > 0 }.map(\.id))
+        return records.compactMap { r in
+            guard r.category.staysOpen, !r.resolved, r.key.hasPrefix("attention:") else { return nil }
+            let thread = r.threadId ?? String(r.key.dropFirst("attention:".count))
+            return waiting.contains(thread) ? nil : r.key
+        }
+    }
+
     static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled thread" : t.title }
 
     /// `notifications` statuses: approval or input needed, usage limit, failed, completed.

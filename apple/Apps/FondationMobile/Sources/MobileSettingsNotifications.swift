@@ -156,6 +156,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         if watcher.kinds != before { UserDefaults.standard.set(watcher.kinds, forKey: Self.lastKey) }
         let nc = NoticeCenter.shared
         for key in change.resolved { nc.resolve(key: key) }
+        nc.reconcileAttention(threads.map(NoticeThreadState.init))
         // The thread on screen is read: clear its notices here and on the other devices.
         if UIApplication.shared.applicationState == .active, let open = store.selectedThreadId {
             nc.markThreadReadLocally(open)

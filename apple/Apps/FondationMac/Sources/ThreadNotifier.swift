@@ -30,6 +30,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         self.store = store
         configureCenter(store)
         _ = watcher.update(Self.states(store))
+        reconcile()
         track()
         trackSelection()
         NoticePresenceSync.shared.start(platform: "macos") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
@@ -83,7 +84,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     private func track() {
         guard let store else { return }
         withObservationTracking {
-            _ = store.shell?.activeThreads.map(\.runState)
+            _ = store.shell?.activeThreads.map { ($0.runState, $0.pendingApprovals) }
         } onChange: { [weak self] in
             Task { @MainActor in self?.diff(); self?.track() }
         }
@@ -93,6 +94,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard let store else { return }
         let change = watcher.update(Self.states(store))
         for key in change.resolved { NoticeCenter.shared.resolve(key: key) }
+        reconcile()
         guard !change.drafts.isEmpty else { return }
         let bots = store.bots
         Task {
@@ -104,6 +106,13 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
                 NoticeCenter.shared.submit(Self.botTitled(shaped, bots: bots))
             }
         }
+    }
+
+    /// Requests answered elsewhere or before this launch leave the bell (same rule as the iPhone).
+    /// Only with a loaded list: before the first shell every thread would look gone.
+    private func reconcile() {
+        guard let store, store.shell != nil else { return }
+        NoticeCenter.shared.reconcileAttention(Self.states(store))
     }
 
     /// A card in a bot's home thread: "<bot name> needs you" (FStatus word) instead of the thread title.

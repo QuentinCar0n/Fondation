@@ -119,6 +119,21 @@ async fn run_loop(weak: Weak<FondationClient>, epoch: u64) {
     }
 }
 
+/// Item ids with a `stream_resync` on its way: one per id, until a whole item for it arrives.
+#[derive(Default)]
+struct PendingResync(std::collections::HashSet<String>);
+
+impl PendingResync {
+    /// Whether a resync of `item_id` should be sent now (none is pending).
+    fn want(&mut self, item_id: &str) -> bool {
+        self.0.insert(item_id.to_string())
+    }
+    /// A whole item arrived, or the send failed: a later gap may ask again.
+    fn clear(&mut self, item_id: &str) {
+        self.0.remove(item_id);
+    }
+}
+
 /// Sends `stream_resync` for each item id received, until the channel or the socket closes.
 async fn write_frames<K>(mut sink: K, mut ids: mpsc::Receiver<String>)
 where
@@ -323,6 +338,7 @@ where
     S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
     let mut reloader = Reloader::new();
+    let mut pending = PendingResync::default();
     // Both clocks are absolute: a wake caused by a reload does not restart them.
     let mut last_rx = Instant::now();
     // Starts at the first shell frame, not at connect.
@@ -375,11 +391,19 @@ where
                                 // Frames of the dropped connection are gone: reconcile.
                                 client.refetch_open_threads(epoch);
                             }
-                            Effect::Item(item) => client.on_item(&item, epoch),
+                            Effect::Item(item) => {
+                                pending.clear(&item.id);
+                                client.on_item(&item, epoch);
+                            }
                             Effect::Append(append) => {
                                 if let Some(item_id) = client.on_append(&append, epoch) {
-                                    // Full: a resync is already on its way, the page reload helps.
-                                    let _ = resync.try_send(item_id);
+                                    // One resync per item: the snapshot it brings clears it. Queue
+                                    // full: the page reload helps, and a later gap may ask again.
+                                    if pending.want(&item_id)
+                                        && resync.try_send(item_id.clone()).is_err()
+                                    {
+                                        pending.clear(&item_id);
+                                    }
                                 }
                             }
                             Effect::Truncate {
@@ -560,6 +584,47 @@ mod tests {
         assert_eq!(items[0].text, "Hello world");
         assert!(items[0].streaming);
         assert_eq!(rx.try_recv().unwrap(), "i1");
+    }
+
+    #[test]
+    fn one_resync_per_item_until_it_is_cleared() {
+        let mut p = PendingResync::default();
+        assert!(p.want("i1"));
+        assert!(!p.want("i1"));
+        assert!(p.want("i2"));
+        p.clear("i1");
+        assert!(p.want("i1"));
+    }
+
+    /// Two gaps on one item send one resync; a whole item for it re-arms the next gap.
+    #[tokio::test]
+    async fn gaps_on_one_item_send_one_resync_until_a_whole_item_arrives() {
+        let client = FondationClient::new(
+            "/tmp/unused".into(),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+            Arc::new(Quiet),
+        )
+        .unwrap();
+        lock(&client.timelines).track("t1");
+        let shell = json!({"protocol_version":2,"request_id":null,"payload":{"frame":"shell"}});
+        let frames = [
+            shell,
+            more("a", 40, 1), // unknown item: gap
+            more("b", 41, 2), // same item: no second resync
+            whole("Hi", 3, true),
+            more("c", 90, 4), // gap again after the snapshot
+        ];
+        let ws = futures_util::stream::iter(
+            frames.into_iter().map(|f| Ok(Message::text(f.to_string()))),
+        );
+        let (tx, mut rx) = mpsc::channel(8);
+        let weak = Arc::downgrade(&client);
+        let mut backoff = Backoff::default();
+        session(&weak, Box::pin(ws), &tx, &mut backoff, 0).await;
+        assert_eq!(rx.try_recv().unwrap(), "i1");
+        assert_eq!(rx.try_recv().unwrap(), "i1");
+        assert!(rx.try_recv().is_err(), "exactly two resyncs");
     }
 
     #[tokio::test]

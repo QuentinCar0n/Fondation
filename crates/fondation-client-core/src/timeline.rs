@@ -72,6 +72,8 @@ struct Thread {
     touched: u64,
     refetching: bool,
     dirty: bool,
+    /// Truncations seen: a page fetched before one may list items it removed.
+    truncations: u64,
     /// Page fetches since a frame last applied.
     streak: u32,
     next_fetch: Option<Instant>,
@@ -157,6 +159,15 @@ impl Timelines {
             self.threads.remove(&oldest);
         }
         new
+    }
+
+    pub fn is_open(&self, thread_id: &str) -> bool {
+        self.threads.contains_key(thread_id)
+    }
+
+    /// Truncations applied to an open thread so far.
+    pub fn truncations(&self, thread_id: &str) -> Option<u64> {
+        self.threads.get(thread_id).map(|t| t.truncations)
     }
 
     /// Drops a thread whose first load failed (nothing was shown from it).
@@ -258,6 +269,11 @@ impl Timelines {
             let before = t.items.len();
             t.items.retain(|_, e| e.ordinal < from_ordinal);
             out.changed = t.items.len() != before;
+            // A page in flight may predate this truncation: it must be fetched once more.
+            t.truncations += 1;
+            if t.refetching {
+                t.dirty = true;
+            }
         }
         out
     }
@@ -410,11 +426,31 @@ impl FondationClient {
     /// until 32 others were used more recently: after that `timeline()` is empty and
     /// `open_thread` must be called again.
     pub async fn open_thread(&self, thread_id: String) -> Result<(), ClientError> {
-        let new = lock(&self.timelines).track(&thread_id);
+        let (new, truncations) = {
+            let mut timelines = lock(&self.timelines);
+            let new = timelines.track(&thread_id);
+            (new, timelines.truncations(&thread_id))
+        };
         match self.fetch_page(&thread_id).await {
             Ok((items, has_earlier)) => {
-                // Opening a thread already kept catches up on what was missed: announce it.
-                lock(&self.timelines).merge_page(&thread_id, &items, has_earlier, !new);
+                let stale = {
+                    let mut timelines = lock(&self.timelines);
+                    // Opening a thread already kept catches up on what was missed: announce it.
+                    timelines.merge_page(&thread_id, &items, has_earlier, !new);
+                    // Evicted or dropped meanwhile (a racing `attach`): not open, say so.
+                    if !timelines.is_open(&thread_id) {
+                        return Err(ClientError::Network {
+                            detail: "thread closed while it loaded".into(),
+                        });
+                    }
+                    timelines.truncations(&thread_id) != truncations
+                };
+                if stale {
+                    // A truncation arrived while the page was in flight: the page may still
+                    // list what it removed. One more run settles it.
+                    let epoch = self.stream_epoch.load(std::sync::atomic::Ordering::SeqCst);
+                    self.spawn_refetch(vec![thread_id], epoch);
+                }
                 Ok(())
             }
             Err(e) => {
@@ -774,6 +810,42 @@ mod tests {
         };
         assert!(t.apply_item(&fin).changed);
         assert!(t.view("t1").iter().any(|i| i.id == "a" && !i.streaming));
+    }
+
+    #[test]
+    fn truncate_during_a_page_fetch_runs_one_more_fetch() {
+        let mut t = Timelines::default();
+        t.track("thr");
+        assert!(t.begin_refetch("thr"));
+        t.apply_truncate("thr", 3);
+        assert!(!t.end_refetch("thr"), "a second run is due");
+        assert!(t.end_refetch("thr"));
+        // Without a fetch in flight nothing is owed.
+        t.apply_truncate("thr", 1);
+        assert!(t.begin_refetch("thr"));
+        assert!(t.end_refetch("thr"));
+    }
+
+    #[test]
+    fn truncations_are_counted_for_open_threads_only() {
+        let mut t = Timelines::default();
+        assert_eq!(t.truncations("thr"), None);
+        t.track("thr");
+        assert_eq!(t.truncations("thr"), Some(0));
+        t.apply_truncate("thr", 0);
+        t.apply_truncate("other", 0);
+        assert_eq!(t.truncations("thr"), Some(1));
+    }
+
+    #[test]
+    fn a_page_for_a_thread_no_longer_open_is_not_kept() {
+        let mut t = Timelines::default();
+        t.track("thr");
+        t.remove_thread("thr");
+        let up = t.merge_page("thr", &[reply("a", 1, 1, "x")], false, true);
+        assert_eq!(up, Update::default());
+        assert!(!t.is_open("thr"));
+        assert!(t.view("thr").is_empty());
     }
 
     #[test]

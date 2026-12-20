@@ -84,15 +84,13 @@ struct PadRoot: View {
         let selection = Binding(get: { visible.contains(nav.tab) ? nav.tab : .chats },
                                 set: { nav.setTab($0, hiddenTabsRaw: hiddenTabsRaw) })
         return TabView(selection: selection) {
-            // Un seul onglet Chats ; le projet se choisit dans la colonne de la liste (PadChatsTab).
+            // Navigation flow 2026-12-19: the iPhone's three destinations plus Settings. Chats holds the
+            // conversations sidebar (Bots and Health are pages of it); the project is chosen in its list.
             Tab("Chats", systemImage: "text.bubble", value: PadTab.chats) { chatsTab }
-            Tab("Bots", systemImage: "sparkles", value: PadTab.bots) {
-                NavigationStack { MobileBotsList(store: store) }
-            }
             if visible.contains(.pullRequests) {
                 // Pile propre à l'écran : pas de NavigationStack autour. Pull requests and Issues
                 // share this tab, with a toggle at the top.
-                Tab("Pull requests", systemImage: "arrow.triangle.pull", value: PadTab.pullRequests) { MobilePullRequestsTab(store: store) }
+                Tab("PR / Issues", systemImage: "arrow.triangle.pull", value: PadTab.pullRequests) { MobilePullRequestsTab(store: store) }
             }
             if visible.contains(.usage) {
                 Tab("Usage", systemImage: "chart.bar", value: PadTab.usage) { MobileUsageScreen(store: store) }

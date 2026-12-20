@@ -5,7 +5,7 @@ import XCTest
 final class PadNavigationModelTests: XCTestCase {
     func test_openThread_selectsChatsAndThread() {
         let m = PadNavigationModel()
-        m.tab = .bots
+        m.tab = .usage
         m.route(.openThread("t1"))
         XCTAssertEqual(m.tab, .chats)
         XCTAssertEqual(m.chatsSelection, .thread("t1"))
@@ -72,8 +72,8 @@ final class PadNavigationModelTests: XCTestCase {
         XCTAssertEqual(m.tab, .pullRequests)
         m.applyHiddenTabs("PRs,Issues")
         XCTAssertEqual(m.tab, .chats)
-        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: "PRs,Issues"), [.chats, .bots, .usage, .settings])
-        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: ""), [.chats, .bots, .pullRequests, .usage, .settings])
+        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: "PRs,Issues"), [.chats, .usage, .settings])
+        XCTAssertEqual(m.visibleTabs(hiddenTabsRaw: ""), [.chats, .pullRequests, .usage, .settings])
     }
 
     func test_issuesOpenTheSharedTab() {
@@ -89,8 +89,18 @@ final class PadNavigationModelTests: XCTestCase {
         XCTAssertEqual(m.tab, .chats)
         m.setTab(.pullRequests, hiddenTabsRaw: "Usage")
         XCTAssertEqual(m.tab, .pullRequests)
-        m.setTab(.bots, hiddenTabsRaw: "Chats,PRs,Issues,Usage")
-        XCTAssertEqual(m.tab, .bots)
+        m.setTab(.settings, hiddenTabsRaw: "Chats,PRs,Issues,Usage")
+        XCTAssertEqual(m.tab, .settings)
+    }
+
+    /// Navigation flow 2026-12-19: Bots is a page of Chats, not a tab; asking for it pushes the page.
+    func test_bots_isAPageOfChats() {
+        let m = PadNavigationModel()
+        m.setTab(.usage, hiddenTabsRaw: "")
+        m.setTab(.bots, hiddenTabsRaw: "")
+        XCTAssertEqual(m.tab, .chats)
+        XCTAssertEqual(m.chatsPath, [.screen(.bots())])
+        XCTAssertFalse(m.visibleTabs(hiddenTabsRaw: "").contains(.bots))
     }
 
     func test_pendingInsert_onlyForTargetThread() {

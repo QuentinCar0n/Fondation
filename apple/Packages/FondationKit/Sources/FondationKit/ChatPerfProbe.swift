@@ -321,17 +321,20 @@ public final class ChatPerfProbe {
 
 // MARK: Frame recorder
 
+/// Display link frame intervals (also used by the Mac Settings scroll bench, SettingsPerfProbe).
 @MainActor
-private final class FrameRecorder: NSObject {
+public final class FrameRecorder: NSObject {
     private var link: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     private(set) var intervals: [Double] = []
     private(set) var budget: Double = 1.0 / 60
     private var waiters: [CheckedContinuation<Double, Never>] = []
 
-    var refreshHz: Int { Int((1 / budget).rounded()) }
+    public var refreshHz: Int { Int((1 / budget).rounded()) }
 
-    func start() {
+    public override init() { super.init() }
+
+    public func start() {
         #if os(iOS)
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -343,9 +346,9 @@ private final class FrameRecorder: NSObject {
         link = l
     }
 
-    func stop() { link?.invalidate(); link = nil }
+    public func stop() { link?.invalidate(); link = nil }
 
-    func reset() { intervals.removeAll(); lastTimestamp = 0 }
+    public func reset() { intervals.removeAll(); lastTimestamp = 0 }
 
     @objc private func tick(_ l: CADisplayLink) {
         let expected = l.targetTimestamp - l.timestamp
@@ -361,14 +364,14 @@ private final class FrameRecorder: NSObject {
         for c in w { c.resume(returning: gap) }
     }
 
-    func next() async { _ = await nextInterval() }
+    public func next() async { _ = await nextInterval() }
 
-    func nextInterval() async -> Double {
+    public func nextInterval() async -> Double {
         await withCheckedContinuation { waiters.append($0) }
     }
 
     /// Frame stats since the last reset. A hitch is a frame later than 1.5 budgets.
-    func summary() -> [String: Any] {
+    public func summary() -> [String: Any] {
         let ms = intervals.map { $0 * 1000 }
         let budgetMs = budget * 1000
         let hitches = ms.filter { $0 > budgetMs * 1.5 }
@@ -390,7 +393,7 @@ private final class FrameRecorder: NSObject {
 
 /// Time the main thread spends between waking up and going back to sleep, per run loop pass.
 @MainActor
-private final class RunLoopBusyRecorder {
+public final class RunLoopBusyRecorder {
     private var observer: CFRunLoopObserver?
     private var wokeAt: CFTimeInterval = 0
     private(set) var busy: [Double] = []
@@ -398,7 +401,9 @@ private final class RunLoopBusyRecorder {
 
     var maxBusy: Double { busy.max() ?? 0 }
 
-    func start() {
+    public init() {}
+
+    public func start() {
         let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, activity in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -415,14 +420,14 @@ private final class RunLoopBusyRecorder {
         observer = obs
     }
 
-    func stop() {
+    public func stop() {
         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
         observer = nil
     }
 
-    func reset() { busy.removeAll(); started = CACurrentMediaTime() }
+    public func reset() { busy.removeAll(); started = CACurrentMediaTime() }
 
-    func summary() -> [String: Any] {
+    public func summary() -> [String: Any] {
         let ms = busy.map { ($0 * 10_000).rounded() / 10 }
         let wall = CACurrentMediaTime() - started
         return [
@@ -472,7 +477,7 @@ private final class MainQueueLatency {
 
 /// Moves the thread's scroll view directly, frame by frame, like a fast fling.
 @MainActor
-private final class ScrollDriver {
+public final class ScrollDriver {
     #if os(iOS)
     private let view: UIScrollView
     init(_ v: UIScrollView) { view = v }
@@ -505,9 +510,9 @@ private final class ScrollDriver {
     }
     #else
     private let view: NSScrollView
-    init(_ v: NSScrollView) { view = v }
+    public init(_ v: NSScrollView) { view = v }
 
-    static func timeline() -> ScrollDriver? {
+    public static func timeline() -> ScrollDriver? {
         var best: NSScrollView?
         func walk(_ v: NSView) {
             if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > (best?.documentView?.frame.height ?? 0) { best = s }
@@ -517,17 +522,17 @@ private final class ScrollDriver {
         return best.map(ScrollDriver.init)
     }
 
-    var contentHeight: CGFloat { view.documentView?.frame.height ?? 0 }
+    public var contentHeight: CGFloat { view.documentView?.frame.height ?? 0 }
 
     private var maxY: CGFloat { max(0, contentHeight - view.contentView.bounds.height) }
 
-    func toBottom() {
+    public func toBottom() {
         let flipped = view.documentView?.isFlipped ?? true
         view.contentView.scroll(to: NSPoint(x: 0, y: flipped ? maxY : 0))
         view.reflectScrolledClipView(view.contentView)
     }
 
-    func scroll(by dy: CGFloat) -> CGFloat {
+    public func scroll(by dy: CGFloat) -> CGFloat {
         let flipped = view.documentView?.isFlipped ?? true
         let d = flipped ? dy : -dy
         let old = view.contentView.bounds.origin.y

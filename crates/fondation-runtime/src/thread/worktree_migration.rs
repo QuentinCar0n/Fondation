@@ -5,9 +5,12 @@
 //! the worktree as a gitlink. New worktrees go to `<data>/worktrees/<project>/<thread>`
 //! (`worktree_repositories::thread_workspace`), outside the repository.
 //!
-//! On `fondationd up`, after boot recovery and before clients connect:
-//! - every project repository that has the legacy folder gets `/.fondation-worktrees/` in its
-//!   `.git/info/exclude`, so whatever stays there never dirties the checkout again;
+//! On `fondationd up`, before boot recovery and before clients connect, for the projects the
+//! store shows with a thread still bound to a legacy worktree (and only those: no other project
+//! folder is touched before the listener is bound, see [`projects_with_legacy_threads`]):
+//! - the repository gets `/.fondation-worktrees/` in its `.git/info/exclude`, so whatever stays
+//!   there never dirties the checkout again (every other project with the legacy folder gets
+//!   it after the listener is bound, from [`exclude_legacy_folders`]);
 //! - each legacy worktree bound to a thread moves with `git worktree move`: branch, commits,
 //!   uncommitted and untracked files go with it, nothing is deleted. The threads bound to it
 //!   follow (`WorktreeRelocated`), drop their provider session (opened in the old folder) and
@@ -74,7 +77,14 @@ pub fn migrate_legacy_worktrees(rt: &Arc<CoreRuntime>) -> MigrationReport {
     };
     let worktrees_root = rt.worktrees_root();
     let pattern = format!("/{LEGACY_WORKTREES_DIR}/");
+    let candidates = projects_with_legacy_threads(&state);
     for project in state.projects.values() {
+        // Chosen from the store alone: this runs before the listener is bound, and touching a
+        // project folder on the Desktop or in Documents makes macOS hold the call until the
+        // user answers its privacy prompt. The daemon then never listened at first launch.
+        if !candidates.contains(&project.id) {
+            continue;
+        }
         let root = PathBuf::from(&project.root_path);
         if !root.join(LEGACY_WORKTREES_DIR).is_dir() {
             continue;
@@ -164,6 +174,48 @@ pub fn migrate_legacy_worktrees(rt: &Arc<CoreRuntime>) -> MigrationReport {
         }
     }
     report
+}
+
+/// Projects with a thread still bound to a folder under a legacy worktrees folder, read from
+/// the store only (no file system access). A thread may spell the folder through a symlink,
+/// so the test is on the folder name, not on the project root.
+pub fn projects_with_legacy_threads(
+    state: &fondation_orchestrator::OrchestratorState,
+) -> BTreeSet<String> {
+    let marker = format!("/{LEGACY_WORKTREES_DIR}/");
+    state
+        .threads
+        .values()
+        .filter(|t| {
+            t.worktree_path
+                .as_deref()
+                .is_some_and(|wt| wt.contains(&marker))
+        })
+        .map(|t| t.project_id.clone())
+        .collect()
+}
+
+/// Adds `/.fondation-worktrees/` to `info/exclude` of every project repository that still has
+/// the legacy folder, so what stays there never dirties the checkout. It touches every project
+/// folder: run it after the listener is bound, on a blocking thread (see
+/// [`migrate_legacy_worktrees`]). Returns the repositories whose exclude file lists it.
+pub fn exclude_legacy_folders(rt: &Arc<CoreRuntime>) -> Vec<PathBuf> {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return Vec::new();
+    };
+    let pattern = format!("/{LEGACY_WORKTREES_DIR}/");
+    let mut excluded = Vec::new();
+    for project in state.projects.values() {
+        let root = PathBuf::from(&project.root_path);
+        if !root.join(LEGACY_WORKTREES_DIR).is_dir() || !root.join(".git").exists() {
+            continue;
+        }
+        match rt.git.exclude_path(&root, &pattern) {
+            Ok(()) => excluded.push(root),
+            Err(e) => warn!(project = %project.id, error = %e, "worktree_migration_exclude_failed"),
+        }
+    }
+    excluded
 }
 
 #[cfg(test)]
@@ -343,5 +395,54 @@ mod tests {
         assert!(again.moved.is_empty());
         let exclude = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
         assert_eq!(exclude.matches("/.fondation-worktrees/").count(), 1);
+    }
+
+    /// Before the listener is bound, the migration touches only projects the store shows with
+    /// a thread bound to a legacy worktree: a project folder on the Desktop made macOS hold the
+    /// boot on its privacy prompt. Other projects get the exclude line after the bind.
+    #[test]
+    fn boot_pass_leaves_projects_without_legacy_threads_to_the_later_exclude_pass() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        std::fs::create_dir_all(root.join(LEGACY_WORKTREES_DIR).join("orphan")).unwrap();
+        std::fs::write(root.join(LEGACY_WORKTREES_DIR).join("orphan/x.txt"), "x\n").unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a.txt"), "a\n").unwrap();
+        git(&root, &["add", "a.txt"]);
+        git(&root, &["commit", "-qm", "init"]);
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let rt = Arc::new(CoreRuntime::new(
+            HostIdentity::load_or_create(&data.join("id.json")).unwrap(),
+            Arc::new(FondationStore::open(&data.join("db")).unwrap()),
+            Arc::new(AssetStore::new(data.join("assets")).unwrap()),
+            Arc::new(ProviderRegistry::default()),
+            0,
+        ));
+        for (id, path) in [("p1", root.clone()), ("p2", tmp.path().join("missing"))] {
+            commit(
+                &rt,
+                id,
+                OrchestrationCommand::CreateProject {
+                    project_id: id.into(),
+                    name: id.into(),
+                    root_path: path.display().to_string(),
+                },
+            );
+        }
+        let st = rt.store.load_orchestrator_state().unwrap();
+        assert!(projects_with_legacy_threads(&st).is_empty());
+
+        let report = migrate_legacy_worktrees(&rt);
+        assert_eq!(report, MigrationReport::default());
+        assert!(
+            !root.join(".git/info/exclude").exists() || {
+                let e = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
+                !e.contains("/.fondation-worktrees/")
+            }
+        );
+
+        assert_eq!(exclude_legacy_folders(&rt), vec![root.clone()]);
+        assert_eq!(git(&root, &["status", "--porcelain"]), "");
     }
 }

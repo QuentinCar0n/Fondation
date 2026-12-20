@@ -6,8 +6,9 @@ import FondationJumpspace
 // Réglages « Remote desktop » (spec 2026-12-16-remote-desktop-design.md, section 8), posés dans
 // la page Devices : interrupteur (PUT /api/desktop/settings), demandes en attente en tête
 // (Always allow / Allow once / Deny, comme la notification), une liste simple des appareils
-// (icône, nom départagé, date d'ajout, dernière connexion, « Ask every time », Remove), état du
-// helper et de ses permissions, sessions en cours et « Stop all ».
+// (icône, nom départagé, date d'ajout, dernière connexion, « Ask every time », Remove), état des
+// permissions du helper avec la configuration guidée (RemoteDesktopSetup.swift), sessions en
+// cours et « Stop all ».
 //
 // Appareils appairés (spec 2026-12-17-trusted-device-biometric-design.md) : ils se connectent
 // après Face ID ou Touch ID sur l'appareil, sans clic ici. Remove oublie aussi leur clé de
@@ -39,6 +40,7 @@ struct RemoteDesktopSettingsSection: View {
     @State private var saving = false
     @State private var error: String?
     @State private var stopping = false
+    @State private var setup = RemoteDesktopSetupController.shared
 
     var body: some View {
         SSection("Remote desktop",
@@ -113,16 +115,10 @@ struct RemoteDesktopSettingsSection: View {
                     }).ignoringHelperInput(), label: "Ask for local network connections")
                     .disabled(saving || !enabled)
                 }
-                SRow("Computer helper", helperDetail(s.helper)) {
-                    HStack(spacing: 6) {
-                        SStatusDot(ok: s.helper == "connected" || s.helper == "not_running")
-                        SMuted(helperLabel(s.helper))
-                    }
-                }
-                permissionRow("Screen Recording", granted: s.permissions?.screenRecording, pane: "Privacy_ScreenCapture",
-                              detail: "Lets the helper capture the screen for remote viewers.")
-                permissionRow("Accessibility", granted: s.permissions?.accessibility, pane: "Privacy_Accessibility",
-                              detail: "Lets the helper move the pointer and type for remote viewers.")
+                // Fondation Computer Helper's permissions: started here, read every 1.5 s, "Set up"
+                // walks them (RemoteDesktopSetup.swift).
+                RemoteDesktopSetupRows(setup: setup.setup, now: setup.now, helperBundled: setup.helperBundled,
+                                       onSetUp: { setup.startSetup() }, onRetry: { setup.retryHelper() })
                 if s.sessions.isEmpty {
                     SRow("Active sessions", "No device is connected.")
                 } else {
@@ -137,44 +133,15 @@ struct RemoteDesktopSettingsSection: View {
                 SRow("Remote desktop is unavailable", "This version of Fondation's daemon does not offer remote desktop.")
             }
         }
+        .onAppear { setup.appear(store) }
+        .onDisappear { setup.disappear() }
+        .sheet(isPresented: $setup.sheetShown) { RemoteDesktopSetupSheet(store: store) }
         .task {
             // Sessions et permissions changent sans nous : relecture toutes les 3 s tant que la page est ouverte.
             while !Task.isCancelled {
                 await load()
                 try? await Task.sleep(for: .seconds(3))
             }
-        }
-    }
-
-    private func permissionRow(_ title: String, granted: Bool?, pane: String, detail: String) -> some View {
-        SRow(title, granted == nil ? "\(detail) Known once the helper is running." : detail) {
-            HStack(spacing: 8) {
-                if let granted {
-                    SStatusDot(ok: granted)
-                    SMuted(granted ? "Granted" : "Not granted")
-                }
-                SButton("Open System Settings") {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-                        NSWorkspace.shared.open(u)
-                    }
-                }
-            }
-        }
-    }
-
-    private func helperLabel(_ h: String) -> String {
-        switch h {
-        case "connected": "Running"
-        case "not_running": "Starts on demand"
-        default: "Unavailable"
-        }
-    }
-
-    private func helperDetail(_ h: String) -> String {
-        switch h {
-        case "connected": "FondationComputerHelper is capturing for remote desktop."
-        case "not_running": "FondationComputerHelper opens when a device connects."
-        default: "FondationComputerHelper could not be reached. Reinstall Fondation if this persists."
         }
     }
 

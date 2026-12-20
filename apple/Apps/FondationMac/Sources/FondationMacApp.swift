@@ -61,6 +61,7 @@ struct FondationMacApp: App {
                 HealthSnapshots.runIfRequested() // inert without FONDATION_RENDER_HEALTH
                 SettingsSnapshots.runIfRequested() // inert without FONDATION_RENDER_SETTINGS
                 WhatsNewSnapshots.runIfRequested() // inert without FONDATION_RENDER_WHATS_NEW
+                RemoteDesktopSetupSnapshots.runIfRequested() // inert without FONDATION_RENDER_RD_SETUP
             }
         }
     }
@@ -79,6 +80,7 @@ struct FondationMacApp: App {
                     // Lecture à voix haute hébergée : un refus du fournisseur ou une clé absente devient un toast.
                     VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
                     ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
+                    SettingsPerfProbe.startIfRequested() // Settings scroll bench, inert without FONDATION_PERF_SETTINGS
                     // Daemon relaunched after a crash, possibly on a new port: point the store at it.
                     supervisor.onDaemonRelaunched = { [store] url in store.reconnect(to: url) }
                     MacTimelineRestore.arm(Self.relaunchPlace) // and back to where the reader was in it
@@ -4534,6 +4536,8 @@ struct FondationMacRootView: View {
         case "providerSettings": openSettings(.providers)
         case "sharingSettings": openSettings(.sharing)
         case "devicesSettings": openSettings(.devices)
+        // "Show on Mac" from a device (RemoteDesktopRequests): the page with the guided setup.
+        case "remoteDesktopSetup": openSettings(Jumpspace.isEnabled() ? .jumpspace : .devices)
         case "scheduledSettings": openSettings(.scheduled)
         case "keybindingsSettings": openSettings(.keybindings) // [menus] Help > Keyboard Shortcuts
         // [menus] Chat > Autonomy: the composer's permission mode for the next send.

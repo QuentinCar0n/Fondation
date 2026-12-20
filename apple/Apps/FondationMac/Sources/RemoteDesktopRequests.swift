@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import FondationKit
 import FondationJumpspace
@@ -19,6 +20,8 @@ final class RemoteDesktopRequests {
     private weak var store: FondationStoreViewModel?
     private var task: Task<Void, Never>?
     private var known: [String: DesktopRequest] = [:]
+    /// Last `setup_asked_ms` seen ("Show on Mac" from a device); nil before the first read.
+    private var setupSeenMs: Int64?
 
     func start(_ store: FondationStoreViewModel) {
         self.store = store
@@ -39,7 +42,25 @@ final class RemoteDesktopRequests {
         guard Jumpspace.isEnabled() else { apply([]); return false }
         guard let status = await store.desktopStatus() else { return false }
         apply(status.requests)
+        showSetupIfAsked(status.setupAskedMs)
         return status.enabled
+    }
+
+    /// "Show on Mac" (`POST /api/desktop/setup/show` from the iPhone or iPad): opens Settings >
+    /// Remote desktop with the guided setup, once per new value. At launch, only a request of
+    /// the last 2 minutes counts.
+    private func showSetupIfAsked(_ askedMs: Int64) {
+        defer { setupSeenMs = max(setupSeenMs ?? 0, askedMs) }
+        guard askedMs > 0 else { return }
+        if let seen = setupSeenMs {
+            guard askedMs > seen else { return }
+        } else {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            guard nowMs - askedMs < 120_000 else { return }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        NotificationCenter.default.post(name: .fondationCommand, object: "remoteDesktopSetup")
+        RemoteDesktopSetupController.shared.showFromDevice()
     }
 
     private func apply(_ requests: [DesktopRequest]) {

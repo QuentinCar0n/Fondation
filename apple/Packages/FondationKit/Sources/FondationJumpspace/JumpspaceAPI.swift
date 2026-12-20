@@ -264,11 +264,15 @@ public struct DesktopStatus: Decodable, Sendable, Equatable {
     public var requests: [DesktopRequest]
     /// Nom du Mac (vide : démon plus ancien).
     public var macName: String
+    /// Last "Show on Mac" from a device (`POST /api/desktop/setup/show`), epoch ms; 0: never.
+    /// The Mac app opens the remote desktop setup once per new value.
+    public var setupAskedMs: Int64 = 0
 
     enum CodingKeys: String, CodingKey {
         case enabled, helper, permissions, displays, sessions, devices, requests
         case askEachTime = "ask_each_time"
         case macName = "mac_name"
+        case setupAskedMs = "setup_asked_ms"
     }
 
     public init(enabled: Bool, askEachTime: Bool, helper: String, permissions: DesktopPermissions?,
@@ -297,6 +301,7 @@ public struct DesktopStatus: Decodable, Sendable, Equatable {
         // Ancien démon : `requests` listait des appareils refusés, sans session ni délai.
         requests = ((try? c.decodeIfPresent([DesktopRequest].self, forKey: .requests)) ?? []).filter { $0.deadlineMs > 0 }
         macName = (try? c.decodeIfPresent(String.self, forKey: .macName)) ?? ""
+        setupAskedMs = (try? c.decodeIfPresent(Int64.self, forKey: .setupAskedMs)) ?? 0
     }
 }
 

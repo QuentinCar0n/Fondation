@@ -156,6 +156,9 @@ export class MacDriver {
   esc() { return this.cmd("key", "esc"); }
 
   async choose(target, option) {
+    // The control already shows the option (an earlier attempt chose it, and the Mac keeps the
+    // last model): pressing the option text would hit the control itself and close its menu.
+    if (await this.shows(target, option)) return { ok: true, value: `${option} already chosen` };
     let r = await this.press(target);
     if (!r.ok) return r;
     await sleep(300);
@@ -167,7 +170,23 @@ export class MacDriver {
       // The search field now holds the same text: match the row's button line only.
       r = await this.cmd("press", `AXButton||${option}`);
     }
+    // The row closes its popover while AppKit still runs the press, and AXPress then answers
+    // -25200 (kAXErrorFailure) though the choice was made (B7, 2026-12-19): the control is the
+    // proof, not the return code.
+    if (!r.ok) {
+      await sleep(300);
+      if (await this.shows(target, option)) return { ok: true, value: `${option} chosen (AXPress said: ${r.error})` };
+    }
     return r;
+  }
+
+  /// Whether the element `target` (an fd.* identifier) shows `option` in its title or label.
+  async shows(target, option) {
+    if (!/^fd\.[\w.\-]+$/.test(target)) return false;
+    const d = await this.cmd("dump", 40);
+    if (!d.ok) return false;
+    const line = String(d.value).split("\n").find((l) => new RegExp(`\\|${target.replace(/\./g, "\\.")}(?:\\s|$)`).test(l));
+    return !!line && line.toLowerCase().includes(option.toLowerCase());
   }
 
   /// One capture of the app's largest on-screen window, by its id. Never the whole screen and

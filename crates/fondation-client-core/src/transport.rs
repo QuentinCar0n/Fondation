@@ -47,7 +47,6 @@ impl HttpTransport {
         self.send(self.http.get(self.url(path))).await
     }
 
-    #[allow(dead_code)] // used by the dispatch calls of the next tasks
     pub async fn post_json<T: DeserializeOwned>(
         &self,
         path: &str,

@@ -2,6 +2,7 @@
 
 mod backoff;
 mod client;
+mod commands;
 mod error;
 mod ffi_types;
 mod logging;

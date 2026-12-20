@@ -22,7 +22,9 @@ az vm list-skus --location westus3 --size Standard_D8s_v4 --all --query "[].rest
 
 - Groupe `fondation-dev`, déploiement `fondev-main` : état `Succeeded`. Image Windows `win11-24h2-pro` acceptée telle quelle. Virtualisation imbriquée : `kvm-ok` répond `KVM acceleration can be used` avec Trusted Launch, donc aucun repli en `Standard`.
 - Mot de passe admin Windows : généré au déploiement, jamais écrit dans le dépôt, stocké dans le Key Vault `fondev-kv-46co63` (secret `windows-admin-password`, RBAC, rôle Key Vault Secrets Officer pour `operatorObjectId`).
-- Tailscale : la clé d'authentification est facultative (`tailscaleAuthKey` vaut `''` par défaut). Sans clé, cloud-init installe et active `tailscaled` mais ne lance pas `tailscale up`. Pour rejoindre le réseau : `sudo tailscale up --authkey=<clé> --hostname=fondev-linux --ssh` (ou redéployer avec la clé).
+- Tailscale : la clé d'authentification est facultative (`tailscaleAuthKey` vaut `''` par défaut). Sans clé, cloud-init installe et active `tailscaled` mais ne lance pas `tailscale up`. Redéployer ne sert à rien : Azure refuse de changer `osProfile.customData` d'une VM existante (`PropertyChangeNotAllowed`) et cloud-init ne rejoue pas. Sans accès entrant, la seule voie est `az vm run-command` sur la VM. Ne jamais mettre la clé dans le texte du script (elle finirait dans le run-command et le journal d'activité). Deux méthodes :
+  - paramètre protégé : `az vm run-command create -g fondation-dev --vm-name fondev-linux -n tailscale-up --script 'tailscale up --authkey="$TS_AUTHKEY" --hostname=fondev-linux --ssh' --protected-parameters "[{name:TS_AUTHKEY,value:<clé>}]"`, puis `az vm run-command delete` de cette ressource ;
+  - fichier réservé à root : écrire la clé dans un fichier `0600` (par un paramètre protégé), lancer `tailscale up --authkey=file:/chemin --hostname=fondev-linux --ssh`, puis supprimer le fichier aussitôt.
 - Aucun accès entrant : toute vérification passe par `az vm run-command invoke`.
 
 ## Provisionnement Linux

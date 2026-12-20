@@ -18,6 +18,9 @@ steps:
   - daemon: { approve_pairing: { timeout_ms: 10000 } }
   # Paired: the new chat root (home redesign 2026-12-19); the account button opens the full list.
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  # The pairing sheet closes and the store reconnects right after approval: a tap during that
+  # transition was dropped (A2 flaky). Let the landing settle first.
+  - sleep: 2500
   - ios: { tap: "fd.chats.avatar" }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - check: { daemon: "shell.active_threads.length >= 9" }

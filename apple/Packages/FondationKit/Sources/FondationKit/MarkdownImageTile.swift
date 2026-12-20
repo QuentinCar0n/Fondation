@@ -42,7 +42,11 @@ struct MarkdownImageTile: View {
         self.onTap = onTap
         // A row rebuilt while scrolling shows its image at once, without a placeholder frame.
         _image = State(initialValue: MarkdownImageLoader.shared.cached(source, host: host, width: Self.requestWidth))
+        known = MarkdownImageLoader.shared.knownPixelSize(source, host: host)
     }
+
+    /// Pixel size learned earlier in this session (`MarkdownImageLoader.knownPixelSize`).
+    private let known: CGSize?
 
     private var key: String { MarkdownImageLoader.imageKey(source, host: host, width: Self.requestWidth) }
 
@@ -50,12 +54,13 @@ struct MarkdownImageTile: View {
     private var ratio: CGFloat {
         if let r = meta?.aspectRatio { return r }
         if let image, image.pixelSize.height > 0 { return image.pixelSize.width / image.pixelSize.height }
+        if let known { return known.width / known.height }
         return 4 / 3
     }
 
     /// Points wide: the image's own size, never past `maxWidth` (a small icon stays small).
     private var width: CGFloat {
-        let px = CGFloat(meta?.width ?? image.map { Int($0.pixelSize.width) } ?? 0)
+        let px = CGFloat(meta?.width ?? image.map { Int($0.pixelSize.width) } ?? known.map { Int($0.width) } ?? 0)
         let natural = px > 0 ? px / max(displayScale, 1) : Self.maxWidth
         return min(Self.maxWidth, max(natural, 48), Self.maxHeight * ratio)
     }
@@ -146,13 +151,15 @@ struct MarkdownImageTile: View {
     private func load() async {
         if let image {
             onLoaded(image)
+            if meta == nil, known == nil { MarkdownImageLoader.shared.rememberPixelSize(image.pixelSize, source, host: host) }
             if meta == nil, !source.isHost { meta = try? await MarkdownImageLoader.shared.meta(source, host: host) }
             return
         }
         do {
             let m = try await MarkdownImageLoader.shared.meta(source, host: host)
-            if let m { meta = m }
+            if let m { meta = m; MarkdownImageLoader.shared.rememberPixelSize(CGSize(width: m.width, height: m.height), source, host: host) }
             let img = try await MarkdownImageLoader.shared.image(source, host: host, width: Self.requestWidth, meta: m)
+            if m == nil { MarkdownImageLoader.shared.rememberPixelSize(img.pixelSize, source, host: host) }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { image = img }
             onLoaded(img)
         } catch is CancellationError {

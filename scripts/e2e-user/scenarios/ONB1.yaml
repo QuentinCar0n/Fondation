@@ -1,0 +1,28 @@
+id: ONB1
+title: iPhone onboarding when no Mac is connected, and Health from it
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20: an iPhone with no paired Mac and no Fondation account opens on the
+# onboarding (sign in to Fondation Connect, or pair with the code on the Mac), never on a landing
+# that only says the Mac is offline. Health reads the iPhone's own data, so the onboarding offers
+# "Open Health". The bench iPhone is paired, so the welcome is forced with its test hook; the
+# unpaired gate itself is MobileWelcomeGate.unpairedAtLaunch.
+steps:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - ios: { launch: ["-FONDATION_WELCOME", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.onboarding.signIn", timeout_ms: 15000 }
+  - ios: { visible: "fd.onboarding.pair" }
+  - ios: { visible: "fd.onboarding.health" }
+  - sleep: 800
+  - ios: { screenshot: "ONB1-welcome" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "ONB1-welcome-ax5" }
+  - simulator: { content_size: "large" }
+  - ios: { tap: "fd.onboarding.health" }
+  - sleep: 2500
+  - ios: { screenshot: "ONB1-health-from-welcome" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

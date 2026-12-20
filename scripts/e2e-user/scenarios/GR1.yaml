@@ -1,0 +1,35 @@
+id: GR1
+title: Greeting of the iPhone new chat, SF Pro Display and Rounded, light, dark and AX5
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Owner review 2026-12-20: short calm lines for the new chat (five words at most, by part of the day,
+# the first name one visit in three), in a refined sans-serif (no serif). Two treatments shot side by side:
+# SF Pro Display light (the default) and SF Pro Rounded regular (test hook -FONDATION_GREETING_STYLE rounded).
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.greeting", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "GR1-display-light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_GREETING_STYLE", "rounded", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.greeting", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "GR1-rounded-light" }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.greeting", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "GR1-display-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_GREETING_STYLE", "rounded", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.greeting", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "GR1-rounded-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.greeting", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "GR1-display-ax5-dark" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

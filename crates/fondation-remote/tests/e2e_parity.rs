@@ -35,7 +35,7 @@ async fn spawn_test_server() -> (String, tempfile::TempDir, Arc<FondationRuntime
 }
 
 #[tokio::test]
-async fn full_1_to_1_t3_parity_e2e_over_ws_mcp_pty_git_and_assets() {
+async fn full_e2e_over_ws_mcp_pty_git_and_assets() {
     let (host_port, dir, rt) = spawn_test_server().await;
     let ws_bin_url = format!("ws://{host_port}/ws");
     let ws_json_url = format!("ws://{host_port}/ws-json");

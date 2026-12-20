@@ -1,4 +1,4 @@
-//! Usage-limit recovery (T3 "Usage limit reached" banner: Resume at reset / Cancel auto-resume).
+//! Usage-limit recovery.
 //!
 //! A run that hits a provider usage limit pauses in `RunState::PausedUsageLimit` with the reset
 //! time and an `auto_resume` flag. This module lets the clients turn auto-resume on or off and

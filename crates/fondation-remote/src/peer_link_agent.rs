@@ -1,4 +1,4 @@
-//! The agent tool `t3_environment_link`: an agent links another machine the way the Mac does.
+//! The agent tool `fondation_environment_link`: an agent links another machine the way the Mac does.
 //!
 //! There is no tokenless link. The agent gives the other machine's pairing link
 //! (`fondation://pair?env=...&endpoint=...&pk=...#secret=...`); this daemon redeems its secret at
@@ -113,7 +113,7 @@ fn waiting(peer: &PeerLink, request_id: &str, code: &str, again: bool) -> Value 
         "verification_code": code,
         "message": format!(
             "{lead}, code {code}. Ask the user to approve this link on {} after checking that it \
-             shows code {code}, then call t3_environment_link again with this request_id to wait \
+             shows code {code}, then call fondation_environment_link again with this request_id to wait \
              for the answer.",
             peer.name
         ),
@@ -142,7 +142,7 @@ async fn save(rt: &FondationRuntime, peer: &PeerLink, token: String) -> Result<V
     }))
 }
 
-/// `t3_environment_link`.
+/// `fondation_environment_link`.
 pub(crate) async fn call(rt: &FondationRuntime, args: &Value) -> Result<Value, String> {
     if let Some(id) = arg(args, &["request_id"]) {
         let wait = args

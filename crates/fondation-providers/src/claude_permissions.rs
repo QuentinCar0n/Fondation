@@ -1,4 +1,4 @@
-//! Tool approvals of a `claude -p` turn, as T3 Code does them with the Agent SDK's `canUseTool`.
+//! Tool approvals of a `claude -p` turn them with the Agent SDK's `canUseTool`.
 //!
 //! The CLI runs with `--input-format stream-json --permission-prompt-tool stdio`: the prompt goes
 //! in on stdin as a stream-json user message, and every tool call that needs an answer comes out
@@ -62,7 +62,7 @@ pub fn deny_rules_for(paths: &[std::path::PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Permission flags of a turn (T3 `permissionModeForClaudeRuntimePolicy`): Supervised asks for
+/// Permission flags of a turn: Supervised asks for
 /// everything, Auto-accept edits asks for commands, Auto lets Claude's own review ask, Full access
 /// never asks. Plan keeps Claude's plan mode. The prompt tool is always set: Claude routes plan
 /// mode writes and what its Auto review leaves open to it, even in Full access.
@@ -241,8 +241,7 @@ pub fn approval_kind(card_request_id: &str, request: &Value) -> TurnItemKind {
     }
 }
 
-/// The `response` of a `control_response` for the user's decision (T3
-/// `permissionResultFromDecision`): the session answer adds the CLI's suggestions, moved to the
+/// The `response` of a `control_response` for the user's decision: the session answer adds the CLI's suggestions, moved to the
 /// session, or a session rule for the tool.
 pub fn permission_response(p: &PendingPermission, approved: bool, text: Option<&str>) -> Value {
     let session = text == Some(APPROVE_SESSION_TEXT);

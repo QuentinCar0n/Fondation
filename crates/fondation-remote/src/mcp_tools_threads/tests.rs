@@ -52,20 +52,20 @@ fn seed(rt: &FondationRuntime, root: &Path) {
 #[test]
 fn handles_every_tool_it_runs() {
     for t in [
-        "t3_thread_handoff",
-        "t3_background_wait",
-        "t3_workflow_stop",
-        "t3_pending_request",
-        "t3_submit_output",
-        "t3_project_read",
-        "t3_project_update",
-        "t3_project_clone",
-        "t3_thread_import",
-        "t3_worktree_handoff",
+        "fondation_thread_handoff",
+        "fondation_background_wait",
+        "fondation_workflow_stop",
+        "fondation_pending_request",
+        "fondation_submit_output",
+        "fondation_project_read",
+        "fondation_project_update",
+        "fondation_project_clone",
+        "fondation_thread_import",
+        "fondation_worktree_handoff",
     ] {
         assert!(handles(t), "{t}");
     }
-    assert!(!handles("t3_thread_list"));
+    assert!(!handles("fondation_thread_list"));
 }
 
 #[test]
@@ -227,7 +227,7 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
     // Import: a new thread in the caller's project with the messages, replayed next turn.
     let out = call_tool(
         &rt,
-        "t3_thread_import",
+        "fondation_thread_import",
         &json!({
             "sender_thread_id": "par",
             "title": "From Claude",
@@ -255,7 +255,7 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
     // Submit output: a timeline row and the stored value.
     let out = call_tool(
         &rt,
-        "t3_submit_output",
+        "fondation_submit_output",
         &json!({ "thread_id": "kid", "output": { "ok": true } }),
     )
     .await
@@ -267,7 +267,7 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
     // Wait on the delegated tasks of `par`: both idle, so it settles at once.
     let out = call_tool(
         &rt,
-        "t3_background_wait",
+        "fondation_background_wait",
         &json!({ "sender_thread_id": "par", "timeout_ms": 1000 }),
     )
     .await
@@ -283,20 +283,28 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
         .unwrap();
     assert_eq!(kid["output"]["output"], json!({ "ok": true }));
     assert!(
-        call_tool(&rt, "t3_background_wait", &json!({ "thread_id": "nope" }))
-            .await
-            .is_err()
+        call_tool(
+            &rt,
+            "fondation_background_wait",
+            &json!({ "thread_id": "nope" })
+        )
+        .await
+        .is_err()
     );
 
     // Project read and update.
-    let out = call_tool(&rt, "t3_project_read", &json!({ "thread_id": "kid" }))
-        .await
-        .unwrap();
+    let out = call_tool(
+        &rt,
+        "fondation_project_read",
+        &json!({ "thread_id": "kid" }),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["project"]["id"], "p1");
     assert_eq!(out["folder_exists"], true);
     let out = call_tool(
         &rt,
-        "t3_project_update",
+        "fondation_project_update",
         &json!({ "project_id": "p1", "setup_script": "make setup" }),
     )
     .await
@@ -306,7 +314,7 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
     assert!(
         call_tool(
             &rt,
-            "t3_project_update",
+            "fondation_project_update",
             &json!({ "project_id": "p1", "runtime_mode": "full_access" }),
         )
         .await
@@ -314,14 +322,18 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
     );
 
     // Pending requests: none open; answering needs a caller and an open request.
-    let out = call_tool(&rt, "t3_pending_request", &json!({ "thread_id": "par" }))
-        .await
-        .unwrap();
+    let out = call_tool(
+        &rt,
+        "fondation_pending_request",
+        &json!({ "thread_id": "par" }),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["requests"], json!([]));
     assert!(
         call_tool(
             &rt,
-            "t3_pending_request",
+            "fondation_pending_request",
             &json!({ "request_id": "r1", "decision": "accept", "sender_thread_id": "par" }),
         )
         .await
@@ -331,13 +343,17 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
 
     // Workflow stop: nothing runs in the thread; a Labs run needs the HTTP port.
     assert!(
-        call_tool(&rt, "t3_workflow_stop", &json!({ "thread_id": "par" }))
-            .await
-            .unwrap_err()
-            .contains("no active workflow")
+        call_tool(
+            &rt,
+            "fondation_workflow_stop",
+            &json!({ "thread_id": "par" })
+        )
+        .await
+        .unwrap_err()
+        .contains("no active workflow")
     );
     assert!(
-        call_tool(&rt, "t3_workflow_stop", &json!({ "run_id": "wf1" }))
+        call_tool(&rt, "fondation_workflow_stop", &json!({ "run_id": "wf1" }))
             .await
             .unwrap_err()
             .contains("no HTTP port")
@@ -345,15 +361,19 @@ async fn import_submit_wait_and_read_on_a_temp_runtime() {
 
     // Handoff to an environment that is not linked.
     assert!(
-        call_tool(&rt, "t3_thread_handoff", &json!({ "thread_id": "par" }))
-            .await
-            .unwrap_err()
-            .contains("missing environment_id")
+        call_tool(
+            &rt,
+            "fondation_thread_handoff",
+            &json!({ "thread_id": "par" })
+        )
+        .await
+        .unwrap_err()
+        .contains("missing environment_id")
     );
     assert!(
         call_tool(
             &rt,
-            "t3_thread_handoff",
+            "fondation_thread_handoff",
             &json!({ "thread_id": "par", "environment_id": "env_x" }),
         )
         .await
@@ -504,7 +524,7 @@ async fn mcp_caller_comes_from_the_agent_token() {
     let call = |auth: Option<String>| {
         let body = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "t3_pending_request", "arguments": {
+            "params": { "name": "fondation_pending_request", "arguments": {
                 "request_id": "apr_g", "decision": "decline", "sender_thread_id": "par"
             } }
         });

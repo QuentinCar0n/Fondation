@@ -394,7 +394,7 @@ impl SearchEngine {
     }
 }
 
-/// Auteur d'un passage indexé (T3 thread-search-match : « You: » ou « Agent: »).
+/// Auteur d'un passage indexé.
 fn search_source(kind: &TurnItemKind) -> &'static str {
     match kind {
         TurnItemKind::UserMessage { .. } => "user",
@@ -1450,7 +1450,7 @@ impl FondationStore {
         Ok(out)
     }
 
-    /// [threads-A] Older settled threads in pages (T3 olderSettledShelf): newest settled first.
+    /// [threads-A] Older settled threads in pages: newest settled first.
     pub fn get_settled_threads_page(
         &self,
         limit: usize,
@@ -2063,7 +2063,7 @@ impl FondationStore {
         Ok(out)
     }
 
-    /// T3 `latestMillis([createdAt, latestResumingMessageAt])`: the later of the thread's first
+    /// `latestMillis([createdAt, latestResumingMessageAt])`: the later of the thread's first
     /// event and its latest user message (steers excluded). `None` for an unknown thread.
     pub fn thread_resumed_at_ms(&self, thread_id: &str) -> Result<Option<i64>, StoreError> {
         let conn = self.readers.get()?;
@@ -2141,7 +2141,7 @@ impl FondationStore {
         self.load_orchestrator_state_uncached()
     }
 
-    /// T3 DatabaseStorageStatus: file size, bytes held by free pages, and whether incremental
+    /// File size, bytes held by free pages, and whether incremental
     /// auto_vacuum returns them on its own (auto_vacuum = 2).
     pub fn database_storage(&self) -> Result<(u64, u64, bool), StoreError> {
         let conn = self.readers.get()?;

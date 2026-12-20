@@ -1,4 +1,4 @@
-//! fondationd update channel (T3 parity: server self-update, OutdatedServerUpdateSection.tsx and
+//! fondationd update channel (: server self-update, OutdatedServerUpdateSection.tsx and
 //! SettingsEnvironmentDetailRouteScreen.tsx "Check for updates" / "Update to <v>", provider updates).
 //!
 //! Releases come from GitHub Releases through the `fondation-update` crate: a signed
@@ -459,20 +459,20 @@ async fn api_provider_update(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Managed policy and source control app sign-in (T3 managedPolicy, appSignIn)
+// Managed policy and source control app sign-in
 // ---------------------------------------------------------------------------------------------
 
-/// Policy file an administrator places on the machine (T3 managedPolicy).
+/// Policy file an administrator places on the machine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicy {
     pub organization: String,
-    /// Help page of the organization (T3 managedPolicy supportUrl, "Get help from <org>").
+    /// Help page of the organization.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub support_url: Option<String>,
     #[serde(default)]
     pub locked_settings: Vec<String>,
-    /// What the daemon enforces (T3 ManagedPolicySummaryLimits); a missing key means no limit.
+    /// What the daemon enforces; a missing key means no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Value>,
 }
@@ -498,7 +498,7 @@ pub fn load_managed_policy(path: &Path) -> Option<ManagedPolicy> {
     })
 }
 
-/// T3 `RuntimeMode` literal of a managed policy (`limits.maxRuntimeMode`).
+/// `RuntimeMode` literal of a managed policy (`limits.maxRuntimeMode`).
 fn policy_runtime_mode(raw: &str) -> Option<fondation_protocol::RuntimeMode> {
     use fondation_protocol::RuntimeMode as M;
     match raw.trim() {
@@ -510,7 +510,7 @@ fn policy_runtime_mode(raw: &str) -> Option<fondation_protocol::RuntimeMode> {
     }
 }
 
-/// T3 `managedRuntimeModeDenial` (packages/contracts/src/managedPolicy.ts:192): why `mode` is
+/// `managedRuntimeModeDenial` (packages/contracts/src/managedPolicy.ts:192): why `mode` is
 /// refused by the policy, "<org> limits threads to <mode>.", or None when it is allowed.
 pub fn managed_runtime_mode_denial(
     policy: Option<&ManagedPolicy>,
@@ -581,7 +581,7 @@ async fn api_app_sign_in(State(rt): State<Arc<FondationRuntime>>) -> Json<Value>
 }
 
 /// Legal document served by the environment, so clients can open it in an external browser
-/// (T3 SettingsLegalDocumentRouteScreen "Open legal documents in external browser").
+/// .
 pub const LEGAL_HTML: &str = r#"<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fondation Legal</title>

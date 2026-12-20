@@ -435,8 +435,8 @@
     405,
     405
   ],
-  "/api/import/t3-settings": [
-    405,
+  "/api/import/settings": [
+    401,
     405
   ],
   "/api/labs/workflows/definitions": [

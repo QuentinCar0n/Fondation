@@ -1,5 +1,5 @@
-//! Fondation Connect, daemon side of the second lot (T3 parity: "T3 Connect keeps webhook
-//! requests for up to 24 hours while this environment is offline", `t3 connect link|unlink`).
+//! Fondation Connect, daemon side of the second lot: webhook requests are kept for up to 24 hours
+//! while this environment is offline (`fondationd connect link|unlink`).
 //!
 //! Held webhooks: the account service exposes `POST <relay>/v1/hooks/<host_id>/<token>`,
 //! seals each request to this machine's Noise key (`Noise_N_25519_AESGCM_SHA256`, then

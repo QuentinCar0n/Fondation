@@ -1103,7 +1103,7 @@ fn unread_counts() -> Template {
         { "title": "CI failed on main", "repo": "fondation-ultra", "kind": "CheckSuite" },
         { "title": "New issue: sync drops a chat", "repo": "fondation-ultra", "kind": "Issue" },
         { "title": "Release 0.9 is out", "repo": "swift-format", "kind": "Release" },
-        { "title": "Mentioned you in a discussion", "repo": "t3code", "kind": "Discussion" },
+        { "title": "Mentioned you in a discussion", "repo": "fondation", "kind": "Discussion" },
         { "title": "Dependabot: bump tokio", "repo": "fondation-ultra", "kind": "PullRequest" },
         { "title": "Approved your pull request", "repo": "notes", "kind": "PullRequest" }
     ]);

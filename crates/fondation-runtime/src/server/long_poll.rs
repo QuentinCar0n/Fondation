@@ -3,8 +3,7 @@
 //! (`GET /api/preview-stream/interventions`).
 //!
 //! The apps used to poll these every 1.5 to 4 s, about 75 requests a minute from an idle window,
-//! each one a JSON decode and a write to the URL cache on disk. T3 pushes the same data over its
-//! WebSocket and does no work at rest. Here a client sends the `ETag` of the list it holds in
+//! each one a JSON decode and a write to the URL cache on disk. Here a client sends the `ETag` of the list it holds in
 //! `If-None-Match` and `?wait=<seconds>`: the daemon answers at once when the list differs, else
 //! holds the request and checks again in memory every 200 ms, answering as soon as it changes or
 //! with `304 Not Modified` at the deadline (at most 30 s). An idle window now makes about 2

@@ -1,9 +1,9 @@
-//! Replay answer for T3's review guide prompt (`buildReviewGuidePrompt`).
+//! Replay answer for the review guide prompt (`buildReviewGuidePrompt`).
 //!
 //! The replay agent cannot read code, so it builds a deterministic tour from the real diff of
 //! the checkout it is given: one context stop, one stop per source file (tests last, the rest
 //! grouped), excerpts on the first added run of each file, line notes, one attention callout and
-//! one question. The JSON has T3's output shape (`{ "stops": [...] }`), so the daemon parses it
+//! one question. The JSON has the guide output shape (`{ "stops": [...] }`), so the daemon parses it
 //! exactly like a real agent's answer.
 
 use std::path::Path;
@@ -11,7 +11,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-/// First words of T3's review guide prompt.
+/// First words of the review guide prompt.
 pub const REVIEW_GUIDE_PROMPT_PREFIX: &str = "You prepare a guided tour of change request #";
 const PREFERENCES_HEADER: &str = "The maintainer's preferences for guides:";
 

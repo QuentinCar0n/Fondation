@@ -4,7 +4,7 @@
 //!   `<CLAUDE_CONFIG_DIR>/projects/<encoded cwd>/<session id>.jsonl`. A thread whose session was
 //!   made under another account (another `CLAUDE_CONFIG_DIR`), or whose transcript was cleaned up,
 //!   cannot be resumed: `claude --resume <id>` prints "No conversation found with session ID" and
-//!   exits 1 on every new message. T3 then starts a fresh session and replays the conversation.
+//!   exits 1 on every new message. The adapter then starts a fresh session and replays the conversation.
 //! - The error of a failed run: the CLI's own text (result `errors`, else the stderr tail) sorted
 //!   into a known cause (not signed in, rate limit, rejected option, unknown model, permission
 //!   prompt tool, network) with a plain reason, and the exit code plus stderr tail kept as detail.

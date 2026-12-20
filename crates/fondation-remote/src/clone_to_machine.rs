@@ -1,4 +1,4 @@
-//! "Add to another machine" (parité T3 AddProjectToMachineDialog) : le client clone le projet sur
+//! "Add to another machine" (AddProjectToMachineDialog) : le client clone le projet sur
 //! une autre machine (`/api/sources/clone` du démon distant), puis y recopie les fichiers locaux que
 //! git ne suit pas et que l'utilisateur a cochés.
 //!
@@ -10,7 +10,7 @@
 //!   read by the iOS chat list to group projects by repository.
 //!
 //! Les chemins restent confinés à la racine du projet (pas de chemin absolu ni de `..`) et chaque
-//! fichier copié pèse au plus 1 Mo, comme T3 (au-delà la ligne est marquée "Over 1 MB").
+//! fichier copié pèse au plus 1 Mo (au-delà la ligne est marquée "Over 1 MB").
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
 
-/// Taille maximale d'un fichier copié (T3 : "Over 1 MB" n'est pas copiable).
+/// Taille maximale d'un fichier copié.
 pub const MAX_COPY_BYTES: u64 = 1024 * 1024;
 /// Nombre maximal de fichiers ignorés listés.
 const MAX_LISTED: usize = 500;

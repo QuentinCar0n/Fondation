@@ -1,4 +1,4 @@
-//! Routes du composer T3 : déclencheurs `@` (fichiers et dossiers du projet),
+//! Routes du composer : déclencheurs `@` (fichiers et dossiers du projet),
 //! `$` (skills) et `/` (commandes du provider et des skills).
 //!
 //! - `GET /api/projects/{project_id}/paths?q=&limit=` : chemins suivis ou non ignorés,
@@ -197,7 +197,7 @@ pub fn filter_paths(
         .into_iter()
         .filter_map(|e| fuzzy_score(&e.path, query).map(|s| (s, e)))
         .collect();
-    // T3 : à score égal, fichiers avant dossiers, puis ordre des chemins.
+    // À score égal, fichiers avant dossiers, puis ordre des chemins.
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| (a.1.kind == "directory").cmp(&(b.1.kind == "directory")))
@@ -255,7 +255,7 @@ pub fn scan_catalog(home: &Path, project_root: Option<&Path>) -> ComposerCatalog
         cat.commands
             .extend(scan_commands(&base.join("commands"), scope));
     }
-    // Plugins activés : T3 les liste comme skills personnels nommés `plugin:skill`.
+    // Plugins activés : listés comme skills personnels nommés `plugin:skill`.
     for (plugin, dir) in enabled_plugin_dirs(home) {
         let prefix = |mut e: CatalogEntry| {
             e.name = format!("{plugin}:{}", e.name);

@@ -1,6 +1,6 @@
 //! A GUI-launched daemon (embedded in Fondation.app) inherits launchd's minimal PATH
 //! (`/usr/bin:/bin:/usr/sbin:/sbin`), so provider CLIs installed in `~/.local/bin`,
-//! `/opt/homebrew/bin`, etc. are "Not found". Like T3, read the user's login-shell PATH
+//! `/opt/homebrew/bin`, etc. are "Not found". Read the user's login-shell PATH
 //! once at startup and merge it with the common install directories.
 
 use std::path::Path;

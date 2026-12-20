@@ -1,15 +1,15 @@
-//! Queued follow-up messages over HTTP (T3 mobile `ThreadQueueSheet` / `ThreadQueueControl`).
+//! Queued follow-up messages over HTTP.
 //!
 //! - `GET    /api/threads/{thread_id}/queue` lists the queue, next to send first, with what "Send now" does.
 //! - `DELETE /api/threads/{thread_id}/queue/{run_id}` removes a message ("Remove queued message").
 //! - `PATCH  /api/threads/{thread_id}/queue/{run_id}` `{ "text", "attachments"? }` saves an edited message;
-//!   `attachments` lists the blake3 hashes of the files it keeps (T3 "Remove <name>").
+//!   `attachments` lists the blake3 hashes of the files it keeps.
 //! - `POST   /api/threads/{thread_id}/queue/{run_id}/move` `{ "before_run_id" }` reorders (Move up / down).
 //! - `POST   /api/threads/{thread_id}/queue/{run_id}/send-now` sends it now: a new turn when the thread
-//!   is idle (T3 `resumeThreadQueue`), a steer of the live run when it works (T3 `promoteQueuedRun`).
+//!   is idle, a steer of the live run when it works.
 //!
-//! - `POST   /api/threads/{thread_id}/queue/resume` resumes a paused queue (T3 "Queue paused" / "Resume queue"):
-//!   the first message starts a turn. A usage limit keeps it paused (409, T3 "Could not resume queue").
+//! - `POST /api/threads/{thread_id}/queue/resume` resumes a paused queue:
+//!   the first message starts a turn. A usage limit keeps it paused (409, "Could not resume queue").
 //!
 //! The send keeps the thread provider (no provider or model is forced), like the automatic drain.
 
@@ -43,7 +43,7 @@ pub fn turn_queue_router() -> Router<Arc<FondationRuntime>> {
 }
 
 /// The queue only drains when a turn completes: after a stop, a failure or a usage limit the waiting
-/// messages stay put until the user resumes them (T3 `queueHeld`). A completed or idle thread
+/// messages stay put until the user resumes them. A completed or idle thread
 /// that still has messages lost its drain (a restart between the turn end and the drain): it is
 /// held too, so "Resume queue" sends it (B4).
 pub fn queue_held(state: &RunState, queued: usize) -> bool {
@@ -142,11 +142,11 @@ pub fn send_now_command(
 pub struct QueueView {
     pub queued: Vec<QueuedTurn>,
     pub send_now: SendNowMode,
-    /// T3 `canSendNow`: the thread is idle.
+    /// `canSendNow`: the thread is idle.
     pub can_send_now: bool,
-    /// T3 `canPromoteToSteer`: a run works and a text message can steer it.
+    /// `canPromoteToSteer`: a run works and a text message can steer it.
     pub can_promote_to_steer: bool,
-    /// T3 `isHeld`: messages wait after a stop, a failure or a usage limit ("Queue paused").
+    /// `isHeld`: messages wait after a stop, a failure or a usage limit ("Queue paused").
     pub is_held: bool,
 }
 
@@ -799,7 +799,7 @@ mod tests {
         assert!(!queue_held(&limited, 0));
     }
 
-    /// Questions (T3 `multiSelect`): the flag survives the wire and old items read as single choice.
+    /// Questions: the flag survives the wire and old items read as single choice.
     #[test]
     fn question_multi_select_field_defaults_to_single_choice() {
         use fondation_protocol::TurnItemKind;

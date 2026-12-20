@@ -1,6 +1,6 @@
-//! Panneau Device (parité T3 "DevicePanel") : découverte des simulateurs iOS et contrôle via
+//! Panneau Device ("DevicePanel") : découverte des simulateurs iOS et contrôle via
 //! `xcrun simctl` uniquement. Aucune entrée tactile ni rotation (simctl ne sait pas le faire) :
-//! l'UI désactive alors Home / Rotate comme T3 quand l'entrée de l'appareil est déconnectée.
+//! l'UI désactive alors Home / Rotate quand l'entrée de l'appareil est déconnectée.
 //!
 //! `FONDATION_SIMCTL` remplace `xcrun simctl` par un autre exécutable (tests de bout en bout
 //! sans toucher un vrai simulateur).
@@ -70,7 +70,7 @@ fn run_simctl(args: &[String], stdin: Option<&[u8]>) -> Result<String, String> {
 
 // ── Découverte ──
 
-/// "com.apple.CoreSimulator.SimRuntime.iOS-27-2" -> "iOS 27.2" (même rendu que T3).
+/// "com.apple.CoreSimulator.SimRuntime.iOS-27-2" -> "iOS 27.2" (même rendu que).
 fn clean_runtime(runtime: &str) -> String {
     let tail = runtime.trim_start_matches("com.apple.CoreSimulator.SimRuntime.");
     match tail.split_once('-') {
@@ -80,7 +80,7 @@ fn clean_runtime(runtime: &str) -> String {
 }
 
 /// Parse la sortie JSON de `simctl list devices available -j`. Seuls les simulateurs iOS
-/// (iPhone, iPad) sont gardés, comme la section "iOS Simulators" de T3.
+/// (iPhone, iPad) sont gardés, comme la section "iOS Simulators".
 pub(crate) fn parse_device_list(json_bytes: &[u8]) -> Result<Vec<DeviceInfo>, String> {
     let val: Value = serde_json::from_slice(json_bytes).map_err(|e| e.to_string())?;
     let map = val
@@ -203,9 +203,9 @@ fn first_display_id(stderr: &str) -> Option<String> {
         .map(|(id, _)| id.clone())
 }
 
-// ── Actions (feuille "Tools" et rail de contrôles de T3) ──
+// ── Actions (feuille "Tools" et rail de contrôles) ──
 
-/// Même vocabulaire que `controls.act({type, ...})` dans le DevicePanel de T3.
+/// Même vocabulaire que `controls.act({type,...})` dans le DevicePanel.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DeviceAction {
@@ -275,7 +275,7 @@ fn call(a: &[&str]) -> SimctlCall {
     }
 }
 
-/// Tailles T3 (Small/Default/Large/Extra large) -> catégories `simctl ui content_size`.
+/// Tailles (Small/Default/Large/Extra large) -> catégories `simctl ui content_size`.
 pub fn text_size_to_simctl(v: &str) -> Option<&'static str> {
     match v {
         "small" => Some("small"),
@@ -286,7 +286,7 @@ pub fn text_size_to_simctl(v: &str) -> Option<&'static str> {
     }
 }
 
-/// Catégorie simctl -> taille T3 la plus proche.
+/// Catégorie simctl -> taille la plus proche.
 pub fn text_size_from_simctl(v: &str) -> Option<&'static str> {
     match v.trim() {
         "extra-small" | "small" => Some("small"),
@@ -298,7 +298,7 @@ pub fn text_size_from_simctl(v: &str) -> Option<&'static str> {
     }
 }
 
-/// Permissions T3 -> services `simctl privacy`. Notifications et Face ID n'existent pas dans simctl.
+/// Permissions -> services `simctl privacy`. Notifications et Face ID n'existent pas dans simctl.
 pub fn privacy_service(permission: &str) -> Result<&'static str, String> {
     Ok(match permission {
         "camera" => "camera",
@@ -457,7 +457,7 @@ fn require_bundle(app_id: &str) -> Result<(), String> {
     }
 }
 
-/// Libellé du journal d'événements (Event log de T3).
+/// Libellé du journal d'événements (Event log).
 pub fn summarize(action: &DeviceAction) -> String {
     match action {
         DeviceAction::SetAppearance { value } => format!("Appearance → {value}"),
@@ -776,7 +776,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_t3_action_vocabulary() {
+    fn decodes_the_action_vocabulary() {
         assert_eq!(
             parse(json!({"type":"setAppearance","value":"dark"})),
             DeviceAction::SetAppearance {

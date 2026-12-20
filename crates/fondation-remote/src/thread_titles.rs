@@ -1,5 +1,5 @@
-//! Thread titles written by a model (T3 `textGenerationModelSelection`, used by T3 for thread
-//! titles, commit messages and pull request text).
+//! Thread titles written by a model (`textGenerationModelSelection`, also used for
+//! commit messages and pull request text).
 //!
 //! After the first user message of a thread that still has the generic "New thread" title, the
 //! daemon asks a small model for a 3 to 6 word title, through the CLI the user is already signed

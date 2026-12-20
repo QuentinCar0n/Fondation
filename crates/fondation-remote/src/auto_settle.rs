@@ -1,37 +1,37 @@
-//! Auto-settle of inactive threads (T3 Settings > Threads > Auto-settle > "Auto-settle inactive
+//! Auto-settle of inactive threads (Settings > Threads > Auto-settle > "Auto-settle inactive
 //! threads" / "Inactive days").
 //!
 //! A ticker scans the threads and settles each one inactive for longer than the delay, through
-//! `OrchestrationCommand::AutoSettleThread` (T3 `thread.auto-settle`). That command commits the same
+//! `OrchestrationCommand::AutoSettleThread`. That command commits the same
 //! `ThreadUpserted` event as a manual settle, so Mac and iOS move the row to Settled live.
 //!
 //! Delay, read from the KV store the clients write (`/api/kv/settings.*`):
 //! - `settings.project.<project_id>.autoSettleAfterDays` (project override), else
 //! - `settings.autoSettleAfterDays` (global), else
-//! - T3's default, 7 days (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`).
+//! - the default, 7 days (`DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS`).
 //!
-//! A value of `""` or `null` turns auto-settle off (T3 `sidebarAutoSettleAfterDays: null`); a number
-//! of days, as a JSON number or string, is clamped to T3's 1...90 range.
+//! A value of `""` or `null` turns auto-settle off; a number
+//! of days, as a JSON number or string, is clamped to the 1...90 range.
 //!
-//! Merged and closed pull requests (T3 `ThreadSettlementServiceV2` / `resolveAutoSettlementAt`):
+//! Merged and closed pull requests:
 //! when a pull request merges or closes through the daemon (Mac/iOS merge and close buttons, agent
 //! `pull_request_merge` tool), the threads linked to it, and the agent's own thread, settle through
 //! the same `AutoSettleThread` command with `merged_at_ms`, without the inactivity delay. A merge
-//! settles only with "Auto-settle merged threads" on (T3 `sidebarAutoSettleOnMerge`, default on); a
-//! close always settles (T3 "Closed pull requests still settle automatically"). A thread still
-//! working keeps the event pending and settles when that turn ends; a newer turn drops it (T3: the
+//! settles only with "Auto-settle merged threads" on; a
+//! close always settles. A thread still
+//! working keeps the event pending and settles when that turn ends; a newer turn drops it (the
 //! merge must come after the thread's latest resuming message). The switch is
 //! `settings.autoSettleMerged` (global) or `settings.project.<id>.autoSettleMerged`, the keys iOS
 //! and Mac write. Eligibility: `fondation_orchestrator::merge_settle_eligibility`.
 //!
 //! Pull requests merged or closed outside Fondation (github.com, `gh` in a terminal): the ticker
 //! reads the state of linked pull requests on each scan and settles through the same command, see
-//! `crate::pr_poll` (T3 `ThreadSettlementServiceV2.sweep`).
+//! `crate::pr_poll`.
 //!
-//! "Keep threads with a PR" (T3 `sidebarAutoSettleKeepPullRequests`, default off):
+//! "Keep threads with a PR":
 //! `settings.autoSettleKeepPullRequests` or `settings.project.<id>.autoSettleKeepPullRequests`. On,
 //! inactivity does not settle a thread with a linked pull request; merge and close still do. As in
-//! T3 `resolveAutoSettlementAt`, a linked pull request whose state is not known yet holds the
+//! `resolveAutoSettlementAt`, a linked pull request whose state is not known yet holds the
 //! thread back from inactivity settle too.
 //!
 //! Eligibility is `fondation_orchestrator::auto_settle_eligibility`. Debug builds only:
@@ -78,7 +78,7 @@ pub fn project_keep_prs_key(project_id: &str) -> String {
     format!("settings.project.{project_id}.autoSettleKeepPullRequests")
 }
 
-/// Whether "Keep threads with a PR" is on for a project (override, else global, else T3's `false`).
+/// Whether "Keep threads with a PR" is on for a project (override, else global, else `false`).
 pub fn keep_pull_requests(store: &FondationStore, project_id: &str) -> bool {
     for key in [project_keep_prs_key(project_id), KEEP_PRS_KEY.to_string()] {
         if let Ok(Some(value)) = store.get_kv(&key)
@@ -109,7 +109,7 @@ fn parse_switch(value: &serde_json::Value) -> Option<bool> {
     }
 }
 
-/// Whether merged threads of a project auto-settle (project override, else global, else T3's `true`).
+/// Whether merged threads of a project auto-settle (project override, else global, else `true`).
 pub fn on_merge(store: &FondationStore, project_id: &str) -> bool {
     for key in [project_on_merge_key(project_id), ON_MERGE_KEY.to_string()] {
         if let Ok(Some(value)) = store.get_kv(&key)
@@ -191,7 +191,7 @@ pub fn settle_due(rt: &Arc<FondationRuntime>, now_ms: i64) -> Vec<String> {
         {
             continue;
         }
-        // T3 `resolveAutoSettlementAt`: an unknown linked pull request holds the thread, and "Keep
+        // `resolveAutoSettlementAt`: an unknown linked pull request holds the thread, and "Keep
         // threads with a PR" keeps one that has a pull request.
         let verdict = crate::pr_poll::thread_verdict(rt, thread, &snaps);
         if verdict == crate::pr_poll::PrVerdict::Unknown
@@ -545,7 +545,7 @@ mod tests {
         assert!(settle_due(&rt, t0 + DAY_MS).is_empty());
         assert_eq!(settle_due(&rt, t0 + 3 * DAY_MS), vec!["t1".to_string()]);
         assert_eq!(settled_at(&rt, "t2"), None);
-        // Out-of-range values clamp to T3's 1...90.
+        // Out-of-range values clamp to 1...90.
         rt.store
             .put_kv(GLOBAL_KEY, &serde_json::json!(500), 0)
             .unwrap();
@@ -558,7 +558,7 @@ mod tests {
         let rt = runtime(dir.path());
         let t0 = thread(&rt, "p1", "t1");
         assert_eq!(settle_due(&rt, t0 + 8 * DAY_MS), vec!["t1".to_string()]);
-        // New activity: a turn un-settles the thread (T3 "Any new activity un-settles").
+        // New activity: a turn un-settles the thread.
         rt.dispatch(CommandEnvelope {
             idempotency_key: "send1".into(),
             command: OrchestrationCommand::SendTurn {
@@ -635,7 +635,7 @@ mod tests {
             threads_for_pull_request(&rt, &root, 42, None),
             vec!["t_linked".to_string(), "t_never".to_string()]
         );
-        // Default on (T3 `sidebarAutoSettleOnMerge: true`), no inactivity delay.
+        // Default on, no inactivity delay.
         assert!(on_merge(&rt.store, "p1"));
         assert_eq!(
             note_pull_request_terminal(&rt, &root, 42, true, None),
@@ -669,7 +669,7 @@ mod tests {
         );
         assert_eq!(settled_at(&rt, "t1"), None);
         assert!(load_pending(&rt.store).is_empty());
-        // A closed pull request settles even with the switch off (T3 "Closed pull requests still
+        // A closed pull request settles even with the switch off ("Closed pull requests still
         // settle automatically").
         assert_eq!(
             note_terminal(&rt, &["t1".to_string()], false, now),
@@ -687,9 +687,9 @@ mod tests {
         let url = "https://github.com/o/r/pull/5";
         rt.store.link_external("t_pr", "pr", url, 1).unwrap();
         rt.store.link_external("t_pr2", "pr", url, 1).unwrap();
-        // Default off (T3 `sidebarAutoSettleKeepPullRequests: false`).
+        // Default off.
         assert!(!keep_pull_requests(&rt.store, "p1"));
-        // State not read yet: T3 holds the thread (`snapshot === null`).
+        // State not read yet: the app holds the thread (`snapshot === null`).
         assert_eq!(
             settle_due(&rt, t0 + 8 * DAY_MS),
             vec!["t_plain".to_string()]
@@ -808,7 +808,7 @@ mod tests {
         assert!(settle_merged_due(&rt, now).is_empty());
         assert_eq!(settled_at(&rt, "t1"), None);
         assert!(load_pending(&rt.store).is_empty());
-        // User un-settle (T3 `settledOverride: "active"`) wins over a later merge.
+        // User un-settle wins over a later merge.
         rt.dispatch(CommandEnvelope {
             idempotency_key: "unsettle".into(),
             command: OrchestrationCommand::SettleThread {

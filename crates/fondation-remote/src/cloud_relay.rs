@@ -1,4 +1,4 @@
-//! Fondation Connect on the daemon side (T3 parity: "T3 Connect").
+//! Fondation Connect on the daemon side.
 //!
 //! The daemon joins the user's account as a host, keeps one outbound WebSocket to the relay
 //! of the account service, and answers Noise_IK handshakes from the user's devices. After
@@ -89,9 +89,9 @@ pub struct CloudConfig {
     /// Devices approved on this machine (Require approval for new devices).
     #[serde(default)]
     pub allowed_devices: Vec<String>,
-    /// "Allow LAN connections" (T3 `serverExposureMode: network-accessible`): approved
+    /// "Allow LAN connections": approved
     /// devices on the same network or tailnet reach this daemon directly, through the same
-    /// Noise channel as the relay. On by default, like T3.
+    /// Noise channel as the relay. On by default.
     #[serde(default = "yes")]
     pub direct: bool,
 }

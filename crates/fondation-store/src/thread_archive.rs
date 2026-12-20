@@ -1,4 +1,4 @@
-//! Archived threads (T3 `archivedAt`, `thread.archive` / `thread.unarchive`).
+//! Archived threads.
 //!
 //! `proj_threads.archived_at` mirrors `ThreadSummary.archived_at_ms` so the shell and the settled
 //! shelf leave archived threads out in SQL. `migrate` adds the column to an older database and
@@ -120,7 +120,7 @@ impl FondationStore {
     }
 
     /// Archived threads, newest archived first, optionally of one project and whose title holds
-    /// `query` (case ignored). Side chats are left out, as in T3's archived list.
+    /// `query` (case ignored). Side chats are left out of the archived list.
     pub fn get_archived_threads(
         &self,
         project_id: Option<&str>,

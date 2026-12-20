@@ -431,7 +431,7 @@ async fn opencode_publishes_its_models_over_acp_and_the_pick_reaches_the_session
         "before the probe"
     );
 
-    // Health check = T3 registry probe: initialize, session/new, read the list, delete the session.
+    // Health check = registry probe: initialize, session/new, read the list, delete the session.
     let (ok, _) = oc.health_check().await;
     assert!(ok);
     let models = oc.models();

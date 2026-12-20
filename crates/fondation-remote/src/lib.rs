@@ -91,13 +91,14 @@ pub(crate) mod secret_requests;
 pub mod self_update;
 pub(crate) mod session_hooks;
 pub(crate) mod settings_extras;
+pub mod settings_import;
+mod settings_import_legacy;
 pub(crate) mod shell;
 pub(crate) mod sim_stream;
 pub(crate) mod speech_models;
 mod store_reads;
 pub mod store_unavailable;
 pub(crate) mod stream_deltas;
-pub mod t3_import;
 pub(crate) mod thread_bulk;
 pub(crate) mod thread_goals;
 pub(crate) mod thread_handoff;
@@ -351,8 +352,8 @@ impl FondationRuntime {
     }
 
     /// Runs a scheduled task. `prompt` overrides the task prompt (webhook payload filled in).
-    /// Options from `schedule.<id>.options`: destination thread and workspace (T3 editor).
-    /// The outcome is kept under `schedule.<id>.last_error` (T3 « Last run failed: … »).
+    /// Options from `schedule.<id>.options`: destination thread and workspace.
+    /// The outcome is kept under `schedule.<id>.last_error`.
     pub fn trigger_scheduled_task_with(
         self: &Arc<Self>,
         task_id: &str,
@@ -504,7 +505,7 @@ impl FondationRuntime {
         };
         let tid = match reuse {
             Some(id) => {
-                // T3 `fresh_session`: same thread, new provider session for each later run.
+                // `fresh_session`: same thread, new provider session for each later run.
                 if opts.thread_mode == "fresh_session" {
                     schedule_options::start_fresh_session(self, &id)?;
                 }
@@ -520,7 +521,7 @@ impl FondationRuntime {
                         title: format!("[Scheduled] {}", task.title),
                         provider_instance_id: task.provider_instance_id.clone(),
                         model_id: None,
-                        // T3 clampManagedRuntimeMode: a task above the ceiling runs at it.
+                        // A task above the ceiling runs at it.
                         runtime_mode: managed_policy::clamp_runtime_mode(task.runtime_mode),
                         interaction_mode: InteractionMode::Default,
                         use_worktree: opts.workspace == "worktree",
@@ -923,7 +924,7 @@ impl FondationRuntime {
                 // Settings > Providers > Environment variables, secrets read from their
                 // secret provider now (secret_providers.rs). Unresolved ones are left out.
                 let env = self.resolve_provider_env(&provider_instance_id).await;
-                // T3: a native session the provider no longer has (transcript cleaned up, or made
+                // A native session the provider no longer has (transcript cleaned up, or made
                 // under another account) is not resumed. The new session gets the conversation.
                 let mut lost_session = false;
                 let provider_session_id = match provider_session_id {
@@ -1481,11 +1482,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
             get(api_get_kv).put(api_put_kv).delete(api_delete_kv),
         )
         .route("/api/settings", get(api_get_settings).put(api_put_settings))
-        .route("/api/import/t3-settings", post(api_import_t3_settings))
-        .route(
-            "/api/import/t3-settings/undo",
-            post(api_import_t3_settings_undo),
-        )
+        .route("/api/import/settings", post(api_import_settings))
+        .route("/api/import/settings/undo", post(api_import_settings_undo))
         .route(
             "/api/mcp-servers",
             get(api_list_mcp_servers).post(api_upsert_mcp_server),
@@ -1770,7 +1768,7 @@ async fn api_dispatch(
     if let Some(refused) = bots_team_host::room_dispatch_refusal(&rt, &env.command) {
         return Err(refused);
     }
-    // `/goal ...` (T3 parseGoalCommand) : commande d'objectif, jamais envoyée à l'agent.
+    // `/goal...` : commande d'objectif, jamais envoyée à l'agent.
     if let Some((tid, text, n)) = thread_goals::turn_text(&env.command) {
         let tid = tid.to_string();
         if let Some(r) = thread_goals::apply_text_command(&rt, &tid, text, n) {
@@ -1835,11 +1833,11 @@ async fn api_thread_family(
 struct DiffQuery {
     /// Comparison target. `auto` (or absent with a scope) resolves to the default branch.
     base: Option<String>,
-    /// T3 diff scope: `changes` (vs merge-base), `uncommitted` (vs HEAD),
+    /// Diff scope: `changes` (vs merge-base), `uncommitted` (vs HEAD),
     /// `turn` (between the last two checkpoints), `commits` (merge-base..HEAD).
     scope: Option<String>,
     ignore_ws: Option<bool>,
-    /// T3 ReviewSheet "Repository" picker: relative path of one repository of a multi-repository
+    /// ReviewSheet "Repository" picker: relative path of one repository of a multi-repository
     /// thread workspace. Absent on such a workspace = "All repositories" (paths are prefixed).
     repo: Option<String>,
 }
@@ -1958,7 +1956,7 @@ async fn api_thread_diff(
     Ok(([("x-fondation-diff-base", label)], Json(diffs)))
 }
 
-/// Repositories of a thread's workspace (T3 ReviewSheet "Repository" picker): the folder itself
+/// Repositories of a thread's workspace: the folder itself
 /// when it is a repository, else every repository worktree below it.
 async fn api_thread_repositories(
     State(rt): State<Arc<FondationRuntime>>,
@@ -1973,10 +1971,10 @@ async fn api_thread_repositories(
     Ok(Json(list))
 }
 
-/// Answers a secret card (T3 `SecretRequestAnswerInput`, or Fondation's `{ value, declined }`).
+/// Answers a secret card.
 /// An agent's `request_secret` call gets the answer through `secret_requests`; a provider-originated
 /// request keeps the value in RAM and the dispatched `RespondSecret` only carries a
-/// `memory:<request_id>` marker. Failures return `{ reason, message }` with T3's reason codes.
+/// `memory:<request_id>` marker. Failures return `{ reason, message }` with reason codes.
 async fn api_respond_secret(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath((thread_id, request_id)): AxumPath<(String, String)>,
@@ -2648,7 +2646,7 @@ async fn api_merge_pr(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
     .map_err(activity::forge_err)?;
-    // T3 "Auto-settle merged threads": the threads linked to this pull request settle.
+    // "Auto-settle merged threads": the threads linked to this pull request settle.
     auto_settle::note_pull_request_terminal(&rt, &root, number, true, None);
     Ok(Json(json!({ "merged": true, "output": out })))
 }
@@ -2722,9 +2720,9 @@ async fn api_list_terminals(State(rt): State<Arc<FondationRuntime>>) -> Json<Vec
     Json(rt.pty.list_ids())
 }
 
-/// Lifecycle of each open terminal (T3 `terminalMenu.ts` `getTerminalStatusLabel`): `starting`,
+/// Lifecycle of each open terminal: `starting`,
 /// `running` (with `hasRunningSubprocess` while a job owns the PTY), `exited` or `error`.
-/// A connection without `terminal:read` nor `terminal:operate` gets 403 (T3 "Terminal access unavailable").
+/// A connection without `terminal:read` nor `terminal:operate` gets 403.
 async fn api_terminal_statuses(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -2911,16 +2909,16 @@ async fn api_delete_provider(
 }
 
 #[derive(Deserialize, Default)]
-struct ImportT3Body {
+struct ImportSettingsBody {
     #[serde(default)]
     dry_run: bool,
 }
 
-/// Import of the host's T3 Code settings (`~/.t3/userdata`): dry run (plan) or apply.
-async fn api_import_t3_settings(
+/// Import of the host's settings from another desktop agent app: dry run (plan) or apply.
+async fn api_import_settings(
     State(rt): State<Arc<FondationRuntime>>,
-    body: Option<Json<ImportT3Body>>,
-) -> Result<Json<t3_import::Plan>, (StatusCode, String)> {
+    body: Option<Json<ImportSettingsBody>>,
+) -> Result<Json<settings_import::Plan>, (StatusCode, String)> {
     let dry_run = body.map(|b| b.0.dry_run).unwrap_or(true);
     // Applying writes the KV and the provider instances: the API token, like the guarded writes.
     if !dry_run && let Some(reason) = bots_glue::import_write_refused(&rt) {
@@ -2929,11 +2927,12 @@ async fn api_import_t3_settings(
     let rt2 = rt.clone();
     let plan = tokio::task::spawn_blocking(move || {
         let now = now_ms();
-        let plan = t3_import::build_plan(&rt2.store, &t3_import::default_t3_dir(), now);
+        let plan =
+            settings_import::build_plan(&rt2.store, &settings_import::default_source_dir(), now);
         if dry_run {
             Ok(plan)
         } else {
-            t3_import::apply(&rt2.store, plan, now)
+            settings_import::apply(&rt2.store, plan, now)
         }
     })
     .await
@@ -2942,7 +2941,8 @@ async fn api_import_t3_settings(
     if !dry_run {
         // Reconciled instances take effect without a restart, as with `/api/providers`.
         for e in plan.entries.iter().filter(|e| {
-            e.target == t3_import::Target::Provider && e.status == t3_import::Status::Apply
+            e.target == settings_import::Target::Provider
+                && e.status == settings_import::Status::Apply
         }) {
             if let Ok(cfg) = serde_json::from_value::<ProviderInstanceConfig>(e.value.clone()) {
                 if cfg.enabled {
@@ -2956,14 +2956,14 @@ async fn api_import_t3_settings(
     Ok(Json(plan))
 }
 
-async fn api_import_t3_settings_undo(
+async fn api_import_settings_undo(
     State(rt): State<Arc<FondationRuntime>>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
     if let Some(reason) = bots_glue::import_write_refused(&rt) {
         return Err((StatusCode::UNAUTHORIZED, reason.into()));
     }
-    let restored =
-        t3_import::undo(&rt.store, now_ms()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let restored = settings_import::undo(&rt.store, now_ms())
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     for cfg in rt.store.list_provider_configs().unwrap_or_default() {
         if restored
             .iter()
@@ -3150,7 +3150,7 @@ async fn api_upsert_schedule(
     State(rt): State<Arc<FondationRuntime>>,
     Json(task): Json<ScheduledTask>,
 ) -> Result<Json<ScheduledTask>, (StatusCode, String)> {
-    // T3 refuses interval schedules under one minute (no "Every 0 days" task).
+    // Refuses interval schedules under one minute (no "Every 0 days" task).
     schedule_options::validate_interval(
         &rt.store,
         &task.id,
@@ -3797,7 +3797,7 @@ mod tests {
         };
         let created = bridge
             .call_tool(
-                "t3_project_create",
+                "fondation_project_create",
                 json!({ "name": "Demo", "root_path": dir.path().display().to_string() }),
             )
             .await
@@ -3805,7 +3805,7 @@ mod tests {
         let pid = created["project_id"].as_str().unwrap().to_string();
         let launched = bridge
             .call_tool(
-                "t3_thread_launch",
+                "fondation_thread_launch",
                 json!({ "project_id": pid, "title": "Frame check", "prompt": "Hello /todo" }),
             )
             .await

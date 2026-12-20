@@ -1,11 +1,11 @@
-//! Review guides (T3 `pullRequests.reviewGuide` / `pullRequests.generateReviewGuide`).
+//! Review guides.
 //!
 //! A coding agent reads a read-only checkout of the pull request's head and returns a tour of the
 //! change: numbered stops with code excerpts, line notes, an optional "look closely" callout and
-//! questions. The flow follows T3:
+//! questions. The flow:
 //! - settings: `reviewGuidesEnabled`, `reviewGuideModelSelection` (falls back to the source control
 //!   writer model, then Codex or Claude, then the first enabled provider), `reviewGuideInstructions`;
-//! - prompt: T3's `buildReviewGuidePrompt`, word for word;
+//! - prompt: `buildReviewGuidePrompt`, word for word;
 //! - result: `{ guide, run, current_head_sha }`, where `run` is `Running` or `Failed` and a guide
 //!   written for an older head is "stale" on the client;
 //! - cache: one JSON file per pull request under `<data>/review-guides/`.
@@ -29,10 +29,10 @@ use crate::FondationRuntime;
 
 type ApiError = (StatusCode, String);
 
-/// T3 `INVESTIGATION_TIMEOUT_MS`.
+/// `INVESTIGATION_TIMEOUT_MS`.
 const INVESTIGATION_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
-// ── Contracts (T3 `pullRequestReviewGuide.ts`) ──
+// ── Contracts ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuideAttention {
@@ -118,11 +118,11 @@ pub struct ReviewGuideResult {
     pub guide: Option<ReviewGuide>,
     pub run: Option<GuideRun>,
     pub current_head_sha: Option<String>,
-    /// `reviewGuidesEnabled` of this server, so clients hide the feature like T3 does.
+    /// `reviewGuidesEnabled` of this server, so clients hide the feature.
     pub enabled: bool,
 }
 
-/// T3 server settings for review guides.
+/// Server settings for review guides.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ReviewGuideSettings {
     #[serde(default)]
@@ -137,7 +137,7 @@ pub struct ReviewGuideSettings {
     pub instructions: String,
 }
 
-// ── Prompt (T3 `buildReviewGuidePrompt`) ──
+// ── Prompt ──
 
 pub struct PromptInput<'a> {
     pub number: u64,
@@ -149,7 +149,7 @@ pub struct PromptInput<'a> {
     pub instructions: &'a str,
 }
 
-/// T3 `limitSection`.
+/// `limitSection`.
 fn limit_section(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
@@ -211,7 +211,7 @@ pub fn build_prompt(input: &PromptInput) -> String {
     lines.join("\n")
 }
 
-/// T3 asks providers without enforced output schemas to reply with JSON only.
+/// Asks providers without enforced output schemas to reply with JSON only.
 const JSON_REPLY_INSTRUCTION: &str =
     "Reply with the JSON object only, with no prose and no Markdown fence.";
 
@@ -223,7 +223,7 @@ struct Answer {
 }
 
 /// Reads the agent's answer (plain JSON, or JSON inside a fence or prose) and keeps the stops
-/// that satisfy T3's contract: non-empty titles, positive line ranges, sides new/old, known
+/// that satisfy the guide contract: non-empty titles, positive line ranges, sides new/old, known
 /// attention kinds, trimmed non-empty questions.
 pub fn parse_answer(text: &str) -> Result<Vec<GuideStop>, String> {
     let start = text
@@ -270,7 +270,7 @@ pub fn parse_answer(text: &str) -> Result<Vec<GuideStop>, String> {
     Ok(stops)
 }
 
-// ── Model selection (T3 `resolveReviewGuideModelSelection`) ──
+// ── Model selection ──
 
 fn split_model(v: &str) -> Option<(String, Option<String>)> {
     let v = v.trim();
@@ -880,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn model_resolution_follows_t3_fallbacks() {
+    fn model_resolution_follows_the_fallbacks() {
         let ids = vec!["replay".to_string(), "codex-default".to_string()];
         let mut s = ReviewGuideSettings {
             enabled: true,
@@ -996,7 +996,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let rt = runtime(tmp.path());
         let app = review_guide_router(Arc::clone(&rt));
-        // Disabled by default, like T3: reads say so and writes are refused.
+        // Disabled by default: reads say so and writes are refused.
         let res = app
             .clone()
             .oneshot(
@@ -1042,7 +1042,7 @@ mod tests {
             (true, Some("replay/replay-v1"), None, "Tests first.")
         );
 
-        // The agent loop: a scratch checkout, T3's prompt, the replay agent's answer, parsed.
+        // The agent loop: a scratch checkout, the guide prompt, the replay agent's answer, parsed.
         let root = tmp.path().join("repo");
         std::fs::create_dir_all(&root).unwrap();
         let g = |args: &[&str]| git(&root, args).unwrap();

@@ -1,10 +1,10 @@
-//! Resource monitor (T3 parity: ResourceTelemetryDiagnostics, Settings > Diagnostics).
+//! Resource monitor.
 //!
 //! `GET /api/diagnostics/telemetry` returns a snapshot of the daemon and its descendants with
 //! native counters (CPU time, resident memory, disk reads and writes from `proc_pid_rusage` on
 //! macOS), throughput since the previous snapshot, process starts and exits, host power state
 //! (`pmset`, `ioreg`) and collection health. `POST /api/diagnostics/telemetry/restart` resets the
-//! collector (T3 "Retry monitor").
+//! collector.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -101,7 +101,7 @@ mod native {
     }
 }
 
-/// Host power state, as T3 shows it ("Host state").
+/// Host power state shows it ("Host state").
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPower {
@@ -344,7 +344,7 @@ async fn api_snapshot() -> Json<Value> {
     Json(v)
 }
 
-/// T3 "Retry monitor": drops the collector state and counts the restart.
+/// "Retry monitor": drops the collector state and counts the restart.
 pub fn restart() -> u64 {
     let mut c = collector().lock();
     let restarts = c.restarts + 1;

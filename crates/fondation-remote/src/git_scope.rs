@@ -1,4 +1,4 @@
-//! Thread scope of the project git routes (T3 runs every git action in the thread's own working
+//! Thread scope of the project git routes (the app runs every git action in the thread's own working
 //! directory).
 //!
 //! `/api/projects/{project_id}/git/*` and the pull request routes take an optional

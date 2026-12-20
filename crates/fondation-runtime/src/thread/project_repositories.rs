@@ -1,4 +1,4 @@
-//! Dépôts git d'un projet multi-dépôts (parité T3 "Repositories in the new worktree") : le dossier
+//! Dépôts git d'un projet multi-dépôts ("Repositories in the new worktree") : le dossier
 //! du projet contient plusieurs dépôts, et le brouillon choisit ceux sur lesquels le thread travaille.
 //!
 //! `GET /api/projects/{id}/repositories` : dépôts trouvés à la racine et jusqu'à deux niveaux sous

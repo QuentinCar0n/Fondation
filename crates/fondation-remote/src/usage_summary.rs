@@ -1,5 +1,5 @@
 //! Cache des rapports d'usage avec journaux d'agents (page Usage), comme
-//! `usage-summary-cache-v1.json` de T3 : la page reçoit tout de suite le dernier rapport,
+//! `usage-summary-cache-v1.json` : la page reçoit tout de suite le dernier rapport,
 //! puis le daemon le recalcule en arrière-plan (stale-while-revalidate). Les rapports sont
 //! gardés sur disque pour que la première ouverture après un redémarrage soit instantanée.
 
@@ -19,7 +19,7 @@ pub const SUMMARY_FILE: &str = "usage-summary-cache-v1.json";
 pub const SCAN_FILE: &str = "usage-scan-cache-v1.json";
 /// Un rapport plus jeune n'est pas recalculé.
 const FRESH_MS: i64 = 15_000;
-/// Fenêtre préchauffée au démarrage (90 jours de la page, plus une marge comme T3).
+/// Fenêtre préchauffée au démarrage (90 jours de la page, plus une marge).
 const PREWARM_DAYS: i64 = 92;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -63,7 +63,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// Début de la fenêtre de `days` jours : jour courant du client inclus (minuit local pour un
-/// fuseau à `tz` minutes d'UTC), ou les 24 dernières heures pleines pour "Past 24h", comme T3.
+/// fuseau à `tz` minutes d'UTC), ou les 24 dernières heures pleines pour "Past 24h".
 pub fn since_ms_for(days: i64, tz: i32) -> i64 {
     since_ms_at(now_ms(), days, tz)
 }

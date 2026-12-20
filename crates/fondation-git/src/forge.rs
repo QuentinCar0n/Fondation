@@ -1,4 +1,4 @@
-//! Vues détail PR / issue de T3 via la CLI `gh`.
+//! Vues détail PR / issue via la CLI `gh`.
 //!
 //! Les commandes sont construites par des fonctions pures (`GhAction::args`, `*_view_args`)
 //! et testées sans réseau ; seul `run_gh` lance réellement `gh`.
@@ -26,7 +26,7 @@ pub struct PrReviewer {
     pub login: String,
     /// APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED ou PENDING (relecture demandée).
     pub state: String,
-    /// Relecture faite sur un commit antérieur à la tête (T3 « Approved before the latest commit »).
+    /// Relecture faite sur un commit antérieur à la tête.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
 }
@@ -44,7 +44,7 @@ pub struct ForgeComment {
     pub body: String,
     pub created_at: String,
     pub url: Option<String>,
-    /// Note interne du tracker (T3 `comment.internal`, "Internal note") ; jamais vrai sur GitHub.
+    /// Note interne du tracker ; jamais vrai sur GitHub.
     #[serde(default)]
     pub internal: bool,
 }
@@ -115,7 +115,7 @@ pub struct IssueFullDetail {
     pub assignees: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
-    /// T3 IssueRouteScreen « Closed … ago » ; `None` pour une issue ouverte.
+    /// IssueRouteScreen « Closed … ago » ; `None` pour une issue ouverte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<String>,
     pub comments: Vec<ForgeComment>,
@@ -125,13 +125,13 @@ pub struct IssueFullDetail {
     /// Audiences de commentaire que le tracker accepte (`internal`, `public`) ; vide sur GitHub.
     #[serde(default)]
     pub comment_audiences: Vec<String>,
-    /// Le compte peut commenter (T3 `access.comment`) ; `None` si inconnu.
+    /// Le compte peut commenter ; `None` si inconnu.
     #[serde(default)]
     pub viewer_can_comment: Option<bool>,
-    /// Le tracker n'a pas rendu les commentaires (T3 `commentsUnavailable`).
+    /// Le tracker n'a pas rendu les commentaires.
     #[serde(default)]
     pub comments_unavailable: bool,
-    /// Commentaires plus anciens que ceux renvoyés (T3 `nextCursor`), lus par page.
+    /// Commentaires plus anciens que ceux renvoyés, lus par page.
     #[serde(default)]
     pub older_comments: u64,
 }
@@ -143,7 +143,7 @@ pub struct IssueCommentsPage {
     pub older: u64,
 }
 
-/// Personne assignable sur le dépôt (T3 IssueAssigneesScreen, `candidates`).
+/// Personne assignable sur le dépôt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForgePerson {
     pub login: String,
@@ -234,7 +234,7 @@ pub enum GhAction {
     },
     /// `event` : `comment` | `approve` | `request_changes`.
     /// Avec `comments` (brouillons de commentaires de ligne), la revue part en un seul appel
-    /// REST `POST repos/{owner}/{repo}/pulls/N/reviews` avec ses commentaires, comme T3
+    /// REST `POST repos/{owner}/{repo}/pulls/N/reviews` avec ses commentaires
     /// (`GitHubPullRequestApi.submitReview` / `buildReviewSubmission`).
     PrReview {
         number: u64,
@@ -262,7 +262,7 @@ pub enum GhAction {
         #[serde(default)]
         method: String,
         enable: bool,
-        /// Tête affichée (optionnelle) : épinglée par `--match-head-commit` comme T3.
+        /// Tête affichée (optionnelle) : épinglée par `--match-head-commit`.
         #[serde(default)]
         expected_head_sha: Option<String>,
     },
@@ -272,7 +272,7 @@ pub enum GhAction {
         #[serde(default)]
         rebase: bool,
         /// Tête affichée : obligatoire. La mutation GraphQL `updatePullRequestBranch` reçoit
-        /// `expectedHeadOid` (comme T3) et la mise à jour est refusée (409) si la PR a bougé.
+        /// `expectedHeadOid` et la mise à jour est refusée (409) si la PR a bougé.
         #[serde(default)]
         expected_head_sha: Option<String>,
     },
@@ -285,7 +285,7 @@ pub enum GhAction {
         remove_labels: Vec<String>,
         #[serde(default)]
         add_reviewers: Vec<String>,
-        /// T3 « take back the review request » (`--remove-reviewer`).
+        /// « take back the review request » (`--remove-reviewer`).
         #[serde(default)]
         remove_reviewers: Vec<String>,
     },
@@ -298,16 +298,16 @@ pub enum GhAction {
         number: u64,
         run_id: u64,
     },
-    /// T3 "Allow edits from maintainers" (champ `maintainer_can_modify`).
+    /// "Allow edits from maintainers" (champ `maintainer_can_modify`).
     PrMaintainerEdits {
         number: u64,
         allow: bool,
     },
-    /// T3 "Revert changes" d'une PR fusionnée (`gh pr revert`, ouvre une PR de retour arrière).
+    /// "Revert changes" d'une PR fusionnée (`gh pr revert`, ouvre une PR de retour arrière).
     PrRevert {
         number: u64,
     },
-    /// T3 "Delete branch" : supprime la branche de tête sur le dépôt distant.
+    /// "Delete branch" : supprime la branche de tête sur le dépôt distant.
     PrDeleteBranch {
         number: u64,
         branch: String,
@@ -753,7 +753,7 @@ pub fn review_with_comments_args(
     Ok(a)
 }
 
-/// Message T3 (PullRequestMergeControls) quand la PR a changé depuis l'affichage.
+/// Message (PullRequestMergeControls) quand la PR a changé depuis l'affichage.
 pub const MERGE_HEAD_CHANGED: &str = "The pull request changed. Refresh before merging.";
 /// Même refus pour « Update branch ».
 pub const UPDATE_HEAD_CHANGED: &str =
@@ -802,7 +802,7 @@ pub fn check_merge_head(
     Ok(())
 }
 
-/// Mutation GraphQL `updatePullRequestBranch` épinglée sur la tête attendue (T3).
+/// Mutation GraphQL `updatePullRequestBranch` épinglée sur la tête attendue.
 pub fn update_branch_args(node_id: &str, head: &str, rebase: bool) -> Vec<String> {
     vec![
         "api".into(),
@@ -892,7 +892,7 @@ pub fn run_gh(program: &Path, root: &Path, args: &[String]) -> Result<String, Gi
     cmd.current_dir(root)
         .args(args)
         .env("GH_PROMPT_DISABLED", "1");
-    // Dépôt couvert par une installation de l'app GitHub : quota de l'app (T3 credentialFor).
+    // Dépôt couvert par une installation de l'app GitHub : quota de l'app.
     if let Some(token) = GH_TOKEN_PROVIDER.get().and_then(|f| f(root)) {
         cmd.env("GH_TOKEN", token);
     }
@@ -943,7 +943,7 @@ pub fn fetch_pr_diff(program: &Path, root: &Path, number: u64) -> Result<Vec<Dif
     Ok(parse_unified_diff(&raw))
 }
 
-/// Page de fichiers modifiés (T3 `getPullRequestDiff` GitHub : diff complet s'il tient en
+/// Page de fichiers modifiés (`getPullRequestDiff` GitHub : diff complet s'il tient en
 /// 8 Mio, sinon `pulls/N/files?per_page=30&page=K`, page suivante tant qu'une page est pleine).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrDiffPage {
@@ -952,9 +952,9 @@ pub struct PrDiffPage {
     pub next_page: Option<u32>,
 }
 
-/// Taille de page de T3 (`per_page=30`).
+/// Taille de page (`per_page=30`).
 pub const DIFF_PAGE_SIZE: u32 = 30;
-/// Au-delà, T3 passe à la liste paginée des fichiers (`tp = 8388608`).
+/// Au-delà, on passe à la liste paginée des fichiers (`tp = 8388608`).
 pub const FULL_DIFF_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 pub fn pr_files_page_args(number: u64, page: u32) -> Vec<String> {
@@ -1164,7 +1164,7 @@ pub fn parse_people(v: &Value) -> Vec<ForgePerson> {
         .collect()
 }
 
-/// `gh auth status` : le tracker est lisible (T3 `tracker.configured`).
+/// `gh auth status` : le tracker est lisible.
 pub fn gh_tracker_readable(program: &Path, root: &Path) -> bool {
     run_gh(program, root, &["auth".into(), "status".into()]).is_ok()
 }
@@ -2133,9 +2133,9 @@ sys.exit(1)
     }
 }
 
-// ── Filtres de liste T3 (Involvement, Checks, Labels) : champs en plus de `gh pr/issue list` ──
+// ── Filtres de liste (Involvement, Checks, Labels) : champs en plus de `gh pr/issue list` ──
 
-/// Champs de filtrage d'une PR de la liste (T3 PullRequestCompactFilterMenu).
+/// Champs de filtrage d'une PR de la liste.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrListExtras {
     #[serde(default)]
@@ -2147,7 +2147,7 @@ pub struct PrListExtras {
     pub review_requests: Vec<String>,
 }
 
-/// Champs de filtrage d'une issue de la liste (T3 Involvement : Assigned to me / Opened by me / Mentioning me).
+/// Champs de filtrage d'une issue de la liste.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueListExtras {
     #[serde(default)]
@@ -2189,7 +2189,7 @@ pub fn issue_list_extras_args(state: &str, limit: usize, mentions_only: bool) ->
     a
 }
 
-/// Résumé des checks d'une PR comme le filtre T3 : un échec l'emporte, puis un check en cours, sinon "passing".
+/// Résumé des checks d'une PR comme le filtre : un échec l'emporte, puis un check en cours, sinon "passing".
 pub fn summarize_checks(v: Option<&Value>) -> String {
     let Some(arr) = v.and_then(Value::as_array) else {
         return String::new();
@@ -2342,7 +2342,7 @@ mod list_extras_tests {
     }
 
     #[test]
-    fn checks_summary_matches_t3_filter() {
+    fn checks_summary_matches_the_filter() {
         assert_eq!(summarize_checks(None), "");
         let v = serde_json::json!([{"status":"COMPLETED","conclusion":"SUCCESS"}]);
         assert_eq!(summarize_checks(Some(&v)), "passing");

@@ -1,10 +1,10 @@
-//! Routes added for the iOS screens parity work (T3 iOS `ProjectFavicon.tsx`).
+//! Routes added for the iOS screens parity work.
 //!
 //! `GET /api/projects/{project_id}/favicon` returns the project's own favicon, found among the usual
 //! places a web project keeps it, so a project row can show it instead of the monogram. 404 when the
 //! project has none; the client then keeps the monogram.
 //!
-//! Guest links (T3 `ThreadGuestShareSheet.tsx`): the owner routes live in `guest_share.rs`
+//! Guest links: the owner routes live in `guest_share.rs`
 //! (`/api/threads/{id}/guest-share`, its `messages/{message_id}` decisions and
 //! `/api/guest-shares/settings`). The guest page itself is served by the Fondation Connect relay,
 //! never by this daemon.
@@ -66,7 +66,7 @@ pub fn screens_extras_router() -> Router<Arc<FondationRuntime>> {
         )
 }
 
-// MARK: assistant citations (T3 packages/shared/src/assistantCitations.ts)
+// MARK: assistant citations
 
 /// Link prefix of a quote in a user message: `[Assistant quote](fondation-citation://v1/<env>/<thread>/<message>?text=…)`.
 pub const CITATION_LINK_PREFIX: &str = "[Assistant quote](fondation-citation://v1/";
@@ -111,7 +111,7 @@ fn parse_citation_query(href: &str) -> Option<(String, Option<String>)> {
     Some((text?, comment.filter(|c| !c.trim().is_empty())))
 }
 
-/// T3 expandAssistantCitationsForProvider: each quote link becomes `[assistant-quote-N]` and the quotes
+/// Each quote link becomes `[assistant-quote-N]` and the quotes
 /// follow in an `<assistant_citations>` block marked as reference material, not instructions.
 pub fn expand_citations_for_provider(prompt: &str) -> String {
     expand_context_for_provider(&expand_assistant_citations(prompt))

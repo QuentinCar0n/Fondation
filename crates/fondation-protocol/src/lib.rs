@@ -17,7 +17,7 @@ mod compat_tests;
 
 pub const PROTOCOL_VERSION: u16 = 2;
 
-// ── 18 Granular Authorization Scopes (1-to-1 with T3 Code) ──
+// ── 18 Granular Authorization Scopes (1-to-1 with) ──
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -195,24 +195,24 @@ pub struct ModelDescriptor {
     pub label: String,
     pub context_window: u32,
     pub supports_reasoning: bool,
-    /// T3 `fastMode` boolean descriptor (Claude) or `serviceTier` select with a "Fast" choice
+    /// `fastMode` boolean descriptor (Claude) or `serviceTier` select with a "Fast" choice
     /// (Codex): the model picker shows the Standard / Fast switch only when this is true.
     #[serde(default)]
     pub supports_fast_mode: bool,
-    /// T3 `agent` select descriptor (OpenCode primary agents, e.g. `build`, `plan`): the model
+    /// `agent` select descriptor (OpenCode primary agents, e.g. `build`, `plan`): the model
     /// picker shows the "Agent" row only when the list is not empty. The first entry is the default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
-    /// [wave19] T3 generic `select` option descriptors (ThreadSettingsSheet "Options" rows that open a
+    /// [wave19] Generic `select` option descriptors (ThreadSettingsSheet "Options" rows that open a
     /// choice screen titled by the descriptor label, "Option" when it has none).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<ModelSelectDescriptor>,
-    /// T3 manifest `effort` select of the model (Claude profiles, Codex `supportedReasoningEfforts`),
+    /// Model manifest `effort` select of the model (Claude profiles, Codex `supportedReasoningEfforts`),
     /// limited to the levels Fondation sends: `low`, `medium`, `high`, `xhigh`, `max`. Empty when the
     /// model has no effort control (Claude Haiku 4.5 only has Thinking) or the list is unknown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub efforts: Vec<String>,
-    /// Effort the model starts with (`isDefault` of the T3 select, Codex `defaultReasoningEffort`).
+    /// Effort the model starts with (`isDefault` of the select, Codex `defaultReasoningEffort`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<String>,
     /// Upstream provider of a model an agent routes elsewhere (OpenCode `azure/...` gives "Azure"):
@@ -221,7 +221,7 @@ pub struct ModelDescriptor {
     pub upstream: Option<String>,
 }
 
-/// [wave19] T3 `select` model option descriptor: an id, an optional label, and its choices (the first
+/// [wave19] `select` model option descriptor: an id, an optional label, and its choices (the first
 /// choice is the default unless `default` names another).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelSelectDescriptor {
@@ -251,16 +251,16 @@ pub struct ProviderInstanceConfig {
     pub default_model: Option<String>,
     #[serde(default)]
     pub enabled: bool,
-    /// T3 `displayName` / `accentColor` plus the badge label and typography of the account.
+    /// `displayName` / `accentColor` plus the badge label and typography of the account.
     #[serde(default, flatten)]
     pub appearance: ProviderAppearance,
 }
 
-/// How an instance (a Claude account, for example) is marked across the apps: T3 `accentColor`
+/// How an instance (a Claude account, for example) is marked across the apps: `accentColor`
 /// and its initials badge, plus a badge label and a typography choice.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderAppearance {
-    /// `#rrggbb`, T3 `accentColor`. None: no badge (T3 shows the badge only with a color).
+    /// `#rrggbb`, `accentColor`. None: no badge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accent_color: Option<String>,
     /// Up to 3 characters shown in the badge. None: initials of the label.
@@ -322,7 +322,7 @@ pub fn normalize_hex_color(raw: &str) -> Option<String> {
     Some(format!("#{}", full.to_ascii_lowercase()))
 }
 
-/// Badge initials (T3 provider badge): first letters of the first and last words, or the first
+/// Badge initials: first letters of the first and last words, or the first
 /// two letters of a single word. "Claude Augura" gives "CA", "Perso" gives "PE".
 pub fn provider_initials(label: &str) -> String {
     let words: Vec<&str> = label
@@ -352,16 +352,16 @@ pub struct ProviderInstanceStatus {
     pub default_model: Option<String>,
     pub models: Vec<ModelDescriptor>,
     pub capabilities: ProviderCapabilities,
-    /// What the provider still needs before it can list models (T3 provider auth):
+    /// What the provider still needs before it can list models:
     /// `credentials` = connect with a key ("Connect to load models"),
     /// `external` = finish setup outside the app ("No in-app sign-in advertised").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_required: Option<String>,
-    /// T3 `provider.auth.subscriptionSharing` (contracts/src/server.ts:83): the provider is signed in
+    /// `provider.auth.subscriptionSharing` (contracts/src/server.ts:83): the provider is signed in
     /// with a ChatGPT account, so eligible usage draws on that ChatGPT plan (ChatGptSharingStatus).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subscription_sharing: bool,
-    /// T3 `provider.auth.email`: the signed-in account, first line of "ChatGPT sharing is on".
+    /// `provider.auth.email`: the signed-in account, first line of "ChatGPT sharing is on".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_email: Option<String>,
     /// Color, badge and typography of the instance (from its saved config).
@@ -370,7 +370,7 @@ pub struct ProviderInstanceStatus {
     /// Badge text actually shown: `badge_label`, or the initials of the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge_text: Option<String>,
-    /// Claude config folder (`CLAUDE_CONFIG_DIR`, T3 `homePath`), as typed (`~` kept).
+    /// Claude config folder (`CLAUDE_CONFIG_DIR`, `homePath`), as typed (`~` kept).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_dir: Option<String>,
     /// Product behind the instance, for its logo (`opencode`, `gemini`, `kiro`, `pi`...): read from
@@ -421,7 +421,7 @@ pub struct ServerSettings {
     pub default_provider_instance_id: String,
     #[serde(default)]
     pub default_runtime_mode: RuntimeMode,
-    /// T3 `settings.enablePreviewTunnel`: clients may open this machine's localhost pages
+    /// `settings.enablePreviewTunnel`: clients may open this machine's localhost pages
     /// (Local preview). Off: they only show "<env> doesn't share its localhost".
     #[serde(default = "default_true")]
     pub enable_preview_tunnel: bool,
@@ -476,7 +476,7 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
-    /// HTTP headers sent to a URL server (T3 server dialog "Headers").
+    /// HTTP headers sent to a URL server.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub headers: std::collections::BTreeMap<String, String>,
     /// Names of env vars or headers marked "Secret": their values never leave the daemon.
@@ -484,13 +484,13 @@ pub struct McpServerConfig {
     pub secret_keys: Vec<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// T3 "Client registration: Manual": a client the user registered with the server's
+    /// "Client registration: Manual": a client the user registered with the server's
     /// OAuth provider. Absent means Automatic (dynamic client registration).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth: Option<McpServerOAuth>,
 }
 
-/// A manually registered OAuth client for a remote MCP server (T3 `McpServerOAuth`).
+/// A manually registered OAuth client for a remote MCP server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct McpServerOAuth {
     pub client_id: String,
@@ -509,7 +509,7 @@ pub struct McpServerOAuth {
 }
 
 impl McpServerConfig {
-    /// Copy for clients: secret values are blanked, like T3 "Saved. Type to replace it."
+    /// Copy for clients: secret values are blanked "Saved. Type to replace it."
     pub fn redacted(&self) -> Self {
         let mut out = self.clone();
         for k in &self.secret_keys {
@@ -580,7 +580,7 @@ pub struct PeerLink {
     pub host_pubkey_b64: String,
     pub status: String, // "connected" | "paired" | "offline"
     pub linked_at_ms: i64,
-    /// What agents of the linking environment may do on this one (T3 LINK_ACCESS_CHOICES):
+    /// What agents of the linking environment may do on this one:
     /// "read-only" | "approval-required" | "auto-accept-edits" | "auto" | "full-access".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
@@ -608,10 +608,10 @@ pub struct EnvironmentDescriptor {
     pub tailscale_ip: Option<String>,
     #[serde(default)]
     pub quic_port: Option<u16>,
-    /// Fonctions optionnelles du démon (T3 `environment.capabilities`), ex. `triage`.
+    /// Fonctions optionnelles du démon, ex. `triage`.
     #[serde(default)]
     pub capabilities: Vec<String>,
-    /// Installed extensions, each with its version. Additive: `capabilities` keeps its flat T3
+    /// Installed extensions, each with its version. Additive: `capabilities` keeps its flat
     /// form, and an older peer that sends no list reads as none.
     #[serde(default)]
     pub extensions: Vec<ExtensionDescriptor>,
@@ -681,20 +681,20 @@ pub struct ThreadSummary {
     pub is_side_chat: bool,
     #[serde(default)]
     pub queued_turns: u32,
-    /// [threads-A] T3 `pinOrderKey`: manual rank in the Pinned section (Arrange threads).
+    /// [threads-A] `pinOrderKey`: manual rank in the Pinned section (Arrange threads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_order: Option<i64>,
-    /// [threads-A] T3 `activeOrderKey`: manual rank in the Active section (Arrange threads).
+    /// [threads-A] `activeOrderKey`: manual rank in the Active section (Arrange threads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_order: Option<i64>,
-    /// [threads-A] T3 `autoSettleDisabledAt`: "Auto-settle behavior > Never" for this thread.
+    /// [threads-A] `autoSettleDisabledAt`: "Auto-settle behavior > Never" for this thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_settle_disabled_at_ms: Option<i64>,
-    /// T3 `settledOverride: "active"`: the user un-settled this thread by hand. Auto-settle skips
+    /// `settledOverride: "active"`: the user un-settled this thread by hand. Auto-settle skips
     /// it until real activity (a new turn) clears the pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_unsettled_at_ms: Option<i64>,
-    /// T3 `archivedAt`: the thread is archived. List endpoints and the shell leave it out unless
+    /// `archivedAt`: the thread is archived. List endpoints and the shell leave it out unless
     /// asked; search still finds it. Older rows have no value (not archived).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at_ms: Option<i64>,
@@ -702,7 +702,7 @@ pub struct ThreadSummary {
     pub pending_approvals: u32,
     /// Kind of the request the thread waits on (`approval`, `user_input`, `secret`, `feedback`,
     /// `link`, `handoff`), None once nothing waits. The thread list shows "Input" for `user_input`
-    /// and "Approval" otherwise (T3 thread-list-v2-items `approval` / `input`).
+    /// and "Approval" otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request_kind: Option<String>,
     pub diff_added: u32,
@@ -710,7 +710,7 @@ pub struct ThreadSummary {
     pub updated_at_ms: i64,
 }
 
-/// Per-turn model options (T3 `modelSelection.options`): the composer's Effort level and the
+/// Per-turn model options: the composer's Effort level and the
 /// Thinking switch. Providers that support them receive them; the others ignore them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnModelOptions {
@@ -719,11 +719,11 @@ pub struct TurnModelOptions {
     pub reasoning_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<bool>,
-    /// T3 `fastMode` (Claude `settings.fastMode`, Codex `serviceTier: "fast"`). Only sent for a
+    /// `fastMode` (Claude `settings.fastMode`, Codex `serviceTier: "fast"`). Only sent for a
     /// model whose descriptor has `supports_fast_mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast_mode: Option<bool>,
-    /// T3 `agent` option (OpenCode): the ACP session mode to run the turn in (`build`, `plan`).
+    /// `agent` option (OpenCode): the ACP session mode to run the turn in (`build`, `plan`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     /// [wave19] Choices of the model's generic `select` descriptors, by descriptor id.
@@ -731,35 +731,35 @@ pub struct TurnModelOptions {
     pub selects: std::collections::BTreeMap<String, String>,
 }
 
-/// One question of a user input request (T3 `UserInputQuestion`).
+/// One question of a user input request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct UserInputQuestion {
     pub id: String,
-    /// Short uppercase label above the question (T3 `header`).
+    /// Short uppercase label above the question.
     #[serde(default)]
     pub header: String,
-    /// The question itself, in Markdown (T3 `question`).
+    /// The question itself, in Markdown.
     pub question: String,
     #[serde(default)]
     pub options: Vec<UserInputOption>,
-    /// T3 `multiSelect`: checkboxes instead of radios; the answer lists the checked values.
+    /// `multiSelect`: checkboxes instead of radios; the answer lists the checked values.
     #[serde(default)]
     pub multi_select: bool,
-    /// T3 `minSelections`: fewest options a multiple choice needs (default 1 once anything is checked).
+    /// `minSelections`: fewest options a multiple choice needs (default 1 once anything is checked).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_selections: Option<u32>,
-    /// T3 `allowCustomAnswer`: a free text field under the options (default true).
+    /// `allowCustomAnswer`: a free text field under the options (default true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_custom_answer: Option<bool>,
-    /// T3 `initialAnswer`: prefilled free answer.
+    /// `initialAnswer`: prefilled free answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_answer: Option<String>,
-    /// T3 `required`: `false` lets the question go unanswered.
+    /// `required`: `false` lets the question go unanswered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required: Option<bool>,
 }
 
-/// One option of a question (T3 `UserInputQuestionOption`).
+/// One option of a question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct UserInputOption {
     pub label: String,
@@ -769,13 +769,13 @@ pub struct UserInputOption {
     /// Exact value sent back; options without one answer with their trimmed label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
-    /// Markdown preview shown under the option (T3 `option.preview`).
+    /// Markdown preview shown under the option.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
 }
 
 impl UserInputOption {
-    /// The value this option answers with (T3 `option.value ?? option.label.trim()`).
+    /// The value this option answers with.
     pub fn answer_value(&self) -> String {
         self.value
             .clone()
@@ -783,7 +783,7 @@ impl UserInputOption {
     }
 }
 
-/// `answer` of a question dismissed without answering (T3 "Dismiss without answering"), also
+/// `answer` of a question dismissed without answering, also
 /// the text the agent reads.
 pub const USER_INPUT_DISMISSED: &str = "The user dismissed the question without answering.";
 
@@ -792,7 +792,7 @@ pub const USER_INPUT_DISMISSED: &str = "The user dismissed the question without 
 /// the card as closed; nothing is sent to the agent.
 pub const USER_INPUT_CLOSED: &str = "The question closed before it was answered.";
 
-/// An answer to one question (T3 `PendingUserInputAnswer`): a text, or the checked options.
+/// An answer to one question: a text, or the checked options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum UserInputAnswer {
@@ -801,7 +801,7 @@ pub enum UserInputAnswer {
 }
 
 impl UserInputAnswer {
-    /// Text the agent reads (T3 `claudeSdkUserInputAnswers`: choices joined by ", ").
+    /// Text the agent reads.
     pub fn display(&self) -> String {
         match self {
             UserInputAnswer::Text(t) => t.clone(),
@@ -839,7 +839,7 @@ impl std::fmt::Display for UserInputAnswerError {
     }
 }
 
-/// Checks submitted answers the way T3 `buildPendingUserInputAnswers` builds them.
+/// Checks submitted answers the way `buildPendingUserInputAnswers` builds them.
 pub fn validate_user_input_answers(
     questions: &[UserInputQuestion],
     answers: &std::collections::BTreeMap<String, UserInputAnswer>,
@@ -908,7 +908,7 @@ pub fn validate_user_input_answers(
 }
 
 /// The text the agent reads for answers to several questions: one block per answered question,
-/// "None selected" for an empty multiple choice (T3 `formatUserInputAnswers`).
+/// "None selected" for an empty multiple choice.
 pub fn format_user_input_answers(
     questions: &[UserInputQuestion],
     answers: &std::collections::BTreeMap<String, UserInputAnswer>,
@@ -933,7 +933,7 @@ pub struct QueuedTurn {
     pub text: String,
     pub attachments: Vec<AssetRef>,
     pub queued_at_ms: i64,
-    /// Who queued it when not the user (T3 `QueuedRunSender`): the app itself, an agent or an automation.
+    /// Who queued it when not the user: the app itself, an agent or an automation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<QueuedSender>,
     /// Provider the message was sent to when it differs from the thread's: a provider switch made
@@ -945,7 +945,7 @@ pub struct QueuedTurn {
     pub model_id: Option<String>,
 }
 
-/// Sender of a queued message (T3 `resolveUserMessagePresentation` attribution).
+/// Sender of a queued message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedSender {
     /// `app` ("Sent by Fondation"), `agent` (title of the sending thread) or `automation` (task title).
@@ -953,10 +953,10 @@ pub struct QueuedSender {
     /// Thread or task title shown next to the icon; empty falls back to "Agent" / "Automation".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// T3 `senderThreadId` / `linkedSender.threadId`: the thread that sent it ("Open thread").
+    /// `senderThreadId` / `linkedSender.threadId`: the thread that sent it ("Open thread").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-    /// T3 `scheduledTaskId`: the automation that sent it ("Open automation").
+    /// `scheduledTaskId`: the automation that sent it ("Open automation").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
 }
@@ -1036,7 +1036,7 @@ pub struct SteerEntry {
     pub delivered_at_ms: Option<i64>,
 }
 
-// ── All 28 Timeline TurnItem Kinds (1-to-1 with T3 Code + HtmlVisual) ──
+// ── All 28 Timeline TurnItem Kinds ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnItem {
@@ -1049,7 +1049,7 @@ pub struct TurnItem {
     pub kind: TurnItemKind,
 }
 
-/// Report fields of a feedback request (T3 `AgentFeedbackPreview`).
+/// Report fields of a feedback request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FeedbackPreview {
     /// bug | confusing | missing_capability | wrong_docs | other
@@ -1064,7 +1064,7 @@ pub struct FeedbackPreview {
     pub workaround: String,
 }
 
-/// Outline of the conversation attached to a feedback report (T3 `conversationTrace`).
+/// Outline of the conversation attached to a feedback report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FeedbackTrace {
     pub turns: u32,
@@ -1097,7 +1097,7 @@ pub struct FeedbackTraceEntry {
     pub text: Option<String>,
 }
 
-/// Machine candidate d'une demande de handoff (T3 `HandoffRequestCard`) :
+/// Machine candidate d'une demande de handoff :
 /// - `linked == false` : "Link and move" (lien créé d'abord) ;
 /// - `can_clone == true` sans projet : "Add project and move" ;
 /// - `reason` non vide : option désactivée ("<label>: <reason>").
@@ -1130,7 +1130,7 @@ pub enum TurnItemKind {
         text: String,
         attachments: Vec<AssetRef>,
         is_steer: bool,
-        /// Who sent it when not the user (T3 `createdBy: agent` + `senderThreadId`, or
+        /// Who sent it when not the user (`createdBy: agent` + `senderThreadId`, or
         /// `scheduledTaskId`); None for a message typed by the user.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<QueuedSender>,
@@ -1209,22 +1209,22 @@ pub enum TurnItemKind {
         prompt: String,
         options: Vec<String>,
         answer: Option<String>,
-        /// [wave19] Files attached to the answer (T3 `attachmentsByQuestionId`).
+        /// [wave19] Files attached to the answer.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         answer_attachments: Vec<AssetRef>,
-        /// T3 `question.multiSelect` ("Select all that apply"): several options can be chosen; the
+        /// `question.multiSelect` ("Select all that apply"): several options can be chosen; the
         /// answer then lists them joined by ", ".
         #[serde(default)]
         multi_select: bool,
-        /// T3 `pendingUserInput.questions`: a request that asks several questions at once (header,
+        /// `pendingUserInput.questions`: a request that asks several questions at once (header,
         /// option descriptions, `multiSelect`, `minSelections`, `required`, free answer). Empty for a
         /// single question, which `prompt` / `options` / `multi_select` describe.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         questions: Vec<UserInputQuestion>,
-        /// Answers by question id once submitted (T3 `answers`): a text, or the checked options.
+        /// Answers by question id once submitted: a text, or the checked options.
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         answers: std::collections::BTreeMap<String, UserInputAnswer>,
-        /// T3 `pendingUserInput.dismissible` ("Dismiss without answering").
+        /// `pendingUserInput.dismissible` ("Dismiss without answering").
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dismissible: bool,
     },
@@ -1233,18 +1233,18 @@ pub enum TurnItemKind {
         label: String,
         delivery: String,
         answered: bool,
-        /// T3 `secret_request.reason`: what it is for and where to get it.
+        /// `secret_request.reason`: what it is for and where to get it.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         reason: String,
-        /// T3 `secret_request.url`: sign-in or setup page, shown as a button.
+        /// `secret_request.url`: sign-in or setup page, shown as a button.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         url: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
-        /// T3 `secret_request.fields`: several values in one card (email + password).
+        /// `secret_request.fields`: several values in one card (email + password).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fields: Vec<SecretRequestField>,
-        /// T3 `secretStatus`: "pending" | "saved" | "declined" | "cancelled".
+        /// `secretStatus`: "pending" | "saved" | "declined" | "cancelled".
         #[serde(default = "secret_status_pending")]
         status: String,
     },
@@ -1264,7 +1264,7 @@ pub enum TurnItemKind {
         request_id: String,
         hint: String,
         approved: Option<bool>,
-        /// Address the agent asked to link (T3 `LinkRequestItem.url`): "Link <host> to this environment".
+        /// Address the agent asked to link: "Link <host> to this environment".
         #[serde(default, skip_serializing_if = "Option::is_none")]
         url: Option<String>,
     },
@@ -1272,7 +1272,7 @@ pub enum TurnItemKind {
         request_id: String,
         target_env_id: String,
         status: String,
-        /// Machines proposées par la carte T3 ("Machine to continue on").
+        /// Machines proposées par la carte ("Machine to continue on").
         #[serde(default)]
         candidates: Vec<HandoffCandidate>,
     },
@@ -1280,11 +1280,11 @@ pub enum TurnItemKind {
         request_id: String,
         prompt: String,
         response: Option<String>,
-        /// Fields of the report the agent wrote (T3 `AgentFeedbackPreview`: Kind, About,
+        /// Fields of the report the agent wrote (`AgentFeedbackPreview`: Kind, About,
         /// Expected, Happened, Did instead).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preview: Option<FeedbackPreview>,
-        /// Outline of the recent turns sent with "Include the conversation" (T3 `conversationTrace`).
+        /// Outline of the recent turns sent with "Include the conversation".
         #[serde(default, skip_serializing_if = "Option::is_none")]
         trace: Option<FeedbackTrace>,
     },
@@ -1299,13 +1299,13 @@ pub enum TurnItemKind {
         tokens_after: u64,
         background_fork: bool,
     },
-    /// T3 `handoff` item (provider instance change) and T3 `modelSwitch` (same instance, other
+    /// `handoff` item (provider instance change) and `modelSwitch` (same instance, other
     /// model): the latter has `from_provider == to_provider` and differing models.
     Handoff {
         from_provider: String,
         to_provider: String,
         summary: String,
-        /// Model before and after the change (T3 `fromModelSelections` / `toModel`).
+        /// Model before and after the change.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from_model: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1338,10 +1338,10 @@ pub enum TurnItemKind {
     Error {
         code: String,
         message: String,
-        /// `usage_limit`: when the provider limit resets (T3 "Usage limit reached. Retry after <time>.").
+        /// `usage_limit`: when the provider limit resets.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reset_at_ms: Option<i64>,
-        /// Provider asks the user to verify their account (T3 "Verify Google account").
+        /// Provider asks the user to verify their account.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         verification_url: Option<String>,
         /// Technical detail behind `message` (exit code, last lines of the CLI's stderr), shown
@@ -1358,7 +1358,7 @@ pub enum TurnItemKind {
         html: String,
         height_px: u32,
     },
-    /// T3 `thread_created`: a tool (`t3_thread_launch`, side chat) created another thread.
+    /// `thread_created`: a tool (`fondation_thread_launch`, side chat) created another thread.
     /// The row reads "Created thread · <title>" with an "Open chat" button.
     CreatedThread {
         target_thread_id: String,
@@ -1367,12 +1367,12 @@ pub enum TurnItemKind {
         /// The created thread is a side chat of this one.
         #[serde(default)]
         side_chat: bool,
-        /// The thread lives on a linked environment (T3 `ScopedThreadRef.environmentId`): the app reads it
+        /// The thread lives on a linked environment: the app reads it
         /// through this daemon's link ("Read-only", "On <env> via <this env>"); the daemon creates nothing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         environment_id: Option<String>,
     },
-    /// T3 `workflowOpening`: block that opens a scripted workflow ("Workflow started", phases
+    /// `workflowOpening`: block that opens a scripted workflow ("Workflow started", phases
     /// with their members, the script behind "Show full script").
     WorkflowOpening {
         workflow: WorkflowOpening,
@@ -1383,7 +1383,7 @@ pub enum TurnItemKind {
     Unknown,
 }
 
-/// T3 `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
+/// `WorkflowOpening` (ReadOnlyThreadTimeline `z1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowOpening {
     pub title: String,
@@ -1407,7 +1407,7 @@ pub struct WorkflowPhase {
 }
 
 impl WorkflowPhase {
-    /// T3 `settledCount`: members that are no longer pending or running.
+    /// `settledCount`: members that are no longer pending or running.
     pub fn settled_count(&self) -> usize {
         self.members.iter().filter(|m| m.is_settled()).count()
     }
@@ -1451,7 +1451,7 @@ pub enum ApprovalDecision {
 /// (Claude Code `updatedPermissions`) read it, the others ignore it.
 pub const APPROVE_SESSION_TEXT: &str = "approve_session";
 
-/// [wave19] T3 `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
+/// [wave19] `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
 pub const USER_INPUT_MAX_ATTACHMENTS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1486,7 +1486,7 @@ pub enum OrchestrationCommand {
         default_runtime_mode: Option<RuntimeMode>,
         setup_script: Option<String>,
         auto_pull: Option<bool>,
-        /// T3 moveThreadWorkspace "project-directory" ("Change project folder") : nouveau dossier.
+        /// moveThreadWorkspace "project-directory" ("Change project folder") : nouveau dossier.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         root_path: Option<String>,
     },
@@ -1519,7 +1519,7 @@ pub enum OrchestrationCommand {
         interaction_mode: Option<InteractionMode>,
         pinned: Option<bool>,
         group_name: Option<String>,
-        /// "Move to project…" (T3) : rattache le thread à un autre projet.
+        /// "Move to project…" : rattache le thread à un autre projet.
         #[serde(default)]
         project_id: Option<String>,
     },
@@ -1532,7 +1532,7 @@ pub enum OrchestrationCommand {
         up_to_ordinal: Option<u64>,
         title: Option<String>,
     },
-    /// "Edit from here" (T3) : supprime de la timeline tous les éléments dont l'ordinal est
+    /// "Edit from here" : supprime de la timeline tous les éléments dont l'ordinal est
     /// `>= from_ordinal` et oublie la session provider (le tour suivant repart du contexte tronqué).
     TruncateThread {
         thread_id: String,
@@ -1551,7 +1551,7 @@ pub enum OrchestrationCommand {
         provider_instance_id: Option<String>,
         runtime_mode: Option<RuntimeMode>,
         interaction_mode: Option<InteractionMode>,
-        /// T3 model selection options sent with the turn (Effort, Thinking).
+        /// Model selection options sent with the turn (Effort, Thinking).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model_options: Option<TurnModelOptions>,
         /// Who sends it when not the user (agent thread, automation, the app).
@@ -1594,16 +1594,16 @@ pub enum OrchestrationCommand {
         thread_id: String,
         request_id: String,
         answer: String,
-        /// [wave19] T3 `attachmentsByQuestionId`: files attached to the custom answer (at most
+        /// [wave19] `attachmentsByQuestionId`: files attached to the custom answer (at most
         /// `USER_INPUT_MAX_ATTACHMENTS`).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<AssetRef>,
-        /// T3 `answers`: answers by question id for a request with `questions`. `answer` is then
+        /// `answers`: answers by question id for a request with `questions`. `answer` is then
         /// ignored (the daemon writes the text the agent reads).
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         answers: std::collections::BTreeMap<String, UserInputAnswer>,
     },
-    /// T3 "Dismiss without answering": closes a dismissible question, the agent reads that the user
+    /// "Dismiss without answering": closes a dismissible question, the agent reads that the user
     /// declined to answer.
     DismissUserInput {
         thread_id: String,
@@ -1650,7 +1650,7 @@ pub enum OrchestrationCommand {
         thread_id: String,
         settled: bool,
     },
-    /// T3 `thread.archive` / `thread.unarchive`. A working thread is refused: interrupt it first.
+    /// `thread.archive` / `thread.unarchive`. A working thread is refused: interrupt it first.
     /// A bot's home thread is refused when `archived` is true (delete the bot instead).
     ArchiveThread {
         thread_id: String,
@@ -1663,24 +1663,24 @@ pub enum OrchestrationCommand {
     ArchiveBotHomeThread {
         thread_id: String,
     },
-    /// [threads-A] T3 `thread.move` (Arrange threads): `section` is "pinned" or "active";
+    /// [threads-A] `thread.move` (Arrange threads): `section` is "pinned" or "active";
     /// `thread_ids` lists that section top to bottom and each gets its rank.
     ReorderThreads {
         section: String,
         thread_ids: Vec<String>,
     },
-    /// [threads-A] T3 `thread.auto-settle.set`: `disabled` = "Never", false = "Follow settings".
+    /// [threads-A] `thread.auto-settle.set`: `disabled` = "Never", false = "Follow settings".
     SetThreadAutoSettle {
         thread_id: String,
         disabled: bool,
     },
-    /// T3 `thread.auto-settle` (internal, sent by the daemon's auto-settle ticker): settles an
-    /// inactive thread, or a merged one (T3 "Auto-settle merged threads", `merged_at_ms` set).
+    /// `thread.auto-settle` (internal, sent by the daemon's auto-settle ticker): settles an
+    /// inactive thread, or a merged one.
     /// Rejected when the thread changed since the scan (`snapshot_updated_at_ms`) or is no longer
     /// eligible, so a user action always wins over the ticker.
     AutoSettleThread {
         thread_id: String,
-        /// T3 `snapshotAt`: when the ticker judged the thread eligible.
+        /// `snapshotAt`: when the ticker judged the thread eligible.
         snapshot_at_ms: i64,
         snapshot_updated_at_ms: i64,
         after_ms: i64,
@@ -1694,8 +1694,7 @@ pub enum OrchestrationCommand {
         checkpoint_id: String,
         provider_can_rollback: bool,
     },
-    /// Sent by the runtime once the files of a checkpoint revert are back on disk (T3 checkpoint
-    /// revert): the timeline loses every item from `truncate_from` on (absent when nothing follows
+    /// Sent by the runtime once the files of a checkpoint revert are back on disk: the timeline loses every item from `truncate_from` on (absent when nothing follows
     /// the checkpoint), the diff counters take the restored values and the provider session is
     /// dropped, so the next turn replays the remaining context and the agent forgets the
     /// reverted turns.
@@ -2006,10 +2005,10 @@ pub struct GitStatusInfo {
     pub ahead: u32,
     pub behind: u32,
     pub push_hooks: Option<PushHookInfo>,
-    /// The current branch tracks an upstream (T3 `hasUpstream`).
+    /// The current branch tracks an upstream.
     #[serde(default)]
     pub has_upstream: bool,
-    /// The repository has at least one remote (T3 `hasPrimaryRemote`).
+    /// The repository has at least one remote.
     #[serde(default)]
     pub has_remote: bool,
 }
@@ -2119,7 +2118,7 @@ pub struct PreviewTabInfo {
     pub width: u32,
     pub height: u32,
     pub appearance: String,
-    /// T3 `PreviewSessionSnapshot.headless`: the daemon runs this tab in headless Chromium and
+    /// `PreviewSessionSnapshot.headless`: the daemon runs this tab in headless Chromium and
     /// clients watch it through `/api/preview-stream`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub headless: bool,
@@ -2127,7 +2126,7 @@ pub struct PreviewTabInfo {
     pub thread_id: Option<String>,
 }
 
-/// One input of a multi-value secret card (T3 `OrchestrationV2SecretRequestField`).
+/// One input of a multi-value secret card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretRequestField {
     pub name: String,
@@ -2233,7 +2232,7 @@ pub struct SearchHit {
     pub ordinal: u64,
     pub snippet: String,
     pub score_millis: u32,
-    /// Auteur du passage : `user` ou `agent` (T3 « You: » / « Agent: »), absent sinon.
+    /// Auteur du passage : `user` ou `agent`, absent sinon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
@@ -2396,7 +2395,7 @@ mod tests {
         assert_eq!(provider_initials("Claude Augura"), "CA");
         assert_eq!(provider_initials("Perso"), "PE");
         assert_eq!(provider_initials(""), "?");
-        // Old rows without appearance still parse; the fields sit flat in the JSON (T3 shape).
+        // Old rows without appearance still parse; the fields sit flat in the JSON.
         let old: ProviderInstanceConfig = serde_json::from_str(
             r#"{"instance_id":"c","label":"C","driver_kind":"claude","binary_path":null,"enabled":true}"#,
         )

@@ -1,7 +1,7 @@
-//! "Merge back to source" (T3 `thread.merge_back`, iOS Git controls menu item with the subtitle
+//! "Merge back to source" (`thread.merge_back`, iOS Git controls menu item with the subtitle
 //! "Bring this thread's latest turn into its source").
 //!
-//! T3 offers it on a fork (`lineage.relationshipToParent == "fork"`) once its latest run has
+//! Offers it on a fork (`lineage.relationshipToParent == "fork"`) once its latest run has
 //! finished and no newer run is active. The command is a context transfer, not a git merge: the
 //! fork's latest turn (prompt and answer) goes to the source thread, whose next turn receives it,
 //! and the client then opens the source thread. Fondation does the same with a fork thread

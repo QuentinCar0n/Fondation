@@ -1,4 +1,4 @@
-//! Provider sign out (T3 SettingsProviderAccountsRouteScreen "Sign out?").
+//! Provider sign out.
 //!
 //! - `POST /api/providers/{instance_id}/sign-out`: stops the running threads of this provider
 //!   instance (they share its sign-in), then runs the provider CLI's own logout command on this

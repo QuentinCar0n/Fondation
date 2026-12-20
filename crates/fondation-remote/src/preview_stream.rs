@@ -1,11 +1,10 @@
-//! `/api/preview-stream`: the server browser streamed to a phone or Mac, T3 protocol
-//! (`packages/client-runtime/src/preview/serverBrowserStream.ts`):
+//! `/api/preview-stream`: the server browser streamed to a phone or Mac. Protocol:
 //!
 //! - `GET /api/preview-stream/ws?threadId&tabId&maxWidth&maxHeight[&interactive=false][&paused=true][&viewer=]`
 //!   Binary messages are JPEG frames; the client answers each with `{"type":"ack"}`. Text messages:
 //!   `frameCapSupported`, `viewport`, `control`, `fileChooser`/`fileChooserClosed`,
 //!   `selectMenu`/`selectMenuClosed`, `download`, `popup`, `probe`, `unavailable`, `hostSetup`.
-//!   Close codes: 4404 tab gone, 4500 browser unavailable (T3 `PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE`).
+//!   Close codes: 4404 tab gone, 4500 browser unavailable.
 //! - `POST /api/preview-stream/upload?threadId&tabId&chooser=` multipart `file` parts (empty cancels).
 //! - `GET /api/preview-stream/download?threadId&tabId&id=`.
 //!
@@ -201,7 +200,7 @@ async fn serve(mut socket: WebSocket, q: HashMap<String, String>) {
                     }
                     continue;
                 }
-                // Page input needs control (T3 client: `control.controller !== "you"` refuses).
+                // Page input needs control.
                 if controller_for(&c, &me) != "you" {
                     continue;
                 }
@@ -464,7 +463,7 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
 }
 
 /// `download` notice for viewers. `url` lets a viewer say where the file came from
-/// (T3 "<name> from <host> was downloaded instead.").
+/// .
 fn download_message(d: &fondation_browser::page::DownloadInfo) -> Value {
     json!({ "type": "download", "id": d.id, "fileName": d.file_name, "sizeBytes": d.size_bytes, "url": d.url })
 }

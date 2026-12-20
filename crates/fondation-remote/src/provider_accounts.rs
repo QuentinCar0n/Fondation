@@ -1,8 +1,8 @@
-//! Claude accounts (T3 `providerInstances` of driver `claudeAgent`): one-time seed of the
-//! instances T3 already knows, and the rules applied when an instance is saved.
+//! Claude accounts: one-time seed of the instances another desktop agent app already lists, and
+//! the rules applied when an instance is saved.
 //!
 //! Each Claude account is a `claude` provider instance whose `CLAUDE_CONFIG_DIR=<folder>` argument
-//! is T3's `config.homePath`. Its name, color (T3 `accentColor`), badge label and typography live
+//! is the folder (`homePath` in imported settings). Its name, color, badge label and typography live
 //! in `ProviderInstanceConfig.appearance`. The seed runs once (kv flag), so an account the user
 //! deletes is not created again.
 
@@ -39,13 +39,13 @@ pub fn claude_dir(cfg: &ProviderInstanceConfig, home: &Path) -> PathBuf {
 }
 
 /// `claudeAgent_claude_augura` gives `claude-augura`, `claudeAgent_team` gives `claude-team`.
-pub(crate) fn instance_id_for_t3(t3_id: &str) -> String {
-    if t3_id == "claudeAgent" {
+pub(crate) fn instance_id_for_source(source_id: &str) -> String {
+    if source_id == "claudeAgent" {
         return "claude-default".into();
     }
-    let rest = t3_id
+    let rest = source_id
         .strip_prefix("claudeAgent")
-        .unwrap_or(t3_id)
+        .unwrap_or(source_id)
         .trim_matches(|c| c == '_' || c == '-');
     let slug: String = rest
         .chars()
@@ -94,11 +94,14 @@ fn claude_config(
     }
 }
 
-/// Instances to create: T3's Claude accounts when T3 is installed, else "Claude" on `~/.claude`
+/// Instances to create: the Claude accounts of the imported settings when present, else "Claude" on `~/.claude`
 /// and "Claude Augura" when `~/.claude-augura` exists.
-pub fn seed_candidates(home: &Path, t3_settings: Option<&Value>) -> Vec<ProviderInstanceConfig> {
+pub fn seed_candidates(
+    home: &Path,
+    source_settings: Option<&Value>,
+) -> Vec<ProviderInstanceConfig> {
     let mut out = Vec::new();
-    if let Some(instances) = t3_settings
+    if let Some(instances) = source_settings
         .and_then(|s| s.get("providerInstances"))
         .and_then(Value::as_object)
     {
@@ -126,7 +129,7 @@ pub fn seed_candidates(home: &Path, t3_settings: Option<&Value>) -> Vec<Provider
                 .unwrap_or("Claude");
             let accent = inst.get("accentColor").and_then(Value::as_str);
             out.push(claude_config(
-                instance_id_for_t3(id),
+                instance_id_for_source(id),
                 label,
                 home_path,
                 accent,
@@ -153,12 +156,10 @@ pub fn seed_claude_accounts(store: &FondationStore, home: &Path, now_ms: i64) ->
     if !matches!(store.get_kv(SEED_FLAG), Ok(None)) {
         return Vec::new();
     }
-    let t3: Option<Value> = std::fs::read_to_string(home.join(".t3/userdata/settings.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
+    let source = crate::settings_import::read_legacy_settings(home);
     let existing = store.list_provider_configs().unwrap_or_default();
     let mut created = Vec::new();
-    for cand in seed_candidates(home, t3.as_ref()) {
+    for cand in seed_candidates(home, source.as_ref()) {
         let dir = claude_dir(&cand, home);
         let taken = existing.iter().any(|c| {
             c.instance_id == cand.instance_id
@@ -251,16 +252,16 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn t3_claude_accounts_become_instances() {
+    fn source_claude_accounts_become_instances() {
         let home = PathBuf::from("/nonexistent-home");
-        let t3 = json!({"providerInstances": {
+        let source = json!({"providerInstances": {
             "claudeAgent": {"driver": "claudeAgent", "displayName": "Claude"},
             "claudeAgent_claude_augura": {"driver": "claudeAgent", "displayName": "Claude Augura",
                 "accentColor": "#05980c", "enabled": true, "config": {"homePath": "~/.claude-augura"}},
             "codex": {"driver": "codex"},
             "claudeAgent_off": {"driver": "claudeAgent", "enabled": false, "config": {"homePath": "~/.x"}}
         }});
-        let c = seed_candidates(&home, Some(&t3));
+        let c = seed_candidates(&home, Some(&source));
         assert_eq!(c.len(), 2);
         assert_eq!(c[0].instance_id, "claude-default");
         assert_eq!(c[0].label, "Claude");

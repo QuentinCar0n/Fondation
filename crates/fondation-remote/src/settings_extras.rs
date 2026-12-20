@@ -1,8 +1,8 @@
-//! Settings extras (T3 parity): live process tree and signals, in-memory resource history,
+//! Settings extras: live process tree and signals, in-memory resource history,
 //! and scoped pairing links ("Create link" with a client label and permissions).
 //!
 //! Process data comes from `ps` so no extra dependency is needed. Only descendants of the
-//! daemon process are listed or signalled, like T3's "Live Processes" panel.
+//! daemon process are listed or signalled.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -108,8 +108,8 @@ struct Sampler {
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(5);
 const RETAIN: usize = 720; // one hour at 5 s
-/// The sampler stops this long after the last read (T3: "samples only while diagnostics is
-/// open"). Before, it ran `ps` every 5 s until the daemon exited.
+/// The sampler stops this long after the last read (it samples only while diagnostics is
+/// open). Before, it ran `ps` every 5 s until the daemon exited.
 const IDLE_STOP_MS: i64 = 120_000;
 
 fn sampler() -> &'static Sampler {
@@ -181,7 +181,7 @@ struct SignalBody {
     signal: String,
 }
 
-/// T3 "Kill" with SIGINT or SIGKILL; refuses anything that is not a descendant of the daemon.
+/// "Kill" with SIGINT or SIGKILL; refuses anything that is not a descendant of the daemon.
 async fn api_signal(
     Path(pid): Path<u32>,
     Json(b): Json<SignalBody>,

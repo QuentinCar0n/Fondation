@@ -1,10 +1,10 @@
-//! "Change project folder" / "Choose folder" (T3 `MissingWorkspaceCard` then the
+//! "Change project folder" / "Choose folder" (`MissingWorkspaceCard` then the
 //! `ThreadWorkspaceFolder` screen, command `moveThreadWorkspace` with a `directory` or
 //! `project-directory` target).
 //!
 //! `POST /api/threads/{id}/workspace-folder` `{ mode, path }`:
 //! - `project-directory`: the thread's project now lives in `path` (every thread of the project
-//!   follows, as in T3).
+//!   follows).
 //! - `directory`: the thread works in `path` (its worktree folder); the branch is the folder's
 //!   current git branch when it is a repository, else the thread keeps its branch.
 //!
@@ -149,7 +149,7 @@ pub fn workspace_folder_router() -> Router<Arc<CoreRuntime>> {
     Router::new().route("/api/threads/{thread_id}/workspace-folder", post(api_post))
 }
 
-/// T3 `moveThreadWorkspace` with a `project` target refuses a project whose folder is gone
+/// `moveThreadWorkspace` with a `project` target refuses a project whose folder is gone
 /// ("Could not change the workspace." on the client). `update_thread` with a `project_id`
 /// pointing at such a project is refused before it reaches the orchestrator.
 pub fn move_refusal(rt: &CoreRuntime, cmd: &OrchestrationCommand) -> Option<ApiError> {

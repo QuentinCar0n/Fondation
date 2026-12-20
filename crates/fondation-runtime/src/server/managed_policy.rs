@@ -1,13 +1,13 @@
-//! Local managed policy (T3 `managedPolicy`, packages/contracts/src/managedPolicy.ts and
+//! Local managed policy (`managedPolicy`, packages/contracts/src/managedPolicy.ts and
 //! packages/shared/src/managedPolicyFile.ts).
 //!
 //! An administrator deploys either a JSON file or a configuration profile:
-//! - `/Library/Application Support/Fondation/policy.json` (T3 `/Library/Application Support/T3Code/policy.json`);
+//! - `/Library/Application Support/Fondation/policy.json`;
 //! - a profile of domain `com.ultra.fondation.policy`, which macOS writes to
 //!   `/Library/Managed Preferences/com.ultra.fondation.policy.plist`. The profile holds either the
 //!   document's keys or a `Policy` string with the whole document as JSON. It wins over the file.
 //!
-//! The document is T3's `ManagedPolicyDocument` (`schemaVersion` 1, `organization`, `supportUrl`,
+//! The document is `ManagedPolicyDocument` (`schemaVersion` 1, `organization`, `supportUrl`,
 //! `settings`, `limits`), decoded with unknown keys refused: a key this build does not know might be a
 //! restriction it cannot enforce. A policy that cannot be read or decoded fails closed: reads still
 //! work, every write is refused with the reason, until an administrator fixes it.
@@ -43,7 +43,7 @@ pub const PROFILE_PLIST_PATH: &str =
 const PLUTIL: &str = "/usr/bin/plutil";
 pub const PRODUCT: &str = "Fondation";
 
-// ── Document (T3 ManagedPolicyDocument) ──
+// ── Document ──
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,7 +122,7 @@ pub struct Limits {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct PolicyDocument {
-    /// T3 requires 1. Fondation accepts its absence (files written before the field existed).
+    /// Requires 1. Fondation accepts its absence (files written before the field existed).
     #[serde(default)]
     pub schema_version: Option<u32>,
     pub organization: String,
@@ -137,7 +137,7 @@ pub struct PolicyDocument {
     pub locked_settings: Option<Vec<String>>,
 }
 
-/// T3 `RuntimeMode` literal (`approval-required` is Fondation's Supervised).
+/// `RuntimeMode` literal (`approval-required` is Fondation's Supervised).
 pub fn parse_runtime_mode(raw: &str) -> Option<RuntimeMode> {
     match raw.trim() {
         "approval-required" | "supervised" => Some(RuntimeMode::Supervised),
@@ -157,7 +157,7 @@ pub fn runtime_mode_literal(m: RuntimeMode) -> &'static str {
     }
 }
 
-/// T3 `RUNTIME_MODE_LABELS`.
+/// `RUNTIME_MODE_LABELS`.
 pub fn runtime_mode_label(m: RuntimeMode) -> &'static str {
     match m {
         RuntimeMode::Supervised => "Supervised",
@@ -440,14 +440,14 @@ pub fn current() -> PolicyState {
     state
 }
 
-// ── Messages (identical to T3, product name Fondation) ──
+// ── Messages (identical to, product name Fondation) ──
 
-/// T3 `managedPolicyDeniedMessage`.
+/// `managedPolicyDeniedMessage`.
 pub fn denied_message(organization: &str, capability: &str) -> String {
     format!("{organization}'s policy does not allow {capability}.")
 }
 
-/// T3 `managedRuntimeModeCeilingMessage`.
+/// `managedRuntimeModeCeilingMessage`.
 pub fn ceiling_message(organization: &str, ceiling: RuntimeMode) -> String {
     format!(
         "{organization} limits threads to {}.",
@@ -455,17 +455,17 @@ pub fn ceiling_message(organization: &str, ceiling: RuntimeMode) -> String {
     )
 }
 
-/// T3 `managedUpdatesMessage`.
+/// `managedUpdatesMessage`.
 pub fn updates_message(organization: &str) -> String {
     format!("{organization} manages {PRODUCT} updates.")
 }
 
-/// T3 `disallowedProviderMessage`.
+/// `disallowedProviderMessage`.
 pub fn disallowed_provider_message(organization: &str, label: &str) -> String {
     format!("{organization}'s policy does not allow the {label} provider.")
 }
 
-/// T3 `CAPABILITY_LABELS`.
+/// `CAPABILITY_LABELS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     RemoteClients,
@@ -521,7 +521,7 @@ impl Policy {
             .is_none_or(|c| c.iter().any(|x| x == "remote"))
     }
 
-    /// T3 `managedCapabilityDenial`. Connect is remote access: off when `clients` leaves out `remote`.
+    /// `managedCapabilityDenial`. Connect is remote access: off when `clients` leaves out `remote`.
     pub fn capability_denial(&self, cap: Capability) -> Option<String> {
         let l = &self.limits;
         let denied = match cap {
@@ -536,13 +536,13 @@ impl Policy {
         denied.then(|| denied_message(&self.organization, cap.label()))
     }
 
-    /// T3 `managedRuntimeModeDenial`.
+    /// `managedRuntimeModeDenial`.
     pub fn runtime_mode_denial(&self, mode: RuntimeMode) -> Option<String> {
         let ceiling = self.max_runtime_mode?;
         (mode > ceiling).then(|| ceiling_message(&self.organization, ceiling))
     }
 
-    /// T3 `clampManagedRuntimeMode`: `mode` when allowed, else the ceiling.
+    /// `clampManagedRuntimeMode`: `mode` when allowed, else the ceiling.
     pub fn clamp(&self, mode: RuntimeMode) -> RuntimeMode {
         match self.max_runtime_mode {
             Some(c) if mode > c => c,
@@ -550,7 +550,7 @@ impl Policy {
         }
     }
 
-    /// T3 `isManagedDriverAllowed`.
+    /// `isManagedDriverAllowed`.
     pub fn driver_allowed(&self, driver: &str) -> bool {
         self.limits
             .providers
@@ -564,7 +564,7 @@ impl Policy {
             .then(|| disallowed_provider_message(&self.organization, label))
     }
 
-    /// T3 `managedUpdatesDenial`.
+    /// `managedUpdatesDenial`.
     pub fn updates_denial(&self) -> Option<String> {
         self.limits
             .updates
@@ -573,7 +573,7 @@ impl Policy {
             .then(|| updates_message(&self.organization))
     }
 
-    /// T3 `managedNightlyDeniedMessage`.
+    /// `managedNightlyDeniedMessage`.
     pub fn nightly_denial(&self) -> Option<String> {
         self.limits
             .updates
@@ -587,7 +587,7 @@ impl Policy {
             })
     }
 
-    /// Dot paths users cannot change (T3 `lockedSettings`), plus the Fondation names.
+    /// Dot paths users cannot change, plus the Fondation names.
     pub fn locked_settings(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .settings
@@ -603,7 +603,7 @@ impl Policy {
         out
     }
 
-    /// T3 `isManagedSettingPath`, plus a match on the last segment (Fondation KV keys carry the
+    /// `isManagedSettingPath`, plus a match on the last segment (Fondation KV keys carry the
     /// setting name last: `settings.<name>`, `settings.project.<id>.<name>`).
     pub fn is_locked(&self, path: &str) -> bool {
         let leaf = path.rsplit('.').next().unwrap_or(path);
@@ -625,7 +625,7 @@ impl Policy {
             .map(|(_, s)| (&s.value, s.locked))
     }
 
-    /// T3 `ManagedPolicySummary`: enough to explain a locked control, no setting values, no feed URL.
+    /// `ManagedPolicySummary`: enough to explain a locked control, no setting values, no feed URL.
     pub fn summary(&self) -> Value {
         let l = &self.limits;
         let mut limits = Map::new();
@@ -744,7 +744,7 @@ pub fn capability_denial(cap: Capability) -> Option<String> {
     }
 }
 
-/// Where a scheduled run above the ceiling switches down to (T3 `clampManagedRuntimeMode`).
+/// Where a scheduled run above the ceiling switches down to.
 pub fn clamp_runtime_mode(mode: RuntimeMode) -> RuntimeMode {
     match current() {
         PolicyState::Active(p) => p.clamp(mode),

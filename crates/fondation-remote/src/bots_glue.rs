@@ -813,11 +813,14 @@ pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondat
 /// Refusal of a price change without the API token while it is required (401).
 pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 
-/// Refusal of a T3 settings import or undo without the API token while it is required (401).
-pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing T3 settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
-/// Keys only the T3 settings import writes (`t3_import`: its backup, last run and the client
+/// Refusal of a settings import or undo without the API token while it is required (401).
+pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing imported settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+/// Keys only the settings import writes (`settings_import`: its backup, last run and the client
 /// preferences it publishes). The undo replays the backup, so no request may plant one (B-I1).
-pub const IMPORT_KV_PREFIX: &str = "import.t3.";
+pub const IMPORT_KV_PREFIX: &str = "import.source.";
+/// Prefix the settings import used before `import.source.`; guarded the same way until
+/// [`crate::settings_import::migrate_legacy_keys`] moves its keys.
+pub const LEGACY_IMPORT_KV_PREFIX: &str = "import.t3.";
 
 /// Keys of the device connectors (`device_connectors.rs`): the vault index (its names include
 /// the bots' `TELEGRAM_BOT_*` tokens), the `/mcp/device` bearer, devices, grants, log and the
@@ -833,7 +836,8 @@ pub const DEVICE_CONNECTORS_KV_READ_REFUSED: &str = "Reading device connectors d
 ///   them through its store: `bots.stopped` (clients use the `/api/bots` routes `stop-all`,
 ///   `resume-all`, `state`) and the cost ledger `bots.cost.<bot>.<day>` (I2: no request resets
 ///   a day's spend);
-/// - every `import.t3.` key ([`IMPORT_KV_PREFIX`]): only the importer writes them;
+/// - every `import.source.` key ([`IMPORT_KV_PREFIX`], and its legacy prefix): only the importer
+///   writes them;
 /// - every `device_connectors.` key ([`DEVICE_CONNECTORS_KV_PREFIX`]), token or not: dropping
 ///   a `TELEGRAM_BOT_*` entry from the vault index would hide the token from the channel hub
 ///   after the next start (T8 rereview I1).
@@ -844,9 +848,9 @@ pub fn kv_write_refused(key: &str) -> Option<String> {
     if key.starts_with(DEVICE_CONNECTORS_KV_PREFIX) {
         return Some(DEVICE_CONNECTORS_KV_WRITE_REFUSED.to_string());
     }
-    if key.starts_with(IMPORT_KV_PREFIX) {
+    if key.starts_with(IMPORT_KV_PREFIX) || key.starts_with(LEGACY_IMPORT_KV_PREFIX) {
         return Some(format!(
-            "{key} is written by the T3 settings import only and cannot be written through /api/kv."
+            "{key} is written by the settings import only and cannot be written through /api/kv."
         ));
     }
     (key.starts_with("bots.") && !CLIENT_BOTS_KV_KEYS.contains(&key)).then(|| {
@@ -864,14 +868,14 @@ pub fn kv_key_needs_token(key: &str) -> bool {
 }
 
 /// Every key `/api/kv` guards (refused, or token only). The one predicate for any path that
-/// writes the KV from data it did not build itself, such as the T3 import's undo replaying its
+/// writes the KV from data it did not build itself, such as the settings import's undo replaying its
 /// backup (B-I1): such a path skips these keys, so the lists cannot drift.
 pub fn kv_key_guarded(key: &str) -> bool {
     kv_write_refused(key).is_some() || kv_key_needs_token(key)
 }
 
 /// Whether a guarded HTTP write outside `/api/bots` (prices, bots settings through `/api/kv`,
-/// T3 import and undo) lacks the API token, the Fondation Connect tunnel and the token
+/// settings import and undo) lacks the API token, the Fondation Connect tunnel and the token
 /// accepted. Before
 /// the bot host is installed the token counts as required (fails closed, B-m1). The command
 /// path ([`local_token_refusal`]) keeps the host's flag only: commands the daemon dispatches in
@@ -882,13 +886,13 @@ fn guarded_write_token_refused(rt: &FondationRuntime) -> bool {
     required && without_token
 }
 
-/// Refusal of a T3 settings import that writes (not a dry run) or of its undo, from a local
+/// Refusal of a settings import that writes (not a dry run) or of its undo, from a local
 /// request without the API token, under the rule of [`needs_local_token`]: both write the KV
 /// and the provider instances.
 pub fn import_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
     let refused = guarded_write_token_refused(rt);
     if refused {
-        tracing::warn!("t3_import_without_token_refused");
+        tracing::warn!("settings_import_without_token_refused");
     }
     refused.then_some(IMPORT_TOKEN_REFUSED)
 }
@@ -2854,7 +2858,7 @@ mod tests {
                 }
             }
             assert_eq!(r.rt.store.get_kv(key).unwrap().as_ref(), Some(kept));
-            assert!(kv_key_guarded(key), "{key}: the T3 undo skips it too");
+            assert!(kv_key_guarded(key), "{key}: the import undo skips it too");
         }
         // Another key under the prefix (no value yet) cannot be planted either.
         let s = send(
@@ -3207,11 +3211,11 @@ mod tests {
         assert_eq!(s.status(), StatusCode::FORBIDDEN);
     }
 
-    /// B-I1: no request plants a T3 import backup (`import.t3.*` refused through `/api/kv`, token
+    /// B-I1: no request plants a settings import backup (`import.source.*` refused through `/api/kv`, token
     /// or not), the import and its undo need the API token, and an undo of a planted backup
     /// leaves the cost ledger, the prices and the never-capture list as they are.
     #[tokio::test]
-    async fn t3_import_undo_cannot_replay_guarded_keys() {
+    async fn settings_import_undo_cannot_replay_guarded_keys() {
         let r = rig(false).await;
         r.rt.bot_host().unwrap().set_local_token_required(true);
         let token = local_guard::ensure_token(r.rt.store.data_dir()).unwrap();
@@ -3237,9 +3241,10 @@ mod tests {
             "bots.never_capture": [],
         }, "providers": {}});
         for key in [
+            "import.source.backup",
+            "import.source.clientPrefs",
+            "import.source.last",
             "import.t3.backup",
-            "import.t3.clientPrefs",
-            "import.t3.last",
         ] {
             for auth in [false, true] {
                 let s = send("PUT", &format!("/api/kv/{key}"), trap.clone(), auth)
@@ -3250,7 +3255,9 @@ mod tests {
             }
         }
         assert_eq!(
-            r.rt.store.get_kv(crate::t3_import::BACKUP_KEY).unwrap(),
+            r.rt.store
+                .get_kv(crate::settings_import::BACKUP_KEY)
+                .unwrap(),
             None
         );
 
@@ -3262,16 +3269,16 @@ mod tests {
         r.rt.store.put_kv("usage.model_prices", &prices, 1).unwrap();
         r.rt.store.put_kv("bots.never_capture", &never, 1).unwrap();
         r.rt.store
-            .put_kv(crate::t3_import::BACKUP_KEY, &trap, 1)
+            .put_kv(crate::settings_import::BACKUP_KEY, &trap, 1)
             .unwrap();
-        let undo = "/api/import/t3-settings/undo";
+        let undo = "/api/import/settings/undo";
         let s = send("POST", undo, serde_json::json!({}), false)
             .await
             .unwrap();
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         let s = send(
             "POST",
-            "/api/import/t3-settings",
+            "/api/import/settings",
             serde_json::json!({"dry_run": false}),
             false,
         )
@@ -3280,7 +3287,7 @@ mod tests {
         assert_eq!(s.status(), StatusCode::UNAUTHORIZED);
         assert!(
             r.rt.store
-                .get_kv(crate::t3_import::BACKUP_KEY)
+                .get_kv(crate::settings_import::BACKUP_KEY)
                 .unwrap()
                 .is_some()
         );
@@ -3303,7 +3310,7 @@ mod tests {
             "usage.model_prices",
             "bots.never_capture",
             "bots.stopped",
-            "import.t3.backup",
+            "import.source.backup",
         ] {
             assert!(kv_key_guarded(key), "{key}");
         }
@@ -3403,7 +3410,7 @@ mod tests {
         let plain = plain_thread(&r.rt, dir.path());
         let launched = bot_tool(
             &r,
-            "t3_thread_launch",
+            "fondation_thread_launch",
             serde_json::json!({
                 "project_id": "prj_plain",
                 "provider_instance_id": PROVIDER,
@@ -3417,7 +3424,7 @@ mod tests {
         assert_eq!(t.parent_thread_id, None);
         bot_tool(
             &r,
-            "t3_thread_send",
+            "fondation_thread_send",
             serde_json::json!({ "thread_id": plain, "text": "help" }),
         )
         .await;

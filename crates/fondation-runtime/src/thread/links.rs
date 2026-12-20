@@ -1,5 +1,5 @@
-//! Thread links over HTTP (T3 parity, `thread.pull-request-link.sync`): the pull requests and issues
-//! linked to threads, so a client can draw the PR chip on thread rows (T3 mobile thread list) without
+//! Thread links over HTTP: the pull requests and issues
+//! linked to threads, so a client can draw the PR chip on thread rows without
 //! asking the forge. The MCP tools `link_pull_request` / `unlink_pull_request` write the same table.
 
 use std::sync::Arc;
@@ -31,7 +31,7 @@ fn dismiss_key(thread_id: &str) -> String {
     format!("pr_dismissed:{thread_id}")
 }
 
-/// [threads-B] Pull requests found from the thread's branch that the user dismissed (T3 "Dismiss from thread").
+/// [threads-B] Pull requests found from the thread's branch that the user dismissed.
 async fn api_dismissed(
     State(rt): State<Arc<CoreRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
@@ -46,7 +46,7 @@ async fn api_dismissed(
     )
 }
 
-/// [threads-B] T3 "Watch for changes" / "Stop watching" on a linked pull request (useLinkedPullRequestActions).
+/// [threads-B] "Watch for changes" / "Stop watching" on a linked pull request (useLinkedPullRequestActions).
 pub fn watch_key(thread_id: &str, url: &str) -> String {
     format!("pr_watch:{thread_id}:{url}")
 }
@@ -86,7 +86,7 @@ async fn api_watch(
             rt.store.delete_kv(&key).map_err(ise)?;
         }
     } else {
-        // [wave19] T3 also watches a pull request found from the thread's branch (link source "stack").
+        // [wave19] Also watches a pull request found from the thread's branch (link source "stack").
         let mut list = branch_watched(&rt, &thread_id);
         list.retain(|u| u != url);
         if body.watching {
@@ -137,7 +137,7 @@ pub struct ThreadLink {
     pub url: String,
     /// Trailing number of ".../pull/42" or ".../issues/7", when the URL has one.
     pub number: Option<u64>,
-    /// [threads-B] Watched for changes (T3 `link.watch`).
+    /// [threads-B] Watched for changes.
     #[serde(default)]
     pub watching: bool,
 }

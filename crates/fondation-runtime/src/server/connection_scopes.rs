@@ -1,6 +1,6 @@
-//! Scopes granted to the HTTP connection (T3 `useEnvironmentScope`, `AuthScope`).
+//! Scopes granted to the HTTP connection.
 //!
-//! T3 hides or disables actions a paired connection may not take: "This connection cannot respond to
+//! Hides or disables actions a paired connection may not take: "This connection cannot respond to
 //! approvals." (orchestration:operate), "This connection cannot submit answers.", "This connection
 //! cannot change source control." (source-control:write), "This connection cannot read host files."
 //! (filesystem:read). A scoped pairing (`/api/pair/scoped`) mints a ticket with those scopes; the
@@ -156,7 +156,7 @@ pub fn connection_scopes_router() -> Router<Arc<CoreRuntime>> {
     Router::new().route("/api/connection/scopes", get(api_scopes))
 }
 
-/// Scopes behind T3's "Create link" permission checklist.
+/// Scopes behind the "Create link" permission checklist.
 pub fn scopes_for(names: &str) -> Vec<AuthScope> {
     let mut out = Vec::new();
     for n in names.split(',').map(str::trim).filter(|s| !s.is_empty()) {

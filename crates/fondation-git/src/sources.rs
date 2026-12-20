@@ -1,4 +1,4 @@
-//! Sources de projets (flux "Add project" et onboarding /welcome de T3) :
+//! Sources de projets (flux "Add project" et onboarding /welcome) :
 //! nouveau dépôt, clone Git URL / GitHub, découverte des projets via l'historique des agents.
 
 use std::collections::HashMap;
@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::GitError;
+
+/// State folder of another desktop agent app (its scratch folders and worktrees): never a
+/// project to suggest.
+const LEGACY_STATE_DIR: &str = "/.t3/";
 
 /// Projet trouvé dans l'historique d'un agent (Claude Code, Codex) ou sur disque.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,7 +199,7 @@ pub fn list_github_repos(limit: usize) -> Result<Vec<GithubRepo>, GitError> {
         .collect())
 }
 
-/// T3 "Lookup repository" : vérifie `owner/repo` auprès de GitHub via `gh repo view` (lecture seule).
+/// "Lookup repository" : vérifie `owner/repo` auprès de GitHub via `gh repo view` (lecture seule).
 pub fn view_github_repo(repo: &str) -> Result<GithubRepo, GitError> {
     let repo = repo
         .trim()
@@ -372,7 +376,7 @@ pub fn discover_projects(home: &Path, limit: usize) -> Vec<DiscoveredProject> {
         .into_iter()
         .filter(|(path, _)| path != &home_str && path != "/" && Path::new(path).is_dir())
         .filter(|(path, _)| {
-            !path.contains("/.t3/")
+            !path.contains(LEGACY_STATE_DIR)
                 && !path.starts_with("/private/tmp")
                 && !path.starts_with("/tmp")
         })

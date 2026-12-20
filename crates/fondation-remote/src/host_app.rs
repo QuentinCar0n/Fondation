@@ -2,8 +2,8 @@
 //! <Mac>", mobile "Relaunch Mac app" and "Restart Fondation service").
 //!
 //! With "Keep reachable when Fondation is closed", the daemon runs as a per-user LaunchAgent
-//! (`com.ultra.fondation.daemon`, `KeepAlive` true, `ThrottleInterval` 5) independent of the app,
-//! T3 style (T3 installs its server as a boot service). The phone then always reaches the daemon
+//! (`com.ultra.fondation.daemon`, `KeepAlive` true, `ThrottleInterval` 5) independent of the app.
+//! The phone then always reaches the daemon
 //! while the Mac is awake, and can open or relaunch the Mac app through it. These routes go
 //! through the same guard and Noise channel as every other route, so only approved devices of
 //! the account (or a local client with the API token) can call them.

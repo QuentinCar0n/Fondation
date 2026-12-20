@@ -1,4 +1,4 @@
-//! Actions de la timeline façon T3 : "Edit from here" (retour au checkpoint qui précède un
+//! Actions de la timeline : "Edit from here" (retour au checkpoint qui précède un
 //! message utilisateur, troncature de la conversation à partir de ce message, avec ou sans
 //! restauration des fichiers).
 //!
@@ -150,7 +150,7 @@ const REPLAY_REASON_HANDOFF: &str =
 /// Most files listed in a handoff context.
 const HANDOFF_MAX_FILES: usize = 40;
 
-/// Context given to the fresh session of the provider a thread switched to (T3 ContextHandoff:
+/// Context given to the fresh session of the provider a thread switched to (ContextHandoff:
 /// summary, conversation, files changed): the handoff note, then the conversation so far without
 /// the current run, then the files the thread changed. Never empty: the note stays.
 pub fn build_handoff_context(items: &[TurnItem], run_id: &str, summary: &str) -> String {

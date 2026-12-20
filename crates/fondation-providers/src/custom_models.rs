@@ -1,20 +1,20 @@
-//! Custom models of a provider instance (T3 ProviderModelsSection "Add custom model").
+//! Custom models of a provider instance.
 //!
 //! The settings apps save the slugs in the KV row `provider-models.<instance_id>`. The daemon
 //! appends them to the instance's reported models, so every model picker (Mac, iOS, composer)
-//! offers them. Validation follows T3: a slug is required, at most `MAX_CUSTOM_MODEL_LENGTH`
+//! offers them. Validation: a slug is required, at most `MAX_CUSTOM_MODEL_LENGTH`
 //! characters, and must not duplicate a built-in model.
 
 use fondation_protocol::ModelDescriptor;
 
-/// T3 `MAX_CUSTOM_MODEL_LENGTH` (apps/web/src/modelSelection.ts).
+/// `MAX_CUSTOM_MODEL_LENGTH` (apps/web/src/modelSelection.ts).
 pub const MAX_CUSTOM_MODEL_LENGTH: usize = 256;
 
 pub fn custom_models_key(instance_id: &str) -> String {
     format!("provider-models.{instance_id}")
 }
 
-/// Why a slug cannot be added, with T3's messages; `Ok` carries the trimmed slug.
+/// Why a slug cannot be added, with messages; `Ok` carries the trimmed slug.
 pub fn validate_custom_model(slug: &str, built_in: &[ModelDescriptor]) -> Result<String, String> {
     let s = slug.trim();
     if s.is_empty() {

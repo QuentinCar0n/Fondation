@@ -1,4 +1,4 @@
-//! Device approval (T3 parity: "A device wants to connect to <environment>" toast with
+//! Device approval (: "A device wants to connect to <environment>" toast with
 //! Approve / Deny / Review).
 //!
 //! When Settings > Sharing & access > "Approve new devices" asks for it (always by default, or
@@ -7,7 +7,7 @@
 //! and keeps the link's ticket until the request is approved (local_guard/client_pairing.rs).
 //! The request carries a short verification code the device also shows, so the person approves
 //! only the device that shows the same code. The desktop app long polls `GET /api/pair/requests` and shows one toast per pending
-//! request until it is approved, denied, or expires (5 minutes, like T3's `remainingMs`).
+//! request until it is approved, denied, or expires (5 minutes `remainingMs`).
 //! When it does not, the request is approved at once.
 //!
 //! A Fondation Connect device whose certificate chains to the account root and that is approved
@@ -31,7 +31,7 @@ use crate::local_guard::{RequestAuth, current_request_auth};
 use crate::long_poll::WaitQuery;
 use crate::{FondationRuntime, now_ms};
 
-/// How long a pending request stays valid (T3 shows the remaining time as the toast timeout).
+/// How long a pending request stays valid.
 pub const REQUEST_TTL_MS: i64 = 5 * 60 * 1000;
 
 /// Longest device label kept, in characters (the label comes from the device, unchecked).
@@ -186,7 +186,7 @@ pub(crate) fn require_approval(rt: &FondationRuntime, from_local_network: bool) 
         .required(from_local_network)
 }
 
-/// A device files a connection request (the daemon-side trigger of the T3 toast).
+/// A device files a connection request (the daemon-side trigger of the toast).
 async fn api_file(
     State(rt): State<Arc<FondationRuntime>>,
     extensions: axum::http::Extensions,

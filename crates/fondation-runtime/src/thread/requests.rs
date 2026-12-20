@@ -1,4 +1,4 @@
-//! Demandes de la timeline façon T3 qui n'ont pas de commande d'orchestration dédiée :
+//! Demandes de la timeline qui n'ont pas de commande d'orchestration dédiée :
 //!
 //! - `POST /api/threads/{thread_id}/requests/{request_id}/handoff` : réponse à la carte
 //!   "Move this thread to another machine?" (`action` = `move` ou `decline`). La demande
@@ -6,13 +6,13 @@
 //!   l'appelant (il agit sur une autre machine).
 //! - `POST /api/threads/{thread_id}/requests/{request_id}/link` : "Use this link" / "Decline"
 //!   d'une demande de lien (`approved`).
-//! - `GET /api/threads/{thread_id}/prompt-suggestion` : "Suggest next prompt" de T3 (texte fantôme
+//! - `GET /api/threads/{thread_id}/prompt-suggestion` : "Suggest next prompt" (texte fantôme
 //!   du composer vide, accepté par Tab). Prédiction locale et gratuite : quand la dernière réponse
 //!   se termine par une offre ("Want me to …?", "Tu veux que je …?"), la suggestion est l'accord.
-//! - `POST /api/threads/{thread_id}/fresh-session` : `/clear` de T3, "Your next message starts
+//! - `POST /api/threads/{thread_id}/fresh-session` : `/clear`, "Your next message starts
 //!   a fresh session". La session native du provider est oubliée sans toucher à la timeline :
 //!   le prochain tour démarre une session neuve qui ne voit pas les messages précédents.
-//! - `POST /api/threads/{thread_id}/work-locally` : "Work locally" de la carte T3 "Worktree setup".
+//! - `POST /api/threads/{thread_id}/work-locally` : "Work locally" de la carte "Worktree setup".
 //!   Le thread quitte son worktree (chemin et branche oubliés) et travaille dans le checkout du projet.
 
 use std::sync::Arc;
@@ -61,7 +61,7 @@ pub fn requests_router() -> Router<Arc<CoreRuntime>> {
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ProviderFeedbackRequest {
-    /// Text after `/feedback` (T3 `parseCodexFeedbackCommand`), empty when none.
+    /// Text after `/feedback`, empty when none.
     #[serde(default)]
     pub reason: String,
 }
@@ -69,7 +69,7 @@ pub struct ProviderFeedbackRequest {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct ProviderFeedbackResult {
     pub feedback_id: String,
-    /// Who received it: "OpenAI" for Codex (T3 "Feedback sent to OpenAI"), the provider's own name otherwise.
+    /// Who received it: "OpenAI" for Codex, the provider's own name otherwise.
     pub vendor: String,
 }
 
@@ -89,7 +89,7 @@ pub fn provider_feedback_target(driver: &str) -> Result<&'static str, (StatusCod
     }
 }
 
-/// `/feedback [reason]` (T3 Codex feedback, `ComposerFeedback`): uploads a feedback report for the
+/// `/feedback [reason]` (Codex feedback, `ComposerFeedback`): uploads a feedback report for the
 /// thread to its provider and answers with the provider's thread id ("Copy ID").
 async fn api_provider_feedback(
     State(rt): State<Arc<CoreRuntime>>,
@@ -228,7 +228,7 @@ async fn api_respond_handoff(
             return Ok(Json(HandoffResult { status: s.clone() }));
         }
         // Test hook (off by default): the target machine does not answer, so a move fails with no
-        // message and the card shows T3's generic "The thread could not be moved."
+        // message and the card shows the generic "The thread could not be moved."
         if req.action != "decline"
             && std::env::var("FONDATION_TEST_HANDOFF_FAIL").is_ok_and(|v| v == "1")
         {
@@ -399,7 +399,7 @@ async fn api_fresh_session(
             }
             thread.provider_session_id = None;
             thread.updated_at_ms = now;
-            // T3 ThreadFeed "New session" divider: marks where the fresh context starts.
+            // ThreadFeed "New session" divider: marks where the fresh context starts.
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let item = fondation_protocol::TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -785,7 +785,7 @@ mod tests {
         assert_eq!(v["reset"], true);
         let st = rt.store.load_orchestrator_state().unwrap();
         assert_eq!(st.threads["t1"].provider_session_id, None);
-        // Timeline kept: only the T3 "New session" divider is added.
+        // Timeline kept: only the "New session" divider is added.
         assert_eq!(
             rt.store
                 .get_thread_page("t1", None, 50)
@@ -805,7 +805,7 @@ mod tests {
         );
     }
 
-    /// T3 "Choose models" : un envoi multi-modèles crée un thread par modèle, chacun avec son
+    /// "Choose models" : un envoi multi-modèles crée un thread par modèle, chacun avec son
     /// propre worktree (effet `EnsureWorktree`, jamais exécuté ici).
     #[test]
     fn multi_model_send_creates_one_worktree_thread_per_model() {

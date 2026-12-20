@@ -1,4 +1,4 @@
-//! Pull request Code tab extras (T3 parity: "Diff scope" = All commits / one commit).
+//! Pull request Code tab extras.
 //!
 //! `GET /api/activity/projects/{pid}/commits/{sha}/diff` returns the diff of one commit of the
 //! pull request, read through the forge CLI (`gh api` with the diff media type), so it also works
@@ -6,7 +6,7 @@
 //!
 //! `GET /api/activity/projects/{pid}/prs/{n}/comment-meta` adds what the PR detail does not carry:
 //! the viewer's login, each comment's REST id (for "Edit comment") and whether it is minimized
-//! (T3 "Resolved or dismissed" filter). `POST .../comments/{id}/edit` edits a comment through
+//! . `POST.../comments/{id}/edit` edits a comment through
 //! `gh api -X PATCH`, and only with `confirmed: true`.
 
 use std::collections::BTreeMap;
@@ -91,12 +91,12 @@ pub struct CommentMeta {
 pub struct PrCommentMeta {
     pub viewer: Option<String>,
     pub comments: Vec<CommentMeta>,
-    /// Reactions on the pull request description, by T3 name (`thumbs-up`, `heart`...).
+    /// Reactions on the pull request description, by name (`thumbs-up`, `heart`...).
     #[serde(default)]
     pub reactions: BTreeMap<String, u64>,
 }
 
-/// T3 reaction name of a GitHub GraphQL `ReactionContent` (`THUMBS_UP` -> `thumbs-up`).
+/// Reaction name of a GitHub GraphQL `ReactionContent` (`THUMBS_UP` -> `thumbs-up`).
 pub fn reaction_name(content: &str) -> Option<&'static str> {
     Some(match content {
         "THUMBS_UP" => "thumbs-up",
@@ -266,9 +266,9 @@ async fn api_edit_comment(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-/// T3 reaction ids (`thumbs-up`...) to the host's REST reaction content (`+1`...).
-pub fn reaction_content(t3: &str) -> Option<&'static str> {
-    Some(match t3 {
+/// Reaction ids (`thumbs-up`...) to the host's REST reaction content (`+1`...).
+pub fn reaction_content(name: &str) -> Option<&'static str> {
+    Some(match name {
         "thumbs-up" => "+1",
         "thumbs-down" => "-1",
         "laugh" => "laugh",
@@ -344,7 +344,7 @@ async fn api_react_pr(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-// ── Review threads (T3 diff annotations: Reply, Resolve / Unresolve, Edit, Load more comments) ──
+// ── Review threads ──
 
 const REVIEW_THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!,$comments:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine diffSide comments(first:$comments){totalCount nodes{id databaseId author{login} body createdAt url}}}}}}}";
 

@@ -1,7 +1,7 @@
 //! Page scripts. They talk back through the `__fondationEmit` CDP binding.
 
 /// Installed on every document. Native `<select>` menus never paint in a headless screencast, so a
-/// press on one is turned into a `selectMenu` message (T3 `PreviewStreamSelectMenu`). The scan
+/// press on one is turned into a `selectMenu` message. The scan
 /// reports what the page needs from a person (EXTRA Fondation: captcha, password, 2FA code).
 pub const INIT_SCRIPT: &str = r#"
 (() => {
@@ -71,7 +71,7 @@ pub const INIT_SCRIPT: &str = r#"
 "#;
 
 /// Accessibility-like snapshot with refs (`e1`, `e2`...) the agent passes back as `locator`.
-/// A new snapshot replaces every ref (T3: "Navigation, dialogs, and new snapshots replace refs").
+/// A new snapshot replaces every ref.
 pub const SNAPSHOT_SCRIPT: &str = r#"
 (() => {
   document.querySelectorAll('[data-fondation-ref]').forEach(e => e.removeAttribute('data-fondation-ref'));
@@ -142,7 +142,7 @@ pub const SNAPSHOT_SCRIPT: &str = r#"
 
 /// Resolves a locator to a point in the viewport after scrolling the element into view.
 /// `locator`: a snapshot ref (`e12`), `text=...`, or a CSS selector. Errors start with `stale:` or
-/// `missing:` so the caller can return T3's messages.
+/// `missing:` so the caller can return messages.
 pub fn locate_script(locator: &str) -> String {
     let lit = serde_json::to_string(locator).unwrap_or_else(|_| "\"\"".into());
     format!(

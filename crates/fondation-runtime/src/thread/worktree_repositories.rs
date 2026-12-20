@@ -1,15 +1,14 @@
-//! Worktree d'un thread sur un projet multi-dépôts (parité T3 "Repositories in the new worktree",
+//! Worktree d'un thread sur un projet multi-dépôts ("Repositories in the new worktree",
 //! "Each gets its own worktree on the thread's branch", "Start from this branch where a
 //! repository has it").
 //!
 //! Le brouillon choisit les dépôts du projet ; le client enregistre ce choix par projet avec
 //! `PUT /api/projects/{id}/worktree-repositories` (lu par `GET` sur la même route) avant de créer
 //! le thread. À l'effet `EnsureWorktree`, le daemon crée un worktree par dépôt choisi, tous sur la
-//! branche du thread, rangés sous `<données>/worktrees/<projet>/<thread>/<chemin relatif>` (hors
-//! du dépôt, comme `~/.t3/worktrees` chez T3) : le dossier du thread reproduit la disposition du
+//! branche du thread, rangés sous `<données>/worktrees/<projet>/<thread>/<chemin relatif>` (hors//! du dépôt) : le dossier du thread reproduit la disposition du
 //! projet. Sans choix enregistré, un projet dont la
 //! racine est un dépôt garde l'ancien comportement (un seul worktree, la racine) ; un dossier qui
-//! n'est pas un dépôt prend tous ses dépôts quand il en a au plus 8, comme la présélection T3.
+//! n'est pas un dépôt prend tous ses dépôts quand il en a au plus 8, comme la présélection.
 //! La branche de départ ne sert que dans les dépôts qui l'ont ; les autres partent de leur HEAD.
 
 use std::path::{Path, PathBuf};
@@ -28,7 +27,7 @@ use crate::thread::project_repositories::{ProjectRepository, discover};
 mod ensure;
 pub mod settings;
 
-/// Présélection T3 : au plus 8 dépôts sont cochés d'office.
+/// Présélection : au plus 8 dépôts sont cochés d'office.
 pub const AUTO_SELECT_LIMIT: usize = 8;
 
 pub fn worktree_repositories_router() -> Router<Arc<CoreRuntime>> {
@@ -58,7 +57,7 @@ pub struct PlannedWorktree {
 }
 
 /// Dossier commun des worktrees de threads, sous le dossier de données du daemon : jamais dans
-/// le dépôt, la copie principale reste propre (T3 range les siens sous `~/.t3/worktrees`).
+/// le dépôt, la copie principale reste propre.
 pub fn worktrees_root(data_dir: &Path) -> PathBuf {
     data_dir.join("worktrees")
 }

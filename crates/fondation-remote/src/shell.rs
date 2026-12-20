@@ -1,4 +1,4 @@
-//! Routes du shell T3 (sidebar, palette, menus de thread) :
+//! Routes du shell (sidebar, palette, menus de thread) :
 //!
 //! - `GET  /api/shell/projects/{project_id}/content-search?q=&case=&word=&regex=&limit=` :
 //!   recherche ⌘⇧F avec "Match case", "Match whole word" et "Use regular expression".
@@ -163,7 +163,7 @@ fn move_thread(
         .threads
         .get(thread_id)
         .ok_or_else(|| (StatusCode::NOT_FOUND, "thread not found".to_string()))?;
-    // T3 : "Move to project…" est désactivé pendant un tour.
+    // "Move to project…" est désactivé pendant un tour.
     if !matches!(
         t.run_state,
         fondation_protocol::RunState::Idle

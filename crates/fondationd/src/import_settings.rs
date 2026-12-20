@@ -1,25 +1,28 @@
-//! `fondationd import-t3-settings`: imports the T3 Code settings into this data directory.
+//! `fondationd import-settings`: imports the settings of another desktop agent app into this
+//! data directory.
 //!
 //! Works on the store directly: run it while the daemon is stopped, or use the
-//! `/api/import/t3-settings` endpoint (Mac Settings > Import settings from T3) on a running one.
+//! `/api/import/settings` endpoint (Mac Settings > Import settings from another app) on a running one.
 //! `--mac-defaults` also writes the Mac preferences (`defaults`), after an export of the domain.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fondation_remote::t3_import::{self, BACKUP_KEY, Entry, MAC_DOMAIN, Plan, Status, Target};
+use fondation_remote::settings_import::{
+    self, BACKUP_KEY, Entry, MAC_DOMAIN, Plan, Status, Target,
+};
 use fondation_store::FondationStore;
 use serde_json::{Value, json};
 
 pub struct Args {
     pub dry_run: bool,
     pub undo: bool,
-    pub t3_dir: Option<PathBuf>,
+    pub source_dir: Option<PathBuf>,
     pub mac_defaults: bool,
     pub json: bool,
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -94,17 +97,17 @@ fn mac_write(key: &str, v: &Value) -> bool {
 }
 
 fn print_plan(plan: &Plan) {
-    println!("T3 settings: {}", plan.t3_dir);
+    println!("Source settings: {}", plan.source_dir);
     println!(
         "{:<14} {:<44} {:<28} {:<40} VALUE",
-        "STATUS", "T3 KEY", "T3 VALUE", "FONDATION KEY"
+        "STATUS", "SOURCE KEY", "SOURCE VALUE", "FONDATION KEY"
     );
     for e in &plan.entries {
         println!(
             "{:<14} {:<44} {:<28} {:<40} {}",
             status_label(e.status),
-            e.t3_key,
-            short(&e.t3_value),
+            e.source_key,
+            short(&e.source_value),
             if e.key.is_empty() {
                 "-".to_string()
             } else {
@@ -158,7 +161,7 @@ pub fn run(data_dir: &Path, args: Args) -> i32 {
                 .and_then(Value::as_str)
                 .map(String::from)
         });
-        match t3_import::undo(&store, now) {
+        match settings_import::undo(&store, now) {
             Ok(r) => println!("Restored {} daemon values.", r.len()),
             Err(e) => {
                 eprintln!("undo failed: {e}");
@@ -182,8 +185,10 @@ pub fn run(data_dir: &Path, args: Args) -> i32 {
         }
         return 0;
     }
-    let t3_dir = args.t3_dir.unwrap_or_else(t3_import::default_t3_dir);
-    let mut plan = t3_import::build_plan(&store, &t3_dir, now);
+    let source_dir = args
+        .source_dir
+        .unwrap_or_else(settings_import::default_source_dir);
+    let mut plan = settings_import::build_plan(&store, &source_dir, now);
     // Mac preferences: compare with the current values.
     let mut mac_todo: Vec<(String, Value)> = Vec::new();
     if args.mac_defaults {
@@ -217,7 +222,7 @@ pub fn run(data_dir: &Path, args: Args) -> i32 {
         }
         return 0;
     }
-    let plan = match t3_import::apply(&store, plan, now) {
+    let plan = match settings_import::apply(&store, plan, now) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("import failed: {e}");
@@ -256,12 +261,12 @@ pub fn run(data_dir: &Path, args: Args) -> i32 {
         }
         // The app will not apply these preferences a second time.
         if let Some(id) = store
-            .get_kv(t3_import::CLIENT_PREFS_KEY)
+            .get_kv(settings_import::CLIENT_PREFS_KEY)
             .ok()
             .flatten()
             .and_then(|c| c["import_id"].as_str().map(String::from))
         {
-            mac_write("fondation.t3import.appliedId", &json!(id));
+            mac_write("fondation.settingsImport.appliedId", &json!(id));
         }
         println!(
             "Mac preferences written: {written} (backup {})",

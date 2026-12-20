@@ -1,4 +1,4 @@
-//! `worktreeLayout` of a project's `t3.json` (T3 `t3ProjectFile.ts`, ProjectWorktreeLayoutSettings).
+//! `worktreeLayout` of a project's `fondation.json`.
 //!
 //! A project tracking several repositories can lay out a worktree thread's folder itself:
 //! `worktreeLayout.create` replaces Fondation's own `git worktree add`, `worktreeLayout.remove` takes
@@ -9,7 +9,10 @@
 //! turns them all off.
 //!
 //! Also here: the submodules mode of a new worktree, from the project override, the environment
-//! setting, then the repository's `t3.json` (`worktreeSubmodules`), then `recursive`.
+//! setting, then the repository's `fondation.json` (`worktreeSubmodules`), then `recursive`.
+//!
+//! A repository without `fondation.json` may still carry the legacy project file name
+//! ([`LEGACY_PROJECT_FILE`]), read the same way.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -25,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::CoreRuntime;
 
-/// T3: the create command has ten minutes.
+/// The create command has ten minutes.
 pub const CREATE_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn worktree_layout_router() -> Router<Arc<CoreRuntime>> {
@@ -41,14 +44,26 @@ pub fn approvals_key(project_id: &str) -> String {
     format!("worktreeLayout.approved.{project_id}")
 }
 
-fn read_t3_json(root: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(root.join("t3.json")).ok()?;
-    serde_json::from_str(&text).ok()
+/// Project file at the repository root.
+pub const PROJECT_FILE: &str = "fondation.json";
+/// Name the project file had in repositories set up for another desktop agent app.
+pub const LEGACY_PROJECT_FILE: &str = "t3.json";
+/// Prefix of the variables layout commands written for the legacy project file read.
+const LEGACY_ENV_PREFIX: &str = "T3_";
+
+/// The project file of `root`: `fondation.json`, else the legacy name.
+fn read_project_file(root: &Path) -> Option<Value> {
+    [PROJECT_FILE, LEGACY_PROJECT_FILE]
+        .into_iter()
+        .find_map(|name| {
+            let text = std::fs::read_to_string(root.join(name)).ok()?;
+            serde_json::from_str(&text).ok()
+        })
 }
 
-/// Commands the project's `t3.json` declares, as `(kind, command)`, create first.
+/// Commands the project file declares, as `(kind, command)`, create first.
 pub fn declared(root: &Path) -> Vec<(String, String)> {
-    let Some(v) = read_t3_json(root) else {
+    let Some(v) = read_project_file(root) else {
         return vec![];
     };
     let layout = &v["worktreeLayout"];
@@ -61,14 +76,14 @@ pub fn declared(root: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `worktreeSubmodules` of the repository's `t3.json`, when valid.
-pub fn t3_json_submodules(root: &Path) -> Option<String> {
-    let v = read_t3_json(root)?;
+/// `worktreeSubmodules` of the repository's project file, when valid.
+pub fn project_file_submodules(root: &Path) -> Option<String> {
+    let v = read_project_file(root)?;
     let s = v["worktreeSubmodules"].as_str()?;
     matches!(s, "recursive" | "top-level" | "none").then(|| s.to_string())
 }
 
-/// Submodules mode: project override, environment setting, `t3.json`, then `recursive`.
+/// Submodules mode: project override, environment setting, project file, then `recursive`.
 pub fn resolve_submodules(
     kv: impl Fn(&str) -> Option<Value>,
     project_id: Option<&str>,
@@ -78,7 +93,7 @@ pub fn resolve_submodules(
     project_id
         .and_then(|p| as_str(kv(&format!("settings.project.{p}.worktreeSubmodules"))))
         .or_else(|| as_str(kv("settings.worktreeSubmodules")))
-        .or_else(|| t3_json_submodules(root))
+        .or_else(|| project_file_submodules(root))
         .unwrap_or_else(|| "recursive".into())
 }
 
@@ -95,7 +110,9 @@ pub fn runnable(root: &Path, approvals: &Value, kind: &str) -> Option<String> {
     (approvals[kind].as_str() == Some(cmd.as_str())).then_some(cmd)
 }
 
-/// Variables T3 gives the layout commands.
+/// Values given to the layout commands as `FONDATION_PROJECT_ROOT`, `FONDATION_WORKTREE_ROOT`,
+/// `FONDATION_WORKTREE_PROJECT_PATH`, `FONDATION_WORKTREE_BRANCH`, `FONDATION_WORKTREE_BASE` and
+/// `FONDATION_WORKTREE_REPOSITORIES` (one path per line), and under the legacy prefix too.
 pub struct LayoutEnv<'a> {
     pub project_root: &'a Path,
     pub worktree_root: &'a Path,
@@ -112,16 +129,25 @@ pub fn run(
     mut log: impl FnMut(String),
 ) -> Result<(), String> {
     log(format!("> {cmd}"));
-    let mut child = Command::new("/bin/sh")
+    let repositories = env.repositories.join("\n");
+    let vars: [(&str, &std::ffi::OsStr); 6] = [
+        ("PROJECT_ROOT", env.project_root.as_os_str()),
+        ("WORKTREE_ROOT", env.worktree_root.as_os_str()),
+        ("WORKTREE_PROJECT_PATH", env.worktree_root.as_os_str()),
+        ("WORKTREE_BRANCH", env.branch.as_ref()),
+        ("WORKTREE_BASE", env.base.unwrap_or("").as_ref()),
+        ("WORKTREE_REPOSITORIES", repositories.as_ref()),
+    ];
+    let mut command = Command::new("/bin/sh");
+    command
         .arg("-c")
         .arg(format!("{cmd} 2>&1"))
-        .current_dir(env.project_root)
-        .env("T3_PROJECT_ROOT", env.project_root)
-        .env("T3_WORKTREE_ROOT", env.worktree_root)
-        .env("T3_WORKTREE_PROJECT_PATH", env.worktree_root)
-        .env("T3_WORKTREE_BRANCH", env.branch)
-        .env("T3_WORKTREE_BASE", env.base.unwrap_or(""))
-        .env("T3_WORKTREE_REPOSITORIES", env.repositories.join("\n"))
+        .current_dir(env.project_root);
+    for (name, value) in vars {
+        command.env(format!("FONDATION_{name}"), value);
+        command.env(format!("{LEGACY_ENV_PREFIX}{name}"), value);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -255,7 +281,7 @@ async fn api_approve(
                 if !declared.iter().any(|(k, c)| *k == a.kind && *c == text) {
                     return Err((
                         StatusCode::CONFLICT,
-                        "The command changed in t3.json. Review it again.".into(),
+                        format!("The command changed in {PROJECT_FILE}. Review it again."),
                     ));
                 }
                 current[&a.kind] = Value::String(text);
@@ -272,11 +298,29 @@ async fn api_approve(
 mod tests {
     use super::*;
 
-    fn project(t3: &str) -> std::path::PathBuf {
+    fn project(file: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("wtlayout_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("t3.json"), t3).unwrap();
+        std::fs::write(d.join(PROJECT_FILE), file).unwrap();
         d
+    }
+
+    #[test]
+    fn legacy_project_file_is_read_when_fondation_json_is_absent() {
+        let d = std::env::temp_dir().join(format!("wtlayout_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join(LEGACY_PROJECT_FILE),
+            r#"{"worktreeSubmodules":"none"}"#,
+        )
+        .unwrap();
+        assert_eq!(project_file_submodules(&d).as_deref(), Some("none"));
+        std::fs::write(
+            d.join(PROJECT_FILE),
+            r#"{"worktreeSubmodules":"top-level"}"#,
+        )
+        .unwrap();
+        assert_eq!(project_file_submodules(&d).as_deref(), Some("top-level"));
     }
 
     #[test]
@@ -293,7 +337,7 @@ mod tests {
         assert_eq!(runnable(&root, &ok, "remove"), None);
         // The file changed: the old approval no longer covers it.
         std::fs::write(
-            root.join("t3.json"),
+            root.join(PROJECT_FILE),
             r#"{"worktreeLayout":{"create":"make layout --all"}}"#,
         )
         .unwrap();
@@ -302,14 +346,14 @@ mod tests {
     }
 
     #[test]
-    fn no_t3_json_means_no_commands() {
+    fn no_project_file_means_no_commands() {
         let d = std::env::temp_dir().join(format!("wtlayout_{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&d).unwrap();
         assert!(declared(&d).is_empty());
     }
 
     #[test]
-    fn run_gives_t3_variables_and_reports_failures() {
+    fn run_gives_layout_variables_and_reports_failures() {
         let root = project("{}");
         let wt = root.join("wt");
         let repos = vec!["a".to_string(), "b".to_string()];
@@ -322,7 +366,7 @@ mod tests {
         };
         let mut lines = vec![];
         run(
-            "mkdir -p \"$T3_WORKTREE_ROOT\" && echo \"$T3_WORKTREE_BRANCH $T3_WORKTREE_BASE\" && printf '%s' \"$T3_WORKTREE_REPOSITORIES\" | wc -l",
+            "mkdir -p \"$FONDATION_WORKTREE_ROOT\" && echo \"$FONDATION_WORKTREE_BRANCH $T3_WORKTREE_BASE\" && printf '%s' \"$FONDATION_WORKTREE_REPOSITORIES\" | wc -l",
             &env,
             Duration::from_secs(10),
             |l| lines.push(l),
@@ -337,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn submodules_follow_project_then_environment_then_t3_json() {
+    fn submodules_follow_project_then_environment_then_project_file() {
         let root = project(r#"{"worktreeSubmodules":"top-level"}"#);
         let none = |_: &str| None;
         assert_eq!(resolve_submodules(none, Some("p1"), &root), "top-level");

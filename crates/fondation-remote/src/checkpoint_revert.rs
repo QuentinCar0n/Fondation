@@ -1,4 +1,4 @@
-//! Checkpoint revert (T3 "Revert to this checkpoint").
+//! Checkpoint revert.
 //!
 //! `RollbackCheckpoint` emits the `RestoreCheckpoint` effect. This module runs it:
 //! 1. the working tree goes back to the checkpoint snapshot (`GitService::restore_checkpoint`:

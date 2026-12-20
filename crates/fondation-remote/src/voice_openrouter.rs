@@ -1,4 +1,4 @@
-//! OpenRouter dictation (T3 parity: OpenRouterSignIn, CloudVoiceConfiguration).
+//! OpenRouter dictation.
 //!
 //! Sign-in uses OpenRouter's OAuth PKCE flow: the environment makes a verifier, the browser opens
 //! `https://openrouter.ai/auth` with its S256 challenge, OpenRouter redirects to this environment's
@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-/// A sign-in that is not finished within this window has expired (T3 "This OpenRouter sign-in expired").
+/// A sign-in that is not finished within this window has expired.
 pub const SIGN_IN_TTL: Duration = Duration::from_secs(10 * 60);
 pub const AUTH_URL: &str = "https://openrouter.ai/auth";
 pub const KEYS_URL: &str = "https://openrouter.ai/api/v1/auth/keys";

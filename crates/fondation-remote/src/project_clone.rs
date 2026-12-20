@@ -1,6 +1,6 @@
-//! Background project clone (T3 `sourceControlEnvironment.cloneProject` with `ProjectCloneBanner`).
+//! Background project clone.
 //!
-//! T3 adds the project first and clones its repository in the background: the new-thread draft
+//! Adds the project first and clones its repository in the background: the new-thread draft
 //! shows the clone's progress ("Wait for the project clone to finish." blocks sending), and the
 //! banner offers Cancel, Retry and Remove. Fondation's `/api/sources/clone` clones synchronously;
 //! this module adds the background form.
@@ -9,7 +9,7 @@
 //!   folder, registers the project and starts `git clone` into it. Returns the project.
 //! - `GET /api/projects/{id}/clone`: `{ phase: "cloning" | "failed" | "cancelled" | "done", message }`, or
 //!   `null` when the project was never cloned in the background.
-//! - `POST /api/projects/{id}/clone/cancel`: stops a running clone (phase `cancelled`, as T3's
+//! - `POST /api/projects/{id}/clone/cancel`: stops a running clone (phase `cancelled`, a
 //!   `ProjectCloneSnapshot` phase: the banner then reads "Cancelled cloning <name>").
 //! - `POST /api/projects/{id}/clone/retry`: empties the folder of a failed or cancelled clone and
 //!   clones again.

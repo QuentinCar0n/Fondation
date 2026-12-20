@@ -1,5 +1,5 @@
-//! Server-owned browser tabs for the agent's `preview_*` tools (T3 server preview runtime,
-//! `SERVER_BROWSER_AUTOMATION_CLIENT_ID = "server-browser"`).
+//! Server-owned browser tabs for the agent's `preview_*` tools (client id
+//! `server-browser`).
 //!
 //! One headless Chromium per daemon, one CDP tab per preview tab. Tabs are listed in
 //! `FondationRuntime::preview_tabs` with `headless: true` so the Mac and iPhone open the
@@ -44,7 +44,7 @@ fn browser_slot() -> &'static tokio::sync::Mutex<Option<Arc<Browser>>> {
     B.get_or_init(|| tokio::sync::Mutex::new(None))
 }
 
-/// T3 `unavailable` reason when the host has no browser.
+/// `unavailable` reason when the host has no browser.
 pub fn unavailable_message() -> String {
     format!(
         "This server's host has no browser for previews. Run this once on the host, then try again: {INSTALL_COMMAND}"
@@ -458,7 +458,7 @@ fn recordings_dir() -> std::path::PathBuf {
     std::env::temp_dir().join("fondation-recordings")
 }
 
-/// Viewport presets (subset of T3 `PREVIEW_VIEWPORT_PRESET_IDS`, CSS px portrait).
+/// Viewport presets (subset `PREVIEW_VIEWPORT_PRESET_IDS`, CSS px portrait).
 fn preset(id: &str) -> Option<(u32, u32)> {
     Some(match id {
         "iphone-se" => (375, 667),
@@ -482,14 +482,14 @@ fn preset(id: &str) -> Option<(u32, u32)> {
     })
 }
 
-/// Every `preview_*` tool and `t3_preview_list` / `t3_preview_close`.
+/// Every `preview_*` tool and `fondation_preview_list` / `fondation_preview_close`.
 pub async fn call_tool(
     rt: &Arc<FondationRuntime>,
     tool: &str,
     args: &Value,
 ) -> Result<Value, String> {
     match tool {
-        "preview_status" | "t3_preview_list" => {
+        "preview_status" | "fondation_preview_list" => {
             let thread = thread_of(rt, args).ok();
             let s = resolve_tab(rt, args).ok();
             Ok(status_for(rt, s.as_deref(), thread.as_deref()))
@@ -712,7 +712,7 @@ pub async fn call_tool(
             r["tabId"] = json!(s.tab_id);
             Ok(r)
         }
-        "t3_preview_close" | "preview_close" => {
+        "fondation_preview_close" | "preview_close" => {
             let s = resolve_tab(rt, args)?;
             close_tab(rt, &s.tab_id).await;
             Ok(json!({ "closed": true, "tabId": s.tab_id }))
@@ -726,7 +726,7 @@ pub fn handles(tool: &str) -> bool {
     matches!(
         tool,
         "preview_status"
-            | "t3_preview_list"
+            | "fondation_preview_list"
             | "preview_open"
             | "preview_navigate"
             | "preview_snapshot"
@@ -738,7 +738,7 @@ pub fn handles(tool: &str) -> bool {
             | "preview_set_appearance"
             | "preview_recording_start"
             | "preview_recording_stop"
-            | "t3_preview_close"
+            | "fondation_preview_close"
             | "preview_close"
     )
 }

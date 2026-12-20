@@ -1,4 +1,4 @@
-//! Replay triggers for the feedback and handoff request cards (T3 FeedbackRequestCard,
+//! Replay triggers for the feedback and handoff request cards (FeedbackRequestCard,
 //! HandoffRequestCard) and the broken HTML render ("Page unavailable").
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ProviderAdapter, ProviderEvent, ReplayAdapter, TurnRequest};

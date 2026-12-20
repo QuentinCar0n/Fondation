@@ -1,6 +1,6 @@
-//! [threads-A] Provider extension statuses (T3 OrchestrationV2ProviderSession.extensionStatuses,
+//! [threads-A] Provider extension statuses (OrchestrationV2ProviderSession.extensionStatuses,
 //! set by Pi's `extension_ui_request` `setStatus` in provider-pi adapter.ts). Kept in RAM per thread,
-//! like T3 keeps them on the live provider session: a daemon restart starts with none.
+//! keeps them on the live provider session: a daemon restart starts with none.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::FondationRuntime;
 
-/// T3 limits: 32 statuses, key 256 characters, text 4096 characters.
+/// Limits: 32 statuses, key 256 characters, text 4096 characters.
 const MAX_STATUSES: usize = 32;
 const MAX_KEY: usize = 256;
 const MAX_TEXT: usize = 4096;
@@ -29,7 +29,7 @@ fn table() -> &'static Mutex<HashMap<String, Vec<ExtensionStatus>>> {
     T.get_or_init(Default::default)
 }
 
-/// T3 PiAdapter setStatus: control characters become spaces, the text is trimmed; an empty text
+/// Control characters become spaces, the text is trimmed; an empty text
 /// removes the key; a new key past the limit is dropped.
 pub fn apply(thread_id: &str, key: &str, raw_text: &str) {
     if key.trim().is_empty() || key.chars().count() > MAX_KEY {

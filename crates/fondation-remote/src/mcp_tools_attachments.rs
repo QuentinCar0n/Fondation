@@ -1,12 +1,12 @@
 //! Attachment and feedback MCP tools (`attachment` and `feedback` toolkits).
 //! Dispatched from `mcp_bridge.rs`; `handles` lists exactly the tools `call_tool` runs.
 //!
-//! - `t3_attachment_prepare_upload`: stores inline base64 or a local file in the BLAKE3 asset
+//! - `fondation_attachment_prepare_upload`: stores inline base64 or a local file in the BLAKE3 asset
 //!   store (`rt.assets`), or describes the `POST /api/assets` route the daemon serves.
-//! - `t3_attachment_discard`: deletes a stored blob, only when nothing in the database names it.
-//! - `t3_thread_send_attachments`: sends a turn carrying stored assets (`SendTurn.attachments`,
+//! - `fondation_attachment_discard`: deletes a stored blob, only when nothing in the database names it.
+//! - `fondation_thread_send_attachments`: sends a turn carrying stored assets (`SendTurn.attachments`,
 //!   the same `AssetRef` list the apps send).
-//! - `t3_feedback`: opens a user input card on a thread (`ProviderRequestOpened` with a
+//! - `fondation_feedback`: opens a user input card on a thread (`ProviderRequestOpened` with a
 //!   `UserInputRequest` item, like the questions agents ask) and waits for the answer.
 
 use std::path::{Path, PathBuf};
@@ -21,20 +21,20 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, now_ms};
 
-/// Largest file `t3_attachment_prepare_upload` stores directly (inline base64 or `path`).
+/// Largest file `fondation_attachment_prepare_upload` stores directly (inline base64 or `path`).
 const MAX_DIRECT_BYTES: u64 = 100 * 1024 * 1024;
 /// Axum's default request body limit, which `POST /api/assets` keeps (no `DefaultBodyLimit`).
 const HTTP_UPLOAD_MAX_BYTES: u64 = 2 * 1024 * 1024;
-/// How often `t3_feedback` looks at its card while it waits.
+/// How often `fondation_feedback` looks at its card while it waits.
 const FEEDBACK_POLL: Duration = Duration::from_millis(250);
 
 pub fn handles(tool: &str) -> bool {
     matches!(
         tool,
-        "t3_attachment_prepare_upload"
-            | "t3_attachment_discard"
-            | "t3_thread_send_attachments"
-            | "t3_feedback"
+        "fondation_attachment_prepare_upload"
+            | "fondation_attachment_discard"
+            | "fondation_thread_send_attachments"
+            | "fondation_feedback"
     )
 }
 
@@ -44,10 +44,10 @@ pub async fn call_tool(
     args: &Value,
 ) -> Result<Value, String> {
     match tool {
-        "t3_attachment_prepare_upload" => prepare_upload(rt, args).await,
-        "t3_attachment_discard" => discard(rt, args).await,
-        "t3_thread_send_attachments" => send_attachments(rt, args),
-        "t3_feedback" => feedback(rt, args).await,
+        "fondation_attachment_prepare_upload" => prepare_upload(rt, args).await,
+        "fondation_attachment_discard" => discard(rt, args).await,
+        "fondation_thread_send_attachments" => send_attachments(rt, args),
+        "fondation_feedback" => feedback(rt, args).await,
         _ => Err(format!("not_implemented: {tool}")),
     }
 }
@@ -139,7 +139,7 @@ fn thread_arg(rt: &FondationRuntime, args: &Value) -> Result<String, String> {
         .ok_or_else(|| "missing thread_id".to_string())
 }
 
-// ── t3_attachment_prepare_upload ──
+// ── fondation_attachment_prepare_upload ──
 
 async fn prepare_upload(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, String> {
     let inline = str_arg(args, &["data_base64", "base64", "dataBase64"]);
@@ -215,7 +215,7 @@ async fn prepare_upload(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Valu
     Ok(json!({ "stored": true, "asset": asset, "url": url }))
 }
 
-// ── t3_attachment_discard ──
+// ── fondation_attachment_discard ──
 
 /// Tables (and columns) of the daemon database whose rows contain `hash`. Every column of every
 /// ordinary table is searched byte for byte: rows are MessagePack or JSON, both keep strings
@@ -300,7 +300,7 @@ async fn discard(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Stri
     Ok(json!({ "discarded": true, "hash_blake3": hash, "bytes_freed": size }))
 }
 
-// ── t3_thread_send_attachments ──
+// ── fondation_thread_send_attachments ──
 
 /// Attachments from `attachments` (hash strings or `{hash_blake3, filename, mime}` objects) or
 /// `hashes`. Each must be stored; its size comes from the store, never from the agent.
@@ -362,7 +362,7 @@ fn send_attachments(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, S
         .to_string();
     let attachments = parse_attachments(rt, args)?;
     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
-    // Same bot bookkeeping as `t3_thread_send` (mcp_bridge.rs).
+    // Same bot bookkeeping as `fondation_thread_send` (mcp_bridge.rs).
     if let Some(b) = crate::bots_glue::calling_bot() {
         crate::bots_glue::note_bot_run(rt, &b, &tid, Some(&run_id));
     }
@@ -389,7 +389,7 @@ fn send_attachments(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, S
     }))
 }
 
-// ── t3_feedback ──
+// ── fondation_feedback ──
 
 fn parse_questions(args: &Value) -> Result<Vec<UserInputQuestion>, String> {
     let Some(v) = args.get("questions") else {
@@ -489,7 +489,7 @@ async fn feedback(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Str
             "request_id": request_id,
             "item_id": item_id,
             "thread_id": tid,
-            "note": "The card is on the thread. Its answer shows on the thread item (t3_thread_read).",
+            "note": "The card is on the thread. Its answer shows on the thread item (fondation_thread_read).",
         }));
     }
 
@@ -612,14 +612,14 @@ mod tests {
     #[test]
     fn handles_lists_the_four_tools() {
         for t in [
-            "t3_attachment_prepare_upload",
-            "t3_attachment_discard",
-            "t3_thread_send_attachments",
-            "t3_feedback",
+            "fondation_attachment_prepare_upload",
+            "fondation_attachment_discard",
+            "fondation_thread_send_attachments",
+            "fondation_feedback",
         ] {
             assert!(handles(t));
         }
-        assert!(!handles("t3_thread_send"));
+        assert!(!handles("fondation_thread_send"));
     }
 
     #[tokio::test]
@@ -630,7 +630,7 @@ mod tests {
         // No content: the route the daemon serves.
         let r = call_tool(
             &rt,
-            "t3_attachment_prepare_upload",
+            "fondation_attachment_prepare_upload",
             &json!({ "filename": "a b.png" }),
         )
         .await
@@ -646,7 +646,7 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(b"hello");
         let r = call_tool(
             &rt,
-            "t3_attachment_prepare_upload",
+            "fondation_attachment_prepare_upload",
             &json!({ "data_base64": b64, "filename": "hi.txt" }),
         )
         .await
@@ -665,7 +665,7 @@ mod tests {
         std::fs::write(&f, b"# note").unwrap();
         let r = call_tool(
             &rt,
-            "t3_attachment_prepare_upload",
+            "fondation_attachment_prepare_upload",
             &json!({ "path": f.display().to_string() }),
         )
         .await
@@ -675,7 +675,7 @@ mod tests {
 
         let err = call_tool(
             &rt,
-            "t3_attachment_prepare_upload",
+            "fondation_attachment_prepare_upload",
             &json!({ "path": "rel.txt" }),
         )
         .await
@@ -697,7 +697,7 @@ mod tests {
         // A hash the store does not hold is refused before anything is sent.
         let err = call_tool(
             &rt,
-            "t3_thread_send_attachments",
+            "fondation_thread_send_attachments",
             &json!({ "thread_id": "t1", "attachments": ["0".repeat(64)] }),
         )
         .await
@@ -706,7 +706,7 @@ mod tests {
 
         let r = call_tool(
             &rt,
-            "t3_thread_send_attachments",
+            "fondation_thread_send_attachments",
             &json!({
                 "thread_id": "t1",
                 "text": "see this",
@@ -725,7 +725,7 @@ mod tests {
 
         let err = call_tool(
             &rt,
-            "t3_attachment_discard",
+            "fondation_attachment_discard",
             &json!({ "hash": used.hash_blake3 }),
         )
         .await
@@ -735,7 +735,7 @@ mod tests {
 
         let r = call_tool(
             &rt,
-            "t3_attachment_discard",
+            "fondation_attachment_discard",
             &json!({ "hash": spare.hash_blake3.to_uppercase() }),
         )
         .await
@@ -745,7 +745,7 @@ mod tests {
 
         let err = call_tool(
             &rt,
-            "t3_attachment_discard",
+            "fondation_attachment_discard",
             &json!({ "hash": spare.hash_blake3 }),
         )
         .await
@@ -763,7 +763,7 @@ mod tests {
         let call = tokio::spawn(async move {
             call_tool(
                 &rt2,
-                "t3_feedback",
+                "fondation_feedback",
                 &json!({ "thread_id": "t1", "prompt": "Good?", "options": ["yes", "no"] }),
             )
             .await
@@ -803,7 +803,7 @@ mod tests {
         seed(&rt);
         let r = call_tool(
             &rt,
-            "t3_feedback",
+            "fondation_feedback",
             &json!({ "thread_id": "t1", "prompt": "Anyone?", "timeoutMs": 1000 }),
         )
         .await
@@ -815,7 +815,7 @@ mod tests {
 
         let r = call_tool(
             &rt,
-            "t3_feedback",
+            "fondation_feedback",
             &json!({ "thread_id": "t1", "prompt": "Later", "wait": false }),
         )
         .await
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(r["status"], "pending");
         let err = call_tool(
             &rt,
-            "t3_feedback",
+            "fondation_feedback",
             &json!({ "thread_id": "nope", "prompt": "x" }),
         )
         .await

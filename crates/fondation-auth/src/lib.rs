@@ -35,7 +35,7 @@ pub enum AuthError {
 }
 
 /// Atomic file write (write temp in same directory + sync_all + rename).
-/// Eliminates T3 issue #4750 (non-atomic config corruption).
+/// Prevents non-atomic config corruption.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), AuthError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -255,7 +255,7 @@ impl PairingPayload {
     }
 }
 
-// ── Content-Addressed BLAKE3 Asset Store (Eliminates T3 #54039 missing temp images) ──
+// ── Content-Addressed BLAKE3 Asset Store (no missing temp images) ──
 
 pub struct AssetStore {
     root: PathBuf,

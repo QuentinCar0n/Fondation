@@ -1,4 +1,4 @@
-//! Source control discovery (T3 parity, mobile "Source control & issues"): which hosting CLIs the
+//! Source control discovery: which hosting CLIs the
 //! server machine has, their version and signed-in account, for clients that cannot probe the
 //! machine themselves (iOS). Read only: it runs `--version` / `auth status` style probes, never a
 //! sign-in. Which providers the project pickers offer stays in the KV store (`settings.offerHost.*`).
@@ -73,7 +73,7 @@ pub struct HostStatus {
     pub summary: String,
 }
 
-/// Turns a probe's output into the row T3 shows: version on the right, account or hint below.
+/// Turns a probe's output into the row the app shows: version on the right, account or hint below.
 pub fn summarize(def: &HostDef, ok: bool, output: &str) -> HostStatus {
     let lines: Vec<&str> = output
         .lines()

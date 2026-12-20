@@ -1,6 +1,6 @@
-//! Triage sessions (T3 `server.prepareTriage`, `npx t3 triage`).
+//! Triage sessions.
 //!
-//! T3 writes a session folder with a playbook for the agent and opens a "No project" draft whose
+//! Writes a session folder with a playbook for the agent and opens a "No project" draft whose
 //! message links the playbook (`triage-playbook.md`); clients spot a triage draft by that link.
 //! Fondation does the same: the daemon announces the `triage` capability in `/api/health`, writes
 //! the session under `<data dir>/triage/<id>/` and returns the composer text. The CLI twin is
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
 
-/// File name the prompt links (T3 `TRIAGE_PROMPT_FILE_NAME`).
+/// File name the prompt links.
 pub const TRIAGE_PROMPT_FILE_NAME: &str = "triage-playbook.md";
 /// Command the clients tell the user to run when the app cannot start triage.
 pub const TRIAGE_CLI_COMMAND: &str = "fondationd triage";
@@ -63,7 +63,7 @@ fn file_link(path: &Path) -> String {
     format!("[{TRIAGE_PROMPT_FILE_NAME}]({p})")
 }
 
-/// Playbook the agent follows (T3 wording kept short; the agent reads it from the link).
+/// Playbook the agent follows.
 pub fn playbook(client: &TriageClient, daemon_version: &str, os: &str) -> String {
     let client_line = match (&client.label, &client.version, &client.platform) {
         (None, None, None) => "unknown client".to_string(),
@@ -123,7 +123,7 @@ pub fn sessions_root(data_dir: &Path) -> PathBuf {
     }
 }
 
-/// A draft is a triage draft while its message still links the playbook (T3 `isTriagePrompt`).
+/// A draft is a triage draft while its message still links the playbook.
 pub fn is_triage_prompt(prompt: &str) -> bool {
     prompt.contains(&format!("[{TRIAGE_PROMPT_FILE_NAME}]("))
 }

@@ -137,7 +137,7 @@ async fn login_with_fake_captcha_password_and_intervention_detection() {
         page.evaluate("document.title", false).await.unwrap(),
         json!("Signed in")
     );
-    // A stale ref after the page changed gives T3's message.
+    // A stale ref after the page changed gives the stale ref message.
     let err = page
         .act("click", &json!({ "locator": "e1" }), None)
         .await

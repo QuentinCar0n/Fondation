@@ -1,5 +1,5 @@
 //! Tests: the composer's Effort / Thinking options travel with `SendTurn` down to the
-//! provider adapter (T3 `modelSelection.options`).
+//! provider adapter.
 
 #[cfg(test)]
 mod tests {
@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(req.model_options, Some(opts("high", false)));
     }
 
-    /// T3 Fast mode and OpenCode Agent travel with `SendTurn` down to the adapter, and the replay
+    /// Fast mode and OpenCode Agent travel with `SendTurn` down to the adapter, and the replay
     /// agent writes them in its reasoning card ("Speed: fast. Agent: plan.").
     #[tokio::test]
     async fn fast_mode_and_agent_reach_the_provider_adapter() {

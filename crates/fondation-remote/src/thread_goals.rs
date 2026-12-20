@@ -1,21 +1,20 @@
-//! Thread goals (T3 `OrchestrationV2ProviderGoal`, `/goal` control messages, iOS
+//! Thread goals (`OrchestrationV2ProviderGoal`, `/goal` control messages, iOS
 //! `ThreadGoalSheet` and the "goal" floating status).
 //!
 //! A thread can hold one goal: an objective plus a status (`active`, `paused`, `blocked`,
 //! `usage_limited`, `budget_limited`, `complete`) and optional usage (tokens, budget, time,
-//! checks). T3 keeps it on the provider thread and Codex pursues it natively; Fondation keeps it
+//! checks). Codex can pursue a goal natively; Fondation keeps it
 //! in the daemon kv store (`thread_goal:<thread>`) so every provider gets the same controls.
 //!
 //! Routes:
 //! - `GET /api/threads/{id}/goal`: `{ goal, title, usage, can_clear, can_resume }` (`goal` is null
-//!   when the thread has none). `title` and `usage` follow T3 `presentProviderGoal`.
+//!   when the thread has none). `title` and `usage` are ready to show.
 //! - `POST /api/threads/{id}/goal` `{ command, objective?, status?, tokens_used?, token_budget?,
 //!   time_used_seconds?, checks? }` with `command` one of `set`, `clear`, `pause`, `resume`,
-//!   `update`. `set` and `resume` start a turn when the thread is idle (T3: Codex pursues the
-//!   goal); `update` changes status or usage (agents, tests).
+//!   `update`. `set` and `resume` start a turn when the thread is idle; `update` changes status or usage (agents, tests).
 //!
 //! `/api/dispatch` hands a `send_turn` / `queue_turn` whose text is a `/goal ...` control message
-//! (T3 `parseGoalCommand`) to `apply_text_command` instead of sending it to the agent.
+//! to `apply_text_command` instead of sending it to the agent.
 
 use std::sync::Arc;
 
@@ -57,7 +56,7 @@ pub struct ThreadGoal {
     pub updated_at_ms: i64,
 }
 
-/// T3 `OrchestrationV2GoalCommand` plus `update` (status / usage reported by an agent).
+/// `OrchestrationV2GoalCommand` plus `update` (status / usage reported by an agent).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoalCommand {
     Show,
@@ -67,7 +66,7 @@ pub enum GoalCommand {
     Set(String),
 }
 
-/// T3 `parseGoalCommand`: `/goal`, `/goal edit` = show; `clear`, `pause`, `resume`; anything
+/// `parseGoalCommand`: `/goal`, `/goal edit` = show; `clear`, `pause`, `resume`; anything
 /// else sets the objective. Messages with attachments are ordinary prompts.
 pub fn parse_goal_command(text: &str, attachment_count: usize) -> Option<GoalCommand> {
     if attachment_count > 0 {
@@ -108,7 +107,7 @@ fn save(rt: &FondationRuntime, thread_id: &str, goal: &ThreadGoal) -> Result<(),
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-/// The thread has a turn in flight (T3 `activeThreadBusy`).
+/// The thread has a turn in flight.
 pub fn thread_busy(thread: &ThreadSummary) -> bool {
     matches!(
         thread.run_state,
@@ -145,7 +144,7 @@ fn format_duration(seconds: u64) -> String {
     }
 }
 
-/// T3 `presentProviderGoal`: title by status ("Goal set" when active and idle) and usage line.
+/// `presentProviderGoal`: title by status ("Goal set" when active and idle) and usage line.
 pub fn present(goal: &ThreadGoal, working: bool) -> (String, Option<String>) {
     let mut usage: Vec<String> = Vec::new();
     if let Some(used) = goal.tokens_used.filter(|u| *u > 0) {
@@ -183,9 +182,9 @@ pub fn present(goal: &ThreadGoal, working: bool) -> (String, Option<String>) {
     )
 }
 
-/// T3 `providerGoalControls`: clear is always offered; resume waits for the thread to go idle
-/// and never applies to an active or complete goal. (T3 also hides resume for Claude because
-/// Claude has no native goal resume; Fondation resumes by sending a turn, so every provider can.)
+/// `providerGoalControls`: clear is always offered; resume waits for the thread to go idle
+/// and never applies to an active or complete goal. (Claude has no native goal resume; Fondation resumes by sending a turn, so every provider
+/// can.)
 pub fn controls(goal: &ThreadGoal, busy: bool) -> (bool, bool) {
     let can_clear = true;
     let can_resume =
@@ -463,7 +462,7 @@ async fn api_post(
         .map_err(IntoResponse::into_response)
 }
 
-/// Threads whose goal is `active` (T3 thread list "Goal" status for a working thread).
+/// Threads whose goal is `active`.
 pub fn active_goal_threads(rt: &FondationRuntime) -> Vec<String> {
     let Ok(state) = rt.store.load_orchestrator_state() else {
         return vec![];

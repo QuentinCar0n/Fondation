@@ -191,7 +191,7 @@ pub fn now_iso() -> String {
     format!("{}.{:03}Z", d.as_secs(), d.subsec_millis())
 }
 
-/// T3 `URL_GUIDANCE`: absolute http(s) URL, or a bare host (https; http for loopback).
+/// `URL_GUIDANCE`: absolute http(s) URL, or a bare host (https; http for loopback).
 /// Nothing else: `file:` would read local files and `data:`, `javascript:`, `chrome:`,
 /// `blob:`, `view-source:` and the like are not web pages an agent should open.
 pub fn normalize_url(raw: &str) -> Result<String, String> {
@@ -974,7 +974,7 @@ impl Page {
         Ok(())
     }
 
-    /// `preview_act` actions (T3 `PreviewAutomationActInput`). `secret` replaces `text` for
+    /// `preview_act` actions. `secret` replaces `text` for
     /// `type` when the agent passed a secretRef: the value is typed, never returned.
     pub async fn act(
         &self,
@@ -1156,7 +1156,7 @@ impl Page {
         Ok(())
     }
 
-    /// Cancels the open picker (empty upload from a viewer, T3 `uploadPreviewStreamFiles`).
+    /// Cancels the open picker (empty upload from a viewer, `uploadPreviewStreamFiles`).
     pub async fn cancel_file_chooser(&self) -> Result<(), String> {
         let fc = self.state.lock().file_chooser.take();
         if let Some(fc) = fc {
@@ -1685,7 +1685,7 @@ fn method_is_failure(m: &str) -> bool {
     m == "Network.loadingFailed"
 }
 
-/// T3 error messages for element locators.
+/// Error messages for element locators.
 pub fn locator_error(e: &str) -> String {
     if e.starts_with("stale:") {
         "This element ref is stale. Navigation, dialogs, and new snapshots replace refs; take a fresh snapshot and use its refs.".into()
@@ -1749,7 +1749,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_follow_t3_guidance() {
+    fn urls_follow_the_guidance() {
         assert_eq!(normalize_url("example.com").unwrap(), "https://example.com");
         assert_eq!(
             normalize_url("localhost:3000/x").unwrap(),

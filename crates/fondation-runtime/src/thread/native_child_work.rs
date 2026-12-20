@@ -1,4 +1,4 @@
-//! [threads-B] T3 `orchestration.getNativeChildWork` (NativeChildWorkSheet "Subagent work"): a
+//! [threads-B] `orchestration.getNativeChildWork` (NativeChildWorkSheet "Subagent work"): a
 //! read-only view of what the subagents started by a thread did. Each subagent card of the thread is
 //! one child: its role, the prompt it was given (first user message of its child thread) and its steps
 //! (the child thread's items). A card without a child thread (a provider-managed agent) has no
@@ -26,7 +26,7 @@ pub struct NativeToolCall {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NativeStep {
     pub index: usize,
-    /// Item type in upper snake case (T3 step types, e.g. `COMMAND_EXECUTION`).
+    /// Item type in upper snake case.
     #[serde(rename = "type")]
     pub kind: String,
     /// `DONE`, `RUNNING`, `FAILED`... or null when the item has no status.

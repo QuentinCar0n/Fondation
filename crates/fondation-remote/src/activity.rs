@@ -1,4 +1,4 @@
-//! Routes des écrans "activité" et onboarding de T3 :
+//! Routes des écrans "activité" et onboarding :
 //! `/pull-requests`, `/issues`, `/usage`, flux "Add project" (sources) et `/welcome` (agents).
 
 use std::collections::HashSet;
@@ -155,10 +155,10 @@ pub struct AggregatedList<T> {
     pub errors: Vec<SourceError>,
     pub projects_scanned: usize,
     pub gh_available: bool,
-    /// Login gh de l'utilisateur (filtres Involvement de T3), si connu.
+    /// Login gh de l'utilisateur (filtres Involvement), si connu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewer: Option<String>,
-    /// Faux quand `gh` est là mais ne peut pas lire le tracker (T3 "This tracker cannot be read.").
+    /// Faux quand `gh` est là mais ne peut pas lire le tracker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker_readable: Option<bool>,
 }
@@ -214,7 +214,7 @@ where
     for (pref, root) in projects {
         let f = f.clone();
         set.spawn(async move {
-            // Projet sans remote : rien à lister, et pas d'erreur (T3 l'ignore).
+            // Projet sans remote : rien à lister, et pas d'erreur.
             let res = tokio::time::timeout(
                 crate::mobile_pr::PROJECT_TIMEOUT,
                 tokio::task::spawn_blocking(move || {
@@ -549,7 +549,7 @@ pub struct DiffPageQuery {
     page: Option<u32>,
 }
 
-/// T3 « Load more files » / « Retry loading files » : fichiers modifiés par pages de 30.
+/// « Load more files » / « Retry loading files » : fichiers modifiés par pages de 30.
 async fn api_pr_diff_page(
     State(s): State<ActivityState>,
     AxumPath((pid, number)): AxumPath<(String, u64)>,
@@ -671,7 +671,7 @@ async fn run_action(
         ));
     }
     let gh = gh_program()?;
-    // T3 auto-settle: a merged (switch) or closed (always) pull request settles its threads.
+    // Auto-settle: a merged (switch) or closed (always) pull request settles its threads.
     let terminal = match &action {
         GhAction::PrMerge { .. } => Some(true),
         GhAction::PrClose { .. } => Some(false),
@@ -864,7 +864,7 @@ pub struct RepoQuery {
     repo: String,
 }
 
-/// T3 "Lookup repository" (source GitHub) : `gh repo view owner/repo`.
+/// "Lookup repository" (source GitHub) : `gh repo view owner/repo`.
 async fn api_github_repo(Query(q): Query<RepoQuery>) -> Result<Json<GithubRepo>, ApiError> {
     if !gh_available() {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "gh CLI not found".into()));
@@ -996,7 +996,7 @@ async fn api_local(
     register_project(&s.rt, &p, req.name.as_deref()).map(Json)
 }
 
-/// Requête du navigateur de dossiers de "Add project" (T3 FolderBrowser, filesystemEnvironment.browse).
+/// Requête du navigateur de dossiers de "Add project".
 #[derive(Deserialize)]
 pub struct BrowseQuery {
     path: Option<String>,

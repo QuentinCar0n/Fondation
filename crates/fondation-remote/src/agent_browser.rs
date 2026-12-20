@@ -1,14 +1,13 @@
-//! Agent browser access (T3 `enableAgentBrowserAccess`, default on, project override).
+//! Agent browser access.
 //!
-//! T3 gives every agent session its `t3-code` HTTP MCP server; the `preview_*` browser tools are
-//! in it only while the setting is on for the thread's project. Fondation does the same with a
-//! dedicated server, `fondation-browser`, mounted at `/mcp/agent-browser/{thread_id}`:
+//! The `preview_*` browser tools reach an agent session only while the setting is on for the
+//! thread's project, through a dedicated server, `fondation-browser`, mounted at `/mcp/agent-browser/{thread_id}`:
 //!
 //! - [`session_for`] decides, per turn, what the agent session gets: the server and a short note
 //!   when the setting is on, only a note saying it is off otherwise (no tools);
 //! - [`agent_browser_router`] serves MCP streamable HTTP (JSON responses). Calls go to the
 //!   daemon's server browser ([`crate::preview_browser`]): a Chromium tab the Mac and iPhone
-//!   watch live through `/api/preview-stream`, exactly like T3's server preview tabs;
+//!   watch live through `/api/preview-stream`;
 //! - the setting is checked again on every call, so turning it off stops a running session.
 //!
 //! Requests need `Authorization: Bearer <token>`, the per-thread token of `agent_tokens`: a
@@ -43,7 +42,7 @@ pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser`
 /// Session note, and tool error, when the setting is off.
 pub const OFF_MESSAGE: &str = "Agent browser access is off for this project in Fondation (Settings > Agent browser access), so this session has no browser tools. If the user asks you to open or use the integrated browser, tell them to turn on Agent browser access, then send the request again.";
 
-/// T3 default: on.
+/// Default: on.
 const DEFAULT_ON: bool = true;
 
 /// Whether agent browser access is on: project override, else global switch, else on.
@@ -229,8 +228,8 @@ async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Va
     }
     args["thread_id"] = json!(thread_id);
     let backend = match name {
-        "preview_list" => "t3_preview_list",
-        "preview_close" => "t3_preview_close",
+        "preview_list" => "fondation_preview_list",
+        "preview_close" => "fondation_preview_close",
         n => n,
     };
     let include_image = args.get("includeImage").and_then(Value::as_bool) == Some(true);
@@ -242,7 +241,7 @@ async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Va
     }
 }
 
-/// Snapshot text near 20 KB like T3; the PNG only when asked (`includeImage`, `save`).
+/// Snapshot text near 20 KB; the PNG only when asked (`includeImage`, `save`).
 fn snapshot_result(rt: &FondationRuntime, mut v: Value, include_image: bool, save: bool) -> Value {
     let data = v
         .pointer_mut("/screenshot/data")
@@ -262,7 +261,7 @@ fn snapshot_result(rt: &FondationRuntime, mut v: Value, include_image: bool, sav
     json!({ "content": content, "isError": false })
 }
 
-/// Snapshot JSON near 20 KB (T3 `boundSnapshotMetadata`): logs go first, then long text is cut.
+/// Snapshot JSON near 20 KB: logs go first, then long text is cut.
 /// The result stays valid JSON; `omitted` says what was dropped or cut.
 fn bound_snapshot(mut v: Value) -> String {
     const CAP: usize = 20_000;
@@ -313,7 +312,7 @@ fn save_png(rt: &FondationRuntime, b64: &str) -> Option<String> {
     Some(path.display().to_string())
 }
 
-/// Tool names and descriptions (T3 browser toolkit + preview controls).
+/// Tool names and descriptions.
 const TOOLS: &[(&str, &str)] = &[
     (
         "preview_status",
@@ -360,8 +359,11 @@ const TOOLS: &[(&str, &str)] = &[
         "preview_recording_stop",
         "Stop recording the chosen tab. Returns a local path to the WebM file.",
     ),
-    ("t3_preview_list", "List this thread's browser tabs."),
-    ("t3_preview_close", "Close a browser tab of this thread."),
+    ("fondation_preview_list", "List this thread's browser tabs."),
+    (
+        "fondation_preview_close",
+        "Close a browser tab of this thread.",
+    ),
 ];
 
 fn schema_for(name: &str) -> Value {
@@ -474,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_surface_matches_t3_browser_toolkit() {
+    fn tool_surface_is_the_browser_toolkit() {
         let names: Vec<String> = tool_list()
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
@@ -492,8 +494,8 @@ mod tests {
             "preview_recording_start",
             "preview_recording_stop",
             "preview_status",
-            "t3_preview_list",
-            "t3_preview_close",
+            "fondation_preview_list",
+            "fondation_preview_close",
         ] {
             assert!(names.iter().any(|n| n == t), "{t}");
         }

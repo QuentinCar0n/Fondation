@@ -35,7 +35,7 @@ crates/fondation-remote/src/guest_share.rs 1579
 crates/fondation-remote/src/lib.rs 4597
 crates/fondation-remote/src/memory_backup/mod.rs 1508
 crates/fondation-remote/src/schedule_options.rs 1808
-crates/fondation-remote/src/t3_import.rs 2123
+crates/fondation-remote/src/settings_import.rs 1959
 crates/fondation-remote/src/usage_limits.rs 2178
 crates/fondation-remote/src/workflows_labs.rs 1947
 crates/fondation-remote/tests/bots_e2e.rs 2362

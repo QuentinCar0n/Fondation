@@ -1,9 +1,9 @@
-//! Task folder of a thread (T3 `workspace.taskFolder`, `filesystem.addTaskFolderRepository`,
+//! Task folder of a thread (`workspace.taskFolder`, `filesystem.addTaskFolderRepository`,
 //! ThreadRepositoryRows.tsx).
 //!
 //! A worktree thread of a project whose root is not a repository works in a plain folder,
 //! `<data>/worktrees/<project>/<thread>`, holding one worktree per chosen repository at the
-//! repository's relative path (`worktree_repositories.rs`). T3 calls that folder the thread's task
+//! repository's relative path (`worktree_repositories.rs`). That folder is the thread's task
 //! folder: its Git sheet lists the folder's repository worktrees ("This thread has no repository
 //! worktrees yet." when none is left) and adds a worktree of another tracked repository ("Other
 //! repositories…", "Add a worktree of a tracked repository", failure "Could not add <name>").

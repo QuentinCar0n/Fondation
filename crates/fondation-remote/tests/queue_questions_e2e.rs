@@ -1,6 +1,6 @@
-//! Bout en bout, provider replay : une question à plusieurs volets (T3 `pendingUserInput.questions`,
+//! Bout en bout, provider replay : une question à plusieurs volets (`pendingUserInput.questions`,
 //! `multiSelect`, `minSelections`) bloque le tour, un message envoyé pendant ce tour part dans la
-//! file (T3 `ThreadQueueControl`), puis la réponse validée termine le tour et la file se vide.
+//! file, puis la réponse validée termine le tour et la file se vide.
 
 mod app_auth;
 
@@ -154,14 +154,14 @@ async fn multi_question_request_validates_answers_and_drains_the_queue() {
         other => panic!("{other:?}"),
     }
 
-    // La liste montre « Input » et non « Approval » (T3 thread-list-v2-items).
+    // La liste montre « Input » et non « Approval ».
     let st = rt.store.load_orchestrator_state().unwrap();
     assert_eq!(
         st.threads["tq"].pending_request_kind.as_deref(),
         Some("user_input")
     );
 
-    // Pendant le tour, un message part dans la file (T3 "Queue") et se liste en HTTP.
+    // Pendant le tour, un message part dans la file et se liste en HTTP.
     dispatch(
         &rt,
         "q1",

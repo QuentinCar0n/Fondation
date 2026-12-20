@@ -234,7 +234,7 @@ fn auto_settle_never_settles_a_bot_home_thread() {
     }
 }
 
-/// Every caller (`/api/dispatch`, MCP `t3_thread_organize`, the CLI) goes through `decide`:
+/// Every caller (`/api/dispatch`, MCP `fondation_thread_organize`, the CLI) goes through `decide`:
 /// settle and archive of a bot's home thread are refused there. Unsettle and unarchive stay
 /// open, and bot deletion archives through `ArchiveBotHomeThread`.
 #[test]

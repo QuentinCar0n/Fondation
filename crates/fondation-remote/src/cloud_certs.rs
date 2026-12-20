@@ -58,7 +58,7 @@ pub fn proof_of_possession(purpose: &str, id: &str, nonce: &[u8]) -> Vec<u8> {
     format!("fondation-pop/1\n{purpose}\n{id}\n{}", b64(nonce)).into_bytes()
 }
 
-/// Same format as T3's codes: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
+/// Code format: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
 pub fn approval_code(sign: &[u8], noise: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(b"fondation-code/1");

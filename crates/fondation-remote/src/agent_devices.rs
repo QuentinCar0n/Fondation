@@ -1,11 +1,10 @@
-//! Agent device access (T3 "devices": `device_list`, `device_open`, `device_screenshot`,
+//! Agent device access ("devices": `device_list`, `device_open`, `device_screenshot`,
 //! `device_close`, plus the `agent-device` CLI bound to the opened device).
 //!
-//! T3 installs the MIT-licensed `agent-device` CLI (Callstack) with npm into
-//! `<state>/tools/agent-device/<version>` and hands the agent a command pinned to one device.
-//! Fondation does the same, with one difference: it first reuses an install that already exists
-//! (its own, `FONDATION_AGENT_DEVICE`, or T3's `~/.t3/tools/agent-device/<version>`), and only
-//! runs `npm install` when none is found, on `device_open` (as T3) or on the panel's request.
+//! Fondation installs the MIT-licensed `agent-device` CLI (Callstack) with npm into
+//! `<state>/tools/agent-device/<version>` and hands the agent a command pinned to one device,
+//! reusing an existing install first (`FONDATION_AGENT_DEVICE`, its own, or [`LEGACY_TOOLS_DIR`]):
+//! `npm install` runs only when none is found, on `device_open` or on the panel's request.
 //!
 //! - [`session_server`] adds the `fondation-devices` MCP server to every agent session while
 //!   "Allow agents to control devices" (`devices.agent_access`) is not turned off;
@@ -13,7 +12,7 @@
 //!   shared with `fondation-browser`) and the panel routes: toolchain status and install,
 //!   input (tap, swipe, text, keys) through the same `agent-device` session the agent uses, a
 //!   long-polled live frame with change detection, the accessibility snapshot, and the device
-//!   the last `device_open` focused (the Mac and iPhone panels follow it, like T3's panel);
+//!   the last `device_open` focused (the Mac and iPhone panels follow it);
 //! - Android: emulators and devices come from `adb` when it is on the machine; otherwise
 //!   every Android path answers [`ANDROID_MISSING`].
 
@@ -39,8 +38,10 @@ use crate::{FondationRuntime, devices};
 
 /// MCP server name the agent sees (`mcp__fondation-devices__device_open` in Claude).
 pub const SERVER_NAME: &str = "fondation-devices";
-/// Version T3 pins (`lX["agent-device"]`).
+/// `agent-device` version Fondation installs.
 pub const AGENT_DEVICE_VERSION: &str = "0.21.41";
+/// Home subfolder where another desktop agent app keeps `tools/agent-device` installs, reused.
+const LEGACY_TOOLS_DIR: &str = ".t3";
 /// Same KV key as the "Set up devices" sheet (`mcp_bridge::DEVICES_AGENT_ACCESS_KEY`).
 pub const ACCESS_KEY: &str = crate::mcp_bridge::DEVICES_AGENT_ACCESS_KEY;
 
@@ -51,7 +52,7 @@ pub const OFF_MESSAGE: &str = "Agents are not allowed to control devices. Turn o
 pub const ANDROID_MISSING: &str = "Android is unavailable: adb was not found (Android SDK platform-tools). Install Android Studio or the platform-tools, make sure `adb` is on PATH or ANDROID_HOME is set, then restart Fondation.";
 
 const NOT_INSTALLED: &str =
-    "agent-device is not installed. Fondation installs it with npm on first use (as T3 Code does).";
+    "agent-device is not installed. Fondation installs it with npm on first use.";
 const NODE_MISSING: &str = "Device automation needs Node.js (node and npm), which was not found. Install Node.js from nodejs.org, then retry.";
 
 // ── Toolchain ──
@@ -61,7 +62,7 @@ pub struct Toolchain {
     pub node: PathBuf,
     pub entry: PathBuf,
     pub version: String,
-    /// `env`, `fondation` or `t3`.
+    /// `env`, `fondation` or `legacy`.
     pub source: &'static str,
 }
 
@@ -133,7 +134,7 @@ fn entry_in(dir: &Path) -> PathBuf {
     dir.join("node_modules/agent-device/bin/agent-device.mjs")
 }
 
-/// An install is complete when its entry exists and T3's sentinel file is there.
+/// An install is complete when its entry exists and its sentinel file is there.
 fn complete(dir: &Path) -> bool {
     entry_in(dir).is_file()
         && std::fs::read_to_string(dir.join(".install-complete"))
@@ -178,18 +179,18 @@ pub fn resolve(data_dir: &Path) -> Result<Toolchain, String> {
             source: "fondation",
         });
     }
-    if let Some((dir, version)) = newest_install(&home().join(".t3")) {
+    if let Some((dir, version)) = newest_install(&home().join(LEGACY_TOOLS_DIR)) {
         return Ok(Toolchain {
             node,
             entry: entry_in(&dir),
             version,
-            source: "t3",
+            source: "legacy",
         });
     }
     Err(NOT_INSTALLED.into())
 }
 
-/// `npm install --prefix <staging> agent-device@<pinned>`, then an atomic rename (T3's steps).
+/// `npm install --prefix <staging> agent-device@<pinned>`, then an atomic rename.
 pub fn install(data_dir: &Path) -> Result<Toolchain, String> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
@@ -512,7 +513,7 @@ fn attach_front_app(data_dir: &Path, id: &str) -> Result<(), String> {
     run_cli(data_dir, "ios", id, &["open".into(), app]).map(|_| ())
 }
 
-/// T3's quick start, with Fondation's launcher path.
+/// Quick start, with Fondation's launcher path.
 pub fn quick_start(d: &DeviceInfo, launcher: &Path) -> String {
     let cli = sh_quote(&launcher.to_string_lossy());
     let first_use = if d.platform == "ios" {
@@ -1023,17 +1024,16 @@ fn input_label(input: &PanelInput) -> String {
     }
 }
 
-/// The simulator's XCTest runner serves one `agent-device` daemon at a time: when another tool
-/// (T3 Code, another Fondation) holds it, the CLI refuses with DEVICE_IN_USE. Say so plainly
-/// instead of echoing the CLI's log paths (pure, unit-tested).
+/// One `agent-device` daemon at a time per simulator: when another tool holds it (DEVICE_IN_USE),
+/// say so plainly instead of echoing the CLI's log paths (pure, unit-tested).
 pub fn readable_input_error(e: &str) -> String {
     if e.contains("DEVICE_IN_USE") || e.contains("already owned by another agent-device daemon") {
-        return "Another tool is controlling this device (an agent in T3 Code or another Fondation). Close the device there, then try again.".into();
+        return "Another tool is controlling this device (an agent in another app or another Fondation). Close the device there, then try again.".into();
     }
     e.to_string()
 }
 
-/// Hook for `/api/devices/{id}/action`: Home, lock, volume and rotation (T3's control rail).
+/// Hook for `/api/devices/{id}/action`: Home, lock, volume and rotation.
 fn action_input(data_dir: &Path, id: &str, action: &devices::DeviceAction) -> Result<(), String> {
     let key = match action {
         devices::DeviceAction::PressButton { button } => match button.as_str() {
@@ -1452,9 +1452,9 @@ mod tests {
     fn tc() -> Toolchain {
         Toolchain {
             node: "/usr/local/bin/node".into(),
-            entry: "/Users/x/.t3/tools/agent-device/0.21.41/node_modules/agent-device/bin/agent-device.mjs".into(),
+            entry: "/Users/x/.fondation/tools/agent-device/0.21.41/node_modules/agent-device/bin/agent-device.mjs".into(),
             version: "0.21.41".into(),
-            source: "t3",
+            source: "legacy",
         }
     }
 
@@ -1468,7 +1468,7 @@ mod tests {
         );
         assert!(s.starts_with("#!/bin/sh\n"));
         assert!(s.contains("export AGENT_DEVICE_STATE_DIR='/data dir/devices/agent-device'"));
-        assert!(s.contains("exec /usr/local/bin/node /Users/x/.t3/tools/agent-device/0.21.41/node_modules/agent-device/bin/agent-device.mjs \"$@\" --platform ios --udid 414A9BF3-B1F5 --session fondation-414a9bf3b1f5"));
+        assert!(s.contains("exec /usr/local/bin/node /Users/x/.fondation/tools/agent-device/0.21.41/node_modules/agent-device/bin/agent-device.mjs \"$@\" --platform ios --udid 414A9BF3-B1F5 --session fondation-414a9bf3b1f5"));
         let a = launcher_script(&tc(), Path::new("/d"), "android", "emulator-5554");
         assert!(a.contains(
             "--platform android --serial emulator-5554 --session fondation-emulator5554"
@@ -1698,7 +1698,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_match_t3_names() {
+    fn tools_keep_their_public_names() {
         let names: Vec<String> = tool_list()
             .as_array()
             .unwrap()

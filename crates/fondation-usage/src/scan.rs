@@ -27,10 +27,10 @@ pub struct TokenCounts {
     pub cache_write_tokens: u64,
     /// Coût estimé en USD (grille publique par famille de modèle, approximative).
     pub cost_usd: f64,
-    /// Tokens de raisonnement, déjà comptés dans `output_tokens` (T3 `reasoningTokens`).
+    /// Tokens de raisonnement, déjà comptés dans `output_tokens`.
     #[serde(default)]
     pub reasoning_tokens: u64,
-    /// Part du coût faite en mode rapide / ultra-rapide, et surcoût de ces modes (T3 `fastCostUsd`,
+    /// Part du coût faite en mode rapide / ultra-rapide, et surcoût de ces modes (`fastCostUsd`,
     /// `ultrafastCostUsd`, `speedPremiumUsd`).
     #[serde(default)]
     pub fast_cost_usd: f64,
@@ -119,7 +119,7 @@ pub struct DayUsage {
     pub runs: u64,
     #[serde(flatten)]
     pub tokens: TokenCounts,
-    /// Part de chaque agent ("claude", "codex") dans les tokens du jour (graphique empilé de T3).
+    /// Part de chaque agent ("claude", "codex") dans les tokens du jour (graphique empilé).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, SourceAmount>,
 }
@@ -1004,7 +1004,7 @@ struct CachedFile {
 }
 
 /// Index des journaux d'agents, partagé par tout le daemon et gardé sur disque
-/// (`usage-scan-cache-v1.json`, comme `usage-scan-cache-v18.json` de T3).
+/// (`usage-scan-cache-v1.json`, comme `usage-scan-cache-v18.json`).
 #[derive(Default)]
 struct ScanIndex {
     files: HashMap<PathBuf, CachedFile>,
@@ -1388,7 +1388,7 @@ impl CodexUsage {
     fn read(v: Option<&Value>) -> Option<Self> {
         let v = v?.as_object()?;
         let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
-        // Comme `readCodexTokenUsage` de T3 : entrée et sortie obligatoires.
+        // Comme `readCodexTokenUsage` : entrée et sortie obligatoires.
         v.get("input_tokens")?.as_u64()?;
         v.get("output_tokens")?.as_u64()?;
         Some(Self {
@@ -1438,7 +1438,7 @@ impl CodexUsage {
     }
 }
 
-/// Parse une session Codex (`rollout-*.jsonl`), comme `parseCodexRecord` de T3 :
+/// Parse une session Codex (`rollout-*.jsonl`), comme `parseCodexRecord` :
 /// - `turn_context` donne le modèle ;
 /// - `event_msg/token_count` porte le cumul de la session (`total_token_usage`) : on compte
 ///   l'écart avec le cumul précédent, ou `last_token_usage` quand le cumul manque ;
@@ -1824,7 +1824,7 @@ pub fn merge_agent_usage(
     prices: &[ModelPrice],
 ) {
     let since_ms = report.since_ms;
-    // Filtre à l'heure : "Past 24h" est une fenêtre glissante de 24 heures, comme T3.
+    // Filtre à l'heure : "Past 24h" est une fenêtre glissante de 24 heures.
     let since_hour = hour_from_ms(since_ms);
     let _scan = scan_lock().lock();
     let (files, info) = refresh_index(home, codex, since_ms);

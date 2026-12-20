@@ -1,4 +1,4 @@
-//! `fondationd connect link|status|unlink` (T3 parity: `t3 connect link|status|unlink`).
+//! `fondationd connect link|status|unlink`.
 //!
 //! The commands talk to the running daemon on its loopback API (`/api/cloud/*`, which the
 //! relay never exposes), with its API token (SEC1): the one in the data directory whose
@@ -159,7 +159,7 @@ fn ago(ms: Option<i64>) -> String {
     format!("{rel} ({at})")
 }
 
-/// T3-style one-line diagnosis with the next step.
+/// One-line diagnosis with the next step.
 pub fn diagnosis(v: &Value) -> String {
     let status = v["status"].as_str().unwrap_or("unlinked");
     let enabled = v["enabled"].as_bool().unwrap_or(false);

@@ -1,12 +1,12 @@
-//! Tracing and OpenTelemetry export (T3 "Trace Diagnostics" and "OpenTelemetry export").
+//! Tracing and OpenTelemetry export.
 //!
 //! A `tracing` layer records every closed span of the daemon to
 //! `<data_dir>/logs/server.trace.ndjson` (one JSON object per line, rotated at 10 MB), with the
 //! warnings and errors logged inside it. Settings > Diagnostics reads that file back
 //! (`GET /api/diagnostics/traces`): failures, slow spans, span logs and top span names.
 //!
-//! When an OTLP HTTP endpoint is set (Settings, or `FONDATION_OTLP_{TRACES,METRICS,LOGS}_URL`,
-//! which win, like T3's `T3CODE_OTLP_*`), the same spans, logs and span counters are sent as
+//! When an OTLP HTTP endpoint is set (Settings, `FONDATION_OTLP_{TRACES,METRICS,LOGS}_URL`, or the
+//! standard `OTEL_EXPORTER_OTLP_*_ENDPOINT`), the same spans, logs and span counters are sent as
 //! OTLP/HTTP JSON. Endpoints are read at start: "Restart the server to apply".
 //!
 //! Privacy: only allow-listed span fields are kept (route templates, never paths with ids),
@@ -60,7 +60,7 @@ const ALLOWED_FIELDS: &[&str] = &[
 
 // ── Settings ──
 
-/// T3 `ObservabilitySettings`: empty string = export off.
+/// `ObservabilitySettings`: empty string = export off.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ObservabilitySettings {
     #[serde(default)]
@@ -136,7 +136,7 @@ impl Signal {
     }
 }
 
-/// Environment variables win over settings, like T3.
+/// Environment variables win over settings.
 pub fn resolve_endpoint(
     signal: Signal,
     settings: &ObservabilitySettings,
@@ -809,7 +809,7 @@ async fn export_metrics(
     post_otlp(http, url, h, &body).await;
 }
 
-// ── Diagnostics (T3 `ServerTraceDiagnosticsResult`) ──
+// ── Diagnostics ──
 
 fn iso(nanos: u64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp_nanos(nanos.min(i64::MAX as u64) as i64)
@@ -1083,7 +1083,7 @@ struct CheckInput {
     url: String,
 }
 
-/// T3 "Test": posts an empty OTLP payload and reports Accepted / Rejected / Unreachable.
+/// "Test": posts an empty OTLP payload and reports Accepted / Rejected / Unreachable.
 async fn api_check(Json(i): Json<CheckInput>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let Some(signal) = Signal::parse(&i.signal) else {
         return Err((

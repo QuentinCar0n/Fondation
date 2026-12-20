@@ -482,7 +482,7 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
         assert_eq!(art["mimeType"], "video/webm");
         let _ = std::fs::remove_file(art["path"].as_str().unwrap());
     }
-    mcp(&host, "t3_preview_close", json!({ "tabId": tab }))
+    mcp(&host, "fondation_preview_close", json!({ "tabId": tab }))
         .await
         .unwrap();
     let closed = tokio::time::timeout(Duration::from_secs(5), async {

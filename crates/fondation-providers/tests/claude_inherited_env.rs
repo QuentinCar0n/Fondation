@@ -70,7 +70,7 @@ async fn the_daemon_environment_never_picks_the_account() {
     // SAFETY: the only test of this binary, run before the adapters spawn anything.
     unsafe {
         std::env::set_var("CLAUDE_CONFIG_DIR", "/tmp/another-account");
-        std::env::set_var("CLAUDE_CODE_ENTRYPOINT", "t3-code");
+        std::env::set_var("CLAUDE_CODE_ENTRYPOINT", "another-host");
         std::env::set_var("CLAUDECODE", "1");
     }
     let bin = fake(&dir.0);

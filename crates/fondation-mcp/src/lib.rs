@@ -17,6 +17,18 @@ pub trait McpRuntimeBridge: Send + Sync {
 /// with JSON-RPC -32601 (method not found).
 pub const NOT_IMPLEMENTED: &str = "not_implemented:";
 
+/// Prefix older daemons and agent prompts used for the `fondation_*` tools. A call that still
+/// uses it reaches the same tool.
+const LEGACY_TOOL_PREFIX: &str = "t3_";
+
+/// Catalog name of a tool: a legacy-prefixed name maps to its `fondation_*` name.
+pub fn canonical_tool_name(name: &str) -> String {
+    match name.strip_prefix(LEGACY_TOOL_PREFIX) {
+        Some(rest) => format!("fondation_{rest}"),
+        None => name.to_string(),
+    }
+}
+
 #[derive(Clone)]
 pub struct McpState {
     pub bridge: Arc<dyn McpRuntimeBridge>,
@@ -83,73 +95,73 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_list",
+        name: "fondation_thread_list",
         description: "List active threads in the environment.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_read",
+        name: "fondation_thread_read",
         description: "Read bounded timeline page of a thread.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_send",
+        name: "fondation_thread_send",
         description: "Send a user turn or steer message to a thread.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_update",
+        name: "fondation_thread_update",
         description: "Update thread title, pin, or group.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_interrupt",
+        name: "fondation_thread_interrupt",
         description: "Gracefully interrupt a running thread turn.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_force_stop",
+        name: "fondation_thread_force_stop",
         description: "Force-stop a thread run immediately.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_wait",
+        name: "fondation_thread_wait",
         description: "Read current completion status of a thread.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_thread_handoff",
+        name: "fondation_thread_handoff",
         description: "Hand off a thread to another linked environment.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_background_wait",
+        name: "fondation_background_wait",
         description: "Wait on background activity status.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_environment_links",
+        name: "fondation_environment_links",
         description: "List linked peer environments (Mac/VPS).",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_environment_link",
+        name: "fondation_environment_link",
         description: "Link another machine (Mac/VPS) through its pairing link: pairing_link (fondation://pair?...#secret=...), optional name, endpoint (http(s) address of that machine) and access (read-only, approval-required, auto-accept-edits, auto, full-access). When that machine asks its user to approve, answers status pending with request_id and the verification_code it shows; call again with request_id (and wait_seconds, default 120, max 300) to wait for approval. Answers status linked once approved, an error when declined or expired.",
         eager: false,
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_environment_unlink",
+        name: "fondation_environment_unlink",
         description: "Unlink a peer environment.",
         eager: false,
     },
@@ -179,56 +191,56 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "t3_workflow_stop",
+        name: "fondation_workflow_stop",
         description: "Stop an active workflow run.",
         eager: false,
     },
     // 2. thread (9)
     ToolSpec {
         toolkit: "thread",
-        name: "t3_thread_organize",
+        name: "fondation_thread_organize",
         description: "Settle, unsettle, snooze, or pin a thread.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_thread_configure",
+        name: "fondation_thread_configure",
         description: "Configure provider, model, runtime mode, or plan mode.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_thread_search",
+        name: "fondation_thread_search",
         description: "Full-text tantivy search across all threads.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_thread_group",
+        name: "fondation_thread_group",
         description: "Assign a thread to a named group.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_thread_transfer",
+        name: "fondation_thread_transfer",
         description: "Fork or transfer a thread to another workspace.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_pending_request",
+        name: "fondation_pending_request",
         description: "Inspect or answer pending approval/input requests.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_queue",
+        name: "fondation_queue",
         description: "Queue a follow-up turn on a busy thread.",
         eager: false,
     },
     ToolSpec {
         toolkit: "thread",
-        name: "t3_submit_output",
+        name: "fondation_submit_output",
         description: "Submit structured output item to the thread.",
         eager: false,
     },
@@ -241,68 +253,68 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 3. project (8)
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_list",
+        name: "fondation_project_list",
         description: "List registered projects.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_read",
+        name: "fondation_project_read",
         description: "Read project metadata and git status.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_create",
+        name: "fondation_project_create",
         description: "Register a local folder as a project.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_update",
+        name: "fondation_project_update",
         description: "Update project defaults and setup scripts.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_delete",
+        name: "fondation_project_delete",
         description: "Remove a project from Fondation.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_project_clone",
+        name: "fondation_project_clone",
         description: "Clone a remote git repository into a project.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_thread_launch",
+        name: "fondation_thread_launch",
         description: "Launch a new thread with an initial prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
         eager: false,
     },
     ToolSpec {
         toolkit: "project",
-        name: "t3_thread_import",
+        name: "fondation_thread_import",
         description: "Import an external agent session into a thread.",
         eager: false,
     },
     // 4. worktree (3)
     ToolSpec {
         toolkit: "worktree",
-        name: "t3_worktree_list",
+        name: "fondation_worktree_list",
         description: "List git worktrees for a project.",
         eager: false,
     },
     ToolSpec {
         toolkit: "worktree",
-        name: "t3_worktree_status",
+        name: "fondation_worktree_status",
         description: "Read git status and diff stats for a worktree.",
         eager: false,
     },
     ToolSpec {
         toolkit: "worktree",
-        name: "t3_worktree_handoff",
+        name: "fondation_worktree_handoff",
         description: "Create or hand off a git worktree for a thread.",
         eager: false,
     },
@@ -539,13 +551,13 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     },
     ToolSpec {
         toolkit: "previewControls",
-        name: "t3_preview_list",
+        name: "fondation_preview_list",
         description: "List all managed browser preview tabs.",
         eager: false,
     },
     ToolSpec {
         toolkit: "previewControls",
-        name: "t3_preview_close",
+        name: "fondation_preview_close",
         description: "Close a managed preview tab.",
         eager: false,
     },
@@ -577,44 +589,44 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 10. environment (4)
     ToolSpec {
         toolkit: "environment",
-        name: "t3_environment_read",
+        name: "fondation_environment_read",
         description: "Read host environment descriptor and diagnostics.",
         eager: false,
     },
     ToolSpec {
         toolkit: "environment",
-        name: "t3_environment_preferences_update",
+        name: "fondation_environment_preferences_update",
         description: "Update server settings.",
         eager: false,
     },
     ToolSpec {
         toolkit: "environment",
-        name: "t3_mcp_servers_read",
+        name: "fondation_mcp_servers_read",
         description: "Read configured external MCP servers.",
         eager: false,
     },
     ToolSpec {
         toolkit: "environment",
-        name: "t3_mcp_server_update",
+        name: "fondation_mcp_server_update",
         description: "Add, update, or remove an external MCP server.",
         eager: false,
     },
     // 11. attachment (3)
     ToolSpec {
         toolkit: "attachment",
-        name: "t3_attachment_prepare_upload",
+        name: "fondation_attachment_prepare_upload",
         description: "Prepare content-addressed BLAKE3 upload endpoint.",
         eager: false,
     },
     ToolSpec {
         toolkit: "attachment",
-        name: "t3_attachment_discard",
+        name: "fondation_attachment_discard",
         description: "Discard an unreferenced attachment.",
         eager: false,
     },
     ToolSpec {
         toolkit: "attachment",
-        name: "t3_thread_send_attachments",
+        name: "fondation_thread_send_attachments",
         description: "Attach persisted assets to a thread message.",
         eager: false,
     },
@@ -634,25 +646,25 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 13-16. workflow (1), feedback (1), theme (2), toolSearch (2)
     ToolSpec {
         toolkit: "workflow",
-        name: "t3_workflow",
+        name: "fondation_workflow",
         description: "List or execute declarative multi-step workflows.",
         eager: false,
     },
     ToolSpec {
         toolkit: "feedback",
-        name: "t3_feedback",
+        name: "fondation_feedback",
         description: "Request structured feedback from the user.",
         eager: false,
     },
     ToolSpec {
         toolkit: "theme",
-        name: "t3_theme_read",
+        name: "fondation_theme_read",
         description: "Read current theme and translucent sidebar preference.",
         eager: false,
     },
     ToolSpec {
         toolkit: "theme",
-        name: "t3_theme_set",
+        name: "fondation_theme_set",
         description: "Update theme (dark/light/system) and sidebar translucency.",
         eager: false,
     },
@@ -747,8 +759,7 @@ pub async fn handle_mcp(
                     (raw_name.to_string(), raw_args)
                 };
 
-                // Support both `t3_*` and `fondation_*` aliases seamlessly.
-                let normalized = effective_tool.replace("fondation_", "t3_");
+                let normalized = canonical_tool_name(&effective_tool);
                 let known = TOOL_CATALOG
                     .iter()
                     .any(|t| t.name == effective_tool || t.name == normalized);
@@ -852,6 +863,19 @@ mod tests {
     }
 
     #[test]
+    fn legacy_prefix_reaches_the_same_tool() {
+        assert_eq!(canonical_tool_name("t3_theme_read"), "fondation_theme_read");
+        assert_eq!(canonical_tool_name("delegate_task"), "delegate_task");
+        let err = call("t3_theme_read").error.unwrap();
+        let msg = err["message"].as_str().unwrap();
+        assert!(
+            msg.starts_with(NOT_IMPLEMENTED),
+            "known tool, no handler: {msg}"
+        );
+        assert!(msg.contains("fondation_theme_read"));
+    }
+
+    #[test]
     fn unknown_tool_is_method_not_found() {
         let resp = call("no_such_tool");
         assert!(resp.result.is_none());
@@ -860,7 +884,7 @@ mod tests {
 
     #[test]
     fn listed_tool_without_handler_is_method_not_found_not_ok() {
-        let resp = call("t3_theme_read");
+        let resp = call("fondation_theme_read");
         assert!(resp.result.is_none(), "no fake success");
         let err = resp.error.unwrap();
         assert_eq!(err["code"], -32601);

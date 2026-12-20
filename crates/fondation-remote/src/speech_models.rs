@@ -1,4 +1,4 @@
-//! Local transcription models of an environment (T3 VoiceModelSection / SettingsVoiceModelsRoute).
+//! Local transcription models of an environment.
 //!
 //! `GET  /api/speech/models`               catalog with state (available, downloading, verifying, installed)
 //! `POST /api/speech/models/{id}/install`  starts the download
@@ -220,7 +220,7 @@ fn active_id_at(dir: &std::path::Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-// ── Models already on disk (T3 "Use existing", linkEnvironmentSpeechModels) ──
+// ── Models already on disk ──
 
 /// A model file the person pointed at. The file stays where it is; unlinking never deletes it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -327,7 +327,7 @@ async fn api_link(Json(b): Json<LinkBody>) -> Result<Json<Value>, (StatusCode, S
     Ok(Json(catalog_json()))
 }
 
-/// Catalog in the T3 shape the clients read.
+/// Catalog in the shape the clients read.
 pub fn catalog_json() -> Value {
     catalog_json_at(&models_dir())
 }
@@ -540,7 +540,7 @@ async fn api_remove(AxPath(id): AxPath<String>) -> Result<Json<Value>, (StatusCo
     let dir = models_dir();
     let mut list = linked_at(&dir);
     if let Some(i) = list.iter().position(|m| m.id == id) {
-        // T3: "Stop using your <name> file; the file stays on disk".
+        // "Stop using your <name> file; the file stays on disk".
         list.remove(i);
         save_linked_at(&dir, &list).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
         if active_id().as_deref() == Some(id.as_str()) {

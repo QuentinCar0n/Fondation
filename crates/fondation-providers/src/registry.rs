@@ -9,7 +9,7 @@ use parking_lot::RwLock;
 
 use super::*;
 
-/// Curated ACP Registry entries (matching T3 Code's built-in ACP ecosystem).
+/// Curated ACP Registry entries (matching built-in ACP ecosystem).
 pub fn default_acp_registry() -> Vec<ProviderInstanceConfig> {
     vec![
         ProviderInstanceConfig {
@@ -58,7 +58,7 @@ pub(crate) struct InstanceDisplay {
     label: Option<String>,
     appearance: ProviderAppearance,
     config_dir: Option<String>,
-    /// Driver kind of the saved config (`opencode` for a T3 native OpenCode instance, which
+    /// Driver kind of the saved config (`opencode` for a native OpenCode instance, which
     /// Fondation runs over ACP like `opencode-acp`).
     config_driver: Option<String>,
 }
@@ -178,7 +178,7 @@ impl ProviderRegistry {
         keys
     }
 
-    /// Instances listed as one with another: a config with a T3 native driver kind (`opencode`,
+    /// Instances listed as one with another: a config with a native driver kind (`opencode`,
     /// `gemini`, `kiro`) runs the same CLI over ACP as the registry instance of that product
     /// (`opencode-acp`), so the list shows the ACP one only. The merged id still routes its turns.
     fn merged_duplicates(

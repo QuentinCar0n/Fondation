@@ -1,4 +1,4 @@
-//! `request_secret` with T3 parity (`packages/contracts/src/secretRequest.ts`,
+//! `request_secret` with (`packages/contracts/src/secretRequest.ts`,
 //! `orchestratorMcp.ts` 998-1086, `orchestrationV2.ts` 2002-2031).
 //!
 //! The agent's call waits until the card is answered, declined, or times out (default 10 min).
@@ -22,12 +22,12 @@ use tokio::sync::oneshot;
 
 use crate::{CoreRuntime, now_ms};
 
-/// T3 `SECRET_REQUEST_UNSAVED_NOTE`.
+/// `SECRET_REQUEST_UNSAVED_NOTE`.
 pub const NOTE_DECLINED: &str = "The user declined. Don't ask for it in chat or another way; say what's blocked and go on without it.";
 pub const NOTE_CANCELLED: &str = "The card closed with the run. Ask again with a new clientRequestId only if the secret is still needed.";
 pub const NOTE_TIMED_OUT: &str = "No answer in time. Don't ask in chat; ask again with a new clientRequestId only if it is still needed.";
 
-/// T3 `SECRET_REQUEST_FAILURE_MESSAGES`.
+/// `SECRET_REQUEST_FAILURE_MESSAGES`.
 pub fn failure_message(reason: &str) -> &'static str {
     match reason {
         "load_failed" => "Could not load the secret request.",
@@ -114,7 +114,7 @@ pub fn store_ref(value: String) -> String {
     r
 }
 
-/// One use: the value is removed as it is read. Errors carry T3's reason code.
+/// One use: the value is removed as it is read. Errors carry a reason code.
 pub fn consume_ref(r: &str) -> Result<String, &'static str> {
     if !r.starts_with("secretref_") {
         return Err("invalid_ref");
@@ -167,7 +167,7 @@ fn valid_field_name(n: &str) -> bool {
         && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
-/// T3 `secretRequestPageUrl`: only an http(s) page with a host.
+/// `secretRequestPageUrl`: only an http(s) page with a host.
 pub fn page_url(v: &str) -> Option<String> {
     let v = v.trim();
     let rest = v
@@ -280,7 +280,7 @@ fn set_status(rt: &Arc<CoreRuntime>, item: &TurnItem, status: &str, delivered_vi
     });
 }
 
-/// The `request_secret` MCP tool. Waits for the answer like T3.
+/// The `request_secret` MCP tool. Waits for the answer.
 pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value, String> {
     let delivery = args
         .get("delivery")
@@ -427,8 +427,8 @@ fn blake_like(s: &str) -> String {
     h.iter().take(12).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Body of `POST /api/threads/{thread_id}/requests/{request_id}/secret`. Accepts T3's
-/// `SecretRequestAnswerInput.answer` and Fondation's earlier `{ value, declined }`.
+/// Body of `POST /api/threads/{thread_id}/requests/{request_id}/secret`. Accepts the
+/// `SecretRequestAnswerInput.answer` shape and Fondation's earlier `{ value, declined }`.
 #[derive(Deserialize, Default)]
 pub struct SecretAnswerBody {
     #[serde(default)]
@@ -490,7 +490,7 @@ pub enum Delivered {
     NoWaiter(Answer),
 }
 
-/// Hands the answer to the waiting `request_secret` call. Errors carry T3 reason codes.
+/// Hands the answer to the waiting `request_secret` call. Errors carry reason codes.
 pub fn answer(
     thread_id: &str,
     request_id: &str,
@@ -539,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn answers_parse_t3_shapes_and_legacy() {
+    fn answers_parse_current_shapes_and_legacy() {
         let a = parse_answer(SecretAnswerBody {
             answer: Some(
                 json!({ "type": "save", "values": { "email": "a@b.c", "password": "x" } }),

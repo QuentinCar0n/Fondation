@@ -1,5 +1,5 @@
-//! MCP servers given to one agent session (T3 injects its `t3-code` HTTP server into every
-//! Claude, Codex and ACP session: `codexThreadRuntimeParams`, ACP `session/new.mcpServers`).
+//! MCP servers given to one agent session: every Claude, Codex and ACP session gets the daemon's
+//! HTTP servers (Codex thread config, ACP `session/new.mcpServers`).
 //!
 //! The daemon fills [`crate::TurnRequest::mcp_servers`]; each adapter turns the list into its
 //! provider's own format. Fondation servers so far: `fondation-browser` (agent browser access).
@@ -65,7 +65,7 @@ pub struct SessionMcpStdio {
 ///
 /// Both use the `--flag=value` form: the two options are variadic in the Claude CLI, and the
 /// `=` form keeps them from swallowing the prompt that follows. The servers' tools are allowed
-/// up front because `-p` has no prompt for permissions; T3 also auto-allows its own MCP tools.
+/// up front because `-p` has no prompt for permissions.
 /// `--strict-mcp-config` is not passed: the user's own MCP servers keep loading.
 pub fn claude_args(session: &SessionMcp) -> Vec<String> {
     let mut args = Vec::new();
@@ -106,7 +106,7 @@ pub fn claude_args(session: &SessionMcp) -> Vec<String> {
     args
 }
 
-/// Codex `thread/start.params.config` entries (T3 `mcp_servers.t3-code = {url, http_headers}`).
+/// Codex `thread/start.params.config` entries.
 pub fn codex_config(session: &SessionMcp) -> Option<Value> {
     if session.is_empty() {
         return None;

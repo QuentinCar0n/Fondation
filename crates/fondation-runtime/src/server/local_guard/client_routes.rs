@@ -66,7 +66,7 @@ const FULL_ACCESS: &[&str] = &[
     "/api/policy",
     "/api/labs",
     "/api/diagnostics/processes",
-    "/api/t3-import",
+    "/api/import",
 ];
 
 /// Segments after `/api/projects/{id}/`, or `None`.

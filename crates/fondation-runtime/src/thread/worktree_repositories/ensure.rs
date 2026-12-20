@@ -2,7 +2,7 @@
 //!
 //! The folder comes from "Worktree location" (`CoreRuntime::worktrees_root`), the branch from
 //! "Branch prefix", and the start point follows "Start from remote" (`settings.rs`). Submodules,
-//! `t3.json` layout commands and the setup script are unchanged.
+//! project file layout commands and the setup script are unchanged.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ impl CoreRuntime {
         let gate = crate::thread::worktree_gates::GateGuard::new(&self.worktree_gates, &thread_id);
         // Projet multi-dépôts : un worktree par dépôt choisi (worktree_repositories.rs).
         let chosen = self.worktree_repositories_for_thread(&thread_id);
-        // Hors du dépôt (T3 `~/.t3/worktrees`) : la copie principale reste propre.
+        // Hors du dépôt : la copie principale reste propre.
         let worktrees_root = self.worktrees_root();
         let wt_path = crate::thread::worktree_repositories::thread_workspace(
             &worktrees_root,
@@ -35,7 +35,7 @@ impl CoreRuntime {
         let git = Arc::clone(&self.git);
         let root = PathBuf::from(project_root);
         let wt_clone = wt_path.clone();
-        // Réglage "Worktree submodules" : surcharge du projet, environnement, puis t3.json
+        // Réglage "Worktree submodules" : surcharge du projet, environnement, puis le fichier projet
         // (worktree_layout.rs), défaut récursif.
         let thread_project = self
             .store
@@ -56,7 +56,7 @@ impl CoreRuntime {
             thread_project.as_deref(),
             &root,
         );
-        // `worktreeLayout.create` du t3.json, seulement s'il est approuvé tel quel.
+        // `worktreeLayout.create` du fichier projet, seulement s'il est approuvé tel quel.
         let layout_create = thread_project.as_deref().and_then(|p| {
             let approved = self
                 .store
@@ -66,7 +66,7 @@ impl CoreRuntime {
                 .unwrap_or_default();
             crate::thread::worktree_layout::runnable(&root, &approved, "create")
         });
-        // Suivi réel des étapes (worktree_setup.rs, carte T3 "Worktree setup").
+        // Suivi réel des étapes (worktree_setup.rs, carte "Worktree setup").
         let setup_script = self.store.load_orchestrator_state().ok().and_then(|st| {
             let pid = st.threads.get(&thread_id)?.project_id.clone();
             st.projects.get(&pid)?.setup_script.clone()
@@ -92,7 +92,7 @@ impl CoreRuntime {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let r = if let Some(cmd) = layout_create.as_deref() {
-                // Le projet monte lui-même le dossier du fil (t3.json worktreeLayout.create).
+                // Le projet monte lui-même le dossier du fil (`worktreeLayout.create` du fichier projet).
                 let repos = chosen.clone().unwrap_or_default();
                 let env = crate::thread::worktree_layout::LayoutEnv {
                     project_root: &root,
@@ -161,7 +161,7 @@ impl CoreRuntime {
                 let cwd = wt_path.clone();
                 // Détaché : un script de setup long ne bloque pas les autres effets.
                 drop(tokio::task::spawn_blocking(move || {
-                    // Managed policy (T3 worktreeLayoutCommands: false): none runs.
+                    // Managed policy: none runs.
                     let denied = crate::server::managed_policy::capability_denial(
                         crate::server::managed_policy::Capability::WorktreeLayoutCommands,
                     );

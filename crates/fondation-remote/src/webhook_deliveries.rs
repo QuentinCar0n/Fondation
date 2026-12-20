@@ -1,4 +1,4 @@
-//! Webhook delivery log (T3 parity: ScheduledTaskWebhookDelivery, Settings > Scheduled tasks >
+//! Webhook delivery log (: ScheduledTaskWebhookDelivery, Settings > Scheduled tasks >
 //! Deliveries). Every request to `POST /api/hooks/{token}` is recorded with its outcome, the
 //! prompt it produced and the request itself (secret headers redacted, body capped). The log
 //! lives in the KV row `schedule.<id>.deliveries`, newest first, capped at `MAX_DELIVERIES`.
@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::{FondationRuntime, now_ms};
 
 pub const MAX_DELIVERIES: usize = 50;
-/// Bodies above this size are cut (T3 `bodyTruncated`).
+/// Bodies above this size are cut.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 const REDACTED_HEADERS: &[&str] = &[
     "authorization",
@@ -166,7 +166,7 @@ pub fn forget(store: &FondationStore, task_id: &str) {
     let _ = store.delete_kv(&deliveries_key(task_id));
 }
 
-/// Placeholders of `tpl` that the request leaves empty (T3 `missingFields`).
+/// Placeholders of `tpl` that the request leaves empty.
 pub fn missing_placeholders(tpl: &str, request: &Value) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     let mut rest = tpl;

@@ -1,4 +1,4 @@
-//! Real worktree setup progress (T3 `WorktreeSetupSnapshot`, worktree-setup-card.tsx).
+//! Real worktree setup progress.
 //!
 //! When the daemon runs the `EnsureWorktree` effect, it records each stage as it happens:
 //! fetch base branch, check out files, init submodules, run the project's setup script, start
@@ -45,7 +45,7 @@ pub struct SetupSnapshot {
     pub stages: Vec<SetupStage>,
     pub error: Option<String>,
     pub updated_at_ms: i64,
-    /// T3 `startedAt` / `endedAt` : durée affichée à droite de l'en-tête de la carte.
+    /// `startedAt` / `endedAt` : durée affichée à droite de l'en-tête de la carte.
     #[serde(default)]
     pub started_at_ms: i64,
     #[serde(default)]
@@ -221,8 +221,8 @@ pub fn worktree_setup_router() -> Router<Arc<CoreRuntime>> {
         .route("/api/threads/{thread_id}/workspace", get(api_workspace))
 }
 
-/// T3 `useMissingWorkspace` : dossier de travail du fil (worktree, sinon racine du projet) et sa présence.
-/// `change_project` : le dossier manquant est celui du projet (T3 "Change project folder"), pas un worktree.
+/// `useMissingWorkspace` : dossier de travail du fil (worktree, sinon racine du projet) et sa présence.
+/// `change_project` : le dossier manquant est celui du projet, pas un worktree.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct ThreadWorkspace {
     pub path: String,

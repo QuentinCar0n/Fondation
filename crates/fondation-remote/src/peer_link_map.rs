@@ -1,4 +1,4 @@
-//! T3 EnvironmentsMap / LinkSeveralEnvironments: links between machines, seen from this daemon.
+//! EnvironmentsMap / LinkSeveralEnvironments: links between machines, seen from this daemon.
 //!
 //! - `GET /api/peers/{env_id}/links`: the machines a linked environment links to itself (its own
 //!   `/api/peers`), read through this daemon's link, so the map can draw arrows both ways and say
@@ -7,9 +7,9 @@
 //!   ("Also link each machine back to {source}", "Link back…"). The body gives the address the
 //!   other machine should use for this one and the access its agents get here. With `target`,
 //!   it asks that environment to link to another machine this daemon links to instead
-//!   (T3 "{via} links to {target} at full access, so it gets the pairing code").
+//!   .
 //! - `POST /api/peers/{env_id}/unlink`: asks that environment to forget its link to `target`
-//!   (T3 map details "Forget").
+//!   .
 //!
 //! Calls to the linked machine send the token this daemon holds for it (`peer_tokens.rs`). A
 //! link-back carries a credential for the machine to link to: a new client token of this daemon

@@ -1,68 +1,91 @@
 id: NAV1
-title: iPhone navigation walk (Chats root and its ask bar, thread, new chat, Settings from the avatar, tabs, More > Bots)
+title: iPhone navigation walk (new chat root, recent chats, full list from the account, thread, Settings from the gear, tabs, Bots)
 persona: P1
 lane: [quick, nightly]
 devices: [ios]
-# Navigation flow 2026-12-19 (docs/design/2026-12-19-navigation-flow-proposal.md, user's choice: no
-# drawer, answer-app style). The Chats tab root is the chats list with an "Ask anything" bar docked at the
-# bottom above the tab bar; the tab bar (Chats, PR / Issues, Usage) shows on those three roots only and
-# hides on every pushed screen. ✎ opens the new chat screen, the avatar top right opens the one Settings,
-# Bots and Health live in the More menu. Shots in light, dark and AX5.
+# Home redesign 2026-12-19 (answer-app style, user's choice: no drawer, keep the tab bar). The Chats tab
+# root is a new chat: the account picture and the "Fondation" wordmark top left, the greeting, the five
+# most recent chats above the composer (+, model, mic, send), the tab bar (Chats, PR / Issues, Usage)
+# under it. The account button pushes the full list: Settings (gear) and Notifications on the left, the
+# account name, an arrow back to the new chat; Bots, Health, Archived chats and Search rows, then
+# Projects and Recent. The gear is the one door to Settings. Shots in light, dark and AX5.
 # The standard iPhone only: "iPhone Duo" moves the navigation bar and tab bar to a side rail.
 simulators: [iPhone]
 steps:
   - simulator: { appearance: "light" }
   - simulator: { content_size: "large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  # Launch: the Chats root, its ask bar and the avatar (default "Open on launch" lands on the list).
-  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
-  - ios: { visible: "fd.chats.ask.field" }
-  - ios: { visible: "fd.settings.open" }
+  # Launch: the new chat root, its account button, the composer and the tab bar.
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { visible: "fd.composer.field" }
+  - ios: { visible: "fd.home.recents", timeout_ms: 10000 }
   - ios: { visible: "PR / Issues" }
-  - sleep: 800
-  - ios: { screenshot: "NAV1-chats-light" }
-  # Search: the field under the title (More > Search focuses the same field).
+  - sleep: 1500
+  - ios: { screenshot: "NAV1-home-light" }
+  # The root composer starts a chat: the thread opens over it, Back returns to a fresh new chat.
+  - ios: { type: "fd.composer.field", text: "/echo NAV1 home ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { visible: "NAV1 home ${uid}", timeout_ms: 15000 }
+  - ios: { gone: "PR / Issues", timeout_ms: 3000 }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - ios: { visible: "PR / Issues", timeout_ms: 3000 }
+  # The account button opens the full list, without the tab bar.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - ios: { visible: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.more.bots" }
+  - ios: { visible: "fd.chats.more.health" }
+  - ios: { visible: "fd.chats.more.archived" }
+  - ios: { gone: "PR / Issues", timeout_ms: 3000 }
+  - sleep: 1000
+  - ios: { screenshot: "NAV1-list-light" }
+  # Search: the Search row shows and focuses the field under the header.
+  - ios: { tap: "fd.sidebar.search" }
   - ios: { type: "Search chats", text: "épinglé" }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
   - ios: { screenshot: "NAV1-search-light" }
-  # Open the chat, then Back to the list: the tab bar hides in the thread and comes back on the list.
+  # A chat opens over the list; Back returns to the list.
   - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
   - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
-  - ios: { gone: "PR / Issues", timeout_ms: 3000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-thread-light" }
   - ios: { tap: "#BackButton" }
-  # Back on the list, still searching (the ask bar steps aside while searching): close the search.
-  - ios: { visible: "PR / Issues", timeout_ms: 3000 }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
   - ios: { tap: "Close", optional: true, timeout_ms: 3000 }
   - ios: { tap: "Cancel", optional: true, timeout_ms: 1000 }
-  - ios: { visible: "fd.chats.ask.field", timeout_ms: 5000 }
-  # The docked ask bar starts a new chat: the thread replaces the new chat screen, Back returns to the list.
-  - ios: { type: "fd.chats.ask.field", text: "/echo NAV1 ask bar ${uid}" }
-  - ios: { tap: "fd.chats.ask.send" }
-  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - ios: { visible: "NAV1 ask bar ${uid}", timeout_ms: 15000 }
-  - ios: { tap: "#BackButton" }
-  - ios: { visible: "fd.chats.ask.field", timeout_ms: 5000 }
-  # ✎ opens the new chat screen (greeting and composer), no tab bar; Back returns to the list.
-  - ios: { tap: "fd.sidebar.newThread" }
-  - ios: { visible: "fd.composer.field", timeout_ms: 5000 }
-  - ios: { gone: "PR / Issues", timeout_ms: 3000 }
+  # Bots from its row, then back.
+  - ios: { tap: "fd.chats.more.bots", timeout_ms: 5000 }
+  - ios: { gone: "fd.chats.list.close", timeout_ms: 5000 }
   - sleep: 1200
-  - ios: { screenshot: "NAV1-newchat-light" }
+  - ios: { screenshot: "NAV1-bots-light" }
   - ios: { tap: "#BackButton" }
-  - ios: { visible: "fd.chats.ask.field", timeout_ms: 5000 }
-  # The avatar opens the one Settings: You, App, More; one close button.
-  - ios: { tap: "fd.settings.open" }
+  # The gear opens the one Settings: account header, Account, App, More; one close button.
+  - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  - ios: { visible: "fd.settings.account" }
   - ios: { visible: "AI accounts" }
   - ios: { visible: "Computers" }
-  - ios: { visible: "Archived chats" }
+  - ios: { visible: "fd.settings.search" }
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-light" }
+  - ios: { swipe: "up" }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-settings-scrolled-light" }
   - ios: { tap: "fd.settings.close" }
   - ios: { gone: "fd.settings.close", timeout_ms: 5000 }
-  # The two other tabs, then back to Chats, More > Bots.
+  # The arrow returns to the new chat.
+  - ios: { tap: "fd.chats.list.close" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  # New chat from a thread: back to the root.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - ios: { tap: "fd.sidebar.newThread" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - ios: { visible: "PR / Issues", timeout_ms: 3000 }
+  # The two other tabs, then back to Chats.
   - ios: { tap: "PR / Issues" }
   - sleep: 1500
   - ios: { screenshot: "NAV1-prs-light" }
@@ -70,35 +93,32 @@ steps:
   - sleep: 1500
   - ios: { screenshot: "NAV1-usage-light" }
   - ios: { tap: "Chats" }
-  - ios: { visible: "fd.chats.ask.field", timeout_ms: 5000 }
-  - ios: { tap: "fd.chats.more" }
-  - sleep: 600
-  - ios: { screenshot: "NAV1-more-light" }
-  - ios: { tap: "Bots" }
-  - ios: { gone: "fd.chats.ask.field", timeout_ms: 5000 }
-  - sleep: 1200
-  - ios: { screenshot: "NAV1-bots-light" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   # Dark.
   - simulator: { appearance: "dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
-  - sleep: 800
-  - ios: { screenshot: "NAV1-chats-dark" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { visible: "fd.home.recents", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { screenshot: "NAV1-home-dark" }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - sleep: 1000
+  - ios: { screenshot: "NAV1-list-dark" }
   - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
   - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-thread-dark" }
   - ios: { tap: "#BackButton" }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 5000 }
-  - ios: { visible: "fd.composer.field", timeout_ms: 5000 }
-  - sleep: 1200
-  - ios: { screenshot: "NAV1-newchat-dark" }
-  - ios: { tap: "#BackButton" }
   - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-dark" }
+  - ios: { swipe: "up" }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-settings-scrolled-dark" }
   - ios: { tap: "fd.settings.close" }
+  - ios: { tap: "fd.chats.list.close", timeout_ms: 5000 }
   - ios: { tap: "PR / Issues", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "NAV1-prs-dark" }
@@ -108,24 +128,24 @@ steps:
   # AX5 (dark).
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "NAV1-home-AX5-dark" }
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 8000 }
   - sleep: 1000
-  - ios: { screenshot: "NAV1-chats-AX5-dark" }
-  - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
-  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
-  - sleep: 800
-  - ios: { screenshot: "NAV1-thread-AX5-dark" }
-  - ios: { tap: "#BackButton" }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 5000 }
-  - ios: { visible: "fd.composer.field", timeout_ms: 5000 }
-  - sleep: 1200
-  - ios: { screenshot: "NAV1-newchat-AX5-dark" }
-  - ios: { tap: "#BackButton" }
+  - ios: { screenshot: "NAV1-list-AX5-dark" }
   - ios: { tap: "fd.settings.open", timeout_ms: 5000 }
   - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-AX5-dark" }
   - ios: { tap: "fd.settings.close" }
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 800
+  - ios: { screenshot: "NAV1-thread-AX5-dark" }
+  - ios: { tap: "fd.sidebar.newThread" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - ios: { tap: "PR / Issues", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "NAV1-prs-AX5-dark" }

@@ -16,6 +16,9 @@ steps:
   - ios: { visible: "fd.pair.approvalCode", timeout_ms: 10000 }
   - ios: { screenshot: "A2-approval-code" }
   - daemon: { approve_pairing: { timeout_ms: 10000 } }
+  # Paired: the new chat root (home redesign 2026-12-19); the account button opens the full list.
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.avatar" }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - check: { daemon: "shell.active_threads.length >= 9" }
   # Settings > About lists the paired devices under "Mobile app" (simple mode too).

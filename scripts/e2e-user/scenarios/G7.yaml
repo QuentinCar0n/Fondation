@@ -7,10 +7,10 @@ devices: [ios]
 # tab bar on a rail along the trailing edge of its wide screen (SpringBoard does the same), so a
 # Duo lane reports G7 BLOCKED instead of shots that do not show the user's phone.
 simulators: [iPhone]
-# Design pass 2026-12-19 ("too crowded"): the home shows the greeting, one context line and the
-# composer. Navigation flow 2026-12-19: every launch lands on the chats list, with the "Ask anything"
-# bar docked above the tab bar; ✎ opens the home (new chat) over it. The chats header has More,
-# New chat and the account bubble (Settings); search is the field under the title;
+# Home redesign 2026-12-19: the Chats root is the new chat (account button and wordmark, greeting,
+# recent chats, composer with +, model, mic, send, the tab bar under it); "chat-list" opens the full
+# list over it (Settings and Notifications, account name, arrow back; Bots, Health, Archived chats and
+# Search rows, Projects, Recent). Search is the field under the list header;
 # the offline state is one slim capsule with Retry (tap opens Computers) and a running thread reads
 # "Last seen working" with no timer. Shots in light, dark and AX5, then offline.
 # The launch argument sets Color scheme to System, so the simulator's appearance applies (see G2).
@@ -18,29 +18,28 @@ steps:
   - simulator: { appearance: "light" }
   - simulator: { content_size: "large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - sleep: 2500
   - ios: { screenshot: "G7-home-light" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - sleep: 1000
   - ios: { screenshot: "G7-chats-light" }
-  # Search and Notifications moved into More: the menu must open and offer them.
-  - ios: { tap: "fd.chats.more" }
-  - sleep: 800
-  - ios: { screenshot: "G7-chats-more-light" }
+  # The full list heads with its destinations (Bots, Health, Archived chats, Search).
+  - ios: { visible: "fd.chats.more.bots" }
+  - ios: { visible: "fd.sidebar.search" }
   - simulator: { appearance: "dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 15000 }
   - sleep: 1000
   - ios: { screenshot: "G7-chats-dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - sleep: 2500
   - ios: { screenshot: "G7-home-dark" }
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - sleep: 2500
   - ios: { screenshot: "G7-home-AX5-dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
@@ -60,7 +59,7 @@ steps:
   - sleep: 4000
   - ios: { screenshot: "G7-thread-offline-dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_CONNECTION_ESCALATE_S", "3"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - sleep: 6000
   - ios: { screenshot: "G7-home-offline-dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_CONNECTION_ESCALATE_S", "3"] }

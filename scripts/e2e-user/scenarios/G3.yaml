@@ -11,10 +11,10 @@ devices: [ios]
 # The chat list audit also covers its section titles, chips and the "New bot" control (textClipped).
 steps:
   - simulator: { appearance: "light" }
-  # Navigation flow 2026-12-19: every launch lands on the chats list (Chats root); ✎ opens the new
-  # chat screen (the home this audit is about) over it.
+  # Home redesign 2026-12-19: the new chat is the Chats root (account button, recent chats, composer);
+  # "chat-list" opens the full list over it.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   # The greeting fades in: audit once the appear animation is over.
   - sleep: 2500
   - ios: { screenshot: "G3-home-light" }
@@ -29,10 +29,17 @@ steps:
   - ios: { screenshot: "G3-chats-dark" }
   - audit: { screen: "chats-dark", debt: [dynamicType] }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { tap: "fd.sidebar.newThread", timeout_ms: 15000 }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - sleep: 2500
   - ios: { screenshot: "G3-home-dark" }
   - audit: { screen: "home-dark", debt: [dynamicType], ignore: ["how are things"] }
+  # Settings from the gear of the full list: account header, groups, the search field docked at the bottom.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 15000 }
+  - ios: { visible: "fd.settings.close", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { screenshot: "G3-settings-dark" }
+  - audit: { screen: "settings-dark", debt: [dynamicType] }
   - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}"] }
   # Project line under the thread title: messages blur under the clear header and its contrast
   # varies with what scrolls there. Accepted as tracked debt (decision 2026-12-17), not hidden.

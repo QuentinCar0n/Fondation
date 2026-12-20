@@ -1,16 +1,14 @@
 id: JS2
-title: iPhone, Jumpspace with no install step, open the Mac screen from the chats menu
+title: iPhone, Jumpspace with no install step, open the Mac screen from the chats list
 persona: P1
 lane: [nightly]
 devices: [ios]
 # Plan task 5.7 (J2 of the plan). Remote control is turned on through the daemon (the bench sends
-# A menu item keeps no accessibility identifier on iOS: the entry is found by its title.
-# the Mac's API token), then the iPhone shows the entry in the chats More menu.
+# the Mac's API token), then the iPhone shows the "Mac screen" row at the top of the full chats list.
 steps:
   - daemon: { put: "/api/desktop/settings", body: { enabled: true, ask_each_time: false } }
   - ios: { launch: ["-FONDATION_DAEMON_URL", "${daemon}", "-FONDATION_DAEMON_TOKEN_FILE", "${tokenFile}", "-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
-  - ios: { visible: "fd.chats.more", timeout_ms: 15000 }
-  - ios: { tap: "fd.chats.more" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - ios: { visible: "Mac screen", timeout_ms: 10000 }
   - ios: { tap: "Mac screen" }
   - ios: { visible: "fd.jumpspace.view", timeout_ms: 10000 }

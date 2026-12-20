@@ -585,7 +585,7 @@ struct MobileChatsListScreen: View {
     }
 
     private func chromeScope<V: View>(_ content: V) -> some View {
-        content
+        let page = content // two statements: one chain is past Swift 6.2's type-check limit
             .onAppear {
                 #if DEBUG
                 if UserDefaults.standard.string(forKey: "FONDATION_OPEN_ARRANGE") == "1" { arranging = true }
@@ -603,6 +603,7 @@ struct MobileChatsListScreen: View {
             .navigationBarBackButtonHidden(!sidebar)
             .toolbar(sidebar ? .automatic : .visible, for: .tabBar) // iPhone: the list is the Chats tab content
             .modifier(MobileChatsPageHost(enabled: !sidebar, store: store))
+        return page
             // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).
             .onChange(of: projectScope, initial: true) { _, scope in
                 MobileNewChat.filterProjectId = scope == "all" || scope == Project.noProjectId ? nil : scope

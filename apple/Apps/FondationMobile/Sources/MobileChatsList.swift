@@ -347,7 +347,7 @@ struct MobileChatsListScreen: View {
     /// Group by project (design/chat-list): Pinned, Chats without a project, then folded projects. On by default.
     @AppStorage("fondation.mobile.boringSidebar") private var boringSidebar = true
     /// Settings > General > Project grouping, applied to the grouped list (MobileProjectGrouping.swift).
-    private var projectGrouping = MobileProjectGroupingReader()
+    private let projectGrouping = MobileProjectGroupingReader()
     @AppStorage("fondation.mobile.shelf.working") private var workingExpanded = false
     @AppStorage("fondation.mobile.shelf.snoozed") private var snoozedExpanded = false
     @AppStorage("fondation.mobile.shelf.settled.v2") private var settledExpanded = true

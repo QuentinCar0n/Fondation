@@ -690,7 +690,7 @@ struct LinkSeveralSheet: View {
     private var machineList: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Machines").font(SFont.ui(12, .medium))
+                Text("Computers").font(SFont.ui(12, .medium))
                 Spacer()
                 let selectable = candidates.filter { !isDone($0.id) }
                 SSmallButton(chosen.count == selectable.count && !selectable.isEmpty ? "Select none" : "Select all") {

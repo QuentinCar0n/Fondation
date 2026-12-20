@@ -428,7 +428,7 @@ struct EnvironmentsSettingsPage: View {
         // environments, load balancing and pull request sharing are advanced.
         let advanced = uiMode == .advanced
         HStack(spacing: 4) {
-            SText(text: advanced ? "Environments" : "Computers", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
+            SText(text: "Computers", size: 15, weight: .semibold, lineHeight: 24).foregroundStyle(SettingsColors.strong(scheme))
             HStack(spacing: 1) {
                 segment("Map", "map")
                 segment("List", "list")
@@ -439,7 +439,7 @@ struct EnvironmentsSettingsPage: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? Color.white.opacity(0.044) : Color.black.opacity(0.04)))
             .advancedOnly()
             Spacer()
-            SGhostButton(advanced ? "Add environment" : "Add computer", icon: "plus") { pairURI = ""; adding = true }
+            SGhostButton("Add computer", icon: "plus") { pairURI = ""; adding = true }
         }
         .frame(height: 28)
         .padding(.leading, 16)
@@ -615,7 +615,7 @@ struct EnvironmentsSettingsPage: View {
             Rectangle().fill(hairline).frame(height: 1)
             HStack {
                 Text("This app").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
-                Text("Environments").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Computers").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
             }
             .padding(.horizontal, 36).padding(.top, 8)
@@ -698,7 +698,7 @@ struct EnvironmentsSettingsPage: View {
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add environment").font(.system(size: 16, weight: .semibold))
+            Text("Add computer").font(.system(size: 16, weight: .semibold))
             Text("Paste the pairing link of another machine (Settings > Sharing & access > Create link on that machine).")
                 .font(.system(size: 12.5)).foregroundStyle(.secondary)
             STextField(placeholder: "fondation://pair?env=…&endpoint=…&pk=…", text: $pairURI, width: 440, mono: true)
@@ -1247,7 +1247,7 @@ struct ArchiveSettingsPage: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
         if groups.isEmpty {
-            SSection("Archived threads") {
+            SSection("Archived chats") {
                 if loading {
                     SRow("Loading archived threads", "Checking connected environments.")
                         .titleIcon("archive")

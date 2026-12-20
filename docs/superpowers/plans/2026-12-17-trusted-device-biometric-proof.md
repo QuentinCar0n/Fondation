@@ -1,6 +1,6 @@
 # Trusted devices with Face ID: manual proof checklist
 
-Date: 2026-12-17. For Quentin, on a real iPhone (the simulator has no Secure Enclave and no Connect tunnel to a real Mac).
+Date: 2026-12-17. For the maintainer, on a real iPhone (the simulator has no Secure Enclave and no Connect tunnel to a real Mac).
 
 Spec: `docs/superpowers/specs/2026-12-17-trusted-device-biometric-design.md`, section 5. Plan: `docs/superpowers/plans/2026-12-17-trusted-device-biometric.md`.
 

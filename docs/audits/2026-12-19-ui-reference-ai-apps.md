@@ -1,6 +1,6 @@
 # UI reference: best AI apps and iOS 26 Liquid Glass, applied to Fondation (2026-12-19)
 
-Goal set by Quentin: Fondation on iPhone (then Mac) should match the polish, restraint and complexity level of the best AI chat apps and of Apple's own iOS 26 apps. This document describes patterns only. No brand, logo, name or asset is to be copied.
+Goal set by the maintainer: Fondation on iPhone (then Mac) should match the polish, restraint and complexity level of the best AI chat apps and of Apple's own iOS 26 apps. This document describes patterns only. No brand, logo, name or asset is to be copied.
 
 Read-only research. No code changed. Companion to [`2026-12-19-design-premium.md`](2026-12-19-design-premium.md) (coherence, tokens, palette). This one is about chrome: composer, buttons, bars, transparency, message list, home, motion.
 

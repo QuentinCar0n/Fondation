@@ -20,13 +20,13 @@ struct BotChannelGuideTests {
     @Test func telegramGuideChecksTokenThenPerson() {
         let t = TelegramChannelDTO(enabled: true, hasToken: true, botUsername: "ops_bot", allowedUserIds: [42],
                                    status: Self.status("connected"),
-                                   recentUnknown: [UnknownSenderDTO(id: "42", name: "Quentin"), UnknownSenderDTO(id: "7", name: "Eve")])
+                                   recentUnknown: [UnknownSenderDTO(id: "42", name: "Alex"), UnknownSenderDTO(id: "7", name: "Eve")])
         let steps = BotChannelGuide.telegram(t)
         #expect(steps.map(\.state) == [.done, .done, .done])
         #expect(steps[1].detail == "@ops_bot")
-        #expect(steps[2].detail == "Quentin")
+        #expect(steps[2].detail == "Alex")
         #expect(steps[2].link == URL(string: "https://t.me/ops_bot"))
-        #expect(BotChannelGuide.telegramPeople(t) == [BotChannelPerson(id: "42", name: "Quentin", subtitle: "42")])
+        #expect(BotChannelGuide.telegramPeople(t) == [BotChannelPerson(id: "42", name: "Alex", subtitle: "42")])
         #expect(BotChannelGuide.telegramWaiting(t).map(\.id) == ["7"])
     }
 

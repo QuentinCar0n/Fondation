@@ -61,7 +61,7 @@ refuses to run when the secret does not match `packaging/update-public-key.txt`.
    **Developer ID Application**. (Or developer.apple.com > Certificates > +, with a CSR from
    Keychain Access.)
 2. Keychain Access > login > My Certificates > right-click
-   "Developer ID Application: Quentin Caron (TEAMID)" > Export… > `.p12`, with a strong
+   "Developer ID Application: Your Name (TEAMID)" > Export… > `.p12`, with a strong
    password. Exporting the certificate together with its private key is required.
 3. Store it as secrets, then delete the `.p12`:
 
@@ -202,7 +202,7 @@ Output: `build/local-release/` (ignored by git); Cargo output: `target/local-rel
 To try notarization locally with your own credentials:
 
 ```sh
-export MAC_SIGN_IDENTITY="Developer ID Application: Quentin Caron (TEAMID)"
+export MAC_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 scripts/release/local-release.sh
 ditto -c -k --keepParent build/local-release/app/Fondation.app /tmp/Fondation.zip
 APPLE_ID=... APPLE_APP_PASSWORD=... APPLE_TEAM_ID=... \

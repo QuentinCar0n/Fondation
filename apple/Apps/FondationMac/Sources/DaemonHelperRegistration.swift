@@ -4,7 +4,7 @@ import OSLog
 
 /// Registers the daemon the app spawned (`DaemonSupervisor.spawnDaemon`, "Keep reachable" off)
 /// with Fondation Computer Helper, which serves the iMessage requests (`imessage_*`) to the
-/// app's own child only when the app registered it (final-fix-2 I1, Ruling Quentin).
+/// app's own child only when the app registered it (final-fix-2 I1, maintainer ruling).
 ///
 /// One request per attempt on the helper's socket (`<data dir>/computer.sock`), one JSON line:
 /// `{"id":…,"tool":"app_register_child","args":{"pid":N}}`. No token: the helper authenticates

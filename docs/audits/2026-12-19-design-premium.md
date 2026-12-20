@@ -1,6 +1,6 @@
 # Fondation: premium visual audit, Mac and iOS (2026-12-19)
 
-Goal set by Quentin: a design system that is "cohérent et luxueux". This audit judges the look and feel of the Mac and iOS apps the way a premium studio would (reference bar: Things 3, Linear, Arc, Apple's own apps). Read-only: no code changed, no simulator booted.
+Goal set by the maintainer: a design system that is "cohérent et luxueux". This audit judges the look and feel of the Mac and iOS apps the way a premium studio would (reference bar: Things 3, Linear, Arc, Apple's own apps). Read-only: no code changed, no simulator booted.
 
 Out of scope here, covered by the parallel audits: the token inventory (`2026-12-19-design-system-tokens.md`) and the component inventory (`2026-12-19-design-system-components.md`). Structure, vocabulary and flows are in [`2026-12-18-design-review.md`](2026-12-18-design-review.md). This document stays on visual quality and sends inventory work to those reports.
 

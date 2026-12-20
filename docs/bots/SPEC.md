@@ -4,7 +4,7 @@ Statut : spécification de travail, 15 décembre 2026. Ce document décrit les b
 des agents autonomes et persistants, joignables à tout moment, qui pilotent le Mac de
 l'utilisateur (écran, souris, clavier, apps, shell) dans les limites d'un mode choisi par bot.
 
-Décisions de Quentin, non rediscutées ici :
+Décisions du mainteneur, non rediscutées ici :
 - nature : bots persistants façon OpenClaw ou Hermes Agent, joignables 24 h sur 24, avec contrôle
   total du Mac (pas un simple nouveau provider, pas un binôme d'agents sur un thread) ;
 - moteur : les deux. Par défaut un thread provider existant (Claude Code, Codex, Gemini) ; en
@@ -464,7 +464,7 @@ champ mot de passe, liste. Tests : `ax_tree` (masquage du champ mot de passe), `
 `ax_set_value`, `type`, `key`, détection du champ sécurisé, exclusion des apps jamais capturées,
 marqueur des événements propres, détection de la prise de main.
 
-### 11.3 Preuves réelles sur le Mac de Quentin
+### 11.3 Preuves réelles sur le Mac du mainteneur
 
 | Cas d'usage | Scénario | Vérification |
 |---|---|---|
@@ -477,7 +477,7 @@ marqueur des événements propres, détection de la prise de main.
 
 ### 11.4 Mesures
 
-Mesurées sur le Mac de Quentin, publiées dans la preuve de phase :
+Mesurées sur le Mac du mainteneur, publiées dans la preuve de phase :
 - action par l'arbre d'accessibilité (`ax_press`), de l'appel MCP à la réponse : objectif sous
   150 ms au 95e centile ;
 - `screenshot` 1280 px : objectif sous 300 ms au 95e centile ;

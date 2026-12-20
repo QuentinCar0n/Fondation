@@ -7,7 +7,7 @@ de travail, avec une PR brouillon, un rapport PDF et un commentaire sur l'issue.
 
 Maquette validée : `docs/mockups/automations-mockup.html`.
 
-Décisions de Quentin, non rediscutées ici :
+Décisions du mainteneur, non rediscutées ici :
 - source des issues : GitHub, sur **n'importe quel dépôt ajouté comme projet** dans Fondation,
   exactement comme l'onglet Issues (même chemin de données : `activity.rs`,
   `/api/activity/issues`, `IssueDetailPage.swift`). Portée d'une automatisation : « tous les

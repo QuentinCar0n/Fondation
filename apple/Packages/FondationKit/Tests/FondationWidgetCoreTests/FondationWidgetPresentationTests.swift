@@ -49,7 +49,7 @@ import Testing
 
     @Test func accountNamesNeverCarryEmails() {
         #expect(fondationWidgetAccountName(label: "Work", email: "a@b.com") == "Work")
-        #expect(fondationWidgetAccountName(label: "quentin@example.com", email: nil) == "QE")
+        #expect(fondationWidgetAccountName(label: "quinn@example.com", email: nil) == "QE")
         #expect(fondationWidgetAccountName(label: nil, email: nil) == "Account")
     }
 

@@ -25,7 +25,7 @@ public struct BotChannelGuideStep: Equatable, Sendable, Identifiable {
     public let kind: Kind
     public let number: Int
     public let title: String
-    /// Short result on the right ("Token saved", "Quentin"), or a hint while not done.
+    /// Short result on the right ("Token saved", "Alex"), or a hint while not done.
     public let detail: String?
     public let state: State
     /// A page that helps with the step (BotFather, the bot's chat), opened by the app.

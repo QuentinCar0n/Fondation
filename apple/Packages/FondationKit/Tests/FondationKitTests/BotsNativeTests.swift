@@ -236,8 +236,8 @@ struct BotsNativeTests {
     }
 
     @Test func mobileKeyHintCopy() {
-        #expect(NativeEngineDraft.keyHint(hasKey: true, host: "Quentin's MacBook", label: "xAI Grok") == "Saved on Quentin's MacBook")
-        #expect(NativeEngineDraft.keyHint(hasKey: false, host: "Quentin's MacBook", label: "xAI Grok") == "Paste your xAI Grok key")
+        #expect(NativeEngineDraft.keyHint(hasKey: true, host: "Alex's MacBook", label: "xAI Grok") == "Saved on Alex's MacBook")
+        #expect(NativeEngineDraft.keyHint(hasKey: false, host: "Alex's MacBook", label: "xAI Grok") == "Paste your xAI Grok key")
     }
 
     /// m-5 (T16): the key stays in the field only when the daemon never answered (network,

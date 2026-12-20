@@ -112,7 +112,7 @@ Plus gros fichiers suivis :
 - `fondation-bots` : 52 072 lignes dont `engine_native/` 18 540, `channels/` 10 452, `proactive/` 6 398, `team.rs` 2 273, `vm.rs` 1 337. 871 tests, contre 56 pour l'orchestrateur, qui est le cœur.
 - App iPhone (69 542 lignes) aussi grosse que l'app Mac (68 503).
 - 60 fichiers de `fondation-remote` citent encore le produit amont comme référence ; le script de veille amont et les registres de parité sont toujours là (supprimés depuis).
-- Ce n'est pas un bug, mais c'est le premier levier sur le coût de maintenance, de CI et de revue. Les questions de la section "Décisions qui reviennent à Quentin" de l'audit en cinq étapes restent posées.
+- Ce n'est pas un bug, mais c'est le premier levier sur le coût de maintenance, de CI et de revue. Les questions de la section "Décisions qui reviennent au mainteneur" de l'audit en cinq étapes restent posées.
 
 ## 2. Fiabilité
 

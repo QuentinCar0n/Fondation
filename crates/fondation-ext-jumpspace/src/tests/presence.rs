@@ -9,7 +9,7 @@ use p256::ecdsa::{Signature, SigningKey};
 use super::*;
 use fondation_runtime::server::presence::{Presence, presence_routes};
 
-const DEV: (&str, &str) = ("dev-iphone", "Quentin's iPhone");
+const DEV: (&str, &str) = ("dev-iphone", "Alex's iPhone");
 
 fn key(seed: u8) -> SigningKey {
     SigningKey::from_slice(&[seed; 32]).unwrap()

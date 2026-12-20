@@ -1,51 +1,96 @@
-# Pre-publication audit (2026-12-13)
+# Public release audit (2026-12-19)
 
-Scope: the working tree of `fondation-ultra` before the first push to the private repository
-`QuentinCar0n/fondation`. Secrets are never reproduced here.
+Scope: the tracked tree of `fondation-ultra` on `feat/bots`, before the repository
+`QuentinCar0n/Fondation` and its first release (v0.2.0) go public. Secrets are never reproduced
+here. The first audit (2026-12-13, private push) is folded into this one.
 
-## Sanitization
+How to repeat the scan: the commands are at the end of this file.
+
+## Result
 
 | Check | Result |
 | --- | --- |
-| Personal paths (`/Users/...`, `Desktop/Documents/Notes/...`) | Two dev fallbacks removed: `DaemonLauncher.swift` and `SettingsAboutExtras.swift` pointed at the repository on this Mac. Replaced by `FONDATION_DEV_DAEMON` (Debug builds only). No other occurrence (one placeholder `/Users/me/code/project` in a text field). |
-| E-mail addresses | Only examples (`example.com`, `example.test`, `fondation.dev`, `invalid.invalid`) and `git@github.com`. No personal address. |
-| Tokens and keys (GitHub, OpenAI, Anthropic, AWS, Slack, Google, PEM private keys, long secret literals) | None found. |
-| `.env`, `.pem`, `.p12`, `.p8`, `.key`, keychains, `identity.json` | None in the tree. Now ignored by `.gitignore`, with `.release-keys/` and `update-signing-key`. |
-| Files over 1 MB (tracked or not ignored) | None. |
-| Build output | `target/`, `build/`, `DerivedData/`, `*.xcodeproj`, `*.dmg`, `*.xcarchive` ignored. |
-| Names | `docs/account/SPEC.md` (account service, another work stream) mentions "Quentin" in its decisions section. Harmless in a private repository; review before going public. |
+| Tokens and keys (GitHub, OpenAI, Anthropic, AWS, Slack, Google, PEM private keys) | None real. The only matches are fake fixtures in redaction and key-handling tests (`memory_backup/redact.rs`, `fondation-bots` engine tests: `sk-ant-...-0099`, `AKIAIOSFODNN7EXAMPLE`, `ghp_1234...`). |
+| Secret files (`.p12`, `.p8`, `.pem`, `.key`, `.env`, `.mobileprovision`, keychains, `identity.json`) | None tracked. `.gitignore` covers them and `.release-keys/` (the update signing key). |
+| Update signing key | The private key is only in `.release-keys/` (ignored, mode 0600) and in the `UPDATE_SIGNING_KEY` repository secret. `packaging/update-public-key.txt` holds the public key. |
+| Personal paths | Two `/Users/<owner>/...` lines in `docs/bots/proofs/p3.md` became `/Users/me/...`. The other `/Users/...` strings are test samples (`alice`, `jane`, `user`, `u`, `x`, `q`). |
+| E-mail addresses | Examples only (`example.com`, `example.test`, `x.co`, `fondation.local`, `name@icloud.com` placeholder). No personal address. |
+| Internal hostnames, tailnet names, private IPs | None. `192.168.1.x` values are samples in tests and placeholders. |
+| Files over 2 MB | None tracked; the pre-commit hook refuses them. |
+| Build output | `target/`, `build/`, `DerivedData/`, `*.xcodeproj`, `*.dmg`, `*.xcarchive`, `.install-signed.log` ignored. |
 
-Test and demo hooks:
+## Names
+
+Done in this pass: personal decision wording that named the owner in comments and docs ("Ruling
+<name>", "Choix de <name>", "Décisions de <name>", "le Mac de <name>", "Goal set by <name>"...) now
+says "the maintainer" / "le mainteneur". Sample strings use neutral names ("Alex's iPhone", "Good morning,
+Alex", `quinn@example.com`). 51 files, comments, tests, docs and mockups only.
+
+Kept on purpose:
+
+- Legal lines: `LICENSE`, `NOTICE`, `authors` in `Cargo.toml`.
+- The GitHub owner in URLs (`QuentinCar0n/Fondation`, Homebrew tap, `install.sh`).
+- `RELEASING.md` now shows `Developer ID Application: Your Name (TEAMID)`.
+
+Still to decide (functional, not changed tonight):
+
+| Where | What | Suggestion |
+| --- | --- | --- |
+| `apple/Apps/*/project.yml`, `FondationAccount.entitlements`, `DaemonAppChild.swift` (`AppParentPolicy.fondationApp`), `archive-ios.sh` default | Apple team id `M968YV4J8W` | Keep: a team id is public in every signed binary. Forks change it. |
+| `crates/fondation-remote/src/device_connectors/password_sources.rs:35` | Container path of a password manager app with the owner's personal bundle id prefix | Fine if that app is public; otherwise move the path to a setting. |
+| `crates/fondation-remote/src/provider_accounts.rs:98-145`, `crates/fondationd/src/main.rs:529` | Special case that seeds a "Claude Augura" account when `~/.claude-augura` exists | Generalize (any `~/.claude-*` folder) or remove before many users install. Harmless for others (the folder does not exist), but it names a private setup. |
+| Tests and fixtures (`claude-augura`, `claude-ska`, `augura-app`, `ska-robotics`, "Augura Health") | Account and project names from the owner's machine | Optional rename to neutral samples. |
+
+## Product names (T3)
+
+User-visible strings, identifiers, file names and docs name only Fondation. Remaining matches:
+
+- MIT attribution: `NOTICE` (with the "not affiliated" sentence) and the open source notices in
+  `SettingsBackgroundActivity.swift`. Required by the MIT license: keep.
+- Legacy constants that read values saved by earlier versions: `t3.json` (`SettingsW3Inheritance`),
+  theme id `t3` (`FondationTheme`), accent ids `t3code` / `t3chat` (`AccentPalette`), settings keys
+  `import.t3.*` (`settings_import_legacy.rs`, `bots_glue.rs`), wire key `t3_dir` (settings import).
+- Not cleaned (another agent has uncommitted work in these files, left alone on purpose):
+  comments that cite the original source in `MarkdownSelectableTextIOS.swift` and
+  `MarkdownThreadB2Links.swift` ("T3 ThreadFeed.tsx", "T3 iOS"...). Reword them to neutral
+  comments once that work is committed.
+- `release.yml`: commit `246ac7a4` removed the "not affiliated with or endorsed by T3 Tools Inc."
+  line from the generated GitHub release notes. Checked: the same sentence stays in `NOTICE`, the
+  notes now only carry the CHANGELOG section and the checksum hint. Kept.
+
+## Internal documents
+
+`docs/superpowers/`, `docs/audits/`, `docs/bots/proofs/`, `design/` and `docs/ui-simplification/`
+are working notes (plans, audits, proofs), many in French. They hold no secret after this pass,
+but they describe internal process. Decide whether to publish them or move them out before the
+repository goes public.
+
+## Test and demo hooks
 
 - The macOS app reads about 200 `FONDATION_*` environment variables (captures, forced states,
-  fake servers) in about 60 files. Release builds now remove every `FONDATION_*` variable at
-  launch, except `FONDATION_DAEMON_URL` and `FONDATION_ACCOUNT_URL`
-  (`ReleaseEnvironmentGuard.swift`); `FONDATION_ALLOW_TEST_HOOKS=1` is the explicit opt-in.
-  Debug builds are unchanged.
+  fake servers). Release builds remove every `FONDATION_*` variable at launch, except
+  `FONDATION_DAEMON_URL` and `FONDATION_ACCOUNT_URL` (`ReleaseEnvironmentGuard.swift`);
+  `FONDATION_ALLOW_TEST_HOOKS=1` is the explicit opt-in. Debug builds are unchanged.
 - The scripted `replay` provider is left out of the daemon embedded in the macOS app (release
-  build) unless `FONDATION_ENABLE_REPLAY=1`. The standalone CLI daemon still registers it,
-  because development and demo daemons rely on it; to hide it there too, change
-  `replay_enabled()` in `crates/fondationd/src/main.rs` to require the flag.
+  build) unless `FONDATION_ENABLE_REPLAY=1`. The standalone CLI daemon still registers it; to hide
+  it there too, make `replay_enabled()` in `crates/fondationd/src/main.rs` require the flag.
 - The Debug-only updater switch is `FONDATION_ENABLE_UPDATER=1`.
-- Daemon-side test variables (`FONDATION_TEST_HANDOFF_FAIL`, `FONDATION_TEST_SHARED_AGENT`,
-  `FONDATION_TEST_PROVIDER_B`, `FONDATION_REPLAY_FIXTURES`, `FONDATION_PTY_OK`, ...) only act
-  when set on purpose; the app no longer passes them to its daemon in Release. Gating them
-  behind `cfg(debug_assertions)` is a possible follow-up in their crates.
-- The iOS app reads its hooks from launch arguments / user defaults, which TestFlight and App
+- Daemon-side test variables (`FONDATION_TEST_*`, `FONDATION_REPLAY_FIXTURES`, `FONDATION_PTY_OK`)
+  only act when set on purpose; the app does not pass them to its daemon in Release.
+- The iOS app reads its hooks from launch arguments and user defaults, which TestFlight and App
   Store users cannot set.
 
-## Product names
+## Lint state
 
-User-visible strings, identifiers, file names, comments and docs name only Fondation. Values
-saved by earlier versions (theme ids, settings import keys, the MCP tool prefix, the project file
-name) are still read, through named legacy constants. The MIT notice of the original work stays
-in `NOTICE` and in the app's open source notices.
+The workspace is formatted and clippy-clean; CI blocks on both.
 
-Renamed (user interface text):
+## Scan commands
 
-- The macOS display name is "Fondation Ultra" while the README, DMG and cask say "Fondation":
-  pick one.
-
-## Lint state (for CI)
-
-- Resolved on 2026-12-17: the workspace is formatted and clippy-clean, and CI blocks on both.
+```sh
+git grep -n -i '<owner first name>' -- . ':!LICENSE' ':!NOTICE' ':!Cargo.toml'
+git grep -nIE "(ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|xox[baprs]-|AIza[0-9A-Za-z_-]{30,}|BEGIN [A-Z ]*PRIVATE KEY"
+git grep -n "/Users/[a-z]" | grep -v "/Users/\(me\|alice\|bob\|jane\|user\|u\|x\|q\)/"
+git grep -nIoE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}" | grep -viE "example\.|invalid|git@github"
+git grep -nIwE "T3|t3" -- . ':!vendor' ':!*.lock'
+git ls-files | grep -iE "\.(p12|p8|pem|key|env|mobileprovision)$"
+```

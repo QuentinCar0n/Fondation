@@ -59,7 +59,7 @@ struct MobileScreensBrandMarkCatalog: View {
 
 // MARK: - New chat hero
 
-/// Greeting of the new chat screen: "Good morning, Quentin".
+/// Greeting of the new chat screen: "Good morning, Alex".
 enum MobileGreeting {
     static func phrase(hour: Int) -> String {
         switch hour {
@@ -69,7 +69,7 @@ enum MobileGreeting {
         }
     }
 
-    /// First name from the Fondation account, else from the device name ("Quentin's iPhone"), else nil.
+    /// First name from the Fondation account, else from the device name ("Alex's iPhone"), else nil.
     @MainActor static var firstName: String? {
         if let forced = MobileThreadB1Test.value("FONDATION_TEST_FIRST_NAME") { return forced }
         if let name = AccountStore.shared.profile?.displayName, let first = firstWord(name) { return first }

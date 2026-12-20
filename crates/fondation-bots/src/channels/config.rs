@@ -621,8 +621,8 @@ mod tests {
     #[test]
     fn normalize_email_is_lowercased() {
         assert_eq!(
-            normalize_handle("  Quentin@Example.COM ").unwrap(),
-            "quentin@example.com"
+            normalize_handle("  Quinn@Example.COM ").unwrap(),
+            "quinn@example.com"
         );
     }
 

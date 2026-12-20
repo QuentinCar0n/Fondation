@@ -12,8 +12,8 @@ import Testing
         guard let dir = ProcessInfo.processInfo.environment["FONDATION_RENDER_NOTICES"] else { return }
         let center = NoticeCenter(defaults: UserDefaults(suiteName: "render.\(UUID().uuidString)")!)
         center.post(AppNotice(id: AppNoticeID.remoteDesktop("r1"), kind: .remoteDesktopConsent,
-                              title: "Quentin's iPhone wants to control this Mac",
-                              body: "Through Fondation Connect. Screen, pointer and keyboard.", source: "Quentin's iPhone"))
+                              title: "Alex's iPhone wants to control this Mac",
+                              body: "Through Fondation Connect. Screen, pointer and keyboard.", source: "Alex's iPhone"))
         center.post(AppNotice(id: AppNoticeID.accountDevice("d1"), kind: .deviceApproval,
                               title: "iPad wants to join your Fondation account",
                               body: "Approve only if it shows code 482-913.", source: "iPad"))

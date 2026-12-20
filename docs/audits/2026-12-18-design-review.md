@@ -2,7 +2,7 @@
 
 Revue en lecture seule du design des apps Fondation : Mac (`apple/Apps/FondationMac`), iPhone et iPad (`apple/Apps/FondationMobile`), vues partagées (`apple/Packages/FondationKit`). Branche `feat/bots`, travail non commité compris. Aucun fichier existant modifié.
 
-But fixé par Quentin : le produit le plus fini possible, qui fait exactement ce qu'il fait aujourd'hui. Aucune fonction retirée. Priorité ajoutée en cours de revue : l'app iOS doit avoir des parcours bien conçus, une connexion stable, des animations fluides, une sensation premium et tenir sur un réseau mobile faible. La section « Parcours iOS » y répond et ses constats pèsent lourd dans le top 15.
+But fixé par le mainteneur : le produit le plus fini possible, qui fait exactement ce qu'il fait aujourd'hui. Aucune fonction retirée. Priorité ajoutée en cours de revue : l'app iOS doit avoir des parcours bien conçus, une connexion stable, des animations fluides, une sensation premium et tenir sur un réseau mobile faible. La section « Parcours iOS » y répond et ses constats pèsent lourd dans le top 15.
 
 Ce document ne répète pas les bugs des audits du 17 décembre (`docs/audits/2026-12-17-ui-audit-ios.md` et `-mac.md`). Il juge la structure, la hiérarchie, le vocabulaire, les états, les menus et la finition. Il suit les décisions déjà prises dans `docs/ui-simplification/PLAN.md` (mode simple, 6 + 4 sections de réglages, « chat », « Computers », « Changes », « Preview ») et dans `docs/bots/SPEC.md` (design v4 des bots).
 
@@ -252,7 +252,7 @@ Typographie : la serif de marque (titres « Chats », salutation) est un bon sig
 
 **Constat.** Mac et iPhone (design v4) : la page d'un bot est sa conversation ; l'engrenage ouvre une feuille de réglages ; Today, Screen et Journal sont sous More, à côté de Persona et Limits (`BotSettingsSheet.swift:13` et `:296`, `MobileBotSheet.swift:4`). iPad : grand titre et segmenté Today · Chat · Screen · Journal (`MobileBotPage.swift:4`). Trois architectures pour la même chose. Sur Mac, la feuille fait 560 x 640 pt fixes et cache la conversation : on ne peut pas regarder l'écran du bot en lui parlant.
 
-**Pourquoi.** Screen et Journal sont la preuve de ce que fait un agent qui contrôle le Mac. Les mettre sous « More » les traite comme des options. C'est aussi ce que Quentin regarde le plus souvent après une notification.
+**Pourquoi.** Screen et Journal sont la preuve de ce que fait un agent qui contrôle le Mac. Les mettre sous « More » les traite comme des options. C'est aussi ce que le mainteneur regarde le plus souvent après une notification.
 
 **Proposition.** Même structure partout : la conversation au centre, les surfaces vivantes à côté (Mac, iPad) ou en segments (iPhone), les réglages à part.
 
@@ -406,9 +406,9 @@ Les permissions macOS deviennent l'étape 0 seulement si elles manquent, dans la
 Telegram                                  ● Connected
   1  Create a bot with @BotFather          ✓   (lien)
   2  Paste its token                       ✓   Token saved
-  3  Message your bot, then allow yourself ✓   Quentin (@qc)
+  3  Message your bot, then allow yourself ✓   Alex (@alex)
   [ Send test message ]
-  Allowed people   Quentin                  >
+  Allowed people   Alex                     >
   Ignored          3 messages from unknown senders
 ```
 iMessage : même carte, prérequis en lignes avec coche verte ou bouton « Open Settings on the Mac ». Les identifiants numériques passent en sous-titre, le nom d'abord. Même composant sur Mac et iOS.
@@ -648,7 +648,7 @@ La structure 6 + 4 sections du PLAN est en place (`SettingsRootView.swift:280`) 
 
 ### [SET-1] Les réglages globaux des bots sont cachés alors que les bots sont visibles (P2, S)
 
-**Constat.** Raccourci d'arrêt, apps jamais capturées, rétention du journal et permissions du helper sont dans « Automations & bots », section avancée seulement (`SettingsRootView.swift:331`). Or les bots restent visibles en mode simple (arbitrage de Quentin). La page répète « Bots » trois fois (titre, sous-titre, ligne) (capture `mac-settings-advanced-automations-dark.png`).
+**Constat.** Raccourci d'arrêt, apps jamais capturées, rétention du journal et permissions du helper sont dans « Automations & bots », section avancée seulement (`SettingsRootView.swift:331`). Or les bots restent visibles en mode simple (arbitrage du mainteneur). La page répète « Bots » trois fois (titre, sous-titre, ligne) (capture `mac-settings-advanced-automations-dark.png`).
 
 **Proposition.** En mode simple, un bloc « Bots » dans Agents avec trois lignes : Computer helper (état et Permissions…), Stop shortcut, Never captured. Le reste reste avancé. Sur la page avancée, titre « Bots » une fois, puis sections « Helper », « Safety », « Privacy ».
 

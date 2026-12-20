@@ -75,14 +75,14 @@ public struct ProcessLookups: Sendable {
     }
 }
 
-/// Final review 2, I1 (Ruling Quentin): the app's own child daemon, when "Keep reachable" is off
+/// Final review 2, I1 (maintainer ruling): the app's own child daemon, when "Keep reachable" is off
 /// and the app starts `fondationd` itself (`DaemonSupervisor.spawnDaemon`, Release builds).
 ///
 /// Accepted only when all hold, looked up at every call (nothing cached but the registry):
 /// - the peer pid still runs the process that connected (pid and pid version of its current
 ///   audit token equal the connection's);
 /// - the peer (pid and pid version) is in `registry`, registered by the app process that is its
-///   parent now, same pid and same pid version (final-fix-2 I1, Ruling Quentin: the app
+///   parent now, same pid and same pid version (final-fix-2 I1, maintainer ruling: the app
 ///   registers the child it spawned with `app_register_child`, `AppChildRegistrar`). A process
 ///   that merely has the app as its parent (a shell the app started, whose startup file execs
 ///   `fondationd`; a process that exec'd the app binary after forking the daemon) was never

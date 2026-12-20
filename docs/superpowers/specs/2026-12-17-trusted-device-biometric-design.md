@@ -1,10 +1,10 @@
 # Trusted devices: Face ID on the phone instead of clicks on the Mac
 
-Date: 2026-12-17. Status: design, waiting for Quentin's review.
+Date: 2026-12-17. Status: design, waiting for the maintainer's review.
 
 ## 1. Goal
 
-Quentin's words: "I start the connection, it asks Face ID or Touch ID, I connect to the Mac and that is it. No need to be in front of the Mac to click."
+The maintainer's words: "I start the connection, it asks Face ID or Touch ID, I connect to the Mac and that is it. No need to be in front of the Mac to click."
 
 What this means in practice:
 

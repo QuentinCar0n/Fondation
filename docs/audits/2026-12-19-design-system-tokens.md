@@ -487,7 +487,7 @@ Each step is one commit, builds on both platforms, and either changes no pixel (
 | 10 | **Motion.** Add `FMotion.hover/reveal/pulse`; move Mac (102) and Kit (61) raw curves, then iOS (47); drop `MobileMotion`. | `Kit/Motion.swift`, `Kit/FondationUI.swift`, `Mac/NewBotSheetView.swift`, `Mac/SidebarAccountBar.swift`, `Mac/MacAttachmentTray.swift`, `iOS/MobileShell.swift`, `iOS/MobileThreadB1Outbox.swift` and others | timing only | build, manual check with Reduce Motion on (Mac and iOS), `HapticsTests` unchanged |
 | 11 | **Close.** Lint baseline to zero for colors, motion, shadows, materials; allowlist documented for categorical palettes and off-scale layout metrics. Update the header of `FondationUI.swift` to point at `DesignSystem/`. | tests, `FondationUI.swift` header | none | full test suite, nightly e2e lane |
 
-### Open decisions for Quentin
+### Open decisions for the maintainer
 
 | # | Question |
 |---|---|

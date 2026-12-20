@@ -91,6 +91,8 @@ impl FondationClient {
         };
         let transport = HttpTransport::new(&base_url, credential)?;
         *lock(&self.transport) = Some(Arc::new(transport));
+        // A new attachment starts over: `Revoked` must not stick, or a later revoke goes unannounced.
+        *lock(&self.state) = ConnectionState::Connecting;
         tracing::info!("attached to daemon");
         self.refresh_shell().await
     }
@@ -103,9 +105,8 @@ impl FondationClient {
                 detail: "not attached".into(),
             })?;
         let snapshot: fondation_protocol::ShellSnapshot = self
-            .run(async move { transport.get_json("/api/shell").await })
-            .await
-            .inspect_err(|e| self.note_error(e))?;
+            .authed(async move { transport.get_json("/api/shell").await })
+            .await?;
         *lock(&self.shell) = Some(ShellView::from(&snapshot));
         Ok(())
     }
@@ -128,6 +129,17 @@ impl FondationClient {
             })?,
             None => fut.await,
         }
+    }
+
+    /// Runs an authenticated call (see `run`) and applies the revocation rule to its error.
+    /// Every call made with the stored credential must go through here, so a revoked token is
+    /// handled in one place.
+    pub(crate) async fn authed<T, F>(&self, fut: F) -> Result<T, ClientError>
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
+        self.run(fut).await.inspect_err(|e| self.note_error(e))
     }
 
     /// The client token of the current environment, when `base_url` is the paired endpoint.

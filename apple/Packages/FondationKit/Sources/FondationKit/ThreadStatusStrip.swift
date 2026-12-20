@@ -11,14 +11,18 @@ public struct ThreadStatusStrip: View {
     let readOnly: Bool
     /// Space under the line when it shows (none when it does not).
     let bottomInset: CGFloat
+    /// The thread is scrolled away from its end: a failure there shows here too (issue #6).
+    let awayFromEnd: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    public init(store: FondationStoreViewModel, threadId: String, readOnly: Bool = false, bottomInset: CGFloat = 0) {
+    public init(store: FondationStoreViewModel, threadId: String, readOnly: Bool = false, bottomInset: CGFloat = 0,
+                awayFromEnd: Bool = true) {
         self.store = store
         self.threadId = threadId
         self.readOnly = readOnly
         self.bottomInset = bottomInset
+        self.awayFromEnd = awayFromEnd
     }
 
     private var thread: ThreadSummary? {
@@ -33,7 +37,8 @@ public struct ThreadStatusStrip: View {
     public var body: some View {
         // VoiceOver still hears "Needs your OK" when the card shows and the strip does not.
         let state = ThreadStatusLine.of(thread: thread, items: items, readOnly: readOnly)
-        let line = ThreadStatusLine.strip(thread: thread, items: items, readOnly: readOnly)?.whenDisconnected(store.isConnected)
+        let line = ThreadStatusLine.strip(thread: thread, items: items, readOnly: readOnly,
+                                          awayFromEnd: awayFromEnd)?.whenDisconnected(store.isConnected)
         Group {
             if let line {
                 content(line)
@@ -64,6 +69,7 @@ public struct ThreadStatusStrip: View {
             .buttonStyle(.plain)
             .disabled(line.kind == .readOnly)
             .accessibilityHint(line.kind == .readOnly ? "" : "Shows the end of the thread")
+            #if os(macOS)
             if line.kind == .failed, let retry = retryAction() {
                 Button("Retry", action: retry)
                     .buttonStyle(.plain)
@@ -71,6 +77,7 @@ public struct ThreadStatusStrip: View {
                     .foregroundStyle(.tint)
                     .accessibilityIdentifier("fd.thread.statusLine.retry")
             }
+            #endif
         }
         .padding(.horizontal, 12)
         .frame(height: 32)

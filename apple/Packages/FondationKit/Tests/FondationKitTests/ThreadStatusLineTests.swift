@@ -107,6 +107,19 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.strip(thread: q, items: [])?.kind == .needsAnswer)
     }
 
+    @Test func failureRowOwnsRecoveryAndAnOffscreenFailureCanBeLocated() {
+        let failed = Self.thread(run: ["kind": "failed", "message": "boom", "run_id": "r1"])
+        for code in ["provider_error", "daemon_restarted"] {
+            let error = Self.item("e", ordinal: 2, ["type": "error", "code": code, "message": "Failed"])
+            #expect(ThreadStatusLine.strip(thread: failed, items: [error], awayFromEnd: false) == nil)
+            #expect(ThreadStatusLine.strip(thread: failed, items: [error], awayFromEnd: true)?.kind == .failed)
+            #expect(ThreadStatusLine.strip(thread: failed, items: [error], readOnly: true, awayFromEnd: false)?.kind == .readOnly)
+        }
+        #expect(ThreadStatusLine.strip(thread: failed, items: [], awayFromEnd: false)?.kind == .failed)
+        let previous = Self.item("old", run: "r0", ordinal: 1, ["type": "error", "message": "Earlier"])
+        #expect(ThreadStatusLine.strip(thread: failed, items: [previous], awayFromEnd: false)?.kind == .failed)
+    }
+
     @Test func failedAndReadOnly() {
         let f = Self.thread(run: ["kind": "failed", "message": "boom"])
         let line = ThreadStatusLine.of(thread: f, items: [])

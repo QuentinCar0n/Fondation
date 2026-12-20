@@ -99,7 +99,7 @@ public struct ThreadStatusLine: Equatable, Sendable {
     /// already the signal (one signal per state, design audit P0-3): the strip stays quiet until the
     /// card is answered. Without the card on the page (another thread's page, a child thread), it shows.
     public static func strip(thread: ThreadSummary?, items: [TurnItem], readOnly: Bool = false,
-                             now: Date = .now) -> ThreadStatusLine? {
+                             awayFromEnd: Bool = true, now: Date = .now) -> ThreadStatusLine? {
         guard let line = of(thread: thread, items: items, readOnly: readOnly, now: now) else { return nil }
         // A running turn shows once, inline at the end of the thread, with its timer and its step
         // (InlineWorking): a second "Working" pill above the composer only repeated it (issue #5).
@@ -108,6 +108,12 @@ public struct ThreadStatusLine: Equatable, Sendable {
         // Same for an open question: its card above the composer asks it, the strip would only
         // repeat it (status said three times on the Mac question screen, nightly E2E 2026-12-19).
         if line.kind == .needsAnswer, openQuestion(items) != nil { return nil }
+        // The phone has a single recovery action on the failure itself. Keep a jump
+        // back to it while reading history, and keep the explanation if no row loaded.
+        if line.kind == .failed, !awayFromEnd, let thread,
+           let error = items.last(where: { $0.kind.type == "error" && $0.threadId == thread.id }),
+           thread.runState.runId == nil || thread.runState.runId == error.runId,
+           !TimelineFailureItemRow.handledSince(error, in: items) { return nil }
         return line
     }
 

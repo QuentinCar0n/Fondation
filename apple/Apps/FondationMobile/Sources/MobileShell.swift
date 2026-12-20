@@ -2146,7 +2146,9 @@ struct MobileShellView: View {
             NoticeBannerHost(placement: .composer, insets: EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)).frame(width: colWidth) // [notices] other threads, one at a time + "+N"
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), t.runState.isPausedLimit { MobileUsageLimitCard(store: store, thread: t).frame(width: colWidth).padding(.bottom, 8) }
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }), MobileThreadBChatGptLimit.applies(t) { MobileThreadBChatGptLimitCard(thread: t).frame(width: colWidth).padding(.bottom, 8) } // [threads-B]
-            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth) } // [THR-1] Stop pill or status line
+            if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) {
+                MobileThreadStatusStack(store: store, thread: t, colWidth: colWidth, awayFromEnd: showScrollToEnd)
+            }
             MobileThreadChildInputPill(store: store, threadId: threadId).padding(.bottom, 8) // [ios-threads] ThreadDetailScreen child-input
             MobileThreadAChildApprovals(store: store, threadId: threadId).frame(width: colWidth) // [threads-A] ChildThreadApprovals
             if let t = store.shell?.activeThreads.first(where: { $0.id == threadId }) { MobileThreadGoalPill(store: store, thread: t).padding(.bottom, 8) } // [ios-thread] objectif (MobileThreadGoals.swift)

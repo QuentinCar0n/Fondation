@@ -406,7 +406,10 @@ struct ComposerShell<Content: View>: View {
                 ReadAloudBar(voice: voice)
             }
             ComposerBannerStack(cx: cx, store: store)
-            if let tid = store.selectedThreadId, !newThread, ReadOnlyComposerBar.state(store) == nil { ThreadStatusStrip(store: store, threadId: tid) } // [THR-1]
+            if let tid = store.selectedThreadId, !newThread, ReadOnlyComposerBar.state(store) == nil {
+                // The failure row owns Retry; the pill shows only while it is scrolled out of view (issue #6).
+                ThreadStatusStrip(store: store, threadId: tid, awayFromEnd: MacTimelineScroll.shared.away[tid] ?? false)
+            } // [THR-1]
             ComposerCitationChips(cx: cx)
             if let ro = ReadOnlyComposerBar.state(store) {
                 ReadOnlyComposerBar(label: ro.label, via: ro.via, working: ro.working)
@@ -922,6 +925,14 @@ struct DropFilesOverlay: View {
 
 // MARK: - Timeline : "Scroll to end" et bannière fournisseur
 
+/// Whether each thread's timeline is scrolled away from its end, for the status pill above the
+/// composer (issue #6): the same "far from the end" that shows "Scroll to end".
+@MainActor @Observable
+final class MacTimelineScroll {
+    static let shared = MacTimelineScroll()
+    var away: [String: Bool] = [:]
+}
+
 struct TimelineExtras: ViewModifier {
     let proxy: ScrollViewProxy
     let store: FondationStoreViewModel
@@ -958,6 +969,10 @@ struct TimelineExtras: ViewModifier {
                 g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 60
             } action: { _, v in
                 atBottom = v
+            }
+            .onChange(of: "\(store.currentPage?.thread.id ?? "")|\(showsScrollToEnd)", initial: true) {
+                guard let tid = store.currentPage?.thread.id else { return }
+                MacTimelineScroll.shared.away[tid] = showsScrollToEnd
             }
             .overlay(alignment: .bottom) {
                 if showsScrollToEnd {

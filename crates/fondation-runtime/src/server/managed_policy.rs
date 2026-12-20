@@ -1128,7 +1128,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_match_t3() {
+    fn messages_are_stable() {
         let p = acme(json!({
             "maxRuntimeMode": "full-access",
             "webhookTasks": false,

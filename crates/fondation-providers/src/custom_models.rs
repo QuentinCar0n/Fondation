@@ -66,7 +66,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_like_t3() {
+    fn validates_custom_model_slugs() {
         let built = [m("gpt-5")];
         assert_eq!(
             validate_custom_model("  ", &built).unwrap_err(),

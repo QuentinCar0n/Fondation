@@ -24,12 +24,18 @@ public enum TimelineFollowRule {
     /// Only the reader moving up lets go. Growth below (a streamed chunk, a new row) and rows settling
     /// their estimated height (the content shrinks and the offset is clamped) keep following and put
     /// the view back at the end.
-    public static func next(following: Bool, old: Geometry, new: Geometry) -> (follow: Bool, repin: Bool) {
+    ///
+    /// `userScrolling` says whether the reader is scrolling (wheel, trackpad, scroller, momentum). A
+    /// move up that the reader did not make (a lazy row measured taller above the view, a `scrollTo`
+    /// that lands before the new rows are laid out) does not let go: before, that left a message just
+    /// sent under the composer, with "Scroll to end" shown.
+    public static func next(following: Bool, old: Geometry, new: Geometry,
+                            userScrolling: Bool = true) -> (follow: Bool, repin: Bool) {
         let atEnd = new.distance <= threshold
         guard following else { return (atEnd, false) }
         let movedUp = new.offset < old.offset - 0.5
         let shrank = new.height < old.height - 0.5
-        if movedUp && !shrank { return (atEnd, false) } // the reader scrolled up
+        if movedUp && !shrank && userScrolling { return (atEnd, false) } // the reader scrolled up
         return (true, new.distance > 0.5)
     }
 }

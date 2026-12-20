@@ -47,4 +47,15 @@ import Testing
         let step = TimelineFollowRule.next(following: false, old: g(8000, 10000), new: g(8990, 10000))
         #expect(step.follow && !step.repin)
     }
+
+    @Test func aMoveUpTheReaderDidNotMakeKeepsFollowing() {
+        // Rows above measured taller while the reply streams: the offset moves up, nobody scrolled.
+        let step = TimelineFollowRule.next(following: true, old: g(9000, 10000), new: g(8500, 10030), userScrolling: false)
+        #expect(step.follow && step.repin)
+    }
+
+    @Test func theReaderScrollingUpStillLetsGo() {
+        let step = TimelineFollowRule.next(following: true, old: g(9000, 10000), new: g(8000, 10000), userScrolling: true)
+        #expect(!step.follow && !step.repin)
+    }
 }

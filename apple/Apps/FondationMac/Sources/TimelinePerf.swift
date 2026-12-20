@@ -211,7 +211,12 @@ enum TimelineFollow {
         Geometry(offset: g.contentOffset.y, height: g.contentSize.height, container: g.containerSize.height)
     }
 
-    static func next(following: Bool, old: Geometry, new: Geometry) -> (follow: Bool, repin: Bool) {
-        TimelineFollowRule.next(following: following, old: old, new: new)
+    static func next(following: Bool, old: Geometry, new: Geometry, userScrolling: Bool) -> (follow: Bool, repin: Bool) {
+        TimelineFollowRule.next(following: following, old: old, new: new, userScrolling: userScrolling)
+    }
+
+    /// The reader moves the timeline (wheel, trackpad, scroller, momentum), not a `scrollTo` or a layout pass.
+    static func isUserScrolling(_ phase: ScrollPhase) -> Bool {
+        phase == .interacting || phase == .decelerating || phase == .tracking
     }
 }

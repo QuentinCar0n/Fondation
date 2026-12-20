@@ -7,9 +7,10 @@ import os
 
 /// Starts the takeover and lock monitors, the banner and the transport of `mode`.
 ///
-/// Permissions (Accessibility, Screen Recording, Input Monitoring) are never requested here:
-/// `status` reports what is missing and the tools answer `permission_missing`. The only
-/// prompts are the ones macOS shows on its own when a granted API is first used.
+/// Permissions (Accessibility, Screen Recording, Input Monitoring) are never requested on their
+/// own: `status` reports what is missing and the tools answer `permission_missing`. The only
+/// prompts are the ones macOS shows when a granted API is first used, and the ones the Mac
+/// app's guided setup asks for, one at a time (`PermissionRequests`, socket mode).
 @MainActor
 final class HelperAppDelegate: NSObject, NSApplicationDelegate {
     private let mode: HelperLaunch.Mode
@@ -44,6 +45,8 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             guard let lock = InstanceLock.acquire(path: HelperLaunch.lockPath(applicationSupport: support))
             else {
                 log.info("helper_already_running")
+                // A prompt asked through the launch arguments goes to the helper that runs.
+                PermissionRequests.forward(arguments: CommandLine.arguments)
                 NSApp.terminate(nil)
                 return
             }
@@ -89,6 +92,7 @@ final class HelperAppDelegate: NSObject, NSApplicationDelegate {
             LoginItem.registerIfNeeded(log: log)
             startSocket(path: HelperLaunch.socketPath(applicationSupport: support), router: router)
             startDesktop(support: support, peerCheck: peerCheck)
+            PermissionRequests.start(arguments: CommandLine.arguments, log: log)
         case .stdio:
             startStdio(router: router)
         case .guest:

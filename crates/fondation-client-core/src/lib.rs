@@ -14,6 +14,7 @@ mod timeline;
 mod transport;
 
 pub use client::{ClientEvent, ConnectionState, FondationClient};
+pub use commands::{CreatedThread, SendOptions, SendReceipt};
 pub use error::ClientError;
 pub use ffi_types::{ProjectView, ShellView, ThreadView, TimelineItemView, TimelineKind};
 pub use pairing::PairOutcome;

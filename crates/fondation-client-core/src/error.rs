@@ -10,6 +10,14 @@ pub enum ClientError {
     Revoked,
     #[error("protocol version {got} is not supported")]
     ProtocolMismatch { got: u32 },
+    /// `create_thread` made the thread but its first message was not sent: retry with
+    /// `send_message` on `thread_id`.
+    #[error("thread {thread_id} was created but its first message failed: {detail}")]
+    PartialCreate { thread_id: String, detail: String },
+    /// `open_thread`: the thread was dropped from the client while its page loaded (another
+    /// daemon was attached, or 32 other threads were used). Open it again.
+    #[error("thread closed while it loaded")]
+    ThreadClosed,
     #[error("server error {code}: {message}")]
     Server { code: u16, message: String },
 }

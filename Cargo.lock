@@ -1294,7 +1294,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite 0.26.2",
- "tokio-util",
  "tower",
  "tracing",
  "uuid",
@@ -1398,7 +1397,6 @@ dependencies = [
  "fondation-update",
  "fondation-usage",
  "futures-util",
- "p256",
  "parking_lot 0.12.5",
  "rand 0.8.8",
  "regex",
@@ -1472,7 +1470,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "uuid",
- "zstd 0.13.6",
 ]
 
 [[package]]

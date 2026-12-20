@@ -35,7 +35,7 @@ public enum ThreadPageCache {
     }
 
     static func directory(for base: URL) -> URL {
-        let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
+        let key = DaemonIdentity.key(base).map { $0.isLetter || $0.isNumber ? $0 : "_" }
         return root.appendingPathComponent(String(key), isDirectory: true)
     }
 
@@ -54,7 +54,7 @@ public enum ThreadPageCache {
     public static func load(base: URL, threadId: String) -> TimelinePage? {
         guard let data = try? Data(contentsOf: fileURL(base: base, threadId: threadId)),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
-              entry.baseURL == base.absoluteString, entry.page.thread.id == threadId else { return nil }
+              DaemonIdentity.same(entry.baseURL, base), entry.page.thread.id == threadId else { return nil }
         return entry.page
     }
 

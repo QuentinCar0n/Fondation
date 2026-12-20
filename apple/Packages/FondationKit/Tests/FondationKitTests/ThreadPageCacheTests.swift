@@ -30,8 +30,8 @@ struct ThreadPageCacheTests {
             let loaded = try #require(ThreadPageCache.load(base: Self.base, threadId: "t1"))
             #expect(loaded.items.map(\.id) == ["i1", "i2", "i3"])
             #expect(loaded.thread.title == "t1")
-            // Another daemon never sees this copy.
-            #expect(ThreadPageCache.load(base: URL(string: "http://127.0.0.1:1")!, threadId: "t1") == nil)
+            // Another daemon never sees this copy (the Mac's own daemon on another port is the same one, #8).
+            #expect(ThreadPageCache.load(base: URL(string: "http://mac-studio.local:7433")!, threadId: "t1") == nil)
             #expect(ThreadPageCache.load(base: Self.base, threadId: "t2") == nil)
         }
     }

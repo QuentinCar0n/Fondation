@@ -340,7 +340,7 @@ struct BotModelsTests {
         _ = store.applyBotEvent("bot.journal", ["type": "bot.journal", "bot_id": "bot_1", "entry": ["id": "j"]])
         store.requestBotsRefresh()
         let before = store.botsGeneration
-        store.reconnect(to: URL(string: "http://127.0.0.1:2")!)
+        store.reconnect(to: URL(string: "http://192.0.2.2:7433")!) // another machine: the same Mac daemon on another port is kept (#8)
         #expect(store.bots.isEmpty)
         #expect(!store.botsStopped)
         #expect(store.botScreenHolder == nil)

@@ -248,7 +248,7 @@ public final class FondationStoreViewModel {
     nonisolated static func shellCacheURL(for base: URL) -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let key = base.absoluteString.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }
+        let key = DaemonIdentity.key(base).map { $0.isLetter || $0.isNumber ? $0 : "_" }
         return caches.appendingPathComponent("fondation-shell-cache-v3-\(String(key)).json")
     }
 
@@ -261,7 +261,7 @@ public final class FondationStoreViewModel {
         shellIsStale = false
         guard let data = try? Data(contentsOf: cacheURL),
               let cached = try? JSONDecoder().decode(CachedShell.self, from: data),
-              cached.baseURL == baseURL.absoluteString else { return }
+              DaemonIdentity.same(cached.baseURL, baseURL) else { return }
         shell = cached.snapshot
         shellSourceURL = baseURL
         shellIsStale = true
@@ -524,7 +524,8 @@ public final class FondationStoreViewModel {
     }
 
     public func reconnect(to newURL: URL) {
-        let changed = newURL.absoluteString != baseURL.absoluteString
+        // The same daemon on another port (the Mac relaunched it) keeps what is on screen (issue #8).
+        let changed = !DaemonIdentity.same(newURL, baseURL)
         baseURL = newURL
         stopSync()
         if changed {

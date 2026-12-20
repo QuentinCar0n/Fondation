@@ -88,6 +88,15 @@ impl TitleHook {
             {
                 TitleHook::FirstMessage(thread_id.clone(), text.clone())
             }
+            // A subagent starts titled "[role] <start of its prompt>" (orchestrator): the model
+            // writes a short title from that prompt, as for a chat's first message (#17).
+            OrchestrationCommand::DelegateSubagent {
+                child_thread_id,
+                prompt,
+                ..
+            } if !prompt.trim().is_empty() => {
+                TitleHook::FirstMessage(child_thread_id.clone(), prompt.clone())
+            }
             OrchestrationCommand::UpdateThread {
                 thread_id,
                 title: Some(_),
@@ -273,5 +282,33 @@ mod tests {
         assert!(is_first_message(&state, "t1", "New thread", msg));
         state.thread_runs.insert("t2".into(), vec!["r1".into()]);
         assert!(!is_first_message(&state, "t2", "Montre le plan", msg));
+    }
+
+    #[test]
+    fn a_new_subagent_gets_a_model_title_from_its_prompt() {
+        let state = OrchestratorState::default();
+        let envelope = |prompt: &str| CommandEnvelope {
+            idempotency_key: "k1".into(),
+            command: OrchestrationCommand::DelegateSubagent {
+                parent_thread_id: "t1".into(),
+                child_thread_id: "t1_sub".into(),
+                role: "Explore".into(),
+                prompt: prompt.into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                use_worktree: false,
+            },
+        };
+        match TitleHook::of(&state, &envelope("Map the reconnect flow")) {
+            TitleHook::FirstMessage(id, text) => {
+                assert_eq!(id, "t1_sub");
+                assert_eq!(text, "Map the reconnect flow");
+            }
+            _ => panic!("a subagent with a prompt asks the model for a title"),
+        }
+        assert!(matches!(
+            TitleHook::of(&state, &envelope("  ")),
+            TitleHook::None
+        ));
     }
 }

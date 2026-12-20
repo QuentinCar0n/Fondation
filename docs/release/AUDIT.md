@@ -15,7 +15,7 @@ How to repeat the scan: the commands are at the end of this file.
 | Update signing key | The private key is only in `.release-keys/` (ignored, mode 0600) and in the `UPDATE_SIGNING_KEY` repository secret. `packaging/update-public-key.txt` holds the public key. |
 | Personal paths | Two `/Users/<owner>/...` lines in `docs/bots/proofs/p3.md` became `/Users/me/...`. The other `/Users/...` strings are test samples (`alice`, `jane`, `user`, `u`, `x`, `q`). |
 | E-mail addresses | Examples only (`example.com`, `example.test`, `x.co`, `fondation.local`, `name@icloud.com` placeholder). No personal address. |
-| Internal hostnames, tailnet names, private IPs | None. `192.168.1.x` values are samples in tests and placeholders. |
+| Internal hostnames, tailnet names, private IPs | None private. `192.168.1.x` values are samples in tests and placeholders. The account service runs on its Azure default host (`fondation-account.bluesky-d9367e29.westus3.azurecontainerapps.io`): public on purpose (apps, entitlements, crash upload URL); a custom domain would read better. |
 | Files over 2 MB | None tracked; the pre-commit hook refuses them. |
 | Build output | `target/`, `build/`, `DerivedData/`, `*.xcodeproj`, `*.dmg`, `*.xcarchive`, `.install-signed.log` ignored. |
 

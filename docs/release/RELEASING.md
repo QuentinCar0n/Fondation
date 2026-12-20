@@ -4,6 +4,10 @@ This is the complete procedure: one-time setup (secrets, certificate, update key
 few commands of each release. Everything runs in GitHub Actions from a `vX.Y.Z` tag; nothing
 needs to be signed on your Mac.
 
+First public release (0.2.0): the short morning procedure is in
+[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md); the App Store Connect setup and texts are in
+[app-store/](app-store/README.md).
+
 ## What a release contains
 
 `release.yml` runs on every tag `v*` and publishes a GitHub Release with:

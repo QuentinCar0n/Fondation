@@ -64,8 +64,8 @@ jobs:
             missing+=("notarization: APPLE_API_KEY_P8_BASE64 + APPLE_API_KEY_ID + APPLE_API_ISSUER_ID, or APPLE_ID + APPLE_APP_PASSWORD")
           fi
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error title=Signing secrets missing::This release would ship unsigned artifacts. Add the missing repository secrets (docs/release/RELEASING.md, One-time setup), then run the workflow again."
-            printf 'Missing secret: %s\n' "${missing[@]}"
+            echo "::error title=Signing secrets missing::This release would ship unsigned artifacts. Add the missing repository secrets (docs/release/LAUNCH-CHECKLIST.md steps 1 and 2, or RELEASING.md One-time setup), then run the workflow again: Actions > Release > Run workflow with the same tag."
+            for m in "${missing[@]}"; do echo "::error title=Missing secret::$m"; done
             exit 1
           fi
           if [ "$HAS_API_KEY" = true ]; then

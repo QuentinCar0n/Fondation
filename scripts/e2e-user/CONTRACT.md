@@ -239,6 +239,16 @@ format, rows in the run's order, one A2 row per lane (the second lane's titles e
 `ui-score.json` of the first lane. Ctrl-C or SIGTERM on the parent stops both lanes, each
 cleaning up its own simulator, daemon and locks.
 
+**Pairing lane: the iPhone stays paired.** In pairing mode (nightly) every iPhone scenario that
+relies on the app's saved pairing (not the `mode: pairing` variants, not a scenario whose every
+launch passes `-FONDATION_DAEMON_URL`, A11) first checks that the iPhone is paired to its lane's
+daemon: it is once A2 passed, and no longer after another pairing variant (A3, A4, E6, A10) or when
+the welcome screen shows (a simulator left unpaired). Then the bench pairs it again through a link
+(`ios_auto_paired` row in `run.jsonl`), so `--only AR1` or `--only NAV1,G3` works without A2. When
+that fails, or while A2 is still to come in the run, the scenario fails at once with "iPhone not
+paired to the bench daemon: <why>"; a step that times out on the welcome screen says "iPhone not
+paired (welcome screen shown)".
+
 **Captures.** Every screenshot step and reference waits for the screen to settle: captures are
 repeated (up to 8, 400 ms apart) until two in a row show the same picture (under 0.2 % of the
 pixels differ, so a caret or a spinner still settles). A blank capture (one flat color: a window

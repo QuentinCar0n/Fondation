@@ -12,7 +12,9 @@ steps:
   - ios: { launch: [] }
   - ios: { openURL: "${link2.uri}" }
   - daemon: { on: other, wait_paired: "e2e-second" }
-  - ios: { visible: "fd.sidebar.thread.${otherThread}", timeout_ms: 15000 }
+  # Paired, the app lands on the new chat root (home redesign 2026-12-19): the second Mac's newest
+  # thread is among its recent chats.
+  - ios: { visible: "fd.home.recent.${otherThread}", timeout_ms: 15000 }
   - ios: { screenshot: "E6-second-mac" }
   # Retour au premier Mac par son propre lien : chaque démon garde son jeton client.
   - daemon: { pair: { scopes: "all", label: "e2e-first" }, as: link1 }

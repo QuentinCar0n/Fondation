@@ -537,17 +537,17 @@ struct MobileSettingsTab: View {
                     Text("Settings").font(T3.heading(17, .semibold)).foregroundStyle(T3M.fg)
                         .accessibilityAddTraits(.isHeader)
                 }
-                // One sheet, one close button, top right (About is a row of the list).
+                // One sheet, one close button, top left (home redesign, 2026-12-19).
                 if !MobileScreensIPad.split(sizeClass) {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Button(action: onClose) { Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(T3M.fg) }
                             .accessibilityLabel("Close")
                             .accessibilityIdentifier("fd.settings.close")
                     }
                 }
             }
-            // Recherche native cachée sous l'en-tête (tirer vers le bas), comme les Réglages d'iOS.
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search settings")
+            // iPhone: a floating search field docked at the bottom; iPad: the native field under the header.
+            .modifier(MobileSettingsSearch(phone: !MobileScreensIPad.split(sizeClass), query: $query, searching: $searching))
             .navigationDestination(for: String.self) { title in
                 MobileSettingsPage(store: store, title: title)
                     .modifier(MobileHidesDock())
@@ -646,5 +646,53 @@ struct MobileGlassSegments: View {
         } else {
             Capsule().fill(T3M.overlay.opacity(0.14))
         }
+    }
+}
+
+/// Search of the Settings home. iPhone (home redesign, 2026-12-19): a floating glass field docked at
+/// the bottom, over the list. iPad: the native field under the header (pull down, as in iOS Settings).
+struct MobileSettingsSearch: ViewModifier {
+    let phone: Bool
+    @Binding var query: String
+    @Binding var searching: Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if phone {
+            content.safeAreaInset(edge: .bottom, spacing: 0) { field }
+        } else {
+            content.searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search settings")
+        }
+    }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(T3M.fg.opacity(0.7))
+                .accessibilityHidden(true)
+            TextField("Search settings", text: $query)
+                .font(.scaled(17))
+                .foregroundStyle(T3M.fg)
+                .focused($focused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("fd.settings.search")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.scaled(17)).foregroundStyle(T3M.fg.opacity(0.6))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 10)
+        .frame(minHeight: 50)
+        .mobileScreensGlass(Capsule(), interactive: true)
+        .contentShape(Capsule())
+        .onTapGesture { focused = true }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+        .onChange(of: focused) { _, f in searching = f }
+        .onChange(of: searching) { _, s in if !s { focused = false } }
     }
 }

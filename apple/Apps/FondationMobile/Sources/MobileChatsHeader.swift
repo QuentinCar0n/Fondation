@@ -128,8 +128,8 @@ struct MobileChatsArchivedRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Text("Archived chats").font(.scaled(15)).foregroundStyle(T3M.muted)
-                Text("\(count)").font(.scaled(15).monospacedDigit()).foregroundStyle(T3M.muted.opacity(0.8))
+                Text("Archived chats").font(.scaled(15)).foregroundStyle(T3M.fg)
+                Text("\(count)").font(.scaled(15).monospacedDigit()).foregroundStyle(T3M.fg)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)

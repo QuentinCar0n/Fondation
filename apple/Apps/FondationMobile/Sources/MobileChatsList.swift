@@ -362,8 +362,12 @@ struct MobileChatsListScreen: View {
                                          workingSection: workingSection || boringSidebar,
                                          scopeProjects: projectScope == "all" ? nil : projectGrouping.groups(store.shell).scope(projectScope))
         // Chaîne découpée en étapes : chaque fonction est vérifiée séparément (temps de type-check Xcode 26).
-        return threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
-            .safeAreaInset(edge: .bottom, spacing: 0) { askBar }
+        // The ask bar sits under the list, not over it: no row ever scrolls behind its glass.
+        return VStack(spacing: 0) {
+            threadDialogs(groupAlerts(bottomOverlay(chrome(list(model)), model: model)))
+            askBar
+        }
+        .background(T3M.screen.ignoresSafeArea())
     }
 
     /// The docked ask bar: on the iPhone list, out of the way while selecting chats or searching.

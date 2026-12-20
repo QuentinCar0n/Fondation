@@ -15,6 +15,7 @@ struct MobileChatsAskBar: View {
     @State private var projectId: String? = MobileNewChat.projectId
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("fondation.mobile.model") private var selectedModelRaw = ""
     @AppStorage("fondation.mobile.effort") private var effort = "medium"
     @AppStorage("fondation.mobile.fastMode") private var fastModeOn = false
@@ -52,7 +53,8 @@ struct MobileChatsAskBar: View {
             HStack(spacing: 0) {
                 plusMenu
                 modelChip
-                if let projectName {
+                // Large accessibility sizes: the project stays in the + menu, the row keeps its four controls.
+                if let projectName, !typeSize.isAccessibilitySize {
                     Text(projectName)
                         .font(.scaled(13, weight: .medium))
                         .foregroundStyle(T3M.muted)

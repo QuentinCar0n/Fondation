@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::error::ClientError;
-use crate::platform::{ClientObserver, LogLevel, Logger, Platform, SecureStore};
+use crate::platform::{ClientObserver, Logger, Platform, SecureStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionState {
@@ -24,7 +24,7 @@ pub enum ClientEvent {
 #[derive(uniffi::Object)]
 pub struct FondationClient {
     #[allow(dead_code)]
-    runtime: tokio::runtime::Runtime,
+    runtime: Option<tokio::runtime::Runtime>,
     #[allow(dead_code)]
     data_dir: String,
     #[allow(dead_code)]
@@ -48,9 +48,10 @@ impl FondationClient {
             .map_err(|e| ClientError::Network {
                 detail: format!("runtime: {e}"),
             })?;
-        logger.log(LogLevel::Info, "client created".to_string());
+        crate::logging::register(&logger);
+        tracing::info!("client created");
         Ok(Arc::new(Self {
-            runtime,
+            runtime: Some(runtime),
             data_dir,
             platform: Platform {
                 secure_store,
@@ -63,5 +64,83 @@ impl FondationClient {
 
     pub fn connection_state(&self) -> ConnectionState {
         *self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl Drop for FondationClient {
+    fn drop(&mut self) {
+        // Dropping a Runtime from inside a runtime worker panics; shut it down without blocking.
+        if let Some(rt) = self.runtime.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::LogLevel;
+    use std::sync::Mutex as M;
+
+    struct Store;
+    impl SecureStore for Store {
+        fn get(&self, _: String) -> Option<String> {
+            None
+        }
+        fn set(&self, _: String, _: String) {}
+        fn remove(&self, _: String) {}
+    }
+    struct Obs;
+    impl ClientObserver for Obs {
+        fn on_event(&self, _: ClientEvent) {}
+    }
+    #[derive(Default)]
+    struct Rec(M<Vec<(LogLevel, String)>>);
+    impl Logger for Rec {
+        fn log(&self, level: LogLevel, message: String) {
+            self.0.lock().unwrap().push((level, message));
+        }
+    }
+
+    fn make(rec: Arc<Rec>) -> Arc<FondationClient> {
+        FondationClient::new("/tmp/unused".into(), Arc::new(Store), Arc::new(Obs), rec).unwrap()
+    }
+
+    #[test]
+    fn warn_from_runtime_task_reaches_logger() {
+        let rec = Arc::new(Rec::default());
+        let client = make(rec.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        client.runtime.as_ref().unwrap().spawn(async move {
+            tracing::warn!(attempt = 3, "marker-warn-7f3a");
+            tx.send(()).unwrap();
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let lines = rec.0.lock().unwrap();
+        let hit = lines.iter().find(|(_, m)| m.contains("marker-warn-7f3a"));
+        let (level, msg) = hit.expect("warn forwarded");
+        assert_eq!(*level, LogLevel::Warn);
+        assert!(msg.contains("attempt=3"), "{msg}");
+    }
+
+    #[test]
+    fn dropping_last_arc_inside_runtime_does_not_panic() {
+        let rec = Arc::new(Rec::default());
+        let client = make(rec);
+        let handle = client.runtime.as_ref().unwrap().handle().clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        handle.spawn(async move {
+            drop(client); // last Arc dropped on a worker of its own runtime
+            tx.send(()).unwrap();
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    }
+
+    #[test]
+    fn dropping_inside_other_runtime_does_not_panic() {
+        let rec = Arc::new(Rec::default());
+        let client = make(rec);
+        let other = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        other.block_on(async move { drop(client) });
     }
 }

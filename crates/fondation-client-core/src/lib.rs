@@ -2,6 +2,7 @@
 
 mod client;
 mod error;
+mod logging;
 mod platform;
 
 pub use client::{ClientEvent, ConnectionState, FondationClient};

@@ -219,7 +219,14 @@ struct WorkedForRow: View {
     var trailing: AnyView? = nil
     /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
     var liveStartMs: Int64? = nil
-    @State private var expanded = false
+    /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
+    @State private var folds = WorkFoldExpansion.shared
+    private var expanded: Bool {
+        folds.isExpanded(runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+    }
+    private func toggle() {
+        folds.set(!expanded, runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+    }
     @UIModeSetting private var mode
 
     /// Simple mode, finished fold: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
@@ -257,7 +264,7 @@ struct WorkedForRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
             Button {
-                withAnimation(MobileMotion.snappy) { expanded.toggle() }
+                withAnimation(MobileMotion.snappy) { toggle() }
             } label: {
                 HStack(spacing: 6) {
                     if let sentence = simpleSentence {
@@ -290,24 +297,8 @@ struct WorkedForRow: View {
             if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
             }
 
-            if !expanded, running, let last = items.last {
-                // Replié par défaut pendant le run : seule la dernière commande en cours, qui glisse à chaque nouvelle.
-                ZStack(alignment: .leading) {
-                    render(last)
-                        .id(last.id)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .bottom).combined(with: .opacity),
-                            removal: .move(edge: .top).combined(with: .opacity)))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipped()
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
-                }
-                .padding(.vertical, 4)
-                .animation(MobileMotion.spring, value: last.id)
-            }
+            // Collapsed while running, the fold shows nothing more: the inline Working row under the
+            // thread already names the current step (issue #9), and the steps show once it is opened.
             if expanded {
                 // [chat-ui] Contenu déplié sous un filet vertical discret (plus de trait plein sous chaque pli).
                 VStack(alignment: .leading, spacing: 8) {

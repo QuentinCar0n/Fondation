@@ -2,33 +2,34 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-// Écran d'ouverture de l'app (style app Claude) : la racine de la pile Chats est l'accueil (nouveau chat
-// sur le dernier projet utilisé, ou « Just chat »), la liste des chats s'ouvre en page plein écran
-// par-dessus (bouton menu, MobileHome.swift). [NAV-7] On iPhone the list is now the root and the home
-// opens over it (MobileNativeRoot.swift); `chatsOpen` false means the home is shown.
-// Au lancement à froid, et au retour après plus de 10 minutes en arrière-plan :
-// réglage Settings > General > « Open on launch » : New chat (défaut, accueil) / Last chat (dernier fil,
-// ou l'accueil) / Chat list (liste des chats ouverte). Liens profonds, notifications, Live Activities,
-// Handoff et raccourcis poussent leur écran par-dessus l'accueil.
+// Opening screen of the app. On iPhone the root of the Chats stack is always the chats list, with the
+// "Ask anything" bar docked at its bottom (navigation flow, 2026-12-19); the new chat screen (`.home`)
+// is pushed over it. At a cold launch, and on return after more than 10 minutes in the background:
+// Settings > General > « Open on launch »: Chats (default, the list and its ask bar) / Last chat (the last
+// thread, else the list). An unsent new chat draft always comes back on the new chat screen. Deep links,
+// notifications, Live Activities, Handoff and shortcuts push their screen over the list.
 
 enum MobileOpenOnLaunch: String, CaseIterable {
+    /// `chatList` is read from older settings and behaves as `newChat`: both open on the chats list,
+    /// whose ask bar is the new chat.
     case newChat = "new-chat", lastChat = "last-chat", chatList = "chat-list"
+
+    /// The choices Settings shows.
+    static let shown: [MobileOpenOnLaunch] = [.newChat, .lastChat]
 
     static let key = "fondation.mobile.openOnLaunch"
 
     var label: String {
         switch self {
-        case .newChat: "New chat"
+        case .newChat, .chatList: "Chats"
         case .lastChat: "Last chat"
-        case .chatList: "Chat list"
         }
     }
 
     var hint: String {
         switch self {
-        case .newChat: "Start on a new chat in your last project."
+        case .newChat, .chatList: "Start on your chats, ready to ask."
         case .lastChat: "Reopen the chat you were in."
-        case .chatList: "Start on the list of chats."
         }
     }
 
@@ -125,6 +126,7 @@ enum MobileLaunchRoute {
     /// lancement à froid après un crash, un kill ou une éviction, le dernier chat revient à sa position.
     static func launchPath(restoring: Bool = false) -> [MobileRoute] {
         let d = UserDefaults.standard
+        if hasUnsentDraft { return [.home(homeProjectId)] }
         guard restoring || MobileOpenOnLaunch.current == .lastChat, !hasUnsentDraft,
               d.string(forKey: kindKey) == "thread", let t = d.string(forKey: threadKey), !t.isEmpty else { return [] }
         if restoring { ThreadScrollPositions.shared.arm(threadId: t) }
@@ -144,19 +146,6 @@ enum MobileLaunchRoute {
         return newChatProjectId
     }
 
-    /// Liste des chats ouverte au lancement : réglage « Chat list », « Last chat » quand le dernier écran
-    /// était la liste, ou première ouverture sans machine (la liste garde son invitation à se connecter).
-    static func initialChatsOpen(path: [MobileRoute]) -> Bool {
-        guard path.isEmpty, !debugHooksOwnLaunch else { return false }
-        if !hasEnvironment { return true }
-        guard !hasUnsentDraft else { return false }
-        switch MobileOpenOnLaunch.current {
-        case .chatList: return true
-        case .lastChat: return UserDefaults.standard.string(forKey: kindKey) == "list"
-        case .newChat: return false
-        }
-    }
-
     /// Dernier projet utilisé sur cet appareil (réglage « Use last project »), sinon « Just chat ».
     static var newChatProjectId: String? {
         let d = UserDefaults.standard
@@ -170,7 +159,8 @@ enum MobileLaunchRoute {
     }
 
     /// Mémorise l'écran courant de la pile Chats (appelé à chaque changement de pile ou de la liste des chats).
-    static func record(path: [MobileRoute], chatsOpen: Bool, homeProjectId: String?, store: FondationStoreViewModel) {
+    /// `homeIsRoot`: iPad, where the empty stack shows the new chat screen instead of the list.
+    static func record(path: [MobileRoute], homeIsRoot: Bool = false, homeProjectId: String?, store: FondationStoreViewModel) {
         if let auto = autoPath, auto != path { autoPath = nil }
         pushedWithoutSource.formIntersection(path)
         let d = UserDefaults.standard
@@ -179,16 +169,17 @@ enum MobileLaunchRoute {
             d.set("thread", forKey: kindKey)
             d.set(id, forKey: threadKey)
             if let pid = store.shell?.activeThreads.first(where: { $0.id == id })?.projectId { d.set(pid, forKey: lastProjectKey) }
-        case .draft(let pid)?:
+        case .draft(let pid)?, .home(let pid)?:
+            // The new chat draft: its text comes back at the next launch.
             d.set("draft", forKey: kindKey)
             d.set(pid ?? "", forKey: draftProjectKey)
             d.set(pid ?? "", forKey: lastProjectKey)
-        case nil where chatsOpen:
-            d.set("list", forKey: kindKey)
-        case nil:
-            // L'accueil est le brouillon d'un nouveau chat : son texte revient au prochain lancement.
+        case nil where homeIsRoot:
+            // The new chat draft of the iPad detail: its text comes back at the next launch.
             if d.string(forKey: kindKey) != "draft" { d.set(homeProjectId ?? "", forKey: draftProjectKey) }
             d.set("draft", forKey: kindKey)
+        case nil:
+            d.set("list", forKey: kindKey)
         default:
             break // écrans annexes : la dernière route de chat reste la référence
         }
@@ -221,14 +212,14 @@ enum MobileLaunchRoute {
     /// Retour au premier plan : au-delà de 10 minutes, l'écran d'ouverture remplace la pile, sauf si un
     /// lien entrant l'a déjà changée, si l'utilisateur est sur l'accueil ou un brouillon, ou en mode « Last chat ».
     /// The open thread always stays when `isLive` says it is working or waits for the user, whatever the setting.
-    static func resumeState(current: [MobileRoute], isLive: (String) -> Bool) -> (path: [MobileRoute], chatsOpen: Bool)? {
+    static func resumeState(current: [MobileRoute], isLive: (String) -> Bool) -> [MobileRoute]? {
         defer { backgroundedAt = nil; pathAtBackground = nil }
         guard let since = backgroundedAt, Date().timeIntervalSince(since) > resetAfter,
               current == pathAtBackground, MobileOpenOnLaunch.current != .lastChat, !current.isEmpty else { return nil }
-        if case .draft? = current.last { return nil }
+        switch current.last { case .draft?, .home?: return nil; default: break }
         if case .thread(let id)? = current.last, isLive(id) { return nil }
         autoPath = nil
-        return ([], MobileOpenOnLaunch.current == .chatList)
+        return []
     }
 }
 
@@ -238,7 +229,7 @@ struct MobileOpenOnLaunchSection: View {
 
     var body: some View {
         MSSection("Open on launch", footer: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
-            MSChoiceGroup(options: MobileOpenOnLaunch.allCases.map { ($0.rawValue, $0.label, $0.hint) },
+            MSChoiceGroup(options: MobileOpenOnLaunch.shown.map { ($0.rawValue, $0.label, $0.hint) },
                           selection: raw) { raw = $0 }
         }
     }
@@ -249,7 +240,6 @@ struct MobileLaunchRouteTracker: ViewModifier {
     let store: FondationStoreViewModel
     @Binding var path: [MobileRoute]
     @Binding var tab: MobileTab
-    @Binding var chatsOpen: Bool
     let homeProjectId: String?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -257,15 +247,12 @@ struct MobileLaunchRouteTracker: ViewModifier {
         content
             // `initial`: the opening screen itself is recorded, so an unsent draft typed there comes back.
             .onChange(of: path, initial: true) { _, p in
-                MobileLaunchRoute.record(path: p, chatsOpen: chatsOpen, homeProjectId: homeProjectId, store: store)
-            }
-            .onChange(of: chatsOpen) { _, open in
-                MobileLaunchRoute.record(path: path, chatsOpen: open, homeProjectId: homeProjectId, store: store)
+                MobileLaunchRoute.record(path: p, homeProjectId: homeProjectId, store: store)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
                 if phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) {
-                    tab = .chats; path = r.path; chatsOpen = r.chatsOpen
+                    tab = .chats; path = r
                 }
             }
     }

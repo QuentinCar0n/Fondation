@@ -90,6 +90,7 @@ extension MobileRoute {
         switch self {
         case .thread(let id): .thread(id)
         case .chooseProject: .compose
+        case .home: nil // standard push: the new chat slides in over the list, Back swipe intact
         case .draft(let pid): pid.map { .project($0) }
         case .screen(let r): if case .bot(let id, _) = r { .bot(id) } else { nil } // bot row or avatar grows into its page
         }

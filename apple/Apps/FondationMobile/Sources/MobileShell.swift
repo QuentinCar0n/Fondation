@@ -692,9 +692,23 @@ struct MobileShellView: View {
     private func takeComposerInbox() {
         guard embedded else { return }
         let pid = embeddedThreadId == nil ? (draftProjectId ?? embeddedProjectId) : nil
-        guard let text = MobileComposerInbox.take(threadId: embeddedThreadId, projectId: pid) else { return }
-        promptText = MobileComposerInbox.appending(text, to: promptText)
-        composerExpanded = true
+        let action = MobileComposerInbox.takeAction(threadId: embeddedThreadId, projectId: pid)
+        let text = MobileComposerInbox.take(threadId: embeddedThreadId, projectId: pid)
+        if let text {
+            // The Chats ask bar sends its own words: they replace a saved draft instead of joining it.
+            promptText = action == .send ? text : MobileComposerInbox.appending(text, to: promptText)
+            composerExpanded = true
+        }
+        guard let action else { return }
+        // After the push settles: the draft screen has taken its project and cleared the selected thread.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            switch action {
+            case .send: if !promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { submit() }
+            case .model: showModelPicker = true
+            case .attach: showAttachTray = true
+            case .dictate: MSGlobalVoice.shared.toggle(key: voiceKey, label: voiceLabel)
+            }
+        }
     }
 
     @ViewBuilder

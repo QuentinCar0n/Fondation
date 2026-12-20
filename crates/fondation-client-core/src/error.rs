@@ -18,7 +18,6 @@ pub enum ClientError {
 ///
 /// The daemon's local guard answers `{"error": "<text>", "code": "client_revoked"}`;
 /// other handlers answer `{"error": {"kind": .., "message": ..}}`. Both are read.
-#[allow(dead_code)] // used by the transport (next task)
 pub(crate) fn error_from_response(status: u16, body: &Value) -> ClientError {
     let code = body
         .get("code")

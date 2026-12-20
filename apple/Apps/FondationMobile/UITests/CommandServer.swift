@@ -462,7 +462,7 @@ final class CommandServer: XCTestCase {
             // edge is cut by the list, not drawn on the bar; text inside the bar is still audited.
             let dock = app.otherElements["fd.chats.ask"]
             let dockTop: CGFloat? = dock.exists ? dock.frame.minY : nil
-            try app.performAccessibilityAudit { issue in
+            let handler: (XCUIAccessibilityAuditIssue) throws -> Bool = { issue in
                 let el = issue.element
                 if issue.auditType == .contrast, let f = el?.frame, f.width > 0, f.height > 0,
                    bars.contains(where: { let i = $0.intersection(f); return !i.isNull && i.width * i.height >= 0.5 * f.width * f.height }) {
@@ -480,6 +480,15 @@ final class CommandServer: XCTestCase {
                 issues.append(["type": Self.auditTypeName(issue.auditType), "element": name,
                                "description": issue.compactDescription])
                 return true
+            }
+            do {
+                try app.performAccessibilityAudit(for: .all, handler)
+            } catch let e as NSError where e.domain == "com.apple.accessibilityAudit" && e.code == -902 {
+                // "Invalid target app <pid>": openURL relaunched the app and the audit still aimed
+                // at the old process (NT1 failed its first audit after the debug link every time).
+                app.activate()
+                issues.removeAll()
+                try app.performAccessibilityAudit(for: .all, handler)
             }
             if !issues.isEmpty { throw AuditFailure(issues: issues) }
             return [[String: Any]]()

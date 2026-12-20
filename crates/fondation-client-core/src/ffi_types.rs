@@ -43,18 +43,12 @@ impl From<&ThreadSummary> for ThreadView {
             .and_then(|k| k.as_str())
             .unwrap_or("unknown")
             .to_string();
-        // The summary has no update timestamp of its own: use the run start, else the settle time.
-        let updated_at_ms = run
-            .get("started_at_ms")
-            .and_then(|v| v.as_i64())
-            .or(t.settled_at_ms)
-            .unwrap_or(0);
         Self {
             id: t.id.clone(),
             project_id: Some(t.project_id.clone()).filter(|p| !p.is_empty()),
             title: t.title.clone(),
             status,
-            updated_at_ms,
+            updated_at_ms: t.updated_at_ms,
         }
     }
 }
@@ -67,5 +61,51 @@ impl From<&ShellSnapshot> for ShellView {
             active_threads: s.active_threads.iter().map(ThreadView::from).collect(),
             settled_count: s.settled_count,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fondation_protocol::{InteractionMode, RunState, RuntimeMode};
+
+    #[test]
+    fn thread_view_uses_updated_at_and_status_kind() {
+        let t = ThreadSummary {
+            id: "t1".into(),
+            project_id: "p1".into(),
+            parent_thread_id: None,
+            link_origin: None,
+            title: "Title".into(),
+            branch: None,
+            worktree_path: None,
+            provider_instance_id: "replay".into(),
+            model_id: None,
+            provider_session_id: None,
+            runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            run_state: RunState::Idle,
+            settled_at_ms: None,
+            snoozed_until_ms: None,
+            pinned: false,
+            group_name: None,
+            is_side_chat: false,
+            queued_turns: 0,
+            pin_order: None,
+            active_order: None,
+            auto_settle_disabled_at_ms: None,
+            user_unsettled_at_ms: None,
+            archived_at_ms: None,
+            last_seq: 0,
+            pending_approvals: 0,
+            pending_request_kind: None,
+            diff_added: 0,
+            diff_removed: 0,
+            updated_at_ms: 1234,
+        };
+        let v = ThreadView::from(&t);
+        assert_eq!(v.updated_at_ms, 1234);
+        assert_eq!(v.status, "idle");
+        assert_eq!(v.project_id.as_deref(), Some("p1"));
     }
 }

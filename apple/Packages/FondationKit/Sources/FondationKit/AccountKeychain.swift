@@ -280,13 +280,13 @@ public enum AccountKeychain {
     static func promptOnce(service: String, account: String, backend: Backend) -> PromptResult {
         let spentNotice = "The previous identity of this Mac stayed in the login keychain, which needs your password to release it. Fondation asked once and does not ask again: sign in to your account again."
         let marker: Lookup = backend == .dataProtection ? dpRead(promptedService, account) : Legacy.read(promptedService, account)
-        switch marker {
-        case .found, .abandoned:
+        switch markerState(marker) {
+        case .spent:
             notice = spentNotice
             return .spent
-        case .failed:
+        case .unreadable:
             return .unavailable
-        case .notFound:
+        case .unused:
             break
         }
         let flag = Data("1".utf8)
@@ -302,6 +302,20 @@ public enum AccountKeychain {
         return .spent
     }
 
+    enum MarkerState: Equatable { case unused, spent, unreadable }
+
+    /// What the one-time prompt marker says. A marker this build cannot read because its
+    /// access list names another signature (a build signed differently left it) still proves
+    /// the prompt was used: it counts as spent, so the account offers Start over instead of a
+    /// "try again" that can never succeed (errSecAuthFailed after a reinstall).
+    static func markerState(_ marker: Lookup) -> MarkerState {
+        switch marker {
+        case .found, .abandoned: return .spent
+        case .notFound: return .unused
+        case .failed(let s): return Legacy.needsUI(s) ? .spent : .unreadable
+        }
+    }
+
     static func explainPrompt() {
         var response: CFOptionFlags = 0
         CFUserNotificationDisplayAlert(
@@ -315,7 +329,16 @@ public enum AccountKeychain {
     }
 
     /// The legacy file-based keychain, always without UI unless a call says otherwise.
+    ///
+    /// Each item's access list names the signature of the build that created it. A build
+    /// signed differently (Apple Development, then Developer ID) cannot read it (errSecAuthFailed),
+    /// cannot delete it (errSecInvalidOwnerEdit), and an update from it succeeds but leaves the
+    /// item unreadable for every build. So a foreign item is never written over: this build
+    /// writes its own slot instead, the account name tagged with a hash of its designated
+    /// requirement, and reads that slot first. Developer ID requirements stay the same across
+    /// updates, so a released app keeps reading the plain slot it wrote.
     enum Legacy {
+        enum Slot: Equatable { case plain, own, none }
         typealias SetFn = @convention(c) (DarwinBoolean) -> OSStatus
         typealias GetFn = @convention(c) (UnsafeMutablePointer<DarwinBoolean>) -> OSStatus
 
@@ -352,13 +375,47 @@ public enum AccountKeychain {
             return body()
         }
 
+        /// Short hash of this build's designated requirement: the tag of its own slot.
+        static let ownTag: String? = {
+            var code: SecCode?
+            var staticCode: SecStaticCode?
+            var req: SecRequirement?
+            var text: CFString?
+            guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+                  SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+                  SecCodeCopyDesignatedRequirement(staticCode, [], &req) == errSecSuccess, let req,
+                  SecRequirementCopyString(req, [], &text) == errSecSuccess, let text
+            else { return nil }
+            return AccountCerts.hex(SHA256.hash(data: Data((text as String).utf8)).prefix(6))
+        }()
+
+        static func ownAccount(_ account: String) -> String? { ownTag.map { "\(account)#\($0)" } }
+
+        /// Where a write goes. `ownExists`: this build already has its own slot. `plain`: what
+        /// reading the plain slot without UI gave. A plain item another signature owns is
+        /// never updated (that would destroy it); without an own slot the write is refused.
+        static func writeSlot(ownExists: Bool, ownAvailable: Bool, plain: Lookup) -> Slot {
+            if ownExists { return .own }
+            if case .failed(let s) = plain, needsUI(s) { return ownAvailable ? .own : .none }
+            return .plain
+        }
+
         static func exists(_ service: String, _ account: String) -> Bool {
             var q = query(service, account)
             q[kSecReturnAttributes as String] = true
             return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
         }
 
+        /// Own slot first (always this build's), then the plain slot.
         static func read(_ service: String, _ account: String, allowUI: Bool = false) -> Lookup {
+            if let own = ownAccount(account) {
+                let mine = readSlot(service, own, allowUI: false)
+                if mine != .notFound { return mine }
+            }
+            return readSlot(service, account, allowUI: allowUI)
+        }
+
+        static func readSlot(_ service: String, _ account: String, allowUI: Bool) -> Lookup {
             var q = query(service, account)
             q[kSecReturnData as String] = true
             q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -375,7 +432,25 @@ public enum AccountKeychain {
             return exists(service, account) ? .failed(errSecInteractionNotAllowed) : .notFound
         }
 
+        /// Writes, then reads back: true only when this build can read what it stored.
         static func write(_ data: Data, _ service: String, _ account: String) -> Bool {
+            let own = ownAccount(account)
+            let slot = writeSlot(ownExists: own.map { exists(service, $0) } ?? false, ownAvailable: own != nil,
+                                 plain: readSlot(service, account, allowUI: false))
+            let target: String
+            switch slot {
+            case .plain: target = account
+            case .own: target = own ?? account
+            case .none:
+                log.error("keychain_legacy_foreign_item service=\(service, privacy: .public)")
+                return false
+            }
+            if slot == .own { log.notice("keychain_legacy_own_slot service=\(service, privacy: .public)") }
+            guard store(data, service, target) else { return false }
+            return readSlot(service, target, allowUI: false) == .found(data)
+        }
+
+        static func store(_ data: Data, _ service: String, _ account: String) -> Bool {
             let r = withoutUI { () -> OSStatus in
                 var add = query(service, account)
                 add[kSecValueData as String] = data
@@ -387,7 +462,9 @@ public enum AccountKeychain {
             return r == errSecSuccess
         }
 
+        /// Both slots. A plain item another signature owns stays (macOS refuses the delete).
         static func delete(_ service: String, _ account: String) {
+            if let own = ownAccount(account) { _ = withoutUI { SecItemDelete(query(service, own) as CFDictionary) } }
             _ = withoutUI { SecItemDelete(query(service, account) as CFDictionary) }
         }
     }

@@ -519,7 +519,7 @@ public final class AccountStore {
     }
 
     private func markUnavailable(_ why: AccountUnavailableReason, keysUnreadable: Bool) {
-        AccountKeychain.log.error("account_unavailable reason=\(why.shortLabel, privacy: .public)")
+        AccountKeychain.log.error("account_unavailable reason=\(why.shortLabel, privacy: .public) status=\(why.status.map(String.init) ?? "none", privacy: .public)")
         unavailable = why
         self.keysUnreadable = keysUnreadable
         if cachedProfile == nil, let snap = readSnapshot() {

@@ -66,7 +66,9 @@ fn client_with(
 
 async fn mint_link(base: &str, token: &str) -> String {
     let v: Value = reqwest::Client::new()
-        .get(format!("{base}/api/pair/scoped?scopes=all&label=phone&host=127.0.0.1"))
+        .get(format!(
+            "{base}/api/pair/scoped?scopes=all&label=phone&host=127.0.0.1"
+        ))
         .bearer_auth(token)
         .send()
         .await
@@ -96,17 +98,33 @@ async fn pair_then_read() {
     let keys = store.keys_with_prefix("client_token:");
     assert_eq!(keys.len(), 1, "{keys:?}");
     assert!(keys[0].1.starts_with("fct_"));
-    assert_eq!(store.get("current_endpoint".into()).as_deref(), Some(base.as_str()));
+    assert_eq!(
+        store.get("current_endpoint".into()).as_deref(),
+        Some(base.as_str())
+    );
     let env = rt.identity.environment_id.clone();
-    assert_eq!(store.get("current_env".into()).as_deref(), Some(env.as_str()));
+    assert_eq!(
+        store.get("current_env".into()).as_deref(),
+        Some(env.as_str())
+    );
     assert_eq!(keys[0].0, format!("client_token:{env}"));
     c.refresh_shell().await.unwrap();
     assert!(c.shell().is_some());
 }
 
-/// Events reach the observer on a thread of its own: give them a moment.
-async fn settle() {
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+/// Events reach the observer on a thread of its own: poll until `n` revocations arrived, then
+/// check that no further one follows.
+async fn wait_revoked(events: &Events, n: usize) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while revoked_count(events) < n {
+        assert!(
+            std::time::Instant::now() < end,
+            "Revoked event not delivered"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(revoked_count(events), n);
 }
 
 fn revoked_count(events: &Events) -> usize {
@@ -115,7 +133,11 @@ fn revoked_count(events: &Events) -> usize {
         .lock()
         .unwrap()
         .iter()
-        .filter(|e| **e == ClientEvent::ConnectionStateChanged { state: ConnectionState::Revoked })
+        .filter(|e| {
+            **e == ClientEvent::ConnectionStateChanged {
+                state: ConnectionState::Revoked,
+            }
+        })
         .count()
 }
 
@@ -145,8 +167,7 @@ async fn second_revoke_after_repair_emits_again() {
         revoke(&base, &token, &client_id).await;
         let err = c.refresh_shell().await.unwrap_err();
         assert!(matches!(err, ClientError::Revoked), "{err:?}");
-        settle().await;
-        assert_eq!(revoked_count(&events), round);
+        wait_revoked(&events, round).await;
     }
 }
 
@@ -199,7 +220,10 @@ async fn reload_uses_stored_token_only_for_paired_endpoint() {
     // with no credential is admitted).
     let (other, _rt2, _d2, _t2) = support::spawn().await;
     c2.attach(format!("http://{other}"), None).await.unwrap();
-    let err = c2.attach("http://127.0.0.1:1".into(), None).await.unwrap_err();
+    let err = c2
+        .attach("http://127.0.0.1:1".into(), None)
+        .await
+        .unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
 }
 
@@ -211,7 +235,10 @@ async fn pending_when_approval_required() {
     let data = tempfile::tempdir().unwrap();
     let (c, store, _) = client(data.path());
     match c.pair(uri).await.unwrap() {
-        PairOutcome::PendingApproval { request_id, verification_code } => {
+        PairOutcome::PendingApproval {
+            request_id,
+            verification_code,
+        } => {
             assert!(!request_id.is_empty());
             assert!(!verification_code.is_empty());
             // Still pending on a second poll, and nothing stored.
@@ -250,15 +277,7 @@ async fn revoked_clears_token() {
     }
     assert!(store.keys_with_prefix("client_token:").is_empty());
     assert_eq!(c.connection_state(), ConnectionState::Revoked);
-    settle().await;
-    let n = events
-        .0
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|e| **e == ClientEvent::ConnectionStateChanged { state: ConnectionState::Revoked })
-        .count();
-    assert_eq!(n, 1);
+    wait_revoked(&events, 1).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -298,7 +317,10 @@ async fn denied_clears_pending() {
         .unwrap();
     assert!(resp.status().is_success(), "{}", resp.status());
     let err = c.resume_pairing(request_id.clone()).await.unwrap_err();
-    assert!(matches!(err, ClientError::Server { code: 403, .. }), "{err:?}");
+    assert!(
+        matches!(err, ClientError::Server { code: 403, .. }),
+        "{err:?}"
+    );
     let err = c.resume_pairing(request_id).await.unwrap_err();
     assert!(matches!(err, ClientError::Network { .. }), "{err:?}");
     assert!(store.keys_with_prefix("client_token:").is_empty());
@@ -318,7 +340,12 @@ async fn network_error_keeps_pending() {
     d.stop().await;
     for _ in 0..2 {
         let err = c.resume_pairing(request_id.clone()).await.unwrap_err();
-        let ClientError::Network { detail } = err else { panic!("{err:?}") };
-        assert!(!detail.contains("no pending pairing"), "pending was dropped: {detail}");
+        let ClientError::Network { detail } = err else {
+            panic!("{err:?}")
+        };
+        assert!(
+            !detail.contains("no pending pairing"),
+            "pending was dropped: {detail}"
+        );
     }
 }

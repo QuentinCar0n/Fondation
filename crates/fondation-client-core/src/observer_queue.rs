@@ -4,7 +4,8 @@
 //! instructions. A dedicated thread delivers, so a slow callback only delays later events, and
 //! a panic in the callback is caught and does not end delivery. When the queue is full, a
 //! `ShellChanged` merges with the one already waiting, otherwise the oldest event that is not a
-//! `ConnectionStateChanged` is dropped: state changes are never lost.
+//! `ConnectionStateChanged` is dropped while there is room; when only states fill the queue,
+//! consecutive states coalesce (the latest wins), so the queue never exceeds its capacity.
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -38,7 +39,10 @@ impl ObserverQueue {
 
     pub fn spawn_with_capacity(observer: Arc<dyn ClientObserver>, capacity: usize) -> Arc<Self> {
         let q = Arc::new(Self {
-            inner: Mutex::new(Inner { events: VecDeque::new(), closed: false }),
+            inner: Mutex::new(Inner {
+                events: VecDeque::new(),
+                closed: false,
+            }),
             ready: Condvar::new(),
             capacity,
         });
@@ -72,10 +76,12 @@ impl ObserverQueue {
                     inner.events.remove(i);
                     tracing::warn!("observer queue full: dropped the oldest event");
                 }
-                // Only state changes are waiting: keep them all, shed the new event unless it
-                // is a state change too.
+                // Only state changes are waiting: a new one replaces the newest (consecutive
+                // states coalesce, the latest wins), anything else is shed.
                 None if !is_state(&event) => return,
-                None => {}
+                None => {
+                    inner.events.pop_back();
+                }
             }
         }
         inner.events.push_back(event);
@@ -168,7 +174,9 @@ mod tests {
         panic!("not delivered: {:?}", g.seen.lock().unwrap());
     }
     fn notice(n: usize) -> ClientEvent {
-        ClientEvent::NoticePosted { message: n.to_string() }
+        ClientEvent::NoticePosted {
+            message: n.to_string(),
+        }
     }
     fn st(s: ConnectionState) -> ClientEvent {
         ClientEvent::ConnectionStateChanged { state: s }
@@ -191,7 +199,13 @@ mod tests {
         let got = wait_len(&g, 5);
         assert_eq!(
             got,
-            vec![notice(0), st(ConnectionState::Connecting), notice(2), st(ConnectionState::Online), notice(3)]
+            vec![
+                notice(0),
+                st(ConnectionState::Connecting),
+                notice(2),
+                st(ConnectionState::Online),
+                notice(3)
+            ]
         );
         q.close();
     }
@@ -208,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn states_are_kept_even_over_capacity() {
+    fn states_coalesce_when_only_states_fill_the_queue() {
         let (g, started) = gate(false);
         let q = ObserverQueue::spawn_with_capacity(g.clone(), 2);
         q.push(notice(0));
@@ -216,15 +230,14 @@ mod tests {
         q.push(st(ConnectionState::Connecting));
         q.push(st(ConnectionState::Offline));
         q.push(notice(1)); // shed: only states wait
-        q.push(st(ConnectionState::Online)); // kept
+        q.push(st(ConnectionState::Online)); // replaces Offline: never over capacity
         release(&g);
-        let got = wait_len(&g, 4);
+        let got = wait_len(&g, 3);
         assert_eq!(
             got,
             vec![
                 notice(0),
                 st(ConnectionState::Connecting),
-                st(ConnectionState::Offline),
                 st(ConnectionState::Online)
             ]
         );

@@ -50,7 +50,10 @@ mod tests {
     #[test]
     fn revoked_401() {
         let body = json!({"error":"This device was removed from the Mac. Pair it again.","code":"client_revoked"});
-        assert!(matches!(error_from_response(401, &body), ClientError::Revoked));
+        assert!(matches!(
+            error_from_response(401, &body),
+            ClientError::Revoked
+        ));
     }
     #[test]
     fn revoked_401_nested_code() {
@@ -61,14 +64,21 @@ mod tests {
     }
     #[test]
     fn plain_401() {
-        assert!(matches!(error_from_response(401, &json!({})), ClientError::Unauthorized));
+        assert!(matches!(
+            error_from_response(401, &json!({})),
+            ClientError::Unauthorized
+        ));
     }
     #[test]
     fn server_500() {
-        assert!(matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref message } if message == "boom"));
+        assert!(
+            matches!(error_from_response(500, &json!({"error":{"message":"boom"}})), ClientError::Server { code: 500, ref message } if message == "boom")
+        );
     }
     #[test]
     fn server_string_error() {
-        assert!(matches!(error_from_response(403, &json!({"error":"nope"})), ClientError::Server { code: 403, ref message } if message == "nope"));
+        assert!(
+            matches!(error_from_response(403, &json!({"error":"nope"})), ClientError::Server { code: 403, ref message } if message == "nope")
+        );
     }
 }

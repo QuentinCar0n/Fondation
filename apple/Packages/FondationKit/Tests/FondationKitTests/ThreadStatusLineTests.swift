@@ -75,11 +75,12 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.strip(thread: t, items: [card]) == nil)
         // No card on the page: the strip is the only signal, it shows.
         #expect(ThreadStatusLine.strip(thread: t, items: [])?.kind == .needsApproval)
-        // Other states are untouched.
+        // A running turn shows only inline at the end of the thread, never in the strip (issue #5).
         let w = Self.thread(run: ["kind": "running"])
         let now = Date(timeIntervalSince1970: 1_000)
-        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now) == ThreadStatusLine.of(thread: w, items: [], now: now))
-        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now)?.kind == .working)
+        #expect(ThreadStatusLine.of(thread: w, items: [], now: now)?.kind == .working)
+        #expect(ThreadStatusLine.strip(thread: w, items: [], now: now) == nil)
+        #expect(ThreadStatusLine.strip(thread: Self.thread(run: ["kind": "starting"]), items: [], now: now) == nil)
     }
 
     @Test func questionAndPlaceholders() {

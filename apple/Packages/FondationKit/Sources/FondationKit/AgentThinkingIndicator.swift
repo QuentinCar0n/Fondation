@@ -186,13 +186,32 @@ public struct AgentWorkingRow: View {
                 .frame(width: 16)
             shimmer(Text("\(verb)…"), base: Self.claudeOrange.opacity(0.78), highlight: Self.claudeGlow,
                     font: .system(size: fontSize, weight: .medium), period: 2.0)
-            (Text("(" + (parts.isEmpty ? "" : parts.joined(separator: " · ") + " · "))
-             + Text("esc").fontWeight(.semibold) + Text(" to interrupt)"))
+            interruptHint(parts)
                 .font(.system(size: fontSize - 1))
                 .foregroundStyle(palette.tertiary)
                 .monospacedDigit()
                 .lineLimit(1)
         }
+    }
+
+    /// "(12s · esc to interrupt)" on the Mac. iOS has no esc key: Stop stays in the composer, the
+    /// row keeps only the timer and the tokens ("(12s)"), and nothing when there is neither (issue #5).
+    private func interruptHint(_ parts: [String]) -> Text {
+        #if os(macOS)
+        Text("(" + (parts.isEmpty ? "" : parts.joined(separator: " · ") + " · "))
+            + Text("esc").fontWeight(.semibold) + Text(" to interrupt)")
+        #else
+        Text(parts.isEmpty ? "" : "(" + parts.joined(separator: " · ") + ")")
+        #endif
+    }
+
+    /// Codex hint: "(12s • esc to interrupt)" on the Mac, "(12s)" on iOS (no esc key there).
+    nonisolated static func codexHint(_ elapsed: Int?) -> String {
+        #if os(macOS)
+        elapsed.map { "(\(ElapsedFormat.timer($0)) • esc to interrupt)" } ?? "(esc to interrupt)"
+        #else
+        elapsed.map { "(\(ElapsedFormat.timer($0)))" } ?? ""
+        #endif
     }
 
     // MARK: Codex
@@ -205,7 +224,7 @@ public struct AgentWorkingRow: View {
             Text("•").font(mono).foregroundStyle(palette.fg).opacity(breathe)
                 .frame(width: 16)
             shimmer(Text("Working"), base: palette.muted, highlight: palette.fg, font: mono, period: 2.2, width: 0.18)
-            Text(elapsed.map { "(\(Self.format($0)) • esc to interrupt)" } ?? "(esc to interrupt)")
+            Text(Self.codexHint(elapsed))
                 .font(.system(size: fontSize - 1, design: .monospaced))
                 .foregroundStyle(palette.tertiary)
                 .lineLimit(1)

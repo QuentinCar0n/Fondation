@@ -7,7 +7,7 @@ struct MobileThreadB2ThinkingRow: View {
     @UIModeSetting private var mode
     let page: TimelinePage
     /// The Mac answers. Offline, nothing proves the turn still runs: the row reads "Last seen
-    /// working", still and without a timer (same words as the status strip, ThreadStatusLine).
+    /// working", still and without a timer (same words as the Mac inline row, InlineLastSeenWorking).
     var connected = true
 
     static func shows(_ page: TimelinePage) -> Bool { AgentThinkingIndicator.shows(page) }
@@ -28,12 +28,21 @@ struct MobileThreadB2ThinkingRow: View {
                 .frame(minHeight: 32, alignment: .leading)
                 .accessibilityIdentifier("b2-thinking-row")
         } else if Self.shows(page) {
-            AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
-                                   startedAtMs: page.thread.runState.startedAtMs,
-                                   seed: page.thread.id,
-                                   palette: .init(fg: MStyle.fg, muted: MStyle.muted, tertiary: MStyle.tertiary))
-                .frame(minHeight: 32, alignment: .leading)
-                .accessibilityIdentifier("b2-thinking-row")
+            HStack(spacing: 6) {
+                AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
+                                       startedAtMs: page.thread.runState.startedAtMs,
+                                       seed: page.thread.id,
+                                       palette: .init(fg: MStyle.fg, muted: MStyle.muted, tertiary: MStyle.tertiary))
+                    .layoutPriority(1)
+                // The step the floating pill used to show ("Running tests"): this row is now the
+                // only Working signal of the thread (issue #5).
+                if let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
+                    InlineWorkingDetail(text: detail, color: MStyle.tertiary, fontSize: 14)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .frame(minHeight: 32, alignment: .leading)
+            .accessibilityIdentifier("b2-thinking-row")
         }
     }
 }

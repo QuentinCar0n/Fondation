@@ -1,0 +1,23 @@
+id: WK1
+title: Working shows once, inline
+persona: P2
+lane: [quick, nightly]
+steps:
+  # Issue #5: while a turn runs, Working shows once, inline at the end of the thread, with its
+  # timer. The floating "Working · 15s" pill above the composer is gone on the Mac and the iPhone.
+  - daemon: { create_thread: { title: "WK1 working once" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - mac: { type: "fd.composer.field", text: "please run /hang" }
+  - mac: { key: "return" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - mac: { visible: "thinking-row", timeout_ms: 5000 }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
+  - both: { count: "fd.thread.statusLine", equals: 0 }
+  - mac: { screenshot: "WK1-mac-working-inline" }
+  - ios: { screenshot: "WK1-ios-working-inline" }
+  - mac: { press: "fd.composer.stop" }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 5000 }
+  - mac: { gone: "thinking-row", timeout_ms: 5000 }
+  - ios: { gone: "#b2-thinking-row", timeout_ms: 5000 }

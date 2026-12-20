@@ -297,6 +297,8 @@ pub struct Desktop {
     packets: broadcast::Sender<Packet>,
     connect_lock: tokio::sync::Mutex<()>,
     next_id: AtomicU64,
+    /// Last "Show on Mac" from a device (`POST /api/desktop/setup/show`), epoch ms, 0: never.
+    setup_asked_ms: AtomicU64,
 }
 
 impl Desktop {
@@ -311,6 +313,7 @@ impl Desktop {
             packets,
             connect_lock: tokio::sync::Mutex::new(()),
             next_id: AtomicU64::new(1),
+            setup_asked_ms: AtomicU64::new(0),
         })
     }
 
@@ -422,6 +425,20 @@ impl Desktop {
             == Some(false)
     }
 
+    /// A device asks the Mac app to open the remote desktop setup ("Show on Mac" on the iPhone's
+    /// "Permissions needed on the Mac"). The Mac app reads `setup_asked_ms` in the status and
+    /// opens Settings > Remote desktop once per new value. A repeat within 5 s keeps the first
+    /// time, so a double tap opens the page once. Returns the value now in the status.
+    pub fn ask_setup(&self) -> u64 {
+        let now = unix_ms();
+        let last = self.setup_asked_ms.load(Ordering::Relaxed);
+        if last > 0 && now.saturating_sub(last) < 5_000 {
+            return last;
+        }
+        self.setup_asked_ms.store(now, Ordering::Relaxed);
+        now
+    }
+
     /// `GET /api/desktop/status`.
     pub fn status(&self) -> Value {
         let s = self.settings();
@@ -477,6 +494,7 @@ impl Desktop {
             "permissions": st.permissions.clone().unwrap_or(Value::Null),
             "displays": st.displays,
             "sessions": sessions,
+            "setup_asked_ms": self.setup_asked_ms.load(Ordering::Relaxed),
         })
     }
 

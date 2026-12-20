@@ -28,6 +28,11 @@ struct BotsSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // No bot yet: the same empty state as iPhone and iPad (BotsOverviewViews.swift).
+            if store.bots.isEmpty {
+                BotsEmptyHero { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
+                    .padding(.horizontal, 16).padding(.bottom, 24)
+            }
             botsSection
             stopSection
             privacySection

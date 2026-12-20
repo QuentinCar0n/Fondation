@@ -78,9 +78,16 @@ struct MobileNewBotSheet: View {
     private var startStep: some View {
         MSPage(spacing: 12) {
             BotCreationStepDots(count: 3, current: 0).frame(maxWidth: .infinity)
-            Text("A bot works on your Mac with its own thread, memory and journal.")
-                .font(MSType.footnote).foregroundStyle(MStyle.muted)
-                .padding(.horizontal, 4)
+            // The same drawn mark as the empty Bots page, smaller: one calm header for the flow.
+            VStack(spacing: 10) {
+                BotsHeroMark(size: 92).tint(MStyle.primary)
+                Text("A bot works on your Mac with its own thread, memory and journal.")
+                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
             ForEach(BotTemplate.allCases, id: \.self) { t in
                 Button {
                     template = t

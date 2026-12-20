@@ -1,0 +1,17 @@
+id: NB1
+title: Mac bell counts an open approval and clears once it is answered elsewhere
+persona: P3
+lane: [nightly]
+devices: [mac]
+steps:
+  - daemon: { create_thread: { title: "NB1 bell ${uid}", mode: "supervised" } }
+  - mac: { launch: true, env: {} }
+  - daemon: { send: "/approve bell" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 5000 }
+  - mac: { value: "Notifications", equals: "1 waiting", timeout_ms: 8000 }
+  - mac: { screenshot: "NB1-bell-waiting" }
+  # Answered from another device (the daemon here): the bell clears on the Mac.
+  - daemon: { respond_approval: "approve_once" }
+  - wait: { daemon: "approval.decision == 'approve_once'", timeout_ms: 3000 }
+  - mac: { value: "Notifications", equals: "", timeout_ms: 8000 }
+  - mac: { screenshot: "NB1-bell-cleared" }

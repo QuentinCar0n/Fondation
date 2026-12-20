@@ -1,0 +1,24 @@
+id: AR1
+title: Archived thread is read-only on Mac and iPhone, the daemon refuses a turn, Unarchive brings the composer back
+persona: P2
+lane: [nightly]
+steps:
+  - daemon: { create_thread: { title: "AR1 archived ${uid}" } }
+  - daemon: { send: "/echo AR1 before" }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 10000 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.composer.field", timeout_ms: 5000 }
+  # Archived elsewhere while both apps show the thread.
+  - daemon: { post: "/api/threads/archive", body: { thread_ids: ["${thread}"], archived: true } }
+  - ios: { visible: "fd.thread.archivedBar", timeout_ms: 5000 }
+  - ios: { gone: "fd.composer.field", timeout_ms: 3000 }
+  - ios: { screenshot: "AR1-ios-archived" }
+  # The daemon is the gate: no client can bypass it.
+  - daemon: { post: "/api/dispatch", body: { idempotency_key: "ar1_${uid}", command: { type: "send_turn", thread_id: "${thread}", run_id: "run_ar1_${uid}", text: "should be refused", attachments: [] } }, optional: true, as: refused }
+  - check: "vars.refused.status >= 400 && vars.refused.text.includes('thread_archived')"
+  - check: "count(items where kind.type == 'user_message' && kind.text == 'should be refused') == 0"
+  - ios: { tap: "fd.thread.unarchive" }
+  - ios: { visible: "fd.composer.field", timeout_ms: 5000 }
+  - wait: { daemon: "thread.archived_at_ms == null", timeout_ms: 5000 }

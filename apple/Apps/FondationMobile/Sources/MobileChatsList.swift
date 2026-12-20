@@ -601,6 +601,7 @@ struct MobileChatsListScreen: View {
             .toolbar { listToolbar }
             // iPhone page: the arrow on the right returns to the new chat, no system back button.
             .navigationBarBackButtonHidden(!sidebar)
+            .toolbar(sidebar ? .automatic : .visible, for: .tabBar) // iPhone: the list is the Chats tab content
             .modifier(MobileChatsPageHost(enabled: !sidebar, store: store))
             // Bouton "New chat" (+) : le brouillon part sur le projet filtré (MobileNewChat).
             .onChange(of: projectScope, initial: true) { _, scope in
@@ -1084,11 +1085,19 @@ struct MobileChatsListScreen: View {
                 .accessibilityLabel("Filter threads by project")
                 }
                 if projectScope != "all" || !currentEnvironmentScope.isAll {
+                    // Simple mode hides the menus: a filter kept from advanced mode shows by name, never a bare x.
+                    let active = [projectScope != "all" ? (projectName ?? "Project") : nil, currentEnvironmentScope.isAll ? nil : currentEnvironmentScope.label(environmentOptions)].compactMap { $0 }.joined(separator: ", ")
                     Button { resetThreadFilters() } label: {
-                        Image(systemName: "xmark.circle.fill").font(.scaled(18)).foregroundStyle(MStyle.muted)
-                            .frame(width: 32, height: 32)
+                        if uiMode == .advanced {
+                            Image(systemName: "xmark.circle.fill").font(.scaled(18)).foregroundStyle(MStyle.muted)
+                                .frame(width: 32, height: 32)
+                        } else {
+                            chip(active, icon: "xmark.circle.fill", selected: true)
+                        }
                     }
-                    .accessibilityLabel("Reset thread filters")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear filter").accessibilityValue(active).accessibilityHint("Shows every thread again")
+                    .accessibilityIdentifier("fd.chats.clearFilter")
                 }
                 if uiMode == .advanced || selecting {
                 Button {

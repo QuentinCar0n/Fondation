@@ -286,6 +286,12 @@ public final class FondationStoreViewModel {
         lastError = message
         hasAttemptedConnection = true
         failedAttempts += 1
+        // Over Fondation Connect the daemon is behind this device's loopback tunnel: a request
+        // that cannot reach it while the tunnel is online means iOS reclaimed the tunnel's
+        // listening socket. The tunnel binds it again (spaced out), so the app heals by itself.
+        if baseURL.host() == "127.0.0.1", let port = baseURL.port {
+            AccountStore.shared.repairTunnel(port: port, reconnect: false)
+        }
         // Diagnostics: a failed attempt after launch or a return to the foreground is written to
         // the tunnel log too (1st, 2nd, 4th, 8th... failure), so a stuck "Connecting" can be told
         // apart from a dead tunnel. The message is the request error, never content.

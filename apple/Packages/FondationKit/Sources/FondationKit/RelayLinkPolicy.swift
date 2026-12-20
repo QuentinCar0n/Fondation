@@ -76,6 +76,33 @@ public enum RelayLinkPolicy {
         }
     }
 
+    /// A suspension at least this long may have cost the app its loopback listening socket:
+    /// iOS reclaims listening sockets of suspended apps, often without telling the listener.
+    public static let listenerSuspectAfterSuspension: TimeInterval = 30
+
+    /// Whether `resume()` binds the loopback listener again. `sinceRx`: seconds since the link
+    /// last received a byte. `suspendedFor`: the longest suspension seen since the last bind
+    /// (late keepalive ticks, or the time spent in the background).
+    ///
+    /// The bug seen on the phone (20 Dec): after 160 s in the background the late keepalive
+    /// tick replaced the expired LAN link a few ms before the app became active, so `resume()`
+    /// saw a link that had just received bytes and kept a listener iOS had reclaimed. The
+    /// tunnel said online, every request of the app was refused, and Retry did not help.
+    /// Silence alone is not enough: the suspension decides.
+    public static func rebindListenerOnResume(listenerBound: Bool, sinceRx: TimeInterval,
+                                              suspendedFor: TimeInterval) -> Bool {
+        !listenerBound || sinceRx > listenerSuspectAfterSuspension || suspendedFor >= listenerSuspectAfterSuspension
+    }
+
+    /// Requests of the app failing to reach the loopback listener while the link is online: the
+    /// listener is dead (see `rebindListenerOnResume`). The tunnel binds it again from the
+    /// first such failure, at most once per this interval.
+    public static let listenerRepairInterval: TimeInterval = 10
+
+    public static func repairsListener(linkOnline: Bool, sinceLastRepair: TimeInterval?) -> Bool {
+        linkOnline && (sinceLastRepair ?? .infinity) >= listenerRepairInterval
+    }
+
     /// Consecutive failed attempts after which the tunnel reports `.failed` (the app shows
     /// "Reconnecting" or "Offline"). Before that it reports `.connecting`: a drop that the next
     /// attempt (0.3 s, then 1 s) repairs must never flash an error.

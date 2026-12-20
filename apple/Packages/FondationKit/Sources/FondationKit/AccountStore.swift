@@ -1160,6 +1160,21 @@ public final class AccountStore {
         for t in tunnels.values { t.resume() }
     }
 
+    /// The app is going to the background: tunnels note when, so `resumeTunnels` knows how long
+    /// iOS kept them suspended (a long suspension can cost the loopback listener).
+    public func suspendTunnels() {
+        for t in tunnels.values { t.suspend() }
+    }
+
+    /// The app could not reach the tunnel behind loopback `port` (`AccountRelayTunnel.repair`).
+    /// `reconnect`: Retry pressed, open a new link too. False when no tunnel serves that port.
+    @discardableResult
+    public func repairTunnel(port: Int, reconnect: Bool) -> Bool {
+        guard let t = tunnels.values.first(where: { Int($0.port) == port }) else { return false }
+        t.repair(reconnect: reconnect)
+        return true
+    }
+
     public func closeTunnel(hostID: String) {
         tunnels.removeValue(forKey: hostID)?.stop()
         tunnelPhases[hostID] = nil

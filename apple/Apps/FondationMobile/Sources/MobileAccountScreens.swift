@@ -751,6 +751,8 @@ struct MobileAccountRootModifier: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 AccountRelayTunnel.appendDiagnostic("[app] scenePhase=\(phase)")
                 active = phase == .active
+                // The tunnels measure the suspension from here (listener check on resume).
+                if phase == .background { account.suspendTunnels() }
                 // Back from the background: the relay socket (and maybe the loopback listener)
                 // died while iOS suspended the app. Re-check at once instead of waiting for a ping.
                 guard phase == .active, account.isSignedIn else { return }
